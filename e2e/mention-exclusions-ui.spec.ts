@@ -138,7 +138,7 @@ test("mention exclusions share author/thread rules, survive browser restart and 
   const columnState = (pane: string) => sw.evaluate(async ({ origin, pane }) => {
     const tab = (await chrome.tabs.query({})).find(candidate => candidate.url?.startsWith(origin) && candidate.title === "Mention exclusions fixture target");
     if (!tab?.id) return null;
-    const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (pane) => new Promise<{ visiblePostIds: string[]; mentionBufferedPostIds?: string[]; mentionUpdatePending?: boolean; mentionPendingUpdateCount?: number } | null>(resolve => {
+    const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (pane) => new Promise<{ postIds: string[]; visiblePostIds: string[]; mentionLoadActive?: boolean; mentionBufferedPostIds?: string[]; mentionUpdatePending?: boolean; mentionPendingUpdateCount?: number } | null>(resolve => {
       const id = `exclusion-state-${Math.random()}`;
       const listener = (event: Event) => {
         const detail = (event as CustomEvent).detail;
@@ -266,6 +266,13 @@ test("mention exclusions share author/thread rules, survive browser restart and 
     const beforeRefresh = searchRequests;
     await inspect(`${review} button[title="Refresh"]`, "click");
     await expect.poll(() => searchRequests).toBeGreaterThan(beforeRefresh);
+    // Do not restart the browser until the refresh has actually incorporated
+    // the excluded reply. A search request starting does not mean its response
+    // has been processed, and closing early can cancel it.
+    await expect.poll(async () => {
+      const state = await columnState(normal);
+      return Boolean(state?.postIds.includes(future.id) && !state.mentionLoadActive);
+    }, { timeout: 15_000 }).toBe(true);
     await expectAbsentBoth(future.id);
     await context.close();
     await launch();

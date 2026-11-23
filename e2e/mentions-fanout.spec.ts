@@ -931,7 +931,7 @@ test("all-teams mention refresh keeps rows stable until updates are applied", as
       await expect.poll(async () => {
         const card = await debugRequest<{ present?: boolean }>(page, "getPostCardState", {
           columnId: mentionsColumn!.id,
-          text: initialRealtimeMarker,
+          text: createdMentions[0].marker,
         });
         return card.present === true;
       }, { timeout: 2_000 }).toBe(true).catch(() => undefined);

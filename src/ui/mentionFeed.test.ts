@@ -14,6 +14,7 @@ import {
   filterActiveMentionPosts,
   filterUnreadMentionPosts,
   getEffectiveTeamMentionCount,
+  getSearchCoveredUnreadThreadPosts,
   getMattermostMentionKeys,
   getUnreadPostsFromThread,
   hasMentionRelevantPostChanged,
@@ -613,5 +614,26 @@ describe("mention feed", () => {
         "D",
       ).map(({ id }) => id),
     ).toEqual(["new-two"]);
+  });
+
+  it("uses complete search bodies only when every unread thread reply is covered", () => {
+    const thread: MattermostUserThread = {
+      id: "root", reply_count: 3, last_reply_at: 400, last_viewed_at: 150,
+      post: post("root", "channel", 100), unread_replies: 2, unread_mentions: 1,
+    };
+    const unreadOne = { ...post("unread-one", "channel", 250, "root"), message: "@alice first" };
+    const unreadTwo = { ...post("unread-two", "channel", 300, "root"), message: "@alice second" };
+    const knownSearchPosts = [
+      { ...post("read", "channel", 140, "root"), message: "@alice already read" },
+      { ...post("self", "channel", 200, "root"), user_id: "me", message: "@alice self reply" },
+      unreadOne,
+      unreadTwo,
+    ];
+    const options = { searchComplete: true, channelContextAvailable: true, mentionKeys: [{ key: "@alice" }] };
+    expect(getSearchCoveredUnreadThreadPosts(thread, knownSearchPosts, "me", options)?.map(post => post.id))
+      .toEqual(["unread-one", "unread-two"]);
+    expect(getSearchCoveredUnreadThreadPosts(thread, [unreadOne], "me", options)).toBeNull();
+    expect(getSearchCoveredUnreadThreadPosts(thread, knownSearchPosts, "me", { ...options, searchComplete: false })).toBeNull();
+    expect(getSearchCoveredUnreadThreadPosts(thread, knownSearchPosts, "me", { ...options, channelContextAvailable: false })).toBeNull();
   });
 });

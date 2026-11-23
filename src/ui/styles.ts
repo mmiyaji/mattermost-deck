@@ -152,6 +152,10 @@ export const railCssText = `
     line-height: 1.1;
   }
 
+  .deck-topbar-copy h1 { max-width: 100%; white-space: nowrap; }
+  .deck-topbar-copy h1 > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .deck-topbar-copy .deck-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
   .deck-version {
     flex: none;
     white-space: nowrap;
@@ -169,7 +173,7 @@ export const railCssText = `
   .deck-topbar-actions {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 6px;
     min-width: 0;
   }
 
@@ -189,7 +193,11 @@ export const railCssText = `
    */
   .deck-topbar-actions .deck-add-wrap:not(.deck-actions-wrap) {
     flex: 0 1 auto;
-    min-width: 0;
+    min-width: 36px;
+  }
+
+  .deck-topbar-actions .deck-add-wrap:not(.deck-actions-wrap) > .deck-topbar-button {
+    width: 100%;
   }
 
   .deck-topbar-actions .deck-actions-wrap {
@@ -425,7 +433,7 @@ export const railCssText = `
     font-size: calc(12px * var(--deck-font-scale));
     border: 1px solid var(--deck-border);
     background: var(--deck-accent-soft);
-    color: var(--deck-topbar-text);
+    color: var(--deck-text);
     flex-shrink: 0;
     white-space: nowrap;
   }
@@ -449,7 +457,7 @@ export const railCssText = `
     color: currentColor;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.4;
+    stroke-width: 1.6;
     stroke-linecap: round;
     stroke-linejoin: round;
     flex: none;
@@ -460,23 +468,28 @@ export const railCssText = `
     height: 14px;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.4;
+    stroke-width: 1.6;
     stroke-linecap: round;
     stroke-linejoin: round;
     flex: none;
   }
 
   .deck-health-status-icon--healthy {
-    color: var(--deck-success);
+    color: color-mix(in srgb, var(--deck-success) 55%, var(--deck-text));
   }
 
   .deck-health-status-icon--degraded {
-    color: var(--deck-warn);
+    color: color-mix(in srgb, var(--deck-warn) 55%, var(--deck-text));
   }
 
   .deck-health-status-icon--error {
-    color: var(--deck-danger);
+    color: color-mix(in srgb, var(--deck-danger) 55%, var(--deck-text));
   }
+
+  .deck-shell[data-theme="mattermost"] .deck-status-badge { color: var(--deck-topbar-text); }
+  .deck-shell[data-theme="mattermost"] .deck-health-status-icon--healthy { color: color-mix(in srgb, var(--deck-success) 55%, var(--deck-topbar-text)); }
+  .deck-shell[data-theme="mattermost"] .deck-health-status-icon--degraded { color: color-mix(in srgb, var(--deck-warn) 55%, var(--deck-topbar-text)); }
+  .deck-shell[data-theme="mattermost"] .deck-health-status-icon--error { color: color-mix(in srgb, var(--deck-danger) 55%, var(--deck-topbar-text)); }
 
   .deck-topbar h1,
   .deck-column-header h2,
@@ -546,7 +559,7 @@ export const railCssText = `
 
   .deck-topbar-button {
     height: 36px;
-    padding: 0 12px;
+    padding: 0 8px;
     gap: 8px;
     font-size: calc(12px * var(--deck-font-scale));
   }
@@ -778,6 +791,24 @@ export const railCssText = `
     color: var(--deck-topbar-text);
     box-shadow: none;
     border: 1px solid var(--deck-border);
+  }
+
+  .deck-topbar-actions .deck-actions-button {
+    color: var(--deck-text);
+    background: var(--deck-panel);
+  }
+
+  .deck-topbar-actions :is(.deck-topbar-button.deck-button--secondary, .deck-actions-button):hover:not(:disabled) {
+    background: color-mix(in srgb, var(--deck-text) 10%, var(--deck-panel));
+  }
+
+  .deck-topbar-actions :is(.deck-topbar-button, .deck-actions-button):focus-visible {
+    outline: 2px solid var(--deck-accent);
+    outline-offset: 2px;
+  }
+
+  .deck-shell[data-theme="mattermost"] .deck-topbar-actions :is(.deck-topbar-button, .deck-actions-button):focus-visible {
+    outline-color: var(--deck-topbar-text);
   }
 
   /* Pane-area and floating-menu buttons sit over the center-channel background,
@@ -1114,7 +1145,7 @@ export const railCssText = `
     gap: 8px;
     margin-left: auto;
   }
-  .deck-column-header > .deck-badge { flex: none; margin-top: 1px; }
+  .deck-column-header > .deck-badge { flex: none; margin-top: 6px; }
   /* The theme's mention colour can match the pane background, so use the accent for counts. */
   .deck-column-header > .deck-badge {
     min-width: 16px; height: 16px; padding: 0 5px; font-size: calc(10px * var(--deck-font-scale)); font-weight: 600;

@@ -7,6 +7,26 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-11-23
+
+### Fixed
+
+- Synchronize mentions across multiple teams during the initial load.
+- Prevent edited or deleted stale posts from reappearing in the normal mentions feed after polling reconciliation.
+
+
+## [1.4.3] - 2026-11-15
+
+### Changed
+
+- Make connection status and header controls easier to distinguish across themes, including keyboard focus and different health states.
+- Adjust header layout to use available width while accommodating larger text and translated labels.
+
+### Fixed
+
+- Align the mention count badge with the pane title.
+- Prevent header controls from overlapping or disappearing at narrow widths and large text sizes.
+
 ## [1.4.2] - 2026-11-12
 
 ### Added

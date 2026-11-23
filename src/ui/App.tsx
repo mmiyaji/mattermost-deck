@@ -173,6 +173,7 @@ import {
   filterActiveMentionPosts,
   filterUnreadMentionPosts,
   getEffectiveTeamMentionCount,
+  getSearchCoveredUnreadThreadPosts,
   getMattermostMentionKeys,
   getUnreadPostsFromThread,
   hasMentionRelevantPostChanged,
@@ -431,7 +432,7 @@ const IDLE_AUTOSCROLL_MS = 8_000;
 const SEARCH_SYNC_INTERVAL_FLOOR_MS = 120_000;
 const DEBUG_FLAG_KEY = "mattermostDeck.debugLogs";
 const MENTIONS_LAST_READ_AT_STORAGE_KEY = "mattermostDeck.mentionsLastReadAt.v1";
-const COMPACT_HEADER_BREAKPOINT_PX = 620;
+const COMPACT_HEADER_BREAKPOINT_PX = 580;
 const HOST_LAYOUT_SETTLE_MS = 360;
 const HOST_LAYOUT_JITTER_TOLERANCE_PX = 2;
 const MAX_MATTERMOST_RHS_TARGETS = 4;
@@ -963,16 +964,16 @@ function HealthStatusIcon({ status }: { status: ApiHealthStatus }): React.JSX.El
   if (status === "degraded") {
     return (
       <svg className="deck-health-status-icon deck-health-status-icon--degraded" viewBox="0 0 12 12" aria-hidden="true">
-        <circle cx="6" cy="6" r="4.5" />
-        <path d="M6 3.2v3.1" />
-        <circle cx="6" cy="8.9" r="0.55" fill="currentColor" stroke="none" />
+        <path d="M6 1.3 11 10.2H1L6 1.3Z" />
+        <path d="M6 4.2v2.6" />
+        <circle cx="6" cy="8.5" r="0.55" fill="currentColor" stroke="none" />
       </svg>
     );
   }
 
   return (
     <svg className="deck-health-status-icon deck-health-status-icon--error" viewBox="0 0 12 12" aria-hidden="true">
-      <circle cx="6" cy="6" r="4.5" />
+      <rect x="1.5" y="1.5" width="9" height="9" rx="2" />
       <path d="M4.1 4.1l3.8 3.8" />
       <path d="M7.9 4.1L4.1 7.9" />
     </svg>
@@ -4988,6 +4989,7 @@ function MentionsColumn({
       onProgress?: (progress: ThreadMentionLoadProgress) => void,
       isCancelled?: () => boolean,
       activeChannelSnapshotPromise?: Promise<MentionActiveChannelSnapshot>,
+      getSearchCoverage?: () => { posts: MattermostPost[]; complete: boolean },
     ) => {
       const shouldCancel = () => isCancelled?.() ?? false;
       if (!currentUserId || shouldCancel()) {
@@ -5053,6 +5055,26 @@ function MentionsColumn({
                 candidateChannelDirectory.has(thread.post.channel_id),
             )
           : serverMentionThreads;
+        const searchCoverage = candidateChannels && getSearchCoverage
+          ? getSearchCoverage()
+          : null;
+        const coveredPostsByThread = new Map<string, MattermostPost[]>();
+        if (searchCoverage?.complete) {
+          for (const thread of candidateThreads) {
+            const unreadPosts = getSearchCoveredUnreadThreadPosts(
+              thread,
+              searchCoverage.posts,
+              currentUserId,
+              {
+                searchComplete: searchCoverage.complete,
+                channelContextAvailable: candidateChannels !== null,
+                mentionKeys,
+                channelType: candidateChannelDirectory.get(thread.post.channel_id)?.type,
+              },
+            );
+            if (unreadPosts) coveredPostsByThread.set(thread.id, unreadPosts);
+          }
+        }
         const readStateThreadDirectory = new Map(
           recentPage.threads.map((thread) => [thread.id, thread]),
         );
@@ -5093,7 +5115,7 @@ function MentionsColumn({
               return;
             }
             try {
-              const threadPosts = await getMentionThreadPosts(
+              const threadPosts = coveredPostsByThread.get(thread.id) ?? await getMentionThreadPosts(
                 thread,
                 MENTION_THREAD_POST_SCAN_LIMIT,
               );
@@ -5489,6 +5511,9 @@ function MentionsColumn({
                 changedParts: cached ? (JSON.parse(signature) as unknown[]).map((part, index) => JSON.stringify(part) === JSON.stringify(previousParts[index]) ? null : index).filter(index => index !== null) : [] });
             }
             if (reuse) {
+              // Persist reconciliation back to reused scans without extending
+              // their lifetime. Otherwise a later poll can replay removed posts.
+              nextTeamScans.set(teamId, cached!);
               for (const post of cached!.posts) reusedSearchPostIds.add(post.id);
               successfulSearchCount++;
               searchHasMore ||= cached!.searchHasMore;
@@ -5500,6 +5525,7 @@ function MentionsColumn({
               return;
             }
             let teamSearchHasMore = false;
+            let searchCoverage = { posts: [] as MattermostPost[], complete: false };
             let scanPosts: MattermostPost[] = [];
             let scanChannelContext: CachedMentionTeamScan["channelContext"] | null = null;
             let scanThreads: MattermostUserThread[] | null = null;
@@ -5509,14 +5535,15 @@ function MentionsColumn({
                   return;
                 }
                 try {
-                  const posts = canSkipEmptyMentionTeamSearch(unread, !feedRequiresReadMentions, feedHasReview)
-                    ? [] : await searchPostsInTeam(
+                  const skipped = canSkipEmptyMentionTeamSearch(unread, !feedRequiresReadMentions, feedHasReview);
+                  const posts = skipped ? [] : await searchPostsInTeam(
                     teamId,
                     mentionSearchTerms,
                     0,
                     MENTIONS_PAGE_SIZE,
                     { isOrSearch: true, reason: "mention-team-search" },
                   );
+                  searchCoverage = { posts, complete: !skipped && posts.length < MENTIONS_PAGE_SIZE };
                   if (!canPublishProgress()) {
                     return;
                   }
@@ -5618,6 +5645,7 @@ function MentionsColumn({
                     },
                     () => !canPublishProgress(),
                     activeChannelSnapshotPromise,
+                    () => searchCoverage,
                   );
                   if (!canPublishProgress()) {
                     return;
@@ -5686,6 +5714,11 @@ function MentionsColumn({
         const retainedPostSnapshotById = new Map(
           mergePosts(mentionPostsRef.current, cachedPostsForRun, MENTIONS_MAX_BUFFER).map((post) => [post.id, post]),
         );
+        for (const post of rawLatestPosts) {
+          if (reusedSearchPostIds.has(post.id) && !retainedPostSnapshotById.has(post.id)) {
+            retainedPostSnapshotById.set(post.id, post);
+          }
+        }
         const editedEventsById = new Map(
           postedEventsRef.current
             .filter(
@@ -5825,18 +5858,21 @@ function MentionsColumn({
         ).filter(
           (post) => !deletedPostIdsRef.current?.has(post.id),
         );
-        const postsToReconcile = retainedPostsSnapshot.filter(
-          // Fresh searches already verify returned posts. Reused team scans
-          // do not: an edit/delete need not change unread counters.
-          (post) => !latestPostIds.has(post.id) || reusedSearchPostIds.has(post.id),
+        // Reused scan rows need verification even if they have already been
+        // removed from the visible feed. Edits need not change unread counters.
+        const postIdsToReconcile = new Set(
+          retainedPostsSnapshot.filter(post => !latestPostIds.has(post.id)).map(post => post.id),
         );
+        for (const post of rawLatestPosts) {
+          if (reusedSearchPostIds.has(post.id)) postIdsToReconcile.add(post.id);
+        }
         let reconciledPostIds: Set<string> | null = null;
         let reconciledPostsById: Map<string, MattermostPost> | null = null;
-        if (postsToReconcile.length > 0) {
+        if (postIdsToReconcile.size > 0) {
           try {
             // One shared batch also covers startup-cache rows missing from a
             // bounded search. A failed batch must retain the previous bodies.
-            const checkedPosts = await getPostsByIds(postsToReconcile.map(post => post.id), {
+            const checkedPosts = await getPostsByIds([...postIdsToReconcile], {
               maxAgeMs: Math.min(
                 MENTION_UNREAD_RECONCILE_CACHE_MAX_MS,
                 Math.max(1_000, Math.floor(mentionPollingIntervalMs / 2)),
@@ -5855,7 +5891,7 @@ function MentionsColumn({
                 (post) => (post.delete_at ?? 0) === 0,
               ),
             );
-            reconciledPostIds = new Set(postsToReconcile.map((post) => post.id));
+            reconciledPostIds = postIdsToReconcile;
             reconciledPostsById = new Map(
               reconciledPosts.map((post) => [post.id, post]),
             );
@@ -5886,9 +5922,22 @@ function MentionsColumn({
         });
         for (const [id, scan] of nextTeamScans) {
           if (!reconciledPostIds) break;
-          nextTeamScans.set(id, { ...scan, posts: scan.posts.flatMap(post =>
-            reconciledPostIds.has(post.id) ? (reconciledPostsById?.get(post.id) ? [reconciledPostsById.get(post.id)!] : []) : [post],
-          ) });
+          let reconciledScanPosts: MattermostPost[] | null = null;
+          for (let index = 0; index < scan.posts.length; index += 1) {
+            const post = scan.posts[index];
+            if (!reconciledPostIds.has(post.id)) {
+              if (reconciledScanPosts) reconciledScanPosts.push(post);
+              continue;
+            }
+            const reconciledPost = reconciledPostsById?.get(post.id);
+            if (reconciledPost === post) {
+              if (reconciledScanPosts) reconciledScanPosts.push(post);
+              continue;
+            }
+            if (!reconciledScanPosts) reconciledScanPosts = scan.posts.slice(0, index);
+            if (reconciledPost) reconciledScanPosts.push(reconciledPost);
+          }
+          if (reconciledScanPosts) nextTeamScans.set(id, { ...scan, posts: reconciledScanPosts });
         }
         setMentionReadState(nextMentionReadState);
         void ensureUsers([
@@ -9308,7 +9357,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [viewReorderMode, setViewReorderMode] = useState(false);
   const [viewReorderDraft, setViewReorderDraft] = useState<DeckColumn[] | null>(null);
   const [railAddMenuPosition, setRailAddMenuPosition] = useState<{ top: number; right: number } | null>(null);
-  const [isCompactHeader, setIsCompactHeader] = useState(false);
+  const compactHeaderBreakpoint = COMPACT_HEADER_BREAKPOINT_PX + Math.max(0, deckSettings.fontScalePercent - 95) * 3;
+  const isCompactHeader = railWidth < compactHeaderBreakpoint;
   const [focusedColumnId, setFocusedColumnId] = useState<string | null>(null);
   const paneReorder = usePaneReorder(!focusedColumnId, reorderColumn);
   const [pendingScrollColumnId, setPendingScrollColumnId] = useState<string | null>(null);
@@ -9593,24 +9643,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     }
     setFocusedColumnId(null);
   }, [columns, focusedColumnId]);
-
-  useEffect(() => {
-    const shell = shellRef.current;
-    if (!shell || isResizing) {
-      return;
-    }
-
-    const observer = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width ?? shell.clientWidth;
-      setIsCompactHeader(width < COMPACT_HEADER_BREAKPOINT_PX);
-    });
-
-    observer.observe(shell);
-    setIsCompactHeader(shell.clientWidth < COMPACT_HEADER_BREAKPOINT_PX);
-    return () => {
-      observer.disconnect();
-    };
-  }, [drawerOpen, isResizing]);
 
   useEffect(() => {
     if (drawerOpen) {

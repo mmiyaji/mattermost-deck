@@ -92,6 +92,24 @@ test("polling reconciles startup cache and reused scans without hiding edits beh
     alive=alive.map(post=>post.id===original[0].id?{...post,message:"@tester Edited with unchanged counters",update_at:now+3000}:post);
     await expect.poll(rows,{timeout:30000}).toContain("Edited with unchanged counters");
     expect(searches).toBe(priorSearches);
+    const normalPane = async () =>
+      (await inspect())?.find((pane: { id: string }) => pane.id === "normal");
+    alive = alive.map(post => post.id === original[0].id
+      ? { ...post, message: "Mention removed", update_at: now + 4000 }
+      : post);
+    await expect.poll(async () => (await normalPane())?.badge, { timeout: 30_000 }).toBe("2");
+    expect(JSON.stringify((await normalPane())?.rows)).not.toContain("Edited with unchanged counters");
+
+    // Wait for a later reused scan to reconcile a different post before
+    // checking that the removed mention did not return to the badge.
+    alive = alive.map(post => post.id === original[2].id
+      ? { ...post, message: "@tester Outside search window updated", update_at: now + 5000 }
+      : post);
+    await expect.poll(async () => JSON.stringify((await normalPane())?.rows), { timeout: 30_000 })
+      .toContain("Outside search window updated");
+    expect((await normalPane())?.badge).toBe("2");
+    expect(searches).toBe(priorSearches);
+
     // A failed verification must not remove a cached item outside search.
     failLookup=true;
     await page.reload();

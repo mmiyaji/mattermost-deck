@@ -45,6 +45,7 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
   const responsive = process.env.DECK_PERF_RESPONSIVE === "1";
   let restartFirstPaintMs: number | null = null;
   let restartCachedRows: number | null = null;
+  let initialFirstRenderedMs: number | null = null;
   const password = `DeckLoad-${suffix}!aA`;
   let user: any;
   let context: BrowserContext | undefined;
@@ -151,7 +152,7 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
 
     const dom = async (action = "snapshot", postId = "") => sw!.evaluate(async ({ origin, action, postId }) => {
       const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
-      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab!.id! }, args: [action, postId], func: (action, postId) => {
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab!.id! }, args: [action, postId], func: async (action, postId) => {
         const host = document.getElementById("mattermost-deck-root");
         const root = host && (chrome as any).dom.openOrClosedShadowRoot(host);
         if (action === "confirm") {
@@ -160,6 +161,16 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
           button?.click();
           return id;
         }
+        if (action === "history") {
+          const pane = root?.querySelector('[data-deck-column-id="review"]');
+          const details = pane?.querySelector('.deck-review-mode-disclosure') as HTMLDetailsElement | null;
+          if (details && !details.open) (details.querySelector("summary") as HTMLElement | null)?.click();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const button = pane?.querySelector('[data-deck-review-history]') as HTMLElement | null;
+          if (!button) return { paneFound: Boolean(pane), disclosureFound: Boolean(details), disclosureOpen: details?.open ?? false };
+          button.click();
+          return true;
+        }
         return Object.fromEntries(["normal", "review"].map(id => {
           const pane = root?.querySelector(`[data-deck-column-id="${id}"]`);
           return [id, { badge: Number(pane?.querySelector(".deck-badge")?.textContent), text: pane?.textContent, renderedRows: pane?.querySelectorAll('[data-deck-post-rendered="true"]').length ?? 0 }];
@@ -167,6 +178,18 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
       } });
       return r.result as any;
     }, { origin, action, postId });
+    await expect.poll(async () => (await dom()).normal.renderedRows,
+      { timeout: 120_000, intervals: [25, 50, 100, 250] }).toBeGreaterThan(0);
+    initialFirstRenderedMs = Date.now() - started;
+    const firstRenderCheckpoint = {
+      teamCount: 13,
+      unreadThreads: 78,
+      seededMentions: 117,
+      firstRenderedMs: initialFirstRenderedMs,
+      firstRenderedRows: (await dom()).normal.renderedRows,
+      initialHttpResponses: requests.filter(r => r.phase === "initial").length,
+    };
+    console.log("first rendered mention rows", firstRenderCheckpoint);
     const assertState = async (label: string, timeout = 120_000) => {
       let lastLogAt = 0;
       await expect.poll(async () => {
@@ -192,8 +215,35 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
     };
     await assertState("initial: all 117 mentions, including 78 replies");
     const initialReadyMs = Date.now() - started;
+    const initialReadyCheckpoint = {
+      ...firstRenderCheckpoint,
+      initialReadyMs,
+      initialReadyRequestCount: requests.filter(r => r.phase === "initial").length,
+      initialReadyVisibleIds: (await debug(page, "getColumnState", { id: "normal" }))?.visiblePostIds?.length ?? 0,
+      initialReadyReviewIds: (await debug(page, "getColumnState", { id: "review" }))?.visiblePostIds?.length ?? 0,
+    };
+    await fs.writeFile(testInfo.outputPath("13-team-initial-ready.json"), JSON.stringify(initialReadyCheckpoint, null, 2));
+    await testInfo.attach("13-team-initial-ready.json", { path: testInfo.outputPath("13-team-initial-ready.json"), contentType: "application/json" });
+    console.log("initial mentions fully ready", initialReadyCheckpoint);
+    if (process.env.DECK_PERF_INITIAL_ONLY === "1") return;
+
     await new Promise(resolve => setTimeout(resolve, 300));
-    const initialTrace = await readTraceEntries(context,sw!);
+    const initialTrace = await readTraceEntries(context, sw!);
+    const summarizePhase = (entries: any[], start: number, end: number) => {
+      const completed = entries.filter(e => e.source === "api" && e.event === "request.complete"
+        && e.timestamp >= start && e.timestamp <= end);
+      return { requests: completed.length,
+        queueWaitTotalMs: completed.reduce((sum, e) => sum + Number(e.payload?.queueWaitMs ?? 0), 0),
+        networkTotalMs: completed.reduce((sum, e) => sum + Number(e.payload?.networkMs ?? 0), 0) };
+    };
+    const initialReadyApiPhases = {
+      firstRendered: summarizePhase(initialTrace, started, started + (initialFirstRenderedMs ?? initialReadyMs)),
+      fullyLoaded: summarizePhase(initialTrace, started, started + initialReadyMs),
+    };
+    const firstRenderReport = { ...firstRenderCheckpoint, api: initialReadyApiPhases.firstRendered };
+    await fs.writeFile(testInfo.outputPath("13-team-first-render.json"), JSON.stringify(firstRenderReport, null, 2));
+    await testInfo.attach("13-team-first-render.json", { path: testInfo.outputPath("13-team-first-render.json"), contentType: "application/json" });
+    console.log("initial API phase metrics", initialReadyApiPhases);
     await page.screenshot({ path: testInfo.outputPath("13-teams-initial.png"), fullPage: true });
 
     phase = "unchanged-refresh";
@@ -217,7 +267,6 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
         queueWaitMs: distribution(apiEntries.map(e => e.payload.queueWaitMs)), durationMs: distribution(apiEntries.map(e => e.payload.durationMs)),
         errors: entries.filter(e => e.event === "request.error" || (e.payload?.status ?? 0) >= 400) };
     };
-
     phase = "background-unchanged";
     const beforeBackground = requests.length;
     await debug(page, "reconcileMentions");
@@ -247,10 +296,12 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
       // A real browser restart clears chrome.storage.session; only the explicitly
       // enabled local cache should cover the first paint of this new process.
       const url = page.url();
+      const previousWorker = sw;
       await context.close();
       context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true, viewport: { width: 1600, height: 1000 },
         args: [`--disable-extensions-except=${path.resolve("dist")}`, `--load-extension=${path.resolve("dist")}`] });
       sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+      expect(sw).not.toBe(previousWorker);
       page = await context.newPage();
       page.on("pageerror", e => pageErrors.push({ message: e.message, stack: e.stack ?? "" }));
       page.on("response", r => { if (r.url().includes("/api/v4/")) requests.push({ path: new URL(r.url()).pathname, status: r.status(), phase }); });
@@ -267,22 +318,59 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
       expect(firstState?.mentionLoadActive).toBe(true);
       expect(restartCachedRows).toBeGreaterThan(0);
       expect(restartCachedRows).toBeLessThanOrEqual(100);
-      console.log("browser restart: cached first paint", { restartFirstPaintMs, restartCachedRows });
+      console.log("browser process restarted with cached first paint", { restartFirstPaintMs, restartCachedRows });
       await page.screenshot({ path: testInfo.outputPath("cached-first-paint.png"), fullPage: true });
     }
     await assertState("reload: confirmation and badge survive");
+    if (responsive) {
+      await debug(page!, "clickMentionControl", { id: "review", control: "expandControls" });
+      expect(await dom("history")).toBe(true);
+      await expect.poll(async () => (await debug(page!, "getColumnState", { id: "review" }))?.visiblePostIds)
+        .toContain(confirmed);
+      expect(await dom("history")).toBe(true);
+      await assertState("restart: confirmed review history is preserved");
+    }
 
     phase = "read-markers";
     await api(token, "POST", "/channels/members/me/view", { channel_id: teams[0].channel.id, collapsed_threads_supported: true });
     for (const post of teams[0].direct) expected.delete(post.id);
-    await api(token, "PUT", `/users/${user.id}/teams/${teams[0].id}/threads/${teams[0].roots[0].id}/read/${Date.now()}`);
-    expected.delete(teams[0].replies[0].id);
+    const readReply = teams[0].replies[0];
+    // Use the server's timestamp so host/container clock skew cannot mark
+    // the next reply as already read.
+    await api(token, "PUT", `/users/${user.id}/teams/${teams[0].id}/threads/${teams[0].roots[0].id}/read/${readReply.create_at}`);
+    expected.delete(readReply.id);
     await assertState("read channel and one thread: unread minus four, review retained");
 
     phase = "new-reply";
     const added = await api(admin, "POST", "/posts", { channel_id: teams[0].channel.id, root_id: teams[0].roots[0].id, message: `@${user.username} added-during-load` });
+    expect(added.create_at).toBeGreaterThan(readReply.create_at);
     expected.add(added.id); pending.add(added.id);
     await assertState("new reply: cache refreshes and both badges increase");
+
+    phase = "edit-remove-mention";
+    const editedReply = teams[4].replies[3];
+    const removedMentionMessage = `mention removed during edit ${suffix}`;
+    await api(admin, "PUT", `/posts/${editedReply.id}/patch`, { message: removedMentionMessage });
+    await expect.poll(async () => (await api(token, "GET", `/posts/${editedReply.id}`)).message,
+      { timeout: 30_000 }).toBe(removedMentionMessage);
+    expected.delete(editedReply.id);
+    await debug(page, "reconcileMentions");
+    await assertState("edit removed mention: normal drops row, review retains history");
+    expect((await debug(page, "getColumnState", { id: "review" }))?.visiblePostIds).toContain(editedReply.id);
+
+    phase = "edit-restore-mention";
+    const restoredMentionMessage = `@${user.username} restored mention during edit ${suffix}`;
+    await api(admin, "PUT", `/posts/${editedReply.id}/patch`, { message: restoredMentionMessage });
+    await expect.poll(async () => (await api(token, "GET", `/posts/${editedReply.id}`)).message,
+      { timeout: 30_000 }).toBe(restoredMentionMessage);
+    expected.add(editedReply.id);
+    await debug(page, "reconcileMentions");
+    await assertState("edit restored mention: normal row returns, review history remains unique");
+    const restoredState = await debug(page, "getColumnState", { id: "normal" });
+    const restoredIndex = restoredState.visiblePostIds.indexOf(editedReply.id);
+    expect(restoredIndex).toBeGreaterThanOrEqual(0);
+    expect(restoredState.visiblePostMessages[restoredIndex]).toBe(restoredMentionMessage);
+
     phase = "delete";
     const deleted = teams[12].replies[5];
     await api(admin, "DELETE", `/posts/${deleted.id}`);
@@ -301,7 +389,10 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
     await assertState("own mention: no added row or badge count");
     const summary = { teamCount: 13, unreadThreads: 78, seededMentions: 117,
       responsivePreset: responsive, restartFirstPaintMs, restartCachedRows,
-      initialReadyMs, refreshMs, refreshRequestCount: refreshRequests.length,
+      restartMode: responsive ? "new Chromium persistent context with same profile" : "tab reload",
+      initialFirstRenderedMs, initialReadyMs, initialRequests: requests.filter(r => r.phase === "initial").length,
+      initialApiPhases: initialReadyApiPhases,
+      refreshMs, refreshRequestCount: refreshRequests.length,
       unchangedTeamSearchCount: unchangedTeamSearches.length, changedTeamSearches,
       initialThreadRequests: requests.filter(r => r.phase === "initial" && /\/posts\/[^/]+\/thread$/.test(r.path)).length,
       traceNote: "The API trace retains at most 500 entries; initialApi may cover only the tail of initial loading. HTTP request counts are recorded independently.",

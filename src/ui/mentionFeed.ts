@@ -491,3 +491,30 @@ export function getUnreadPostsFromThread(
         postMatchesServerMention(post, channelType, currentUserId, mentionKeys)),
   );
 }
+
+/** Return cached search bodies only when they provably cover every unread reply. */
+export function getSearchCoveredUnreadThreadPosts(
+  thread: MattermostUserThread,
+  searchPosts: MattermostPost[],
+  currentUserId: string,
+  options: {
+    searchComplete: boolean;
+    channelContextAvailable: boolean;
+    mentionKeys: MattermostMentionKey[];
+    channelType?: string;
+  },
+): MattermostPost[] | null {
+  if (!options.searchComplete || !options.channelContextAvailable || thread.unread_replies <= 0) {
+    return null;
+  }
+  const unreadPosts = getUnreadPostsFromThread(
+    thread,
+    searchPosts,
+    currentUserId,
+    options.mentionKeys,
+    options.channelType,
+  );
+  return new Set(unreadPosts.map(post => post.id)).size === thread.unread_replies
+    ? unreadPosts
+    : null;
+}

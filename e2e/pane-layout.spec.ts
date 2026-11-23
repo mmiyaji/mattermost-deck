@@ -584,7 +584,9 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await inspect('.deck-add-menu--tail .deck-add-item', true);
     await expect.poll(async () => (await order()).length).toBe(5);
     expect((await rowLayout()).map(row => row.length)).toEqual([2, 3]);
-    await page.setViewportSize({width: 1100, height: 900});
+    // Use a viewport that puts the width-responsive header into compact mode.
+    await page.setViewportSize({width: 900, height: 900});
+    await expect.poll(() => inspect('.deck-topbar--collapsed')).not.toBeNull();
     await inspect('.deck-actions-wrap > button', true);
     await expect.poll(async () => (await inspect('.deck-add-menu--compact'))?.width).toBeGreaterThan(0);
     const overlap = await sw.evaluate(async origin => {
@@ -607,6 +609,8 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await page.screenshot({path:testInfo.outputPath('menu-over-row-divider.png')});
     await inspect('.deck-actions-wrap > button', true);
     await page.setViewportSize({width:1600,height:900});
+    // Wait for the rail's resize transition before reading drag coordinates.
+    await expect.poll(async () => Math.round((await inspect('.deck-shell'))?.width ?? 0)).toBe(900);
     const dragToRow = async (id: string, row: number, cancel = false) => {
       await rowScroll('reset');
       const title = (await inspect('[data-pane-id="' + id + '"] h2'))!;

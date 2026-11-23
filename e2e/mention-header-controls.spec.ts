@@ -65,10 +65,10 @@ test("mention headers retain counts and controls at narrow widths", async () => 
         if (el && action === "hover") el.closest(".deck-column")?.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, composed: true }));
         if (el && action === "focus") el.focus();
         const rect = el?.getBoundingClientRect();
-        return el ? { text: el.textContent?.trim(), aria: el.getAttribute("aria-label"), open: (el as HTMLDetailsElement).open,
+        return el ? { text: el.textContent?.trim(), aria: el.getAttribute("aria-label"), expanded: el.getAttribute("aria-expanded"), className: el.className, open: (el as HTMLDetailsElement).open,
           left: rect!.left, top: rect!.top, right: rect!.right, bottom: rect!.bottom, height: rect!.height, width: rect!.width,
           visible: el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden",
-          style: getComputedStyle(el).opacity } : null;
+          style: getComputedStyle(el).opacity, background: getComputedStyle(el).backgroundColor } : null;
       }, args: [selector, action] });
       return result.result;
     }, { origin, selector, action });
@@ -83,9 +83,11 @@ test("mention headers retain counts and controls at narrow widths", async () => 
     await expect.poll(async () => (await inspect(`${review} .deck-badge`))?.aria).toBe("Pending: 1");
     const header = await inspect(`${pane} .deck-column-header`);
     const badge = await inspect(`${pane} .deck-badge`);
+    const title = await inspect(`${pane} .deck-column-heading h2`);
     const actions = await inspect(`${pane} .deck-column-actions`);
     expect(badge?.aria).toContain("unread mention");
     expect(badge!.right).toBeLessThanOrEqual(actions!.left);
+    expect(Math.abs((badge!.top + badge!.bottom) / 2 - (title!.top + title!.bottom) / 2)).toBeLessThanOrEqual(1);
     const postBefore = await inspect(`${pane} .deck-card--post`);
     const authorBefore = await inspect(`${pane} .deck-card-author`);
     await page.mouse.move(header!.left + 8, header!.top + 8);
@@ -126,6 +128,75 @@ test("mention headers retain counts and controls at narrow widths", async () => 
     expect(badge!.right).toBeLessThanOrEqual(actions!.left);
     expect((await inspect(`${review} .deck-badge`))!.right).toBeLessThanOrEqual((await inspect(`${review} .deck-column-actions`))!.left);
     expect(header!.height).toBeGreaterThan(0);
+    for (const [width, compact] of [[400, true], [579, true], [580, false], [900, false]] as const) {
+      await sw.evaluate(width => chrome.storage.local.set({ "mattermostDeck.railWidth.v1": width }), width);
+      await page.reload();
+      await expect.poll(async () => {
+        const shell = await inspect(".deck-shell");
+        const topbar = await inspect(".deck-topbar");
+        return { width: Math.round(shell?.width ?? 0), compact: topbar?.className.includes("deck-topbar--collapsed") };
+      }).toEqual({ width, compact });
+      const topbar = await inspect(".deck-topbar");
+      const copy = await inspect(".deck-topbar-copy");
+      const topbarActions = await inspect(".deck-topbar-actions");
+      const menu = await inspect(".deck-actions-button");
+      expect(copy!.right).toBeLessThanOrEqual(topbarActions!.left);
+      expect(menu!.right).toBeLessThanOrEqual(topbar!.right);
+      expect(topbar!.height).toBeLessThanOrEqual(53);
+    }
+    for (const language of ["ja", "en", "de", "zh-CN", "fr", "ru", "uk", "es", "ko"]) {
+      await sw.evaluate(language => chrome.storage.local.set({
+        "mattermostDeck.railWidth.v1": 580,
+        "mattermostDeck.language.v1": language,
+      }), language);
+      await page.reload();
+      await expect.poll(async () => Math.round((await inspect(".deck-shell"))?.width ?? 0)).toBe(580);
+      await expect.poll(() => inspect(`${pane} .deck-card--post`)).not.toBeNull();
+      await expect.poll(async () => (await inspect(".deck-views-wrap > button"))?.expanded).toBe("false");
+      const settings = await inspect(".deck-settings-button");
+      const views = await inspect(".deck-views-wrap > button");
+      const add = await inspect(".deck-topbar-actions > .deck-add-wrap:not(.deck-views-wrap):not(.deck-actions-wrap) > button");
+      const actionsButton = await inspect(".deck-actions-button");
+      expect(settings!.right, language).toBeLessThanOrEqual(views!.left);
+      expect(views!.right, language).toBeLessThanOrEqual(add!.left);
+      expect(add!.right, language).toBeLessThanOrEqual(actionsButton!.left);
+      expect(views!.width, language).toBeGreaterThanOrEqual(36);
+      expect(add!.width, language).toBeGreaterThanOrEqual(36);
+      await clickAt(".deck-views-wrap > button");
+      expect((await inspect(".deck-views-wrap > button"))?.expanded).toBe("true");
+      const addSelector = ".deck-topbar-actions > .deck-add-wrap:not(.deck-views-wrap):not(.deck-actions-wrap) > button";
+      await clickAt(addSelector);
+      expect((await inspect(addSelector))?.expanded).toBe("true");
+      await clickAt(".deck-actions-button");
+      expect((await inspect(".deck-actions-button"))?.expanded).toBe("true");
+    }
+    for (const width of [580, 715, 740]) {
+      await sw.evaluate(width => chrome.storage.local.set({
+        "mattermostDeck.railWidth.v1": width,
+        "mattermostDeck.fontScalePercent.v1": "140",
+        "mattermostDeck.language.v1": "de",
+      }), width);
+      await page.reload();
+      await expect.poll(async () => Math.round((await inspect(".deck-shell"))?.width ?? 0)).toBe(width);
+      await expect.poll(() => inspect(`${pane} .deck-card--post`)).not.toBeNull();
+      const topbar = await inspect(".deck-topbar");
+      const menu = await inspect(".deck-actions-button");
+      const copy = await inspect(".deck-topbar-copy");
+      const topbarActions = await inspect(".deck-topbar-actions");
+      expect(topbar!.className.includes("deck-topbar--collapsed")).toBe(width === 580);
+      expect(menu!.right).toBeLessThanOrEqual(topbar!.right);
+      expect(copy!.right).toBeLessThanOrEqual(topbarActions!.left);
+      const views = await inspect(".deck-views-wrap > button");
+      const add = await inspect(".deck-topbar-actions > .deck-add-wrap:not(.deck-views-wrap):not(.deck-actions-wrap) > button");
+      if (width !== 580) {
+        expect(views!.right).toBeLessThanOrEqual(add!.left);
+        expect(add!.right).toBeLessThanOrEqual(menu!.left);
+      }
+    }
+    const addSelector = ".deck-topbar-actions > .deck-add-wrap:not(.deck-views-wrap):not(.deck-actions-wrap) > button";
+    const addBeforeHover = await inspect(addSelector);
+    await page.mouse.move(addBeforeHover!.left + addBeforeHover!.width / 2, addBeforeHover!.top + addBeforeHover!.height / 2);
+    expect((await inspect(addSelector))!.background).toBe(addBeforeHover!.background);
   } finally {
     await context.close();
     await new Promise<void>(resolve => server.close(() => resolve()));

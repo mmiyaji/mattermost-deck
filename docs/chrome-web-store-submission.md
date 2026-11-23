@@ -8,6 +8,19 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 - Privacy policy URL: https://mattermost-deck.ruhenheim.org/privacy/
 - Store screenshot (1280 x 800): `docs/assets/readme-overview-dark-store.png`
 
+## v1.4.4 release notes
+
+- Synchronize mentions across multiple teams during the initial load.
+- Prevent edited or deleted stale posts from reappearing in the normal mentions feed after polling reconciliation.
+- No additional extension permissions.
+
+## v1.4.3 release notes
+
+- Improve connection status icons and header controls across themes and keyboard navigation.
+- Adjust the header to fit translated labels and larger text without overlapping controls.
+- Align the mention count badge with the pane title.
+- No additional extension permissions.
+
 ## v1.4.2 release notes
 
 - Clearer settings: shorter Server URL labels and hints, team URL-name guidance in advanced help, and refined settings and pane control styling.
