@@ -1,5 +1,10 @@
 {
   "deck": {
+    "firstUseTitle": "まずはおすすめの構成で",
+    "firstUseDescription": "要確認メンションと現在のチャンネルを並べます。Mattermost で既読にしても、Deck で確認済みにするまで残ります。",
+    "firstUseApply": "この構成で使う",
+    "firstUseSkip": "スキップ",
+    "firstUseEmpty": "メンションが届くとここに表示されます。確認が終わったら確認済みにしてください。",
     "tryTwoRows": "上下2段を試す",
     "tryTwoRowsHelp": "ビューからいつでも横一列に戻せます。",
     "dismissTwoRowsHint": "上下2段の案内を閉じる",

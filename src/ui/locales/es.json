@@ -1,5 +1,10 @@
 {
   "deck": {
+    "firstUseTitle": "Start with a ready-to-use Deck",
+    "firstUseDescription": "See mentions to review alongside your current channel. Mentions stay here after you read them in Mattermost until you confirm them in Deck.",
+    "firstUseApply": "Use this layout",
+    "firstUseSkip": "Skip",
+    "firstUseEmpty": "Mentions will appear here. Confirm each one when you have finished reviewing it.",
     "tryTwoRows": "Probar dos filas",
     "tryTwoRowsHelp": "Vuelve a una fila desde Vistas cuando quieras.",
     "dismissTwoRowsHint": "Cerrar sugerencia de dos filas",

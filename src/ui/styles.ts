@@ -2982,6 +2982,10 @@ export const railCssText = `
 .deck-rename-dialog button { padding: 6px 12px; font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--deck-border-strong); background: var(--deck-panel-2); color: var(--deck-text); }
 .deck-rename-dialog button[type="submit"] { background: var(--deck-accent); color: var(--deck-panel); }
 
+.deck-first-use { padding: 12px; border-bottom: 1px solid var(--deck-border); background: var(--deck-panel); color: var(--deck-text); font-size: 12px; }
+.deck-first-use p { margin: 5px 0 8px; line-height: 1.5; }
+.deck-first-use button { margin-right: 8px; padding: 6px 10px; border: 1px solid var(--deck-border-strong); border-radius: 4px; background: var(--deck-panel-2); color: var(--deck-text); font: inherit; cursor: pointer; }
+.deck-first-use button:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: 2px; }
 .deck-layout-tip { container-type: inline-size; display: flex; align-items: center; flex: 0 0 auto; gap: 10px; padding: 7px 12px; margin-bottom: 12px; border-bottom: 1px solid var(--deck-border); background: linear-gradient(100deg, color-mix(in srgb, var(--deck-accent) 9%, var(--deck-panel)), var(--deck-panel)); }
 .deck-layout-tip-preview { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; color: var(--deck-accent); background: color-mix(in srgb, var(--deck-accent) 10%, var(--deck-panel)); }
 .deck-layout-tip-copy { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }

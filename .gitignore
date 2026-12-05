@@ -18,3 +18,4 @@ e2e/mm95-compat-state.json
 mattermost-deck-*.zip
 mattermost-deck-*.zip.sha256
 .artifacts/
+.audit-first-use/

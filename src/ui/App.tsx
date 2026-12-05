@@ -1,6 +1,7 @@
 import { ConnectionBadge, type ApiHealth } from "./ConnectionBadge";
 import { getDeckThemePresetStyle, isDeckThemePreset } from "./deckThemePresets";
 import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailWidth, useStoredBoolean, MAX_RAIL_WIDTH } from "./deckStateHooks";
+import { useFirstUse } from "./firstUse";
 import { type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
 import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconExternalLink, IconDownload, IconClose, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
 import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, ViewsIcon, HamburgerIcon, RefreshIcon, PauseIcon, PlayIcon, JumpToLatestIcon, SearchIcon } from "./icons";
@@ -6937,7 +6938,7 @@ function MentionsColumn({
           (!mentionDisplaySnapshot || column.mentionReview) ? (
             <article className="deck-card">
               <strong>{column.mentionReview ? (showConfirmed ? reviewText.history : reviewText.empty) : text.noMentions}</strong>
-              {!column.mentionReview ? <p>{column.unreadOnly ? text.noUnreadMentions : text.mentionsWillAppear}</p> : null}
+              {column.mentionReview && !showConfirmed ? <p>{i18n.t("deck.firstUseEmpty")}</p> : !column.mentionReview ? <p>{column.unreadOnly ? text.noUnreadMentions : text.mentionsWillAppear}</p> : null}
             </article>
           ) : visiblePosts.length > 0 || mentionDisplaySnapshot ? (
             <PostList paneSearch={paneSearch}
@@ -9222,19 +9223,24 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     }
   }, [state.userId, state.currentUser?.collapsed_reply_threads]);
   const [mentionsLastReadAt, setMentionsLastReadAt] = useMentionsLastReadAt();
-  const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn] = useDeckLayout();
+  const firstUse = useFirstUse(cacheServerScope, state.userId, state.status === "ready");
+  const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn] = useDeckLayout(firstUse.layoutKey, firstUse.failed);
   const mentionFeedOwnersRef = useRef(new Map<string, string>());
   mentionFeedOwnersRef.current = reconcileMentionFeedOwners(mentionFeedOwnersRef.current, columns ?? [], getMattermostUrl("/"), state.userId);
   const [layoutMode, setLayoutMode] = useState<"row" | "twoRows">("row");
   const [layoutModeReady, setLayoutModeReady] = useState(false);
   const [rowSplit, setRowSplit] = useState(50);
+  const layoutModeKey = firstUse.layoutKey && firstUse.layoutKey !== STORAGE_KEY ? `${firstUse.layoutKey}:mode` : "mattermostDeck.layoutMode.v1";
+  const rowSplitKey = firstUse.layoutKey && firstUse.layoutKey !== STORAGE_KEY ? `${firstUse.layoutKey}:rowSplit` : "mattermostDeck.rowSplit.v1";
   useEffect(() => {
     let cancelled = false;
-    void persistUiSetting(Promise.all([loadStoredJson("mattermostDeck.layoutMode.v1", "row"), loadStoredJson("mattermostDeck.rowSplit.v1", 50)]).then(([mode, split]) => {
+    setLayoutModeReady(false);
+    if (!firstUse.layoutKey) return () => { cancelled = true; };
+    void persistUiSetting(Promise.all([loadStoredJson(layoutModeKey, "row"), loadStoredJson(rowSplitKey, 50)]).then(([mode, split]) => {
       if (!cancelled) { setLayoutMode(mode === "twoRows" ? "twoRows" : "row"); setRowSplit(normaliseRowSplit(split)); setLayoutModeReady(true); }
     }));
     return () => { cancelled = true; };
-  }, []);
+  }, [firstUse.layoutKey, layoutModeKey, rowSplitKey]);
   useEffect(() => {
     if (layoutModeReady && layoutMode === "twoRows" && columns?.some(column => column.row === undefined)) {
       replaceColumns(initialisePaneRows(columns));
@@ -9250,12 +9256,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   };
   const changeLayoutMode = (mode: "row" | "twoRows") => {
     setLayoutMode(mode);
-    void persistUiSetting(saveStoredJson("mattermostDeck.layoutMode.v1", mode));
+    void persistUiSetting(saveStoredJson(layoutModeKey, mode));
   };
   const changeRowSplit = (value: number) => {
     const next = normaliseRowSplit(value);
     setRowSplit(next);
-    void persistUiSetting(saveStoredJson("mattermostDeck.rowSplit.v1", next));
+    void persistUiSetting(saveStoredJson(rowSplitKey, next));
   };
   const layoutModeControls = <><div className="deck-layout-mode" role="group" aria-label={i18n.t("deck.layoutMode")}>
     {(["row", "twoRows"] as const).map(mode => <button key={mode} type="button"
@@ -10324,10 +10330,15 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         return;
       }
 
+      const trigger = showRailAddMenu ? railAddButtonRef.current
+        : showActionsMenu ? actionsMenuRef.current?.querySelector<HTMLButtonElement>(".deck-actions-button")
+        : showViewsMenu ? viewsMenuRef.current?.querySelector<HTMLButtonElement>('button[aria-expanded]')
+        : addMenuRef.current?.querySelector<HTMLButtonElement>('button[aria-expanded]');
       setShowAddMenu(false);
       setShowViewsMenu(false);
       setShowActionsMenu(false);
       setShowRailAddMenu(false);
+      window.requestAnimationFrame(() => trigger?.focus());
     };
 
     document.addEventListener("keydown", handleKeyDown, true);
@@ -11486,9 +11497,26 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             </div>
           </header>
 
-          {layoutModeReady && !isInitialLoading && !shouldSafeStop && !focusedColumnId && (columns?.length ?? 0) >= 2 && (
+          {layoutModeReady && !firstUse.offer && !isInitialLoading && !shouldSafeStop && !focusedColumnId && (columns?.length ?? 0) >= 2 && (
             <TwoRowHint mode={layoutMode} onTry={() => changeLayoutMode("twoRows")} />
           )}
+          {firstUse.offer && columns && state.status === "ready" ? (
+            <section className="deck-first-use" aria-label={i18n.t("deck.firstUseTitle")}>
+              <strong>{i18n.t("deck.firstUseTitle")}</strong>
+              <p>{i18n.t("deck.firstUseDescription")}</p>
+              <button type="button" disabled={!layoutModeReady || !deckSettings.loaded} onClick={() => {
+                const recommendedMode = railWidth < 700 ? "twoRows" : "row";
+                const recommended = [
+                  createColumn("mentions", { mentionReview: true, ...(recommendedMode === "twoRows" ? { row: 0 } : {}) }),
+                  createColumn("channelWatch", { ...(state.currentChannelId && state.currentTeamId ? { teamId: state.currentTeamId, channelId: state.currentChannelId } : {}), ...(recommendedMode === "twoRows" ? { row: 1 } : {}) }),
+                ];
+                void firstUse.decide("apply", recommended, recommendedMode).then(applied => {
+                  if (applied) { setLayoutMode(recommendedMode); replaceColumns(recommended); }
+                }).catch(error => { void persistUiSetting(Promise.reject(error)); });
+              }}>{i18n.t("deck.firstUseApply")}</button>
+              <button type="button" onClick={() => { void firstUse.decide("skip").catch(error => { void persistUiSetting(Promise.reject(error)); }); }}>{i18n.t("deck.firstUseSkip")}</button>
+            </section>
+          ) : null}
           <div
             ref={scrollWrapRef}
             className="deck-scroll-wrap"

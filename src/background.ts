@@ -388,6 +388,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   });
 
   if (details.reason === "install") {
+    void chrome.storage.local.set({ "mattermostDeck.firstUseEligible.v1": true });
     void chrome.runtime.openOptionsPage();
     return;
   }

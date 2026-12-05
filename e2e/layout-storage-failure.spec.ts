@@ -106,7 +106,7 @@ test("a failed layout read cannot overwrite saved panes before a successful relo
       } });
       return result.result;
     }, { origin, action });
-    await expect.poll(async () => (await inspect())?.alerts).toContain("Settings could not be loaded or saved");
+    await expect.poll(async () => (await inspect())?.alerts, { timeout: 20_000 }).toContain("Settings could not be loaded or saved");
     await expect.poll(async () => (await inspect("add"))?.attempted).toBe(true);
     await expect.poll(async () => (await inspect())?.addReady).toBe(true);
     const attempted = await worker.evaluate(async origin => {

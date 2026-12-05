@@ -20,7 +20,7 @@ export interface SavedDeckView {
   columns: DeckColumn[];
 }
 
-export function useDeckLayout(): [
+export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked = false): [
   DeckColumn[] | null,
   (type: DeckColumnType, defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>, groupRows?: boolean) => string,
   (id: string) => void,
@@ -31,14 +31,21 @@ export function useDeckLayout(): [
 ] {
   const [columns, setColumns] = useState<DeckColumn[] | null>(null);
   const layoutLoadedRef = useRef(false);
+  const loadedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    layoutLoadedRef.current = false;
+    loadedKeyRef.current = null;
+    setColumns(null);
+    if (!storageKey) return () => { cancelled = true; };
+    if (blocked) { loadedKeyRef.current = storageKey; setColumns([]); return () => { cancelled = true; }; }
 
     const run = async () => {
-      const layout = await loadDeckLayout(STORAGE_KEY);
+      const layout = await loadDeckLayout(storageKey);
       if (!cancelled) {
         layoutLoadedRef.current = true;
+        loadedKeyRef.current = storageKey;
         setColumns(layout);
       }
     };
@@ -48,23 +55,23 @@ export function useDeckLayout(): [
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [storageKey, blocked]);
 
   const persist = useCallback((nextColumns: DeckColumn[]): void => {
-    if (!layoutLoadedRef.current) { void persistUiSetting(Promise.reject(new Error("Layout is not loaded"))); return; }
+    if (!layoutLoadedRef.current || loadedKeyRef.current !== storageKey) { void persistUiSetting(Promise.reject(new Error("Layout is not loaded"))); return; }
     setColumns(nextColumns);
-    void persistUiSetting(saveDeckLayout(STORAGE_KEY, nextColumns));
-  }, []);
+    if (storageKey) void persistUiSetting(saveDeckLayout(storageKey, nextColumns));
+  }, [storageKey]);
 
   const persistFromCurrent = useCallback((transform: (current: DeckColumn[]) => DeckColumn[]): void => {
-    if (!layoutLoadedRef.current) { void persistUiSetting(Promise.reject(new Error("Layout is not loaded"))); return; }
+    if (!layoutLoadedRef.current || loadedKeyRef.current !== storageKey) { void persistUiSetting(Promise.reject(new Error("Layout is not loaded"))); return; }
     setColumns((current) => {
       const base = current ?? createDefaultLayout();
       const next = transform(base);
-      void persistUiSetting(saveDeckLayout(STORAGE_KEY, next));
+      if (storageKey) void persistUiSetting(saveDeckLayout(storageKey, next));
       return next;
     });
-  }, []);
+  }, [storageKey]);
 
   const addColumn = useCallback(
     (
@@ -124,7 +131,7 @@ export function useDeckLayout(): [
   const reorderColumn = useCallback((source: string, target: string | null, after: boolean, row?: 0 | 1) => {
     persistFromCurrent(current => movePaneRelative(current, source, target, after, row));
   }, [persistFromCurrent]);
-  return [columns, addColumn, removeColumn, updateColumn, moveColumn, persist, reorderColumn];
+  return [loadedKeyRef.current === storageKey ? columns : null, addColumn, removeColumn, updateColumn, moveColumn, persist, reorderColumn];
 }
 
 export function useRecentTargets(): [RecentChannelTarget[], (target: RecentChannelTarget) => void] {
