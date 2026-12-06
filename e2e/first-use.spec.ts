@@ -1,20 +1,46 @@
-import { chromium, expect, test } from "@playwright/test";
-import { createServer } from "node:http";
+import { chromium, expect, test, type BrowserContext, type Page, type Worker } from "@playwright/test";
+import { createServer, type Server } from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-test("fresh setup applies once, persists by identity, and leaves the existing layout untouched", async () => {
-  const user = { id: "u".repeat(26), username: "tester", notify_props: { mention_keys: "tester" } };
-  const other = { id: "v".repeat(26), username: "other", notify_props: { mention_keys: "other" } };
+const user = { id: "u".repeat(26), username: "tester", notify_props: { mention_keys: "tester" } };
+const other = { id: "v".repeat(26), username: "other", notify_props: { mention_keys: "other" } };
+const team = { id: "t".repeat(26), name: "testteam", display_name: "Test team" };
+const channel = { id: "c".repeat(26), name: "town-square", display_name: "Town Square", team_id: team.id, type: "O" };
+const layoutKey = "mattermostDeck.layout.v1";
+const viewsKey = "mattermostDeck.savedViews.v1";
+const serverKey = "mattermostDeck.serverUrl.v1";
+const fixturePage = "/testteam/channels/town-square";
+const fixtureWidth = 1100;
+
+async function port(server: Server): Promise<number> {
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  return (server.address() as { port: number }).port;
+}
+
+async function close(server: Server) {
+  if (!server.listening) return;
+  const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  server.closeAllConnections();
+  await closed;
+}
+
+async function firstUseFixture() {
   let currentUser = user;
-  const team = { id: "t".repeat(26), name: "testteam", display_name: "Test team" };
-  const channel = { id: "c".repeat(26), name: "town-square", display_name: "Town Square", team_id: team.id, type: "O" };
   const server = createServer((req, res) => {
     const route = new URL(req.url ?? "/", "http://localhost").pathname;
-    if (!route.startsWith("/api/")) { res.setHeader("Content-Type", "text/html"); res.end('<html><body class="app__body"><main id="root" class="app__content">Fixture</main></body></html>'); return; }
-    const p = route.replace("/api/v4", ""); let data: unknown = [];
+    if (!route.startsWith("/api/")) {
+      res.setHeader("Content-Type", "text/html");
+      res.end('<!doctype html><html lang="en"><body class="app__body"><main id="root" class="app__content">Mattermost test fixture</main></body></html>');
+      return;
+    }
+    const p = route.replace("/api/v4", "");
+    let data: unknown = [];
     if (p === "/users/me") data = currentUser;
     else if (p === "/users/ids") data = [currentUser];
     else if (p === "/users/me/teams") data = [team];
@@ -26,99 +52,188 @@ test("fresh setup applies once, persists by identity, and leaves the existing la
     else if (p.includes("/channels/")) data = channel;
     else if (p.includes("/threads")) data = { total: 0, threads: [] };
     else if (p.endsWith("/posts/search")) data = { order: [], posts: {} };
-    res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(data));
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(data));
   });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const alternateOrigin = `http://localhost:${(server.address() as { port: number }).port}`;
-  let activeOrigin = origin;
-  const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-first-use-test-"));
-  const extension = path.resolve("dist");
-  const context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
+  // Even extension service workers use this deny-only proxy for non-loopback traffic.
+  const denyProxy = createServer((_req, res) => { res.writeHead(403).end(); });
+  denyProxy.on("connect", (_req, socket) => socket.destroy());
+  let profile: string | undefined;
+  let context: BrowserContext | undefined;
+  async function dispose() {
+    try { await context?.close(); }
+    finally {
+      await Promise.all([close(server), close(denyProxy)]);
+      if (profile) await fs.rm(profile, { recursive: true, force: true });
+    }
+  }
   try {
-    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
-    await waitForInstalledOptions(context, worker);
-    await worker.evaluate(origin => chrome.storage.local.set({ "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.preferredRailWidth.v1": "420" }), origin);
-    const page = await context.newPage(); await page.goto(`${origin}/testteam/channels/town-square`);
-    const inspect = (click: "focus" | "focusActions" | "skip" | "none" = "none") => worker.evaluate(async ({ origin, click }) => {
-      const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
-      if (!tab?.id) return null;
-      const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: click => {
-        const root = (chrome as any).dom.openOrClosedShadowRoot(document.getElementById("mattermost-deck-root"));
-        const banner = root?.querySelector(".deck-first-use") as HTMLElement | null;
-        if (click === "focus") banner?.querySelector<HTMLButtonElement>("button")?.focus();
-        if (click === "skip") banner?.querySelectorAll<HTMLButtonElement>("button")[1]?.click();
-        if (click === "focusActions") (root?.querySelector(".deck-actions-button") as HTMLButtonElement | null)?.focus();
-        const frames = Array.from(root?.querySelectorAll(".deck-pane-frame") ?? []) as HTMLElement[];
-        const bounds = frames.map(frame => { const rect = frame.getBoundingClientRect(); return { top: rect.top, left: rect.left, right: rect.right }; });
-        return { offer: !!banner, applyReady: !!banner?.querySelector<HTMLButtonElement>("button:not(:disabled)"), review: !!root?.querySelector('[data-deck-mention-review="true"]'), twoRows: !!root?.querySelector(".deck-columns--two-rows"), bounds, actionsExpanded: root?.querySelector(".deck-actions-button")?.getAttribute("aria-expanded"), actionsFocused: root?.activeElement === root?.querySelector(".deck-actions-button"), text: root?.textContent ?? "" };
-      }, args: [click] }); return result.result;
-    }, { origin: activeOrigin, click });
-    await expect.poll(async () => (await inspect())?.offer, { timeout: 30_000 }).toBe(true);
-    await expect.poll(async () => (await inspect())?.applyReady, { timeout: 30_000 }).toBe(true);
-    await inspect("focus");
-    await page.keyboard.press("Enter");
-    await expect.poll(async () => (await inspect())?.review, { timeout: 30_000 }).toBe(true);
-    await expect.poll(async () => (await inspect())?.twoRows).toBe(true);
-    const placed = await inspect();
-    expect(placed!.bounds).toHaveLength(2);
-    expect(placed!.bounds[1].top).toBeGreaterThan(placed!.bounds[0].top);
-    expect(Math.abs(placed!.bounds[1].left - placed!.bounds[0].left)).toBeLessThan(3);
-    await expect.poll(async () => (await inspect())?.text, { timeout: 30_000 }).toContain("Mentions will appear here.");
-    await inspect("focusActions");
-    await page.keyboard.press("Enter");
-    await expect.poll(async () => (await inspect())?.actionsExpanded).toBe("true");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Escape");
-    await expect.poll(async () => (await inspect())?.actionsExpanded).toBe("false");
-    await expect.poll(async () => (await inspect())?.actionsFocused).toBe(true);
-    await page.reload();
-    await expect.poll(async () => (await inspect())?.review, { timeout: 30_000 }).toBe(true);
-    expect((await inspect())?.twoRows).toBe(true);
-    expect((await inspect())?.offer).toBe(false);
-    const stored = await worker.evaluate(() => chrome.storage.local.get(null));
-    expect(stored["mattermostDeck.layout.v1"]).toBeUndefined();
-    expect(stored["mattermostDeck.layoutMode.v1"]).toBeUndefined();
-    expect(Object.keys(stored).some(key => key.startsWith("mattermostDeck.firstUse.v1:") && key.endsWith(":layout"))).toBe(true);
-    currentUser = other;
-    await page.reload();
-    await expect.poll(async () => (await inspect())?.offer, { timeout: 30_000 }).toBe(true);
-    await inspect("skip");
-    await expect.poll(async () => (await inspect())?.offer).toBe(false);
-    await page.reload();
-    await expect.poll(async () => (await inspect())?.text, { timeout: 30_000 }).toContain("Mentions");
-    expect((await inspect())?.offer).toBe(false);
-    currentUser = user;
-    await page.reload();
-    await expect.poll(async () => (await inspect())?.review, { timeout: 30_000 }).toBe(true);
-    expect((await inspect())?.offer).toBe(false);
-    await worker.evaluate(value => chrome.storage.local.set({ "mattermostDeck.serverUrl.v1": value }), alternateOrigin);
-    activeOrigin = alternateOrigin;
-    await page.goto(`${alternateOrigin}/testteam/channels/town-square`);
-    await expect.poll(async () => (await inspect())?.offer, { timeout: 30_000 }).toBe(true);
-    await inspect("skip");
-    await expect.poll(async () => (await inspect())?.offer).toBe(false);
-    await worker.evaluate(value => chrome.storage.local.set({ "mattermostDeck.serverUrl.v1": value }), origin);
-    activeOrigin = origin;
-    await page.goto(`${origin}/testteam/channels/town-square`);
-    await expect.poll(async () => (await inspect())?.review, { timeout: 30_000 }).toBe(true);
-    expect((await inspect())?.offer).toBe(false);
-    const existing = [{ id: "existing-pane", type: "favorites" }];
-    await worker.evaluate(layout => chrome.storage.local.set({ "mattermostDeck.layout.v1": layout }), existing);
-    currentUser = { id: "w".repeat(26), username: "legacy", notify_props: { mention_keys: "legacy" } };
-    await page.reload();
-    await expect.poll(async () => (await inspect())?.text, { timeout: 30_000 }).toContain("Favorites");
-    expect((await inspect())?.offer).toBe(false);
-    expect(await worker.evaluate(async () => (await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"])).toEqual(existing);
-    const existingViews = [{ id: "existing-view", name: "Existing", columns: existing }];
-    await worker.evaluate(async views => {
-      await chrome.storage.local.remove("mattermostDeck.layout.v1");
-      await chrome.storage.local.set({ "mattermostDeck.savedViews.v1": views });
-    }, existingViews);
-    currentUser = { id: "x".repeat(26), username: "views", notify_props: { mention_keys: "views" } };
-    await page.reload();
-    await expect.poll(async () => (await inspect())?.text, { timeout: 30_000 }).toContain("Mentions");
-    expect((await inspect())?.offer).toBe(false);
-    expect(await worker.evaluate(async () => (await chrome.storage.local.get("mattermostDeck.savedViews.v1"))["mattermostDeck.savedViews.v1"])).toEqual(existingViews);
-  } finally { await context.close(); await new Promise<void>(resolve => server.close(() => resolve())); await fs.rm(profile, { recursive: true, force: true }); }
+    const serverPort = await port(server);
+    const proxyPort = await port(denyProxy);
+    const origin = `http://127.0.0.1:${serverPort}`;
+    const alternateOrigin = `http://localhost:${serverPort}`;
+    profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-first-use-test-"));
+    const extension = path.resolve("dist");
+    context = await chromium.launchPersistentContext(profile, {
+      channel: "chromium", headless: true, viewport: { width: fixtureWidth, height: 860 },
+      args: [
+        `--disable-extensions-except=${extension}`, `--load-extension=${extension}`,
+        "--disable-quic", `--proxy-server=http://127.0.0.1:${proxyPort}`,
+        "--proxy-bypass-list=<-loopback>;localhost;127.0.0.1",
+        "--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+      ],
+    });
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
+    const options = await waitForInstalledOptions(context, worker);
+    const page = await context.newPage();
+    await options.close();
+    const set = (values: Record<string, unknown>) => worker.evaluate(values => chrome.storage.local.set(values), values);
+    const read = () => worker.evaluate(() => chrome.storage.local.get(null));
+    await set({ [serverKey]: origin, "mattermostDeck.language.v1": "en", "mattermostDeck.preferredRailWidth.v1": "420" });
+
+    return {
+      page, origin, alternateOrigin, set, read, dispose,
+      identity: (value: typeof user) => { currentUser = value; },
+      open: (base = origin) => page.goto(base + fixturePage),
+      inspect: (action: "focusApply" | "focusActions" | "skip" | "none" = "none") => inspect(worker, page, action),
+    };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
+}
+
+async function inspect(worker: Worker, page: Page, action: "focusApply" | "focusActions" | "skip" | "none") {
+  return worker.evaluate(async ({ url, action }) => {
+    // Match only the active fixture URL, not Chrome's startup/options page or a former origin.
+    const tab = (await chrome.tabs.query({})).find(tab => tab.url === url);
+    if (!tab?.id) return null;
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id }, args: [action],
+      func: action => {
+        const host = document.getElementById("mattermost-deck-root");
+        const root = host ? (chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot : null;
+        if (!root) return null;
+        const banner = root.querySelector<HTMLElement>(".deck-first-use");
+        const apply = banner?.querySelector<HTMLButtonElement>("button");
+        const actions = root.querySelector<HTMLButtonElement>(".deck-actions-button");
+        if (action === "focusApply") apply?.focus();
+        if (action === "focusActions") actions?.focus();
+        if (action === "skip") banner?.querySelectorAll<HTMLButtonElement>("button")[1]?.click();
+        const bounds = Array.from(root.querySelectorAll(".deck-pane-frame"), frame => {
+          const { top, left } = frame.getBoundingClientRect();
+          return { top, left };
+        });
+        return {
+          width: Number.parseFloat(document.documentElement.style.getPropertyValue("--mattermost-deck-rail-width")),
+          offer: !!banner, applyReady: !!apply && !apply.disabled, applyFocused: root.activeElement === apply,
+          review: !!root.querySelector('[data-deck-mention-review="true"]'),
+          twoRows: !!root.querySelector(".deck-columns--two-rows"),
+          bounds, actionsExpanded: actions?.getAttribute("aria-expanded"), actionsFocused: root.activeElement === actions,
+          text: root.textContent ?? "",
+        };
+      },
+    });
+    return result.result;
+  }, { url: page.url(), action });
+}
+
+type Fixture = Awaited<ReturnType<typeof firstUseFixture>>;
+
+async function applyNarrow(fixture: Fixture) {
+  await expect.poll(async () => (await fixture.inspect())?.applyReady, { timeout: 15_000 }).toBe(true);
+  // Wait for the real rail measurement; the viewport or stored preference alone is not the rendered width.
+  await expect.poll(async () => (await fixture.inspect())?.width ?? Infinity, { timeout: 15_000 }).toBeLessThan(700);
+  await fixture.page.bringToFront();
+  expect((await fixture.inspect("focusApply"))?.applyFocused).toBe(true);
+  await fixture.page.keyboard.press("Enter");
+  await expect.poll(async () => {
+    const actual = await fixture.inspect();
+    return actual ? [actual.review, actual.twoRows, actual.bounds.length] : null;
+  }, { timeout: 15_000 }).toEqual([true, true, 2]);
+}
+
+test("fresh narrow setup applies with Enter and restores the actions menu focus", async ({}, testInfo) => {
+  const fixture = await firstUseFixture();
+  try {
+    await fixture.open();
+    await applyNarrow(fixture);
+    const placed = (await fixture.inspect())!;
+    expect(placed.bounds[1].top).toBeGreaterThan(placed.bounds[0].top);
+    expect(Math.abs(placed.bounds[1].left - placed.bounds[0].left)).toBeLessThan(3);
+    await expect.poll(async () => (await fixture.inspect())?.text).toContain("Mentions will appear here.");
+    if (testInfo.repeatEachIndex === 0) await fixture.page.screenshot({ path: testInfo.outputPath("first-use-narrow.png") });
+    expect((await fixture.inspect("focusActions"))?.actionsFocused).toBe(true);
+    await fixture.page.keyboard.press("Enter");
+    await expect.poll(async () => (await fixture.inspect())?.actionsExpanded).toBe("true");
+    await fixture.page.keyboard.press("Tab");
+    await fixture.page.keyboard.press("Escape");
+    await expect.poll(async () => (await fixture.inspect())?.actionsExpanded).toBe("false");
+    await expect.poll(async () => (await fixture.inspect())?.actionsFocused).toBe(true);
+  } finally { await fixture.dispose(); }
 });
+
+test("applied layout and skipped decision persist separately by account and server", async () => {
+  const fixture = await firstUseFixture();
+  const expectOffer = (offer: boolean) => expect.poll(async () => (await fixture.inspect())?.offer, { timeout: 15_000 }).toBe(offer);
+  const expectApplied = () => expect.poll(async () => {
+    const actual = await fixture.inspect();
+    return actual ? [actual.review, actual.twoRows, actual.offer] : null;
+  }, { timeout: 15_000 }).toEqual([true, true, false]);
+  try {
+    await fixture.open();
+    await applyNarrow(fixture);
+    const initial = await fixture.read();
+    const scopedLayout = Object.keys(initial).filter(key => key.startsWith("mattermostDeck.firstUse.v1:") && key.endsWith(":layout"));
+    expect(scopedLayout).toHaveLength(1);
+    expect(initial[scopedLayout[0]]).toEqual([expect.objectContaining({ type: "mentions", mentionReview: true }), expect.objectContaining({ type: "channelWatch" })]);
+    expect(initial[`${scopedLayout[0]}:mode`]).toBe("twoRows");
+    expect(initial[layoutKey]).toBeUndefined();
+    expect(initial["mattermostDeck.layoutMode.v1"]).toBeUndefined();
+
+    await fixture.page.reload();
+    await expectApplied();
+    fixture.identity(other);
+    await fixture.page.reload();
+    await expectOffer(true);
+    await fixture.inspect("skip");
+    await expectOffer(false);
+    const skippedKeys = Object.entries(await fixture.read()).filter(([key, value]) => key.endsWith(":decision") && value === "skip");
+    expect(skippedKeys).toHaveLength(1);
+    await fixture.page.reload();
+    await expect.poll(async () => (await fixture.inspect())?.text, { timeout: 15_000 }).toContain("Mentions");
+    await expectOffer(false);
+    fixture.identity(user);
+    await fixture.page.reload();
+    await expectApplied();
+
+    await fixture.set({ [serverKey]: fixture.alternateOrigin });
+    await fixture.open(fixture.alternateOrigin);
+    await expectOffer(true);
+    await fixture.inspect("skip");
+    await expectOffer(false);
+    await fixture.set({ [serverKey]: fixture.origin });
+    await fixture.open();
+    await expectApplied();
+    expect((await fixture.read())[scopedLayout[0]]).toEqual(initial[scopedLayout[0]]);
+  } finally { await fixture.dispose(); }
+});
+
+for (const kind of ["layout", "saved views"] as const) {
+  test(`existing ${kind} is left untouched and suppresses first-use offer`, async () => {
+    const fixture = await firstUseFixture();
+    const existing = [{ id: "existing-pane", type: "favorites" }];
+    const storage = kind === "layout" ? layoutKey : viewsKey;
+    const data = kind === "layout" ? existing : [{ id: "existing-view", name: "Existing", columns: existing }];
+    try {
+      await fixture.set({ [storage]: data });
+      await fixture.open();
+      await expect.poll(async () => {
+        const state = await fixture.inspect();
+        return state?.bounds.length ? state.offer : null;
+      }, { timeout: 15_000 }).toBe(false);
+      expect((await fixture.read())[storage]).toEqual(data);
+      expect(Object.keys(await fixture.read()).filter(key => key.startsWith("mattermostDeck.firstUse.v1:"))).toEqual([]);
+    } finally { await fixture.dispose(); }
+  });
+}
