@@ -3,7 +3,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
-import { readTraceEntries, setTraceCapture } from "./trace-storage";
 
 const serverScope = `${process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066"}/`;
 const privacyType = "mattermost-deck:body-cache-privacy";
@@ -293,14 +292,31 @@ test("real Mattermost session expiry, logout and post-access 403 clear bodies wh
       "mattermostDeck.apiGetRequestsPerMinute.v1": "1200", "mattermostDeck.apiPostRequestsPerMinute.v1": "600",
       "mattermostDeck.layout.v1": [{ id: "privacy-watch", type: "channelWatch", teamId, channelId: watched.id }],
     }), { origin, watched, teamId: team.id });
-    await setTraceCapture(context,worker,true);
     const login = await context.request.post(`${origin}/api/v4/users/login`, { data: { login_id: user.username, password } });
     expect(login.ok()).toBe(true);
     const app = await context.newPage();
     await app.addInitScript(() => localStorage.setItem("mattermostDeck.debugLogs", "1"));
     const groupPattern = `**/api/v4/users/${user.id}/groups*`;
-    let group403s = 0;
-    await app.route(groupPattern, async route => { group403s++; await route.fulfill({ status: 403, contentType: "application/json", body: '{}' }); });
+    const extensionOrigin = `chrome-extension://${new URL(worker.url()).host}/`;
+    const network = await context.newCDPSession(app);
+    await network.send("Network.enable");
+    const groupRequestsFromDeck = new Set<string>();
+    let deckGroup403s = 0;
+    network.on("Network.requestWillBeSent", event => {
+      if (new URL(event.request.url).pathname !== `/api/v4/users/${user.id}/groups`) return;
+      let stack = event.initiator.stack;
+      while (stack) {
+        if (stack.callFrames.some(frame => frame.url.startsWith(extensionOrigin))) {
+          groupRequestsFromDeck.add(event.requestId);
+          return;
+        }
+        stack = stack.parent;
+      }
+    });
+    network.on("Network.responseReceived", event => {
+      if (groupRequestsFromDeck.delete(event.requestId) && event.response.status === 403) deckGroup403s++;
+    });
+    await app.route(groupPattern, route => route.fulfill({ status: 403, contentType: "application/json", body: '{}' }));
     const channelUrl = `${origin}/${team.name}/channels/town-square`;
     const ready = async () => {
       const browserChoice = app.getByRole("link", { name: "View in Browser", exact: true });
@@ -333,16 +349,12 @@ test("real Mattermost session expiry, logout and post-access 403 clear bodies wh
     console.log("privacy lifecycle: authenticated Deck ready");
     await seed(options, user.id, Date.now());
     await seed(options, accounts[1], Date.now());
-    const beforeFeature = group403s;
+    const beforeFeature = deckGroup403s;
     await app.reload();
     await ready();
-    await expect.poll(() => group403s).toBeGreaterThan(beforeFeature);
-    // Check the extension's own API trace, not merely a similar native-client
-    // request, so this proves its feature-level 403 path does not purge bodies.
-    await expect.poll(async () => {
-      const entries=await readTraceEntries(context,worker,{requestsOnly:true,query:`/users/${user.id}/groups`});
-      return entries.some(entry=>entry.source==="api"&&entry.event==="request.complete"&&entry.payload?.status===403);
-    }, { timeout: 10_000 }).toBe(true);
+    // Require a 403 from the extension's script, not a native Mattermost request.
+    // CDP observes the real request without depending on async diagnostics persistence.
+    await expect.poll(() => deckGroup403s, { timeout: 15_000 }).toBeGreaterThan(beforeFeature);
     const afterFeature = await bodies(options, user.id);
     expect(afterFeature.persistent?.posts[0]?.message).toContain(user.id);
     expect(afterFeature.session?.posts[0]?.message).toContain(user.id);
