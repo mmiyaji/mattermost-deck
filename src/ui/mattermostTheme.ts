@@ -121,50 +121,38 @@ export function readElementBackgroundColor(selectors: string[]): string | undefi
 }
 
 export function rgbaFromRgb(color: string, alpha: number): string {
-  const match = color.match(/\d+/g);
-  if (!match || match.length < 3) {
-    return color;
-  }
-
-  const [r, g, b] = match;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  const rgb = parseCssColor(color);
+  return rgb ? `rgba(${rgb.join(", ")}, ${alpha})` : color;
 }
 
 export function lightenRgb(color: string, ratio: number): string {
-  const match = color.match(/\d+/g);
-  if (!match || match.length < 3) {
-    return color;
-  }
-
-  const [r, g, b] = match.slice(0, 3).map(Number);
-  const mix = (value: number) => Math.round(value + (255 - value) * ratio);
-  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
+  const rgb = parseCssColor(color);
+  return rgb ? `rgb(${rgb.map(value => Math.round(value + (255 - value) * ratio)).join(", ")})` : color;
 }
 
 export function parseCssColor(color: string): [number, number, number] | null {
   const trimmed = color.trim();
-  const rgbMatch = trimmed.match(/\d+(?:\.\d+)?/g);
-  if (rgbMatch && rgbMatch.length >= 3) {
-    return [Number(rgbMatch[0]), Number(rgbMatch[1]), Number(rgbMatch[2])];
+  if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(trimmed)) {
+    const hex = trimmed.slice(1);
+    const step = hex.length < 5 ? 1 : 2;
+    const readChannel = (start: number) => {
+      const channel = hex.slice(start, start + step);
+      return Number.parseInt(step === 1 ? channel.repeat(2) : channel, 16);
+    };
+    return [readChannel(0), readChannel(step), readChannel(step * 2)];
   }
 
-  const hex = trimmed.replace("#", "");
-  if (/^[0-9a-f]{6}$/i.test(hex)) {
-    return [
-      Number.parseInt(hex.slice(0, 2), 16),
-      Number.parseInt(hex.slice(2, 4), 16),
-      Number.parseInt(hex.slice(4, 6), 16),
-    ];
-  }
-  if (/^[0-9a-f]{3}$/i.test(hex)) {
-    return [
-      Number.parseInt(`${hex[0]}${hex[0]}`, 16),
-      Number.parseInt(`${hex[1]}${hex[1]}`, 16),
-      Number.parseInt(`${hex[2]}${hex[2]}`, 16),
-    ];
-  }
-
-  return null;
+  const functional = trimmed.match(/^rgba?\(([^()]*)\)$/i);
+  // Mattermost also exposes comma-separated RGB channels in some CSS variables.
+  if (!functional && !trimmed.includes(",")) return null;
+  const channels = (functional?.[1] ?? trimmed).split("/")[0].trim().split(/\s*,\s*|\s+/);
+  if (channels.length < 3 || channels.length > (functional ? 4 : 3)) return null;
+  const rgb = channels.slice(0, 3).map(channel => {
+    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)%?$/.test(channel)) return NaN;
+    const value = channel.endsWith("%") ? Number.parseFloat(channel) * 255 / 100 : Number(channel);
+    return Math.min(255, Math.max(0, value));
+  });
+  return rgb.every(Number.isFinite) ? [rgb[0], rgb[1], rgb[2]] : null;
 }
 
 export function relativeLuminance(color: string): number {
@@ -222,14 +210,8 @@ export function colorMixFallback(primary: string, secondary: string, ratio = 0.3
 }
 
 export function darkenRgb(color: string, ratio: number): string {
-  const match = color.match(/\d+/g);
-  if (!match || match.length < 3) {
-    return color;
-  }
-
-  const [r, g, b] = match.slice(0, 3).map(Number);
-  const mix = (value: number) => Math.round(value * (1 - ratio));
-  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
+  const rgb = parseCssColor(color);
+  return rgb ? `rgb(${rgb.map(value => Math.round(value * (1 - ratio))).join(", ")})` : color;
 }
 
 export function readCssVar(style: CSSStyleDeclaration, name: string): string | undefined {
