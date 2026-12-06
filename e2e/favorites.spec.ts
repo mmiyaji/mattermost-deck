@@ -38,14 +38,20 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
       if (!tab?.id) return null;
       const results = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
+        injectImmediately: true,
         func: (action, pane, marker) => {
           const host = document.getElementById("mattermost-deck-root");
           const dom = chrome as typeof chrome & { dom: { openOrClosedShadowRoot: (el: Element) => ShadowRoot | null } };
           const root = host && dom.dom.openOrClosedShadowRoot(host);
           const section = root?.querySelector(pane === "favorites" ? ".deck-column--favorites" : '.deck-column--channel');
+          const card = Array.from(section?.querySelectorAll(".deck-post-item") ?? []).find(el => el.textContent?.includes(marker));
+          const star = card?.querySelector<HTMLButtonElement>(".deck-favorite-button");
+          const starEnabled = Boolean(star && !star.disabled);
+          const starPressed = star?.getAttribute("aria-pressed");
+          const ready = Boolean(section) && !section!.textContent?.includes("Loading Mattermost data...");
+          let clicked = false;
           if (action === "star") {
-            const card = Array.from(section?.querySelectorAll(".deck-post-item") ?? []).find(el => el.textContent?.includes(marker));
-            (card?.querySelector(".deck-favorite-button") as HTMLElement | null)?.click();
+            if (star && starEnabled) { star.click(); clicked = true; }
           } else if (action === "search") {
             (section?.querySelector('.deck-pane-search-toggle') as HTMLElement | null)?.click();
           } else if (action === "focusSearch") {
@@ -57,7 +63,7 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
           } else if (action === "remove") {
             (section?.querySelector(".deck-favorites-unavailable button") as HTMLElement | null)?.click();
           }
-          return { text: section?.textContent ?? "", searchValue: (section?.querySelector(".deck-pane-search input") as HTMLInputElement | null)?.value, searchOpen: section?.querySelector('.deck-pane-search-toggle')?.getAttribute("aria-expanded"), controls: section?.querySelector('.deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)')?.getAttribute("aria-expanded"), count: section?.querySelectorAll(".deck-card--post").length ?? 0,
+          return { ready, starEnabled, starPressed, clicked, text: section?.textContent ?? "", searchValue: (section?.querySelector(".deck-pane-search input") as HTMLInputElement | null)?.value, searchOpen: section?.querySelector('.deck-pane-search-toggle')?.getAttribute("aria-expanded"), controls: section?.querySelector('.deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)')?.getAttribute("aria-expanded"), count: section?.querySelectorAll(".deck-card--post").length ?? 0,
             error: root?.querySelector('[role="alert"]')?.textContent ?? "" };
         }, args: [action, pane, marker],
       });
@@ -88,19 +94,42 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
     await page.goto(`${baseUrl}/${state.team.name}/channels/town-square`);
     await page.waitForURL(`${baseUrl}/${state.team.name}/channels/town-square`);
     const url = page.url();
-    await expect.poll(async () => (await deck(url, "read", "channel"))?.text).toContain(marker);
-    await deck(url, "star", "channel");
-    await expect.poll(async () => (await deck(url, "read"))?.text).toContain(marker);
+    const waitForPane = async (targetUrl: string, pane = "favorites") => {
+      await expect.poll(async () => (await deck(targetUrl, "read", pane))?.ready, {
+        timeout: 30_000, message: `${pane} finishes starting`,
+      }).toBe(true);
+    };
+    const clickStar = async (targetUrl: string, pane: string, wasPressed: string) => {
+      await expect.poll(async () => {
+        const row = await deck(targetUrl, "read", pane);
+        return [row?.starEnabled, row?.starPressed];
+      }, { timeout: 15_000, message: `favorite control is ready with pressed=${wasPressed}` }).toEqual([true, wasPressed]);
+      expect((await deck(targetUrl, "star", pane))?.clicked).toBe(true);
+    };
+    await waitForPane(url, "channel");
+    await waitForPane(url);
+    await expect.poll(async () => (await deck(url, "read", "channel"))?.text, { timeout: 15_000 }).toContain(marker);
+    await clickStar(url, "channel", "false");
+    await expect.poll(async () => (await deck(url, "read"))?.text, { timeout: 15_000 }).toContain(marker);
     expect(page.url()).toBe(url);
 
     const second = await context!.newPage();
     const secondUrl = `${url}?favorites-second-tab=1`;
     await second.goto(secondUrl);
-    await expect.poll(async () => (await deck(second.url(), "read"))?.text).toContain(marker);
-    await deck(second.url(), "star");
-    await expect.poll(async () => (await deck(url, "read"))?.count).toBe(0);
-    await deck(url, "star", "channel");
-    await expect.poll(async () => (await deck(url, "read"))?.count).toBe(1);
+    await waitForPane(second.url());
+    await expect.poll(async () => (await deck(second.url(), "read"))?.text, {
+      timeout: 10_000, message: "fresh tab restores the already-favorited post after startup",
+    }).toContain(marker);
+    await clickStar(second.url(), "favorites", "true");
+    await expect.poll(async () => (await deck(url, "read"))?.count, {
+      timeout: 10_000, message: "first tab sees the other tab's removal",
+    }).toBe(0);
+    await page.bringToFront();
+    await clickStar(url, "channel", "false");
+    await expect.poll(async () => (await deck(url, "read"))?.count, { timeout: 10_000 }).toBe(1);
+    await expect.poll(async () => (await deck(second.url(), "read"))?.text, {
+      timeout: 10_000, message: "second tab sees the first tab's re-add",
+    }).toContain(marker);
     // Membership is durable before its optional body cache finishes. Wait for
     // the actual body transaction before testing offline browser restoration.
     await expect.poll(() => worker.evaluate(id => new Promise<boolean>((resolve, reject) => {

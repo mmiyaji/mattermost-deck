@@ -51,7 +51,7 @@ test("idle route monitoring ignores ordinary Mattermost DOM churn", async ({}, t
     const probe = (action: string) => sw.evaluate(async ({ origin, action }) => {
       const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin));
       if (!tab?.id) return null;
-      const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [action], func: action => {
+      const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, injectImmediately: true, args: [action], func: action => {
         const state = window as any;
         if (action === "install" && !state.__idleMonitorProbe) {
           state.__idleMonitorProbe = { documentScans: 0, subtreeScans: 0, healthFetches: 0, sessionFetches: 0 };
@@ -134,9 +134,10 @@ test("idle route monitoring ignores ordinary Mattermost DOM churn", async ({}, t
       }});
       return result.result;
     }, { origin, action });
-    await expect.poll(() => probe("read")).not.toBeNull();
+    // Tab discovery is a setup step, not part of the monitored idle budget.
+    await expect.poll(() => probe("read"), { timeout: 30_000, message: "locate the fixture tab in the extension worker" }).not.toBeNull();
     await probe("install");
-    await expect.poll(async () => (await probe("readRootState"))?.rootExists).toBe(true);
+    await expect.poll(async () => (await probe("readRootState"))?.rootExists, { timeout: 30_000 }).toBe(true);
     const cdp = await context.newCDPSession(page);
     await cdp.send("Performance.enable");
     const sample = async () => {
