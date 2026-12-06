@@ -486,10 +486,10 @@ export const railCssText = `
     color: color-mix(in srgb, var(--deck-danger) 55%, var(--deck-text));
   }
 
-  .deck-shell[data-theme="mattermost"] .deck-status-badge { color: var(--deck-topbar-text); }
-  .deck-shell[data-theme="mattermost"] .deck-health-status-icon--healthy { color: color-mix(in srgb, var(--deck-success) 55%, var(--deck-topbar-text)); }
-  .deck-shell[data-theme="mattermost"] .deck-health-status-icon--degraded { color: color-mix(in srgb, var(--deck-warn) 55%, var(--deck-topbar-text)); }
-  .deck-shell[data-theme="mattermost"] .deck-health-status-icon--error { color: color-mix(in srgb, var(--deck-danger) 55%, var(--deck-topbar-text)); }
+  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-status-badge { color: var(--deck-topbar-text); }
+  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-health-status-icon--healthy { color: color-mix(in srgb, var(--deck-success) 55%, var(--deck-topbar-text)); }
+  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-health-status-icon--degraded { color: color-mix(in srgb, var(--deck-warn) 55%, var(--deck-topbar-text)); }
+  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-health-status-icon--error { color: color-mix(in srgb, var(--deck-danger) 55%, var(--deck-topbar-text)); }
 
   .deck-topbar h1,
   .deck-column-header h2,
@@ -807,7 +807,7 @@ export const railCssText = `
     outline-offset: 2px;
   }
 
-  .deck-shell[data-theme="mattermost"] .deck-topbar-actions :is(.deck-topbar-button, .deck-actions-button):focus-visible {
+  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-topbar-actions :is(.deck-topbar-button, .deck-actions-button):focus-visible {
     outline-color: var(--deck-topbar-text);
   }
 
@@ -1692,14 +1692,14 @@ export const railCssText = `
   }
 
   .deck-shell[data-theme="light"] .deck-list-end,
-  .deck-shell[data-theme="mattermost"] .deck-list-end {
+  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-list-end {
     color: var(--deck-text-faint);
   }
 
   .deck-shell[data-theme="light"] .deck-list-end::before,
   .deck-shell[data-theme="light"] .deck-list-end::after,
-  .deck-shell[data-theme="mattermost"] .deck-list-end::before,
-  .deck-shell[data-theme="mattermost"] .deck-list-end::after {
+  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-list-end::before,
+  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-list-end::after {
     background: var(--deck-border);
   }
 

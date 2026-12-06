@@ -1,3 +1,4 @@
+import { isDeckThemePreset, type DeckThemePresetId } from "./deckThemePresets";
 import { DEFAULT_PREFERRED_COLUMN_WIDTH, normalisePreferredColumnWidth } from "./columnWidth";
 export { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH, normalisePreferredColumnWidth } from "./columnWidth";
 import {
@@ -17,7 +18,7 @@ import {
 import { resolveDeckLanguage, type DeckLanguage } from "./language";
 import { PERFORMANCE_DEFAULTS, normalizePerformanceSettings, type PerformanceSettings } from "../performanceSettings";
 
-export type DeckTheme = "system" | "dark" | "light" | "mattermost";
+export type DeckTheme = "system" | "dark" | "light" | "mattermost" | DeckThemePresetId;
 export type { DeckLanguage } from "./language";
 export type PostClickAction = "navigate" | "none" | "ask";
 export type ColumnColorKey =
@@ -323,7 +324,7 @@ export function originToPermissionPattern(origin: string): string | null {
 }
 
 function normaliseTheme(value: string | null): DeckTheme {
-  return value === "dark" || value === "light" || value === "system" || value === "mattermost"
+  return value === "dark" || value === "light" || value === "system" || value === "mattermost" || isDeckThemePreset(value)
     ? value
     : DEFAULT_SETTINGS.theme;
 }

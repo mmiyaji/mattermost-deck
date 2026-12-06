@@ -1,3 +1,4 @@
+import { getDeckThemePresetStyle, isDeckThemePreset } from "../ui/deckThemePresets";
 import { ColumnTypeIcon } from "../ui/ColumnTypeIcon";
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,7 +32,8 @@ export function AppearancePreview({ settings, columnType }: { settings: DeckSett
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const light = resolveTheme(settings.theme) === "light";
+  const theme = isDeckThemePreset(settings.theme) ? "preset" : resolveTheme(settings.theme) === "light" ? "light" : "dark";
+  const palette = getDeckThemePresetStyle(settings.theme);
   const typeLabels = {
     mentions: "options.paneTypeMentions", channelWatch: "options.paneTypeChannelWatch",
     dmWatch: "options.paneTypeDmWatch", keywordWatch: "options.paneTypeKeywordWatch",
@@ -42,9 +44,9 @@ export function AppearancePreview({ settings, columnType }: { settings: DeckSett
     <h3 id="appearance-preview-title">{t("options.appearancePreviewTitle")}</h3>
     <p className="options-hint">{t("options.appearancePreviewHint")}</p>
     {settings.theme === "mattermost" && <p className="options-hint">{t("options.previewThemeHint")}</p>}
-    <div className="options-preview-scroll" data-testid="appearance-preview-viewport" data-theme={light ? "light" : "dark"}
+    <div className="options-preview-scroll" data-testid="appearance-preview-viewport" data-theme={theme} style={palette}
       tabIndex={0} role="region" aria-label={t("options.appearancePreviewTitle")}>
-      <div className="options-preview-deck" data-theme={light ? "light" : "dark"}
+      <div className="options-preview-deck" data-theme={theme}
         data-testid="appearance-preview-deck"
         data-configured-rail-width={settings.preferredRailWidth}
         style={{ width: settings.preferredRailWidth, fontSize: 14 * settings.fontScalePercent / 100 }}>

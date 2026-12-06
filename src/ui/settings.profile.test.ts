@@ -1,3 +1,4 @@
+import { DECK_THEME_PRESET_IDS } from "./deckThemePresets";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_SETTINGS,
@@ -121,6 +122,19 @@ describe("profile-aware settings", () => {
         onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
       },
     });
+  });
+
+  it("preserves existing modes and all preset IDs in profile storage, with Auto as fallback", async () => {
+    const origin = "https://mattermost.example.test";
+    expect((await loadDeckSettings(origin)).theme).toBe("mattermost");
+    const modes = ["mattermost", "system", "light", "dark", ...DECK_THEME_PRESET_IDS] as const;
+    for (const theme of modes) {
+      await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl: origin, theme }, origin);
+      expect((await loadDeckSettings(origin)).theme).toBe(theme);
+    }
+    const { activeProfileId } = await loadDeckProfiles(origin);
+    await chrome.storage.local.set({ [getProfileStorageKey(activeProfileId, SETTINGS_KEYS.theme)]: "constructor" });
+    expect((await loadDeckSettings(origin)).theme).toBe("mattermost");
   });
 
   it("enables persistent mention caching by default while preserving an explicit opt-out", async () => {

@@ -1,3 +1,4 @@
+import { getDeckThemePresetStyle, isDeckThemePreset } from "./deckThemePresets";
 import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailWidth, useStoredBoolean, MAX_RAIL_WIDTH } from "./deckStateHooks";
 import { type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
 import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconExternalLink, IconDownload, IconClose, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
@@ -9398,16 +9399,17 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const syncLogStore = useSyncLogStore();
   const mattermostThemeState = useMattermostThemeStyle(deckSettings.theme);
   const mattermostThemeStyle = mattermostThemeState.style;
+  const presetThemeStyle = useMemo(() => getDeckThemePresetStyle(deckSettings.theme), [deckSettings.theme]);
   const apiHealthStatus = useApiHealth(state.status, deckSettings.healthCheckPath, deckSettings.pollingIntervalSeconds);
   const shellStyle = useMemo(
     () =>
       ({
-        ...mattermostThemeStyle,
+        ...(deckSettings.theme === "mattermost" ? mattermostThemeStyle : presetThemeStyle),
         ["--deck-font-scale"]: String(deckSettings.fontScalePercent / 100),
         ["--deck-column-width"]: `${normalisePreferredColumnWidth(deckSettings.preferredColumnWidth)}px`,
         ["--deck-density-scale"]: deckSettings.compactMode ? "0.86" : "1",
       }) as MattermostThemeStyle,
-    [deckSettings.compactMode, deckSettings.fontScalePercent, deckSettings.preferredColumnWidth, mattermostThemeStyle],
+    [deckSettings.compactMode, deckSettings.fontScalePercent, deckSettings.preferredColumnWidth, deckSettings.theme, mattermostThemeStyle, presetThemeStyle],
   );
 
 
@@ -11095,7 +11097,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       className={`deck-shell${effectiveDrawerOpen ? "" : " deck-shell--collapsed"}`}
       aria-label="Mattermost Deck"
       lang={deckSettings.language}
-      data-theme={deckSettings.theme === "mattermost" ? "mattermost" : resolveTheme(deckSettings.theme)}
+      data-theme={isDeckThemePreset(deckSettings.theme) ? "preset" : resolveTheme(deckSettings.theme)}
+      data-theme-preset={isDeckThemePreset(deckSettings.theme) ? deckSettings.theme : undefined}
       data-column-color-enabled={deckSettings.columnColorEnabled ? "true" : "false"}
       data-thread-layout-mode={
         threadLayoutOverride &&

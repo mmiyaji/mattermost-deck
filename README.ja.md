@@ -156,7 +156,7 @@ Server URL を保存すると、その Mattermost origin に対する Chrome 権
 
 ### Appearance
 
-- テーマ
+- Deckのテーマ: 既定はMattermost本体に自動追随。ライト、ダーク、システム連動、Mattermost標準の5色、人気テーマを参考にした4色からも選べます。本体の設定は変更されません。
 - 言語
 - フォント倍率
 - レールの既定幅

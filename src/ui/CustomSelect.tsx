@@ -5,6 +5,14 @@ import { ShadowRootContext } from "./ShadowRootContext";
 export interface CustomSelectOption {
   value: string;
   label: string;
+  group?: string;
+  swatches?: readonly string[];
+}
+
+function ColorSwatches({ colors }: { colors: readonly string[] }) {
+  return <span className="mm-custom-select-swatches" aria-hidden="true">
+    {colors.map((color, index) => <span key={index} style={{ backgroundColor: color }} />)}
+  </span>;
 }
 
 export function CustomSelect({
@@ -46,7 +54,7 @@ export function CustomSelect({
       return options;
     }
     const lower = search.trim().toLowerCase();
-    return options.filter((o) => o.label.toLowerCase().includes(lower));
+    return options.filter((o) => o.label.toLowerCase().includes(lower) || o.group?.toLowerCase().includes(lower));
   }, [options, search]);
 
   const allItems = useMemo(() => {
@@ -226,6 +234,7 @@ export function CustomSelect({
         <span className={`mm-custom-select-label${selected ? "" : " mm-custom-select-label--placeholder"}`}>
           {selected?.label ?? placeholder}
         </span>
+        {!!selected?.swatches?.length && <ColorSwatches colors={selected.swatches} />}
         <svg className={`mm-custom-select-chevron${open ? " mm-custom-select-chevron--expanded" : ""}`} viewBox="0 0 12 12" aria-hidden="true">
           <path d="M4 2.5L7.5 6L4 9.5" />
         </svg>
@@ -268,14 +277,19 @@ export function CustomSelect({
             {filteredOptions.map((option, index) => {
               const item = allItems[index];
               return (
+                <React.Fragment key={option.value}>
+                {option.group && filteredOptions[index - 1]?.group !== option.group && (
+                  <div className="mm-custom-select-group-title" role="presentation" aria-hidden="true">{option.group}</div>
+                )}
                 <div
-                  key={option.value}
                   id={item.id}
                   ref={(element) => { optionRefs.current[index] = element; }}
                   role="option"
                   aria-selected={option.value === value}
+                  aria-description={option.group}
                   className={[
                     "mm-custom-select-option",
+                    option.swatches?.length ? "mm-custom-select-option--swatched" : "",
                     option.value === value ? "mm-custom-select-option--selected" : "",
                     focusedIndex === index ? "mm-custom-select-option--focused" : "",
                   ].filter(Boolean).join(" ")}
@@ -286,7 +300,9 @@ export function CustomSelect({
                   }}
                 >
                   {option.label}
+                  {!!option.swatches?.length && <ColorSwatches colors={option.swatches} />}
                 </div>
+                </React.Fragment>
               );
             })}
             {allowClear && value !== "" ? (

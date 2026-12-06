@@ -1,6 +1,7 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
+import { DECK_THEME_PRESETS, DECK_THEME_PRESET_IDS } from "../ui/deckThemePresets";
 import { CustomSelect, type CustomSelectOption } from "../ui/CustomSelect";
 import i18n from "../ui/i18n";
 import {
@@ -2215,12 +2216,17 @@ function OptionsApp(): React.JSX.Element {
 
   const themeOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: "system", label: text.themeSystem },
       { value: "mattermost", label: text.themeMattermost },
-      { value: "dark", label: text.themeDark },
       { value: "light", label: text.themeLight },
+      { value: "dark", label: text.themeDark },
+      { value: "system", label: text.themeSystem },
+      ...DECK_THEME_PRESET_IDS.map(value => {
+        const { label, group, palette } = DECK_THEME_PRESETS[value];
+        return { value, label, group: t(group === "official" ? "options.themeGroupOfficial" : "options.themeGroupCommunity"),
+          swatches: [palette.header, palette.panel, palette.accent] };
+      }),
     ],
-    [text],
+    [text, t],
   );
   const languageOptions = useMemo<CustomSelectOption[]>(
     () =>
@@ -3565,16 +3571,18 @@ function OptionsApp(): React.JSX.Element {
               <section className="options-appearance-group" aria-labelledby="appearance-theme-group">
                 <h3 id="appearance-theme-group">{t("options.appearanceThemeGroup")}</h3>
               <div className="options-grid">
-                <div className="options-field">
+                <div className="options-field options-deck-theme">
                   <span id="theme-label" className="options-label">{text.themeLabel}</span>
                   <CustomSelect
                     options={themeOptions}
                     value={settings.theme}
-                    placeholder={text.themeSystem}
+                    placeholder={text.themeMattermost}
                     allowClear={false}
                     ariaLabelledBy="theme-label"
+                    ariaDescribedBy="deck-theme-hint"
                     onChange={(v) => setSettings((s) => ({ ...s, theme: v as DeckTheme }))}
                   />
+                  <p className="options-hint" id="deck-theme-hint">{t("options.deckThemeHint")}</p>
                 </div>
                 <div className="options-field">
                   <span id="language-label" className="options-label">{text.languageLabel}</span>
