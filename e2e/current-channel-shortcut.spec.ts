@@ -98,7 +98,11 @@ test("empty channel panes prioritize a resolved route, and the two-row hint stay
           if (command === "views") root.querySelector<HTMLButtonElement>('[aria-controls="mattermost-deck-views-menu"]')?.click();
           if (command === "row") root.querySelector<HTMLButtonElement>(".deck-layout-mode button:first-child")?.click();
           if (command === "try") root.querySelector<HTMLButtonElement>(".deck-layout-tip-try")?.click();
+          const target = watch?.querySelector(".deck-watch-current-target");
           const controls = watch?.querySelector(".deck-controls");
+          const buttonBox = shortcut?.getBoundingClientRect();
+          const sectionBox = shortcut?.parentElement?.getBoundingClientRect();
+          const buttonStyle = shortcut && getComputedStyle(shortcut);
           const hintCard = watch?.querySelector(".deck-card--muted");
           const hintStyle = hintCard && getComputedStyle(hintCard);
           const sample = document.createElement("canvas").getContext("2d");
@@ -116,6 +120,15 @@ test("empty channel panes prioritize a resolved route, and the two-row hint stay
           const colors = hintStyle && [luminance(hintStyle.color), luminance(hintStyle.backgroundColor)];
           return {
             shortcut: shortcut?.textContent ?? null,
+            target: target?.textContent ?? null,
+            separateAction: Boolean(shortcut && target && buttonBox && sectionBox &&
+              target.id === shortcut.getAttribute("aria-describedby") &&
+              target.getBoundingClientRect().bottom < buttonBox.top && buttonBox.width < sectionBox.width &&
+              buttonBox.height >= 36 && shortcut.querySelector("svg") &&
+              buttonStyle?.cursor === "pointer"),
+            buttonCenter: buttonBox ? [buttonBox.x + buttonBox.width / 2, buttonBox.y + buttonBox.height / 2] as const : null,
+            buttonBackground: buttonStyle?.backgroundColor ?? null,
+            focusOutline: buttonStyle?.outlineStyle ?? null,
             availableBeforeBrowse: Boolean(shortcut && controls && shortcut.getBoundingClientRect().bottom <= controls.getBoundingClientRect().top),
             focusedControl: root.activeElement?.getAttribute("aria-expanded"),
             manualShortcut: pane("manual")?.querySelector(".deck-watch-current")?.textContent ?? null,
@@ -136,15 +149,15 @@ test("empty channel panes prioritize a resolved route, and the two-row hint stay
     const pollOptions = { timeout: 20_000 };
     await page.goto(alpha, { waitUntil: "domcontentloaded" });
     await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
-    await expect.poll(async () => (await read())?.shortcut, pollOptions).toBe(ja.deck.watchCurrentChannel + "Alpha / Town Square");
-    expect(await read()).toMatchObject({ availableBeforeBrowse: true, browse: true, count: 3, hint: true });
+    await expect.poll(async () => (await read())?.target, pollOptions).toBe("Alpha / Town Square");
+    expect(await read()).toMatchObject({ availableBeforeBrowse: true, browse: true, count: 3, hint: true, separateAction: true, shortcut: ja.deck.watchCurrentChannel });
     await read("race");
     await expect.poll(() => betaLookups, pollOptions).toBeGreaterThan(0);
     await expect.poll(async () => (await read())?.shortcut, pollOptions).toBeNull();
     expect(await read()).toMatchObject({ browse: true, manualTeam: true, count: 3 });
     expect(postsRequested).toEqual([]);
     releaseBeta();
-    await expect.poll(async () => (await read())?.shortcut, pollOptions).toBe(ja.deck.watchCurrentChannel + "Beta / Town Square");
+    await expect.poll(async () => (await read())?.target, pollOptions).toBe("Beta / Town Square");
     expect(await read()).toMatchObject({ manualShortcut: null, dmShortcut: false, manualTeam: true });
     await read("try");
     await expect.poll(async () => (await read())?.twoRows, pollOptions).toBe(true);
@@ -158,12 +171,17 @@ test("empty channel panes prioritize a resolved route, and the two-row hint stay
     await expect.poll(async () => worker.evaluate(async () =>
       (await chrome.storage.local.get("mattermostDeck.layoutMode.v1"))["mattermostDeck.layoutMode.v1"]), pollOptions).toBe("row");
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect.poll(async () => (await read())?.shortcut, { timeout: 20_000 }).toBe(ja.deck.watchCurrentChannel + "Beta / Town Square");
+    await expect.poll(async () => (await read())?.target, pollOptions).toBe("Beta / Town Square");
     const afterReload = await read();
-    expect(afterReload).toMatchObject({ twoRows: false, hint: false, availableBeforeBrowse: true });
+    expect(afterReload).toMatchObject({ twoRows: false, hint: false, availableBeforeBrowse: true, separateAction: true });
     expect(afterReload?.hintContrast).toBeGreaterThanOrEqual(4.5);
     await page.screenshot({ path: testInfo.outputPath("current-channel-ja.png"), animations: "disabled" });
+    await page.mouse.move(...afterReload!.buttonCenter!);
+    await expect.poll(async () => (await read())?.buttonBackground, pollOptions).not.toBe(afterReload?.buttonBackground);
+    await page.mouse.move(100, 100);
+    await page.keyboard.press("Tab");
     await read("focus");
+    await expect.poll(async () => (await read())?.focusOutline, pollOptions).toBe("solid");
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await read())?.watchText, pollOptions).toContain("Beta fixture message");
     expect(postsRequested).toContain(channels[1].id);

@@ -549,19 +549,53 @@ export const railCssText = `
     box-shadow: none;
   }
 
-  .deck-watch-current {
+  .deck-watch-current-section {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
     flex: none;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 3px;
     min-width: 0;
-    width: 100%;
-    text-align: left;
+    padding: 1px 2px 4px;
+  }
+
+  .deck-watch-current-target {
+    color: var(--deck-text-soft);
+    font-size: calc(12px * var(--deck-font-scale));
     overflow-wrap: anywhere;
   }
 
-  .deck-watch-current small {
-    font-weight: 400;
+  .deck-watch-current {
+    min-height: 36px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 6px 11px;
+    border: 1px solid color-mix(in srgb, var(--deck-button-bg) 80%, var(--deck-button-text));
+    border-radius: 6px;
+    font: inherit;
+    font-size: calc(13px * var(--deck-font-scale));
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: start;
+    overflow-wrap: anywhere;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--deck-text) 24%, transparent);
+  }
+
+  .deck-watch-current .deck-arrow-icon {
+    flex: none;
+  }
+
+  .deck-watch-current:hover {
+    background: color-mix(in srgb, var(--deck-button-bg) 89%, var(--deck-button-text));
+  }
+
+  .deck-watch-current:active {
+    transform: translateY(1px);
+    box-shadow: none;
+  }
+
+  .deck-watch-current:focus-visible {
+    outline: 2px solid var(--deck-text);
+    outline-offset: 2px;
   }
 
   .deck-button--secondary {

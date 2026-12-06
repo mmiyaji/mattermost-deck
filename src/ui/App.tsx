@@ -7148,6 +7148,7 @@ function ChannelWatchColumn({
     !hasCompletedInitialLoad;
   const isPaneVisible = useElementVisibility(sectionNode, { rootMargin: "600px 0px", defaultVisible: true });
   const [showControls, setShowControls] = useState(!hasConfiguredTarget);
+  const currentWatchTargetId = React.useId();
   const controlsToggleRef = useRef<HTMLButtonElement>(null);
   const markReadFiredRef = useRef(false);
   const teamDirectory = useMemo(() => Object.fromEntries(teams.map((team) => [team.id, team])), [teams]);
@@ -7623,25 +7624,31 @@ function ChannelWatchColumn({
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
 
       {canWatchCurrentChannel ? (
-        <button
-          type="button"
-          className="deck-button deck-watch-current"
-          onClick={() => {
-            // The host can navigate before React sees the next route.
-            if (resolvedRouteIdentity !== getCurrentRouteIdentity()) return;
-            onUpdate(column.id, {
-              teamId: currentTeamId,
-              channelId: currentChannelId,
-              teamLabel: currentTeamLabel ?? undefined,
-              channelLabel: currentChannelLabel ?? undefined,
-            });
-            setShowControls(false);
-            controlsToggleRef.current?.focus({ preventScroll: true });
-          }}
-        >
-          <span>{text.watchCurrentChannel}</span>
-          <small>{[currentTeamLabel, currentChannelLabel].filter(Boolean).join(" / ")}</small>
-        </button>
+        <div className="deck-watch-current-section">
+          <small className="deck-watch-current-target" id={currentWatchTargetId}>
+            {[currentTeamLabel, currentChannelLabel].filter(Boolean).join(" / ")}
+          </small>
+          <button
+            type="button"
+            className="deck-button deck-watch-current"
+            aria-describedby={currentWatchTargetId}
+            onClick={() => {
+              // The host can navigate before React sees the next route.
+              if (resolvedRouteIdentity !== getCurrentRouteIdentity()) return;
+              onUpdate(column.id, {
+                teamId: currentTeamId,
+                channelId: currentChannelId,
+                teamLabel: currentTeamLabel ?? undefined,
+                channelLabel: currentChannelLabel ?? undefined,
+              });
+              setShowControls(false);
+              controlsToggleRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            <span>{text.watchCurrentChannel}</span>
+            <ArrowIcon direction="right" />
+          </button>
+        </div>
       ) : null}
 
       {showControls ? (
