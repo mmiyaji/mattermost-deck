@@ -66,22 +66,6 @@ export function SettingsIcon(): React.JSX.Element {
   );
 }
 
-export function StatusModeIcon({ realtimeEnabled }: { realtimeEnabled: boolean }): React.JSX.Element {
-  return realtimeEnabled ? (
-    <svg className="deck-status-mode-icon" viewBox="0 0 12 12" aria-hidden="true">
-      <path d="M1.8 5.6a6.2 6.2 0 0 1 8.4 0" />
-      <path d="M3.5 7.4a3.8 3.8 0 0 1 5 0" />
-      <path d="M5.1 9a1.8 1.8 0 0 1 1.8 0" />
-      <circle cx="6" cy="10.1" r="0.7" fill="currentColor" stroke="none" />
-    </svg>
-  ) : (
-    <svg className="deck-status-mode-icon" viewBox="0 0 12 12" aria-hidden="true">
-      <circle cx="6" cy="6" r="4.2" />
-      <path d="M6 3.5v2.8l1.8 1" />
-    </svg>
-  );
-}
-
 export function PlusIcon(): React.JSX.Element {
   return (
     <svg className="deck-plus-icon" viewBox="0 0 12 12" aria-hidden="true">

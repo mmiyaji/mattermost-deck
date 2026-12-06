@@ -1,8 +1,9 @@
+import { ConnectionBadge, type ApiHealth } from "./ConnectionBadge";
 import { getDeckThemePresetStyle, isDeckThemePreset } from "./deckThemePresets";
 import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailWidth, useStoredBoolean, MAX_RAIL_WIDTH } from "./deckStateHooks";
 import { type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
 import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconExternalLink, IconDownload, IconClose, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
-import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, StatusModeIcon, PlusIcon, ViewsIcon, HamburgerIcon, RefreshIcon, PauseIcon, PlayIcon, JumpToLatestIcon, SearchIcon } from "./icons";
+import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, ViewsIcon, HamburgerIcon, RefreshIcon, PauseIcon, PlayIcon, JumpToLatestIcon, SearchIcon } from "./icons";
 import { isInitialPostWindow } from "./postListWindow";
 import { isReviewContextInvalidated } from "./reviewStorageClient";
 import { persistUiSetting, STORAGE_ERROR_EVENT } from "./storageFailure";
@@ -338,7 +339,7 @@ interface RuntimePerformanceSnapshot {
   diagnostics: ReturnType<typeof getDeckDiagnosticsSnapshot>;
 }
 
-type ApiHealthStatus = "healthy" | "degraded" | "error";
+type ApiHealthStatus = ApiHealth["status"];
 
 function createEmptyMentionReadState(): MentionReadState {
   return {
@@ -917,17 +918,6 @@ function stopDeckInputPropagation(event: React.SyntheticEvent): void {
   event.stopPropagation();
 }
 
-function getApiHealthLabel(status: ApiHealthStatus): string {
-  switch (status) {
-    case "healthy":
-      return i18n.t("deck.diagnosticsStatusHealthy");
-    case "degraded":
-      return i18n.t("deck.diagnosticsStatusDegraded");
-    default:
-      return i18n.t("deck.diagnosticsStatusError");
-  }
-}
-
 function openMattermostThread(teamName: string, target: OpenThreadTarget, channelName?: string | null): void {
   const isReply = Boolean(target.rootId?.trim());
   const nextRoute = !isReply && channelName
@@ -950,35 +940,6 @@ function openMattermostThread(teamName: string, target: OpenThreadTarget, channe
   window.history.pushState({}, "", nextPath);
   window.dispatchEvent(new PopStateEvent("popstate"));
   void focusMattermostPost(target.postId, 5000, target.rootId);
-}
-
-function HealthStatusIcon({ status }: { status: ApiHealthStatus }): React.JSX.Element {
-  if (status === "healthy") {
-    return (
-      <svg className="deck-health-status-icon deck-health-status-icon--healthy" viewBox="0 0 12 12" aria-hidden="true">
-        <circle cx="6" cy="6" r="4.5" />
-        <path d="M3.9 6.1l1.4 1.4 2.8-3" />
-      </svg>
-    );
-  }
-
-  if (status === "degraded") {
-    return (
-      <svg className="deck-health-status-icon deck-health-status-icon--degraded" viewBox="0 0 12 12" aria-hidden="true">
-        <path d="M6 1.3 11 10.2H1L6 1.3Z" />
-        <path d="M6 4.2v2.6" />
-        <circle cx="6" cy="8.5" r="0.55" fill="currentColor" stroke="none" />
-      </svg>
-    );
-  }
-
-  return (
-    <svg className="deck-health-status-icon deck-health-status-icon--error" viewBox="0 0 12 12" aria-hidden="true">
-      <rect x="1.5" y="1.5" width="9" height="9" rx="2" />
-      <path d="M4.1 4.1l3.8 3.8" />
-      <path d="M7.9 4.1L4.1 7.9" />
-    </svg>
-  );
 }
 
 function getColumnGlyph(type: DeckColumnType): string {
@@ -1721,8 +1682,8 @@ function useApiHealth(
   appStatus: AppState["status"],
   healthCheckPath: string,
   pollingIntervalSeconds: number,
-): ApiHealthStatus {
-  const [healthStatus, setHealthStatus] = useState<ApiHealthStatus>("healthy");
+): ApiHealth {
+  const [health, setHealth] = useState<ApiHealth>({ status: "healthy", checkedAt: null });
   const lastSuccessAtRef = useRef<number>(Date.now());
   const consecutiveFailuresRef = useRef(0);
 
@@ -1730,13 +1691,13 @@ function useApiHealth(
     if (appStatus === "ready") {
       lastSuccessAtRef.current = Date.now();
       consecutiveFailuresRef.current = 0;
-      setHealthStatus("healthy");
+      setHealth({ status: "healthy", checkedAt: lastSuccessAtRef.current });
       return;
     }
 
     if (appStatus === "error") {
       consecutiveFailuresRef.current += 1;
-      setHealthStatus(consecutiveFailuresRef.current >= 2 ? "error" : "degraded");
+      setHealth({ status: consecutiveFailuresRef.current >= 2 ? "error" : "degraded", checkedAt: Date.now() });
     }
   }, [appStatus]);
 
@@ -1759,17 +1720,17 @@ function useApiHealth(
         if (ok) {
           lastSuccessAtRef.current = Date.now();
           consecutiveFailuresRef.current = 0;
-          setHealthStatus("healthy");
+          setHealth({ status: "healthy", checkedAt: lastSuccessAtRef.current });
         } else {
           consecutiveFailuresRef.current += 1;
-          setHealthStatus(consecutiveFailuresRef.current >= 2 ? "error" : "degraded");
+          setHealth({ status: consecutiveFailuresRef.current >= 2 ? "error" : "degraded", checkedAt: Date.now() });
         }
       } catch {
         if (cancelled) {
           return;
         }
         consecutiveFailuresRef.current += 1;
-        setHealthStatus(consecutiveFailuresRef.current >= 2 ? "error" : "degraded");
+        setHealth({ status: consecutiveFailuresRef.current >= 2 ? "error" : "degraded", checkedAt: Date.now() });
       }
     };
 
@@ -1780,7 +1741,7 @@ function useApiHealth(
     };
   }, [healthCheckPath, pollingIntervalSeconds]);
 
-  return healthStatus;
+  return health;
 }
 
 const MATTERMOST_RHS_SELECTOR = [
@@ -9400,7 +9361,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const mattermostThemeState = useMattermostThemeStyle(deckSettings.theme);
   const mattermostThemeStyle = mattermostThemeState.style;
   const presetThemeStyle = useMemo(() => getDeckThemePresetStyle(deckSettings.theme), [deckSettings.theme]);
-  const apiHealthStatus = useApiHealth(state.status, deckSettings.healthCheckPath, deckSettings.pollingIntervalSeconds);
+  const apiHealth = useApiHealth(state.status, deckSettings.healthCheckPath, deckSettings.pollingIntervalSeconds);
+  const apiHealthStatus = apiHealth.status;
   const shellStyle = useMemo(
     () =>
       ({
@@ -9574,9 +9536,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     };
   }, [getLocalizedColumnTitle, deckSettings.language]);
 
-  const healthStatusLabel = getApiHealthLabel(apiHealthStatus);
   const connectionModeLabel = realtimeAuthError ? text.pollingRealtimeAuthFailed : effectiveRealtimeEnabled ? text.realtime : text.polling;
-  const syncStatusLabel = `${healthStatusLabel} / ${connectionModeLabel}`;
   const shouldSafeStop = shouldSafeStopDeckState(state);
   const handleOpenPost = useCallback(
     (post: MattermostPost, target?: OpenPostTarget) => {
@@ -11185,18 +11145,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               </p>
             </div>
             <div className="deck-topbar-actions">
-              <div
-                className={`deck-status-badge deck-status-badge--${apiHealthStatus}${isCompactHeader ? " deck-status-badge--compact" : ""}`}
-                role="status"
-                title={syncStatusLabel}
-                aria-label={syncStatusLabel}
-              >
-                <span className="deck-status-badge-copy">
-                  <HealthStatusIcon status={apiHealthStatus} />
-                  {!isCompactHeader ? <span>{healthStatusLabel}</span> : null}
-                  <StatusModeIcon realtimeEnabled={effectiveRealtimeEnabled} />
-                </span>
-              </div>
+              <ConnectionBadge health={apiHealth} modeLabel={connectionModeLabel} compact={isCompactHeader} />
               <button
                 type="button"
                 className="deck-button deck-button--secondary deck-topbar-button deck-settings-button"

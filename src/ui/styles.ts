@@ -104,6 +104,7 @@ export const railCssText = `
   }
 
   .deck-topbar {
+    position: relative;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -424,72 +425,67 @@ export const railCssText = `
     color: var(--deck-text-faint);
   }
 
+  .deck-connection { display: inline-flex; flex: none; min-width: 0; }
   .deck-status-badge {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
+    justify-content: center;
+    gap: 5px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 8px;
     border-radius: 999px;
+    font: inherit;
     font-size: calc(12px * var(--deck-font-scale));
     border: 1px solid var(--deck-border);
-    background: var(--deck-accent-soft);
+    background: var(--deck-panel);
     color: var(--deck-text);
-    flex-shrink: 0;
+    cursor: pointer;
     white-space: nowrap;
   }
-
-  .deck-status-badge--compact {
-    gap: 6px;
-    padding: 8px;
-    min-width: 0;
-  }
-
-  .deck-status-badge-copy {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .deck-status-mode-icon {
-    width: 14px;
-    height: 14px;
-    color: currentColor;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    flex: none;
-  }
-
+  .deck-topbar-actions .deck-status-badge { min-width: 36px; }
+  .deck-status-badge--healthy, .deck-status-badge--pending { width: 36px; padding: 0; }
+  .deck-status-badge-copy { overflow: hidden; text-overflow: ellipsis; }
+  .deck-status-badge:focus-visible { outline: 2px solid var(--deck-topbar-text); outline-offset: 2px; }
+  .deck-status-badge:hover { background: color-mix(in srgb, var(--deck-panel) 95%, var(--deck-text) 5%); }
   .deck-health-status-icon {
-    width: 14px;
-    height: 14px;
+    width: 17px;
+    height: 17px;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.6;
+    stroke-width: 1.55;
     stroke-linecap: round;
     stroke-linejoin: round;
     flex: none;
   }
 
-  .deck-health-status-icon--healthy {
-    color: color-mix(in srgb, var(--deck-success) 55%, var(--deck-text));
-  }
+  .deck-health-status-icon--healthy { color: color-mix(in srgb, var(--deck-success) 49%, var(--deck-text)); }
+  .deck-health-status-icon--degraded { color: color-mix(in srgb, var(--deck-warn) 49%, var(--deck-text)); }
+  .deck-health-status-icon--error { color: color-mix(in srgb, var(--deck-danger) 49%, var(--deck-text)); }
+  .deck-health-status-icon--pending { color: var(--deck-text-soft); }
 
-  .deck-health-status-icon--degraded {
-    color: color-mix(in srgb, var(--deck-warn) 55%, var(--deck-text));
+  .deck-connection-tooltip {
+    position: absolute;
+    top: calc(100% - 2px);
+    right: 12px;
+    z-index: 12;
+    display: grid;
+    gap: 4px;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--deck-border-strong);
+    box-shadow: var(--deck-shadow);
+    background: var(--deck-panel);
+    color: var(--deck-text);
+    overflow-wrap: anywhere;
+    font-size: calc(12px * var(--deck-font-scale));
+    line-height: 1.45;
   }
-
-  .deck-health-status-icon--error {
-    color: color-mix(in srgb, var(--deck-danger) 55%, var(--deck-text));
-  }
-
-  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-status-badge { color: var(--deck-topbar-text); }
-  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-health-status-icon--healthy { color: color-mix(in srgb, var(--deck-success) 55%, var(--deck-topbar-text)); }
-  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-health-status-icon--degraded { color: color-mix(in srgb, var(--deck-warn) 55%, var(--deck-topbar-text)); }
-  .deck-shell:is([data-theme="mattermost"], [data-theme="preset"]) .deck-health-status-icon--error { color: color-mix(in srgb, var(--deck-danger) 55%, var(--deck-topbar-text)); }
+  .deck-connection-tooltip span { color: var(--deck-text); }
+  .deck-topbar:not(.deck-topbar--collapsed) .deck-connection { position: relative; }
+  .deck-topbar:not(.deck-topbar--collapsed) .deck-connection-tooltip { top: 100%; right: 0; max-width: 230px; }
 
   .deck-topbar h1,
   .deck-column-header h2,
@@ -623,14 +619,8 @@ export const railCssText = `
     font-size: calc(10px * var(--deck-font-scale));
   }
 
-  .deck-topbar--collapsed .deck-status-badge {
-    gap: 4px;
-    padding: 4px;
-  }
-
-  .deck-topbar--collapsed .deck-status-badge-copy {
-    gap: 4px;
-  }
+  .deck-status-badge--compact { max-width: 104px; padding-inline: 5px; }
+  .deck-status-badge--compact:is(.deck-status-badge--healthy, .deck-status-badge--pending) { padding: 0; }
 
   .deck-topbar--collapsed .deck-topbar-actions .deck-add-wrap:not(.deck-actions-wrap) {
     flex: 0 0 36px;
