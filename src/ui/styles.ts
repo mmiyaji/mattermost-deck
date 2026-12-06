@@ -82,6 +82,8 @@ export const railCssText = `
     --deck-border-strong: rgba(63, 91, 129, 0.18);
     --deck-text: #1f2d3d;
     --deck-text-soft: #51657d;
+    --deck-topbar-text: var(--deck-text);
+    --deck-topbar-text-soft: var(--deck-text-soft);
     --deck-text-faint: #5f728a;
     --deck-accent: #1c58d9;
     --deck-accent-strong: #166de0;
@@ -434,12 +436,12 @@ export const railCssText = `
     min-width: 36px;
     min-height: 36px;
     padding: 0 8px;
-    border-radius: 999px;
+    border-radius: 6px;
     font: inherit;
     font-size: calc(12px * var(--deck-font-scale));
-    border: 1px solid var(--deck-border);
-    background: var(--deck-panel);
-    color: var(--deck-text);
+    border: 0;
+    background: transparent;
+    color: var(--deck-topbar-text);
     cursor: pointer;
     white-space: nowrap;
   }
@@ -447,22 +449,27 @@ export const railCssText = `
   .deck-status-badge--healthy, .deck-status-badge--pending { width: 36px; padding: 0; }
   .deck-status-badge-copy { overflow: hidden; text-overflow: ellipsis; }
   .deck-status-badge:focus-visible { outline: 2px solid var(--deck-topbar-text); outline-offset: 2px; }
-  .deck-status-badge:hover { background: color-mix(in srgb, var(--deck-panel) 95%, var(--deck-text) 5%); }
+  .deck-status-badge:hover { background: color-mix(in srgb, var(--deck-topbar-text) 8%, transparent); }
   .deck-health-status-icon {
-    width: 17px;
-    height: 17px;
+    display: block;
+    width: 20px;
+    height: 20px;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.55;
+    stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
     flex: none;
   }
 
-  .deck-health-status-icon--healthy { color: color-mix(in srgb, var(--deck-success) 49%, var(--deck-text)); }
-  .deck-health-status-icon--degraded { color: color-mix(in srgb, var(--deck-warn) 49%, var(--deck-text)); }
-  .deck-health-status-icon--error { color: color-mix(in srgb, var(--deck-danger) 49%, var(--deck-text)); }
-  .deck-health-status-icon--pending { color: var(--deck-text-soft); }
+  .deck-health-status-icon--healthy {
+    width: 22px;
+    height: 22px;
+    color: color-mix(in srgb, var(--deck-success) 55%, var(--deck-topbar-text));
+  }
+  .deck-health-status-icon--degraded { color: color-mix(in srgb, var(--deck-warn) 49%, var(--deck-topbar-text)); }
+  .deck-health-status-icon--error { color: color-mix(in srgb, var(--deck-danger) 49%, var(--deck-topbar-text)); }
+  .deck-health-status-icon--pending { color: var(--deck-topbar-text-soft); }
 
   .deck-connection-tooltip {
     position: absolute;
@@ -672,9 +679,21 @@ export const railCssText = `
   }
 
   .deck-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-width: 36px;
     height: 36px;
     padding: 0 10px;
+    line-height: 1;
+  }
+
+  .deck-icon-button > svg,
+  .deck-topbar-button > svg,
+  .deck-drawer-toggle > svg,
+  .deck-column-add-button > svg {
+    display: block;
+    flex: none;
   }
 
   .deck-chevron {

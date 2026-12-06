@@ -17,12 +17,9 @@ function HealthIcon({ status }: { status: BadgeStatus }) {
     {status === "degraded" ? <>
       <path d="M8 1.8 14.6 13.6H1.4L8 1.8Z" /><path d="M8 6v3.1" />
       <circle cx="8" cy="11.4" r=".65" fill="currentColor" stroke="none" />
-    </> : <>
-      <circle cx="8" cy="8" r="6" />
-      {status === "healthy" && <path d="m5 8 2 2 4-4.2" />}
-      {status === "error" && <path d="m5.5 5.5 5 5m0-5-5 5" />}
-      {status === "pending" && <path d="M5 8h.2m2.7 0h.2m2.7 0h.2" />}
-    </>}
+    </> : status === "healthy" ? <path d="m2.6 7.8 3.8 3.7 7-7" /> :
+      status === "error" ? <path d="m3.8 3.8 8.4 8.4m0-8.4-8.4 8.4" /> :
+        <path d="M4 8h.2m3.7 0h.2m3.7 0h.2" />}
   </svg>;
 }
 

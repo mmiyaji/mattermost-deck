@@ -45,7 +45,7 @@ test("connection status stays legible without taking width while healthy", async
   const good=page.getByRole("button",{name:ja.deck.connectionHealthy});
   const tip=page.getByRole("tooltip");
   await expect(good).toHaveText("");
-  await expect(good.locator("svg")).toHaveCount(1);
+  await expect(good.locator("svg")).toHaveCount(1); await expect(good.locator("svg")).toHaveCSS("width","22px"); await expect(good.locator("svg circle")).toHaveCount(0); await expect(good).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
   expect((await good.boundingBox())!.width).toBeLessThanOrEqual(36);
   await good.hover();
   await expect(tip).toContainText("Polling");
@@ -112,11 +112,11 @@ test("healthy status is a single icon in the installed Deck", async ({},testInfo
         if(!badge)return null;
         const box=badge.getBoundingClientRect();
         return {label:badge.getAttribute("aria-label"),text:badge.textContent,size:box.width,count:badge.querySelectorAll("svg").length,
-          x:box.x+box.width/2,y:box.y+box.height/2,tip:shadow?.querySelector(".deck-connection-tooltip")?.textContent};
+          iconWidth:badge.querySelector("svg")?.getBoundingClientRect().width, background:getComputedStyle(badge).backgroundColor, x:box.x+box.width/2,y:box.y+box.height/2,tip:shadow?.querySelector(".deck-connection-tooltip")?.textContent};
       }});
       return value.result;
     },page.url());
-    await expect.poll(read,{timeout:30_000}).toMatchObject({label:ja.deck.connectionHealthy,text:"",size:36,count:1});
+    await expect.poll(read,{timeout:30_000}).toMatchObject({label:ja.deck.connectionHealthy,text:"",size:36,count:1,iconWidth:22,background:"rgba(0, 0, 0, 0)"});
     const pos=await read();
     await page.screenshot({path:testInfo.outputPath("deck-connection-healthy.png"),clip:{x:720,y:0,width:720,height:200}});
     await page.mouse.move(pos!.x,pos!.y);
