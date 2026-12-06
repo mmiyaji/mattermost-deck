@@ -25,7 +25,7 @@
     "test:theme": "playwright test e2e/theme-compat.spec.ts --headed"
   },
   "dependencies": {
-    "i18next": "^26.0.4",
+    "i18next": "^26.3.4",
     "node-emoji": "2.2.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
