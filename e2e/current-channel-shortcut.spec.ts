@@ -1,0 +1,182 @@
+import { chromium, expect, test } from "@playwright/test";
+import { createServer } from "node:http";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+const ja = JSON.parse(await fs.readFile(new URL("../src/ui/locales/ja.json", import.meta.url), "utf8")) as { deck: { selectTeam: string; watchCurrentChannel: string } };
+
+test("empty channel panes prioritize a resolved route, and the two-row hint stays dismissed", async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  const user = { id: "u".repeat(26), username: "tester", notify_props: {} };
+  const teams = [
+    { id: "a".repeat(26), name: "alpha", display_name: "Alpha" },
+    { id: "b".repeat(26), name: "beta", display_name: "Beta" },
+  ];
+  const channels = teams.map((team, i) => ({
+    id: String(i + 1).repeat(26), name: "town-square", display_name: "Town Square", team_id: team.id, type: "O",
+  }));
+  const postsRequested: string[] = [];
+  let betaLookups = 0;
+  let releaseBeta = () => {};
+  const betaDelay = new Promise<void>(resolve => { releaseBeta = resolve; });
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    if (!url.pathname.startsWith("/api/v4/")) {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.end('<html><body class="app__body"><div id="root"><main class="app__content"><h1>Mattermost test workspace</h1></main></div></body></html>');
+      return;
+    }
+    const pathname = url.pathname.slice("/api/v4".length);
+    let data: unknown = [];
+    if (pathname === "/users/me") data = user;
+    else if (pathname === "/users/me/teams") data = teams;
+    else if (pathname === "/system/ping") data = { status: "OK" };
+    else if (pathname.startsWith("/config/client")) data = { CollapsedThreads: "disabled" };
+    else if (pathname === "/users/ids") data = [user];
+    else if (pathname.endsWith("/channels/name/town-square")) {
+      const index = pathname.includes(teams[1].id) ? 1 : 0;
+      if (index === 1) { betaLookups++; await betaDelay; }
+      data = channels[index];
+    } else if (pathname.endsWith("/channels")) {
+      data = channels.filter(channel => pathname.includes(channel.team_id));
+    } else if (/^\/channels\/[^/]+\/posts$/.test(pathname)) {
+      const channelId = pathname.split("/")[2];
+      postsRequested.push(channelId);
+      const post = { id: "p".repeat(26), channel_id: channelId, user_id: user.id, message: "Beta fixture message", create_at: Date.now() };
+      data = { order: [post.id], posts: { [post.id]: post } };
+    } else if (pathname.startsWith("/channels/")) {
+      data = channels.find(channel => pathname.split("/")[2] === channel.id) ?? {};
+    }
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(data));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-current-channel-"));
+  const extension = path.resolve("dist");
+  const context = await chromium.launchPersistentContext(profile, {
+    channel: "chromium", headless: true, viewport: { width: 1800, height: 900 },
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+  });
+  try {
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await worker.evaluate(({ origin, teamId }) => chrome.storage.local.set({
+      "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "ja",
+      "mattermostDeck.theme.v1": "mm-denim",
+      "mattermostDeck.pollingIntervalSeconds.v1": 3600, "mattermostDeck.preferredRailWidth.v1": 960,
+      "mattermostDeck.layout.v1": [
+        { id: "watch", type: "channelWatch" },
+        { id: "manual", type: "channelWatch", teamId },
+        { id: "dm", type: "dmWatch" },
+      ],
+    }), { origin, teamId: teams[0].id });
+    const page = await context.newPage();
+    const alpha = `${origin}/alpha/channels/town-square`;
+    const go = async (route: string) => page.evaluate(route => {
+      history.pushState({}, "", route);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }, route);
+    const read = (command?: "focus" | "race" | "views" | "row" | "try") => worker.evaluate(async ({ origin, command, selectTeamLabel }) => {
+      const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin));
+      if (tab?.id === undefined) return null;
+      const [result] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, injectImmediately: true, args: [{ command: command ?? null, selectTeamLabel }], func: ({ command, selectTeamLabel }) => {
+          const host = document.getElementById("mattermost-deck-root");
+          if (!host) return null;
+          const root = (chrome as typeof chrome & { dom: { openOrClosedShadowRoot(el: Element): ShadowRoot | null } }).dom.openOrClosedShadowRoot(host);
+          if (!root) return null;
+          const pane = (id: string) => root.querySelector(`[data-pane-id="${id}"]`);
+          const watch = pane("watch");
+          const shortcut = watch?.querySelector<HTMLButtonElement>(".deck-watch-current");
+          if (command === "focus") shortcut?.focus();
+          if (command === "race") {
+            // Click the stale button in the exact task where the host URL changes.
+            history.pushState({}, "", "/beta/channels/town-square");
+            shortcut?.click();
+            window.dispatchEvent(new PopStateEvent("popstate"));
+          }
+          if (command === "views") root.querySelector<HTMLButtonElement>('[aria-controls="mattermost-deck-views-menu"]')?.click();
+          if (command === "row") root.querySelector<HTMLButtonElement>(".deck-layout-mode button:first-child")?.click();
+          if (command === "try") root.querySelector<HTMLButtonElement>(".deck-layout-tip-try")?.click();
+          const controls = watch?.querySelector(".deck-controls");
+          const hintCard = watch?.querySelector(".deck-card--muted");
+          const hintStyle = hintCard && getComputedStyle(hintCard);
+          const sample = document.createElement("canvas").getContext("2d");
+          const luminance = (color: string) => {
+            if (!sample) return 0;
+            sample.clearRect(0, 0, 1, 1);
+            sample.fillStyle = color;
+            sample.fillRect(0, 0, 1, 1);
+            const channels = Array.from(sample.getImageData(0, 0, 1, 1).data).slice(0, 3).map(value => {
+              const c = value / 255;
+              return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+          };
+          const colors = hintStyle && [luminance(hintStyle.color), luminance(hintStyle.backgroundColor)];
+          return {
+            shortcut: shortcut?.textContent ?? null,
+            availableBeforeBrowse: Boolean(shortcut && controls && shortcut.getBoundingClientRect().bottom <= controls.getBoundingClientRect().top),
+            focusedControl: root.activeElement?.getAttribute("aria-expanded"),
+            manualShortcut: pane("manual")?.querySelector(".deck-watch-current")?.textContent ?? null,
+            browse: controls?.textContent?.includes(selectTeamLabel) ?? false,
+            manualTeam: pane("manual")?.querySelector(".deck-controls")?.textContent?.includes("Alpha") ?? false,
+            dmShortcut: Boolean(pane("dm")?.querySelector(".deck-watch-current")),
+            count: root.querySelectorAll("[data-pane-id]").length,
+            watchText: watch?.textContent ?? "",
+            hintContrast: colors ? (Math.max(...colors) + 0.05) / (Math.min(...colors) + 0.05) : null,
+            hint: Boolean(root.querySelector(".deck-layout-tip")),
+            layoutMenu: Boolean(root.querySelector(".deck-layout-mode")),
+            twoRows: Boolean(root.querySelector(".deck-columns--two-rows")),
+          };
+        },
+      });
+      return result.result;
+    }, { origin, command, selectTeamLabel: ja.deck.selectTeam });
+    const pollOptions = { timeout: 20_000 };
+    await page.goto(alpha, { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
+    await expect.poll(async () => (await read())?.shortcut, pollOptions).toBe(ja.deck.watchCurrentChannel + "Alpha / Town Square");
+    expect(await read()).toMatchObject({ availableBeforeBrowse: true, browse: true, count: 3, hint: true });
+    await read("race");
+    await expect.poll(() => betaLookups, pollOptions).toBeGreaterThan(0);
+    await expect.poll(async () => (await read())?.shortcut, pollOptions).toBeNull();
+    expect(await read()).toMatchObject({ browse: true, manualTeam: true, count: 3 });
+    expect(postsRequested).toEqual([]);
+    releaseBeta();
+    await expect.poll(async () => (await read())?.shortcut, pollOptions).toBe(ja.deck.watchCurrentChannel + "Beta / Town Square");
+    expect(await read()).toMatchObject({ manualShortcut: null, dmShortcut: false, manualTeam: true });
+    await read("try");
+    await expect.poll(async () => (await read())?.twoRows, pollOptions).toBe(true);
+    await expect.poll(async () => (await read())?.hint, pollOptions).toBe(false);
+
+    // Return to a single row and reload the same browser profile.
+    await read("views");
+    await expect.poll(async () => (await read())?.layoutMenu, pollOptions).toBe(true);
+    await read("row");
+    await expect.poll(async () => (await read())?.twoRows, pollOptions).toBe(false);
+    await expect.poll(async () => worker.evaluate(async () =>
+      (await chrome.storage.local.get("mattermostDeck.layoutMode.v1"))["mattermostDeck.layoutMode.v1"]), pollOptions).toBe("row");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(async () => (await read())?.shortcut, { timeout: 20_000 }).toBe(ja.deck.watchCurrentChannel + "Beta / Town Square");
+    const afterReload = await read();
+    expect(afterReload).toMatchObject({ twoRows: false, hint: false, availableBeforeBrowse: true });
+    expect(afterReload?.hintContrast).toBeGreaterThanOrEqual(4.5);
+    await page.screenshot({ path: testInfo.outputPath("current-channel-ja.png"), animations: "disabled" });
+    await read("focus");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await read())?.watchText, pollOptions).toContain("Beta fixture message");
+    expect(postsRequested).toContain(channels[1].id);
+    expect(postsRequested).not.toContain(channels[0].id);
+    expect(await read()).toMatchObject({ count: 3, shortcut: null, manualTeam: true, focusedControl: "false" });
+
+    await go(`/beta/messages/@tester`);
+    await expect.poll(async () => (await read())?.dmShortcut, pollOptions).toBe(false);
+  } finally {
+    releaseBeta();
+    await context.close();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await fs.rm(profile, { recursive: true, force: true });
+  }
+});

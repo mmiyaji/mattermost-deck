@@ -233,6 +233,7 @@ interface AppState {
   currentChannelId: string | undefined;
   currentTeamLabel: string | null;
   currentChannelLabel: string | null;
+  resolvedRouteIdentity: string | null;
   error: string | null;
   sessionExpired: boolean;
 }
@@ -243,6 +244,7 @@ type CurrentRouteContext = Pick<
   | "currentChannelId"
   | "currentTeamLabel"
   | "currentChannelLabel"
+  | "resolvedRouteIdentity"
 >;
 
 interface ChannelState {
@@ -1203,6 +1205,7 @@ async function loadCurrentRouteContext(
     currentChannelId: routeChannel?.id,
     currentTeamLabel: routeTeam?.display_name ?? routeTeam?.name ?? route.teamName,
     currentChannelLabel: routeChannel?.display_name ?? routeChannel?.name ?? route.channelName,
+    resolvedRouteIdentity: getRouteIdentity(route),
   };
 }
 
@@ -1223,6 +1226,7 @@ function useDeckState(
     currentChannelId: undefined,
     currentTeamLabel: null,
     currentChannelLabel: null,
+    resolvedRouteIdentity: null,
     error: null,
     sessionExpired: false,
   });
@@ -1274,6 +1278,7 @@ function useDeckState(
                   currentChannelId: current.currentChannelId,
                   currentTeamLabel: current.currentTeamLabel,
                   currentChannelLabel: current.currentChannelLabel,
+                  resolvedRouteIdentity: current.resolvedRouteIdentity,
                 }
               : {}),
           }));
@@ -1302,6 +1307,7 @@ function useDeckState(
                 currentChannelId: undefined,
                 currentTeamLabel: null,
                 currentChannelLabel: null,
+                resolvedRouteIdentity: null,
                 error: message,
                 sessionExpired: true,
               }
@@ -7046,6 +7052,7 @@ function ChannelWatchColumn({
   currentChannelId,
   currentTeamLabel,
   currentChannelLabel,
+  resolvedRouteIdentity,
   realtimeEnabled,
   teams,
   userDirectory,
@@ -7080,6 +7087,7 @@ function ChannelWatchColumn({
   currentChannelId?: string;
   currentTeamLabel?: string | null;
   currentChannelLabel?: string | null;
+  resolvedRouteIdentity?: string | null;
   realtimeEnabled: boolean;
   teams: MattermostTeam[];
   userDirectory: Record<string, MattermostUser>;
@@ -7140,6 +7148,7 @@ function ChannelWatchColumn({
     !hasCompletedInitialLoad;
   const isPaneVisible = useElementVisibility(sectionNode, { rootMargin: "600px 0px", defaultVisible: true });
   const [showControls, setShowControls] = useState(!hasConfiguredTarget);
+  const controlsToggleRef = useRef<HTMLButtonElement>(null);
   const markReadFiredRef = useRef(false);
   const teamDirectory = useMemo(() => Object.fromEntries(teams.map((team) => [team.id, team])), [teams]);
   const selectedTeam = column.teamId ? teamDirectory[column.teamId] : undefined;
@@ -7323,8 +7332,10 @@ function ChannelWatchColumn({
   const selectedChannelKindLabel = getChannelKindLabel(selectedChannel);
   const selectedTeamLabel = selectedTeam ? selectedTeam.display_name || selectedTeam.name : column.teamLabel;
   const highlightTerms = useMemo(() => resolveHighlightTerms(highlightKeywords, currentUsername), [currentUsername, highlightKeywords]);
-  const canWatchCurrentChannel = Boolean(currentChannelId) && (mode === "dm" || Boolean(currentTeamId));
-  const currentWatchLabel = currentChannelLabel ?? (mode === "dm" ? text.directMessage : text.channelLabel);
+  const canWatchCurrentChannel = mode === "channel" && !column.channelId &&
+    Boolean(currentChannelId && currentTeamId) &&
+    (!column.teamId || column.teamId === currentTeamId) &&
+    resolvedRouteIdentity === getCurrentRouteIdentity();
 
   useEffect(() => {
     if (!selectedChannel) {
@@ -7595,6 +7606,7 @@ function ChannelWatchColumn({
           <button
             type="button"
             className="deck-icon-button deck-icon-button--ghost"
+            ref={controlsToggleRef}
             onClick={() => setShowControls((current) => !current)}
             aria-expanded={showControls}
             aria-label={
@@ -7609,6 +7621,28 @@ function ChannelWatchColumn({
       </header>
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
+
+      {canWatchCurrentChannel ? (
+        <button
+          type="button"
+          className="deck-button deck-watch-current"
+          onClick={() => {
+            // The host can navigate before React sees the next route.
+            if (resolvedRouteIdentity !== getCurrentRouteIdentity()) return;
+            onUpdate(column.id, {
+              teamId: currentTeamId,
+              channelId: currentChannelId,
+              teamLabel: currentTeamLabel ?? undefined,
+              channelLabel: currentChannelLabel ?? undefined,
+            });
+            setShowControls(false);
+            controlsToggleRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          <span>{text.watchCurrentChannel}</span>
+          <small>{[currentTeamLabel, currentChannelLabel].filter(Boolean).join(" / ")}</small>
+        </button>
+      ) : null}
 
       {showControls ? (
         <div className="deck-stack deck-stack--controls">
@@ -7678,12 +7712,7 @@ function ChannelWatchColumn({
             </label>
           </div>
 
-          {mode === "channel" && !column.teamId ? (
-            <article className="deck-card">
-              <strong>{text.selectATeam}</strong>
-              <p>{text.selectATeamDesc}</p>
-            </article>
-          ) : !column.channelId && channelState.status === "error" ? (
+          {!column.channelId && channelState.status === "error" ? (
             <PaneErrorState
               title={text.failedToLoadChannels}
               error={channelState.error ?? text.unknownError}
@@ -7692,12 +7721,7 @@ function ChannelWatchColumn({
                 setRefreshNonce((current) => current + 1);
               }}
             />
-          ) : !column.channelId ? (
-            <article className="deck-card">
-              <strong>{mode === "dm" ? text.selectADm : text.selectAChannel}</strong>
-              <p>{mode === "dm" ? text.selectDmDesc : text.selectChannelDesc}</p>
-            </article>
-          ) : mode === "dm" ? (
+          ) : !column.channelId ? null : mode === "dm" ? (
             <article className="deck-card deck-card--muted">
               <strong>{selectedChannelLabel ?? text.pinnedTarget}</strong>
               <p>{selectedChannelKindLabel ?? text.directMessage}</p>
@@ -7716,16 +7740,6 @@ function ChannelWatchColumn({
           <strong>{text.startWithChannel}</strong>
           <p>{text.startWithChannelDesc}</p>
           <div className="deck-stack deck-stack--empty-actions">
-            {canWatchCurrentChannel ? (
-              <button
-                type="button"
-                className="deck-add-item"
-                onClick={() => onUpdate(column.id, { teamId: currentTeamId, channelId: currentChannelId })}
-              >
-                <span>{text.watchCurrentChannel}</span>
-                <small>{currentWatchLabel}{currentTeamLabel ? ` / ${currentTeamLabel}` : ""}</small>
-              </button>
-            ) : null}
             <button type="button" className="deck-add-item deck-add-item--secondary" onClick={() => onAddColumn("mentions")}>
               <span>{text.recommendedMentions}</span>
               <small>{text.recommendedMentionsDesc}</small>
@@ -7741,19 +7755,6 @@ function ChannelWatchColumn({
           <strong>{mode === "dm" ? text.selectADm : text.selectAChannel}</strong>
           <p>{mode === "dm" ? text.selectDmDesc : text.selectChannelDesc}</p>
           <div className="deck-stack deck-stack--empty-actions">
-            {canWatchCurrentChannel ? (
-              <button
-                type="button"
-                className="deck-add-item"
-                onClick={() => onUpdate(column.id, {
-                  teamId: mode === "channel" ? currentTeamId : column.teamId,
-                  channelId: currentChannelId,
-                })}
-              >
-                <span>{text.useCurrentChannel}</span>
-                <small>{currentWatchLabel}{currentTeamLabel ? ` / ${currentTeamLabel}` : ""}</small>
-              </button>
-            ) : null}
             <button type="button" className="deck-add-item deck-add-item--secondary" onClick={() => onAddColumn("diagnostics")}>
               <span>{text.recommendedDiagnostics}</span>
               <small>{text.recommendedDiagnosticsDesc}</small>
@@ -11668,6 +11669,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           currentChannelId={state.currentChannelId}
                           currentTeamLabel={state.currentTeamLabel}
                           currentChannelLabel={state.currentChannelLabel}
+                          resolvedRouteIdentity={state.resolvedRouteIdentity}
                           realtimeEnabled={effectiveRealtimeEnabled}
                           teams={state.teams}
                           userDirectory={userDirectory}
@@ -11704,10 +11706,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           mode="dm"
                           currentUsername={state.username}
                           currentUserId={state.userId}
-                          currentTeamId={state.currentTeamId}
-                          currentChannelId={state.currentChannelId}
-                          currentTeamLabel={state.currentTeamLabel}
-                          currentChannelLabel={state.currentChannelLabel}
                           realtimeEnabled={effectiveRealtimeEnabled}
                           teams={state.teams}
                           userDirectory={userDirectory}

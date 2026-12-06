@@ -549,6 +549,21 @@ export const railCssText = `
     box-shadow: none;
   }
 
+  .deck-watch-current {
+    flex: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+    width: 100%;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .deck-watch-current small {
+    font-weight: 400;
+  }
+
   .deck-button--secondary {
     background: var(--deck-panel);
     color: var(--deck-text);
@@ -1880,7 +1895,7 @@ export const railCssText = `
   }
 
   .deck-card--muted {
-    background: var(--deck-bg-soft);
+    background: color-mix(in srgb, var(--deck-text) 6%, var(--deck-panel));
   }
 
   .deck-card strong {
