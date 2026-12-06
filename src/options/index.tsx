@@ -2678,6 +2678,14 @@ function OptionsApp(): React.JSX.Element {
   };
   const currentReleaseNotes = useMemo(() => {
     if (!releaseNotice) return null;
+    if (releaseNotice.version === "1.5.0") {
+      return {
+        title: "v1.5.0",
+        added: [t("options.releaseNote150Themes"), t("options.releaseNote150Start")],
+        changed: [t("options.releaseNote150Controls")],
+        fixed: [],
+      } satisfies ReleaseNotes;
+    }
     if (releaseNotice.version === "1.4.0") {
       return { title: "v1.4.0", added: [t("options.releaseNote140Settings")], changed: [t("options.releaseNote140Performance")], fixed: [t("options.releaseNote140Cache"), t("options.releaseNote140Mentions")] } satisfies ReleaseNotes;
     }

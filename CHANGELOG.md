@@ -7,6 +7,24 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-06
+
+### Added
+
+- Follow the active Mattermost theme by default or choose a fixed theme: Light, Dark, System, five Mattermost presets, and four community-inspired palettes.
+- Offer a suggested layout on fresh installations without changing existing users’ layouts. The prompt can be skipped.
+
+### Changed
+
+- Start watching the current channel from an empty pane without adding another pane. Manual team and channel selection remain available.
+- Give connection states a more compact indicator with accessible details, and distinguish the saved dropdown selection from keyboard focus.
+
+### Fixed
+
+- Keep pane icons centered at larger browser zoom levels and with translated labels.
+- Avoid applying a stale or same-named channel after switching teams, and improve the readability of muted cards in light palettes.
+- No additional extension permissions.
+
 ## [1.4.4] - 2026-11-23
 
 ### Fixed

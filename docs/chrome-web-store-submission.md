@@ -8,6 +8,13 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 - Privacy policy URL: https://mattermost-deck.ruhenheim.org/privacy/
 - Store screenshot (1280 x 800): `docs/assets/readme-overview-dark-store.png`
 
+## v1.5.0 release notes
+
+- Follow the live Mattermost theme by default, or choose Light, Dark, System, or one of nine fixed color palettes.
+- Try a suggested layout on a fresh install. Existing layouts are left as they are.
+- Turn an empty pane into a watch for the current channel without adding a new pane.
+- Clearer connection status, dropdown selection, and keyboard focus. No additional extension permissions.
+
 ## v1.4.4 release notes
 
 - Synchronize mentions across multiple teams during the initial load.
