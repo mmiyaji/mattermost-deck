@@ -1434,7 +1434,9 @@ export const railCssText = `
   }
 
   .deck-shell .mm-custom-select-option {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     width: 100%;
     padding: 10px 12px;
     border: 1px solid transparent;
@@ -1446,26 +1448,22 @@ export const railCssText = `
     transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
   }
 
-  .deck-shell .mm-custom-select-option:hover {
-    background: color-mix(in srgb, var(--deck-card) 76%, var(--deck-accent) 24%);
-    border-color: color-mix(in srgb, var(--deck-border) 54%, var(--deck-accent) 46%);
-  }
+  .deck-shell .mm-custom-select-option-check { width: 14px; height: 14px; flex: 0 0 14px; }
 
-  .deck-shell .mm-custom-select-option:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--deck-accent) 22%, transparent);
-    border-color: color-mix(in srgb, var(--deck-border) 40%, var(--deck-accent) 60%);
+  .deck-shell .mm-custom-select-option:hover {
+    background: color-mix(in srgb, var(--deck-panel) 97%, var(--deck-text) 3%);
   }
 
   .deck-shell .mm-custom-select-option--selected {
-    background: color-mix(in srgb, var(--deck-card) 68%, var(--deck-accent) 32%);
-    border-color: color-mix(in srgb, var(--deck-border) 44%, var(--deck-accent) 56%);
+    background: color-mix(in srgb, var(--deck-panel) 94%, var(--deck-text) 6%);
+    font-weight: 650;
   }
 
-  .deck-shell .mm-custom-select-option--focused {
-    background: color-mix(in srgb, var(--deck-card) 76%, var(--deck-accent) 24%);
-    border-color: color-mix(in srgb, var(--deck-border) 40%, var(--deck-accent) 60%);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--deck-accent) 22%, transparent);
+  /* Active descendant has no DOM focus of its own. Keep its ring independent
+     of the saved selection, even when the pointer and keyboard cross paths. */
+  .deck-shell .mm-custom-select-option:is(:focus-visible, .mm-custom-select-option--focused) {
+    outline: 2px solid var(--deck-text);
+    outline-offset: -2px;
   }
 
   .deck-shell .mm-custom-select-option--placeholder {

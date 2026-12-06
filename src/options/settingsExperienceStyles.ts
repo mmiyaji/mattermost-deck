@@ -70,9 +70,9 @@ export const settingsExperienceCss = `
   .mm-custom-select-group-title { padding: 8px 10px 4px; border-top: 1px solid var(--settings-border); color: var(--settings-muted); font-size: 11px; font-weight: 700; }
   .options-content .options-deck-theme .mm-custom-select-menu { max-height: none; overflow: visible; }
   .options-content .options-deck-theme [role="listbox"] { max-height: min(40vh, 380px); overflow-y: auto; overscroll-behavior: contain; }
-  .options-content .options-deck-theme .mm-custom-select-option--swatched { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .options-content .options-deck-theme .mm-custom-select-option--swatched { display: flex; align-items: center; gap: 8px; }
   .mm-custom-select-swatches { display: inline-flex; flex: none; }
-  .options-deck-theme .mm-custom-select-button .mm-custom-select-swatches { margin-inline-start: auto; }
+  .options-deck-theme .mm-custom-select-swatches { margin-inline-start: auto; }
   .mm-custom-select-swatches > span { width: 12px; height: 12px; border: 1px solid #9299a3; }
   .mm-custom-select-swatches > span:first-child { border-radius: 4px 0 0 4px; }
   .mm-custom-select-swatches > span:last-child { border-radius: 0 4px 4px 0; }

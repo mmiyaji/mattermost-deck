@@ -85,9 +85,21 @@ export const settingsShellCss = `
   body[data-theme] .options-content .mm-custom-select-current-label,
   body[data-theme] .options-content .mm-custom-select-label--placeholder,
   body[data-theme] .options-content .mm-custom-select-empty { color: var(--settings-muted); }
-  body[data-theme] .options-content .mm-custom-select-option:hover,
-  body[data-theme] .options-content .mm-custom-select-option--focused,
-  body[data-theme] .options-content .mm-custom-select-option--selected { background: var(--settings-selected); color: var(--settings-text); }
+  body[data-theme] .options-content .mm-custom-select-option { display: flex; align-items: center; gap: 8px; }
+  .options-content .mm-custom-select-option-check { width: 14px; height: 14px; flex: 0 0 14px; }
+  body[data-theme] .options-content .mm-custom-select-option:hover {
+    background: color-mix(in srgb, var(--settings-surface) 96%, var(--settings-text) 4%);
+    color: var(--settings-text);
+  }
+  body[data-theme] .options-content .mm-custom-select-option--selected {
+    background: var(--settings-selected);
+    color: var(--settings-text);
+    font-weight: 650;
+  }
+  body[data-theme] .options-content .mm-custom-select-option--focused {
+    outline: 2px solid var(--settings-focus);
+    outline-offset: -2px;
+  }
   body[data-theme] .options-content .mm-custom-select-divider { border-color: var(--settings-border); }
   body[data-theme] .options-button {
     background: var(--settings-primary); color: var(--settings-primary-text); border: 1px solid transparent;

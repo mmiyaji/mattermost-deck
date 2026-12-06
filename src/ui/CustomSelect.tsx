@@ -9,6 +9,13 @@ export interface CustomSelectOption {
   swatches?: readonly string[];
 }
 
+function SelectOptionCheck({ selected }: { selected: boolean }) {
+  return <svg className="mm-custom-select-option-check" visibility={selected ? "visible" : "hidden"}
+    viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    <path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
+}
+
 function ColorSwatches({ colors }: { colors: readonly string[] }) {
   return <span className="mm-custom-select-swatches" aria-hidden="true">
     {colors.map((color, index) => <span key={index} style={{ backgroundColor: color }} />)}
@@ -299,6 +306,7 @@ export function CustomSelect({
                     selectItem(option.value);
                   }}
                 >
+                  <SelectOptionCheck selected={option.value === value} />
                   {option.label}
                   {!!option.swatches?.length && <ColorSwatches colors={option.swatches} />}
                 </div>
@@ -324,6 +332,7 @@ export function CustomSelect({
                     selectItem("");
                   }}
                 >
+                  <SelectOptionCheck selected={value === ""} />
                   {placeholder}
                 </div>
               </>
