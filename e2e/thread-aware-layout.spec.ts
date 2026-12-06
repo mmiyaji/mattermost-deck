@@ -1063,6 +1063,7 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     const optionsUrl = `chrome-extension://${extensionId}/options.html`;
     const optionsPage = await context.newPage();
     await optionsPage.goto(optionsUrl, { waitUntil: "domcontentloaded" });
+    await expect(optionsPage.locator(".options-app")).toHaveAttribute("data-loaded", "true", { timeout: 15_000 });
     const appearanceNav = optionsPage.getByTestId("options-nav-appearance");
     await expect(appearanceNav).toBeVisible({ timeout: 10_000 });
     await appearanceNav.click();
@@ -1071,6 +1072,7 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     await expect(autoAdjustToggle).toBeChecked();
     await autoAdjustToggle.uncheck();
     await optionsPage.getByTestId("options-save").click();
+    await expect(optionsPage.locator("#options-save-status")).toHaveAttribute("data-status-code", "saved", { timeout: 15_000 });
 
     await expect.poll(
       async () => await debugRequest<DeckDebugState>(page, "getState"),
@@ -1100,6 +1102,7 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     await capture(page, testInfo, "04-auto-adjust-off.png");
 
     await optionsPage.reload({ waitUntil: "domcontentloaded" });
+    await expect(optionsPage.locator(".options-app")).toHaveAttribute("data-loaded", "true", { timeout: 15_000 });
     await optionsPage.getByTestId("options-nav-appearance").click();
     const reloadedAutoAdjustToggle = optionsPage.getByTestId("auto-adjust-thread-layout");
     await expect(reloadedAutoAdjustToggle).not.toBeChecked();
@@ -1110,6 +1113,7 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     // request beside the open RHS.
     await reloadedAutoAdjustToggle.check();
     await optionsPage.getByTestId("options-save").click();
+    await expect(optionsPage.locator("#options-save-status")).toHaveAttribute("data-status-code", "saved", { timeout: 15_000 });
 
     await expect.poll(
       async () => await debugRequest<DeckDebugState>(page, "getState"),

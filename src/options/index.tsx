@@ -2946,8 +2946,8 @@ function OptionsApp(): React.JSX.Element {
         </nav>
 
         {/* Content */}
-        <main className="options-content" aria-busy={saving}>
-          <div className="options-panel-scroll" inert={saving}>
+        <main className="options-content" aria-busy={saving || (!loaded && !loadError)}>
+          <div className="options-panel-scroll" inert={saving || !loaded}>
 
           {(releaseNotice || showInstallBanner) && (
             <div className="options-banner-stack">

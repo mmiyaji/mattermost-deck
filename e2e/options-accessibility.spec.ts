@@ -155,6 +155,34 @@ test("draft changes across panels can be undone and previews use the draft sizes
   } finally { await closeOptions(fixture); }
 });
 
+test("saved appearance controls cannot be edited before local settings finish loading", async () => {
+  const fixture = await openOptions();
+  const { page } = fixture;
+  try {
+    await seedProfiles(page);
+    await page.addInitScript(() => {
+      if (location.protocol !== "chrome-extension:" || !chrome.storage?.local) return;
+      const area = chrome.storage.local;
+      const realGet = area.get.bind(area);
+      const ready = new Promise<void>((resolve) => window.addEventListener("deck-test-release-settings", () => resolve(), { once: true }));
+      area.get = ((...args: unknown[]) => ready.then(() => Reflect.apply(realGet, area, args))) as typeof area.get;
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const app = page.locator(".options-app");
+    await expect(app).toHaveAttribute("data-loaded", "false");
+    await page.getByTestId("options-nav-appearance").click();
+    const toggle = page.getByTestId("auto-adjust-thread-layout");
+    await expect(toggle).toBeAttached();
+    const canEdit = await toggle.evaluate((element) => !element.closest("[inert]"));
+    await page.evaluate(() => window.dispatchEvent(new Event("deck-test-release-settings")));
+    expect(canEdit).toBe(false);
+    await expect(app).toHaveAttribute("data-loaded", "true");
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await expect(page.getByTestId("options-save")).toBeEnabled();
+  } finally { await closeOptions(fixture); }
+});
+
 test("normal save establishes a new undo baseline and prevents edits during an in-flight save", async () => {
   const fixture = await openOptions();
   const { page } = fixture;
