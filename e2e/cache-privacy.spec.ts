@@ -446,6 +446,7 @@ test("opting out deletes every persisted mention cache without an open Deck whil
     await page.getByTestId("options-nav-conn").click();
     await page.locator("#mattermost-server-url").fill(serverScope);
     await page.getByTestId("options-save").click();
+    await expect(page.locator("#options-save-status")).toHaveAttribute("data-status-code", "saved");
     await expect(page.getByTestId("options-save")).toBeDisabled();
     for (const userId of accounts) await seed(page, userId);
     await page.getByTestId("options-nav-performance").click();
@@ -453,6 +454,7 @@ test("opting out deletes every persisted mention cache without an open Deck whil
     await expect(persistence).toBeChecked();
     await page.getByTestId("performance-cache-off").check();
     await page.getByTestId("options-save").click();
+    await expect(page.locator("#options-save-status")).toHaveAttribute("data-status-code", "saved");
     await expect(page.getByTestId("options-save")).toBeDisabled();
     for (const userId of accounts) {
       const remaining = await bodies(page, userId);
