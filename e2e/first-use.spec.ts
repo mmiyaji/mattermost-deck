@@ -431,6 +431,12 @@ test("Add and Views have matching widths and auto-fit keeps pane rows and order"
     await fixture.click('button[aria-controls="mattermost-deck-views-menu"]');
     await fixture.page.screenshot({ path: testInfo.outputPath("auto-fit-views.png"),
       clip: { x: 950, y: 0, width: 850, height: 620 }, animations: "disabled" });
+    await fixture.click('.deck-reset-pane-widths');
+    await expect.poll(dimensions).toEqual([320, 320, 320]);
+    await fixture.page.reload();
+    await expect.poll(dimensions).toEqual([320, 320, 320]);
+    const reset = (await fixture.read())[layoutKey] as Array<{ id: string; row: number; width?: number }>;
+    expect(reset.map(({ id, row, width }) => [id, row, width])).toEqual([['first', 0, undefined], ['second', 0, undefined], ['third', 1, undefined]]);
   } finally { await fixture.dispose(); }
 });
 

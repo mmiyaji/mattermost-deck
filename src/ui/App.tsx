@@ -9535,11 +9535,19 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       onClick={() => changeLayoutMode(mode)}>{i18n.t(mode === "row" ? "deck.layoutRow" : "deck.layoutTwoRows")}</button>)}
   </div>
     <button type="button" className="deck-add-item deck-fit-pane-widths" disabled={!columns?.length || !layoutModeReady || !!focusedColumnId}
+      data-deck-tooltip={i18n.t("deck.fitPaneWidthsHint")} aria-description={i18n.t("deck.fitPaneWidthsHint")}
       onClick={handleFitPaneWidths}>{i18n.t("deck.fitPaneWidths")}</button>
+    <button type="button" className="deck-add-item deck-reset-pane-widths" disabled={!layoutModeReady || !columns?.some(column => column.width !== undefined)}
+      data-deck-tooltip={i18n.t("deck.resetPaneWidthsHint")} aria-description={i18n.t("deck.resetPaneWidthsHint")}
+      onClick={() => replaceColumns((columns ?? []).map(column => column.width === undefined ? column : { ...column, width: undefined }))}>
+      {i18n.t("deck.resetPaneWidths")}
+    </button>
     {layoutMode === "twoRows" && <>
       <button type="button" className="deck-add-item deck-balance-rows" disabled={!columns?.length || !layoutModeReady}
+        data-deck-tooltip={i18n.t("deck.balanceRowsHint")} aria-description={i18n.t("deck.balanceRowsHint")}
         onClick={() => replaceColumns(balancePaneRows(columns ?? []))}>{i18n.t("deck.balanceRows")}</button>
       <button type="button" className="deck-add-item deck-reset-row-heights"
+        data-deck-tooltip={i18n.t("deck.resetRowHeightsHint")} aria-description={i18n.t("deck.resetRowHeightsHint")}
         disabled={!layoutModeReady || (rowSplit === 50 && !rowHeights.length)}
         onClick={() => { changeRowSplit(50); changeRowHeights([]); }}>{i18n.t("deck.resetRowHeights")}</button>
     </>}
