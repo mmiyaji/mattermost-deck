@@ -1,3 +1,4 @@
+import { waitForInstalledOptions } from "./extension-install";
 import {
   chromium,
   expect,
@@ -1294,28 +1295,13 @@ test(
         await context.waitForEvent("serviceworker", {
           timeout: 15_000,
         });
-      const extensionId = new URL(
-        serviceWorker.url(),
-      ).host;
-      const optionsPagePrefix =
-        `chrome-extension://${extensionId}/options.html`;
-      const closeOptionsPages = async () => {
-        for (const existingPage of context!.pages()) {
-          if (
-            existingPage.url().startsWith(
-              optionsPagePrefix,
-            )
-          ) {
-            await existingPage.close();
-          }
-        }
-      };
-
+      const installedOptions = await waitForInstalledOptions(context, serviceWorker);
       await serviceWorker.evaluate(
         ({
           serverUrl,
           token,
           storageKey,
+          teamId,
           channelId,
           extraColumns,
         }) =>
@@ -1330,6 +1316,7 @@ test(
                 "mattermostDeck.pollingIntervalSeconds.v1":
                   "120",
                 "mattermostDeck.drawerOpen.v1": 1,
+                "mattermostDeck.postClickAction.v1": "ask",
                 "mattermostDeck.preferredRailWidth.v1":
                   "620",
                 "mattermostDeck.autoAdjustThreadLayout.v1":
@@ -1342,6 +1329,7 @@ test(
                   {
                     id: "ui-monkey-channel",
                     type: "channelWatch",
+                    teamId,
                     channelId,
                   },
                   ...extraColumns,
@@ -1354,16 +1342,13 @@ test(
           serverUrl: baseUrl,
           token: memberToken,
           storageKey: layoutStorageKey,
+          teamId: originalTeam.id,
           channelId: originalChannel.id,
           extraColumns,
         },
       );
       page = await context.newPage();
-      await new Promise((resolve) =>
-        setTimeout(resolve, 500)
-      );
-      await closeOptionsPages();
-
+      await installedOptions.close();
       page.on("crash", () => {
         crashed = true;
       });
@@ -1486,6 +1471,8 @@ test(
         "open-search",
         "close-rhs",
         "drag-deck",
+        "deck-open-post",
+        "deck-toggle-star",
         "mention-scroll",
         "mention-refresh",
         "mention-pause-cycle",
@@ -1514,7 +1501,11 @@ test(
         "drag-deck",
         "drag-deck",
         "horizontal-scroll",
+        "deck-open-post",
+        "deck-toggle-star",
         "mention-scroll",
+        "deck-open-post",
+        "deck-toggle-star",
         "mention-scroll",
         "mention-scope",
         "mention-unread",
@@ -1593,6 +1584,40 @@ test(
             canResizeRail: true,
           });
         return current;
+      };
+
+      const deckControlPoint = async (postId: string, kind: "body" | "star" | "confirm") => {
+        return serviceWorker.evaluate(async ({ url, postId, kind }) => {
+          const tab = (await chrome.tabs.query({})).find((entry) => entry.url === url);
+          if (!tab?.id) return null;
+          const [result] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: (postId, kind) => {
+              const host = document.getElementById("mattermost-deck-root");
+              const dom = chrome as typeof chrome & { dom: { openOrClosedShadowRoot: (el: Element) => ShadowRoot | null } };
+              const root = host && dom.dom.openOrClosedShadowRoot(host);
+              const row = root?.querySelector('.deck-column--channel [data-deck-post-id="' + postId + '"]');
+              const control = (kind === "confirm"
+                ? root?.querySelector(".deck-post-open-dialog[open] .deck-post-open-actions button:last-child")
+                : row?.querySelector(kind === "star" ? ".deck-favorite-button" : ".deck-card--post[role=button] p")) as HTMLElement | undefined;
+              if (!control || !root) return null;
+              if (kind !== "confirm") control.scrollIntoView({ block: "nearest", inline: "nearest" });
+              const rect = control.getBoundingClientRect();
+              const x = kind === "body" ? rect.left + Math.min(12, rect.width / 2) : rect.left + rect.width / 2;
+              const y = rect.top + rect.height / 2;
+              const hit = root.elementFromPoint(x, y);
+              return hit && control.contains(hit)
+                ? { x, y, pressed: control.getAttribute("aria-pressed") }
+                : null;
+            },
+            args: [postId, kind],
+          });
+          return result.result ?? null;
+        }, { url: page!.url(), postId, kind });
+      };
+      const waitForDeckControl = async (postId: string, kind: "body" | "star" | "confirm") => {
+        await expect.poll(() => deckControlPoint(postId, kind), { timeout: 10_000 }).not.toBeNull();
+        return (await deckControlPoint(postId, kind))!;
       };
 
       const performNamedAction = async (
@@ -1680,6 +1705,35 @@ test(
           case "open-search":
             await openSearch(page!, searchMarker);
             return { query: searchMarker };
+          case "deck-open-post":
+          case "deck-toggle-star": {
+            await ensureDeckOpen(actionName);
+            const postId = rootPost.id; // Replies may not be present in channel feeds when CRT is enabled.
+            const body = await waitForDeckControl(postId, "body");
+            const currentUrl = page!.url();
+            if (actionName === "deck-toggle-star") {
+              await page!.mouse.move(body.x, body.y);
+              const star = await waitForDeckControl(postId, "star");
+              await page!.mouse.click(star.x, star.y);
+              await expect.poll(async () => (await deckControlPoint(postId, "star"))?.pressed).toBe(
+                star.pressed === "true" ? "false" : "true",
+              );
+              expect(page!.url()).toBe(currentUrl);
+              return { postId, favorite: star.pressed !== "true" };
+            }
+            await page!.mouse.click(body.x, body.y);
+            const confirm = await waitForDeckControl(postId, "confirm");
+            const accepted = randomValue >= 0.25;
+            if (accepted) {
+              await page!.mouse.click(confirm.x, confirm.y);
+              await expect.poll(() => new URL(page!.url()).pathname.endsWith("/" + postId)).toBe(true);
+            } else {
+              await page!.keyboard.press("Escape");
+              expect(page!.url()).toBe(currentUrl);
+            }
+            await expect.poll(() => deckControlPoint(postId, "confirm")).toBeNull();
+            return { postId, accepted };
+          }
           case "drag-deck": {
             if (
               (page!.viewportSize()?.width ?? 0) <
@@ -2855,6 +2909,12 @@ test(
               check: async () => {
                 await page!.locator("#mattermost-deck-root").waitFor({ state: "attached", timeout: 30_000 });
                 await waitForDeckDebugBridge(page!);
+                // The crawler navigates again after setup. The bridge can be ready
+                // before the persisted pane layout has finished loading.
+                await expect.poll(async () => {
+                  const state = await debugRequest<DeckState>(page!, "getState");
+                  return state.stateStatus === "ready" && state.columns.some((column) => column.id === "ui-monkey-mentions");
+                }, { timeout: 30_000 }).toBe(true);
                 return true;
               },
             },
