@@ -11407,7 +11407,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         <p id="deck-post-open-question">{i18n.t("deck.openPostConfirm")}</p>
         <div className="deck-post-open-actions">
           <button type="button" className="deck-button deck-button--secondary" onClick={() => closePostDialog(false)}>{text.cancel}</button>
-          <button type="button" className="deck-button" onClick={() => closePostDialog(true)}>{i18n.t("options.openMattermost")}</button>
+          <button type="button" className="deck-button" onClick={(event) => { if (event.detail <= 1) closePostDialog(true); }}>{i18n.t("options.openMattermost")}</button>
         </div>
       </dialog>
       {storageFailure ? <div className="deck-favorites-error" role="alert">

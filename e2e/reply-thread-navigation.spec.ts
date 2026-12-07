@@ -256,22 +256,23 @@ for (const style of ["standard", "mattermost"] as const) test("post clicks open 
     await page.setViewportSize({ width: 1600, height: 1080 });
     await login(page, state.memberUser.username, state.memberUser.password);
     await page.goto(baseUrl + "/" + state.teamName + "/channels/town-square");
-    const postPoint = (paneId: string, postId: string) => sw.evaluate(async ({ url, paneId, postId }) => {
+    const postPoint = (paneId: string, postId: string, focus = false) => sw.evaluate(async ({ url, paneId, postId, focus }) => {
       const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(url));
       if (!tab?.id) return null;
-      const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (paneId, postId) => {
+      const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (paneId, postId, focus) => {
         const host = document.getElementById("mattermost-deck-root");
         const root = host && (chrome as unknown as { dom: { openOrClosedShadowRoot(el: Element): ShadowRoot } }).dom.openOrClosedShadowRoot(host);
         const card = root?.querySelector('[data-pane-id="' + paneId + '"] [data-deck-post-id="' + postId + '"] .deck-card--post[role="button"] p');
         if (!card) return null;
+        if (focus) card.closest<HTMLElement>("[role=button]")?.focus();
         const rect = card.getBoundingClientRect();
         const x = rect.left + 12;
         const y = rect.top + rect.height / 2;
         const hit = root?.elementFromPoint(x, y);
         return hit && card.contains(hit) ? { x, y, style: root?.querySelector(".deck-shell")?.getAttribute("data-post-style") } : null;
-      }, args: [paneId, postId] });
+      }, args: [paneId, postId, focus] });
       return result.result;
-    }, { url: baseUrl, paneId, postId });
+    }, { url: baseUrl, paneId, postId, focus });
     const dialogPoint = () => sw.evaluate(async (url) => {
       const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(url));
       if (!tab?.id) return null;
@@ -281,7 +282,7 @@ for (const style of ["standard", "mattermost"] as const) test("post clicks open 
         const button = root?.querySelector(".deck-post-open-dialog[open] .deck-post-open-actions button:last-child");
         if (!button) return null;
         const rect = button.getBoundingClientRect();
-        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, focused: root?.activeElement === button };
       } });
       return result.result;
     }, baseUrl);
@@ -292,16 +293,35 @@ for (const style of ["standard", "mattermost"] as const) test("post clicks open 
     ] as const) {
       await expect.poll(() => postPoint(paneId, id), { timeout: 15_000 }).toMatchObject({ style, x: expect.any(Number), y: expect.any(Number) });
       const point = (await postPoint(paneId, id))!;
-      await page.mouse.click(point.x, point.y);
+      const keyboard = paneId === "nav-bottom";
+      if (keyboard) {
+        await postPoint(paneId, id, true);
+        await page.keyboard.press("Enter");
+      } else {
+        await page.mouse.click(point.x, point.y);
+      }
       await expect.poll(dialogPoint, { timeout: 3_000 }).toMatchObject({ x: expect.any(Number), y: expect.any(Number) });
       const screenshot = process.env.DECK_POST_CONFIRM_SCREENSHOT;
       if (screenshot && style === "mattermost" && accept && paneId === "nav-top") {
         await page.screenshot({ path: screenshot });
       }
-      if (accept) {
+      if (keyboard) {
+        await page.keyboard.press("Tab");
+        await expect.poll(dialogPoint).toMatchObject({ focused: true });
+        await page.keyboard.press("Enter");
+      } else if (accept) {
         const button = (await dialogPoint())!;
         await page.mouse.click(button.x, button.y);
       } else {
+        const button = (await dialogPoint())!;
+        // Playwright's clickCount:2 emits a normal first click too. Here the
+        // first click was on the post; only dispatch the second click to Open.
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: button.x, y: button.y, button: "left", clickCount: 2 });
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: button.x, y: button.y, button: "left", clickCount: 2 });
+        await cdp.detach();
+        await expect.poll(dialogPoint).not.toBeNull();
+        await expect(page).toHaveURL(new RegExp(route + "$"));
         await page.keyboard.press("Escape");
       }
       await expect.poll(dialogPoint).toBeNull();
