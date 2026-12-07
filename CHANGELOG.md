@@ -27,7 +27,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Allow manual Deck resizing past the old 1,400 px cap while protecting the Mattermost reading area.
 - Use the full message width in Mattermost-style posts; the star overlays the post without changing its wrapping.
-- Use the same tooltip design for vertical and horizontal resizing.
+- Use one tooltip design for Deck controls, labels, and resize handles.
 - Keep pane icons centered at larger browser zoom levels and with translated labels. Keep keyboard focus inside pane titles so it doesn't cover team names.
 - Avoid applying a stale or same-named channel after switching teams, and improve the readability of muted cards in light palettes.
 - No additional extension permissions.

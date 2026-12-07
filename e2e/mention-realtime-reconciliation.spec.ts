@@ -144,7 +144,7 @@ test("websocket edits and deletions reconcile shared mentions, review history an
     // Its delayed completion must not resurrect the websocket tombstone.
     holdSearch = true;
     await controls(normal);
-    await inspect(`${normal} button[title="Refresh"]`, true);
+    await inspect(`${normal} button[aria-label="Refresh"]`, true);
     await expect.poll(() => Boolean(releaseSearch)).toBe(true);
     posts = [];
     socket!.send(JSON.stringify({ event: "post_deleted", data: { post: JSON.stringify({ ...edited, delete_at: Date.now() }) }, broadcast: { channel_id: channel.id } }));
@@ -157,7 +157,7 @@ test("websocket edits and deletions reconcile shared mentions, review history an
     await expect.poll(() => inspect(`${normal} .deck-column-loading-status`)).toBeNull();
     await expect.poll(async () => (await inspect(normal))?.text).not.toContain("Edited realtime mention");
     await controls(normal);
-    await inspect(`${normal} button[title="Refresh"]`, true);
+    await inspect(`${normal} button[aria-label="Refresh"]`, true);
     await expect.poll(() => searches).toBeGreaterThan(baselineSearches);
     expect(await inspect(`${normal} .deck-card--post`)).toBeNull();
     expect(await inspect(`${review} .deck-card--post`)).toBeNull();

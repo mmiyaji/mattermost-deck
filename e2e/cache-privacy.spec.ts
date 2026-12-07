@@ -377,7 +377,7 @@ test("real Mattermost session expiry, logout and post-access 403 clear bodies wh
           const root = host && (chrome as any).dom.openOrClosedShadowRoot(host);
           const pane = root?.querySelector('[data-pane-id="privacy-watch"]');
           if (control === "expand" && pane?.querySelector(".deck-stack--controls")) return true;
-          const button = pane?.querySelector(control === "expand" ? ".deck-column-actions > button:last-child" : '.deck-stack--controls button[title="Refresh"]') as HTMLButtonElement | null;
+          const button = pane?.querySelector(control === "expand" ? ".deck-column-actions > button:last-child" : '.deck-stack--controls button[aria-label="Refresh"]') as HTMLButtonElement | null;
           if (!button || button.disabled) return false;
           button.click();
           return true;

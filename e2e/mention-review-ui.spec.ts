@@ -184,12 +184,12 @@ test("review mentions share collection, persist confirmation and survive source 
     await toggleHistory(review);
     await expect.poll(async () => (await inspect(`${review} .deck-card--post`))?.text).toContain("Review fixture");
     await openControls(source);
-    await inspect(`${source} button[title="Remove pane"]`, true);
+    await inspect(`${source} button[aria-label="Remove pane"]`, true);
     // The elected collection owner can disappear while the review pane remains.
     await expect.poll(() => inspect(source)).toBeNull();
     posts = [{ ...post, id: "q".repeat(26), message: "@all New mention after source removal", create_at: Date.now() + 1 }, post];
     await openControls(review);
-    await inspect(`${review} button[title="Refresh"]`, true);
+    await inspect(`${review} button[aria-label="Refresh"]`, true);
     await expect.poll(async () => (await inspect(review))?.text).toContain("New mention after source removal");
     expect(pageErrors).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath("mention-review.png"), fullPage: true });

@@ -24,7 +24,7 @@ export type PaneSearchState = ReturnType<typeof usePaneSearch>;
 
 export function PaneSearchToggle({ search, icon }: { search: PaneSearchState; icon: React.ReactNode }) {
   return <button type="button" ref={search.toggleRef} className="deck-icon-button deck-icon-button--ghost deck-pane-search-toggle"
-    title={i18n.t("deck.paneSearchOpen")} aria-label={i18n.t("deck.paneSearchOpen")}
+    data-deck-tooltip={i18n.t("deck.paneSearchOpen")} aria-label={i18n.t("deck.paneSearchOpen")}
     aria-expanded={search.open} aria-controls={search.id}
     onClick={() => {
       if (search.open && !search.draft) search.close();
@@ -62,7 +62,7 @@ export function PaneSearchField({ search, icon, closeIcon }: { search: PaneSearc
       <span className="deck-pane-search-count" role="status" aria-live="polite" aria-atomic="true"
         aria-label={i18n.t("deck.paneSearchCount", { count: search.posts.length, total: search.total })}>{search.posts.length} / {search.total}</span>
       <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={i18n.t(search.draft ? "deck.paneSearchClear" : "deck.paneSearchClose")}
-        title={i18n.t(search.draft ? "deck.paneSearchClear" : "deck.paneSearchClose")}
+        data-deck-tooltip={i18n.t(search.draft ? "deck.paneSearchClear" : "deck.paneSearchClose")}
         onClick={() => {
           if (search.draft) { search.clear(); search.inputRef.current?.focus(); }
           else search.close();

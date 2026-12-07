@@ -271,6 +271,12 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     // Open Views through its real button and switch layout.
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
     await expect.poll(async () => (await inspect('.deck-layout-mode'))?.text).toContain('Stacked rows');
+    const modeLeft = (await inspect('.deck-layout-mode button:first-child'))!;
+    const modeRight = (await inspect('.deck-layout-mode button:last-child'))!;
+    const reorder = (await inspect('.deck-menu-row--toolbar > button'))!;
+    expect(Math.abs(modeLeft.left - reorder.left)).toBeLessThan(1);
+    expect(Math.abs(modeRight.right - reorder.right)).toBeLessThan(1);
+    expect(Math.abs(modeLeft.width - modeRight.width)).toBeLessThan(1);
     await inspect('.deck-layout-mode button:nth-child(2)', true);
     await expect.poll(async () => (await geometry())[2].y > (await geometry())[0].y + 100).toBe(true);
     const grid = await geometry();
@@ -615,8 +621,14 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
       expect(add.right).toBeLessThanOrEqual(scroller.right);
     }
     await page.screenshot({path: testInfo.outputPath('add-button-at-end.png')});
-    const lowerAdd = (await inspect('.deck-column-row:nth-child(2) .deck-column-add-button'))!;
+    const lowerAddSelector = '.deck-column-row:nth-child(2) .deck-column-add-button';
+    const lowerAdd = (await inspect(lowerAddSelector))!;
+    await page.mouse.move(lowerAdd.left + 18, lowerAdd.top + 18);
+    await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toBe("Add pane to the right");
+    await expect.poll(async () => (await inspect(lowerAddSelector + "[data-deck-tooltip]:not([title])"))?.width).toBeGreaterThan(0);
+    await page.screenshot({path: testInfo.outputPath('add-pane-unified-tooltip.png')});
     await page.mouse.click(lowerAdd.left + 18, lowerAdd.top + 18);
+    await expect.poll(() => inspect(".deck-pointer-tooltip")).toBeNull();
     await expect.poll(async () => (await inspect('.deck-add-menu--tail'))?.width).toBeGreaterThan(0);
     expect((await inspect('.deck-column-row:first-child .deck-column-add-button'))!.expanded).toBe('false');
     expect((await inspect('.deck-column-row:nth-child(2) .deck-column-add-button'))!.expanded).toBe('true');
@@ -756,8 +768,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(() => inspect('.deck-shell[data-post-style="compact"]')).not.toBeNull();
     expect(await inspect(".deck-pointer-tooltip")).toBeNull();
     const barGeometry = (await inspect(update))!;
-    const tryButton = (await inspect(update + " .deck-layout-tip-try"))!;
-    await page.mouse.move((tryButton.left + tryButton.right)/2, (tryButton.top + tryButton.bottom)/2);
+    await page.mouse.move(barGeometry.left + 32, (barGeometry.top + barGeometry.bottom)/2);
     await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toContain("Mattermost-style avatars and grouping, with the newest at the bottom");
     expect((await inspect(update))!.bottom).toBe(barGeometry.bottom);
     await page.mouse.move(12, 12);

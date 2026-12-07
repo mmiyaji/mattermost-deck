@@ -31,6 +31,7 @@ import {
 } from "../ui/settings";
 import { normaliseDeckLanguagePreference, SUPPORTED_LANGUAGES } from "../ui/language";
 import { useResolvedLanguage } from "../ui/useResolvedLanguage";
+import { DeckTooltipLayer } from "../ui/DeckTooltipLayer";
 import {
   createDeckProfile,
   deleteDeckProfile,
@@ -2901,7 +2902,7 @@ function OptionsApp(): React.JSX.Element {
         </div>
         <div className="options-editing-target" aria-label={t("options.editingTarget")}>
           <span>{t("options.editingTarget")}</span>
-          <strong title={initialServerUrl}>{initialServerUrl || t("options.noServerConfigured")}</strong>
+          <strong data-deck-tooltip={initialServerUrl}>{initialServerUrl || t("options.noServerConfigured")}</strong>
           <span>{activeProfile ? formatProfileName(activeProfile) : text.profilesDefaultName}</span>
         </div>
         <div className="options-topbar-actions">
@@ -2946,7 +2947,7 @@ function OptionsApp(): React.JSX.Element {
                 aria-label={label}
                 // A narrow window hides the label, leaving only the icon. The
                 // tooltip is the sighted equivalent of the accessible name.
-                title={label}
+                data-deck-tooltip={label}
                 aria-current={activePanel === id ? "page" : undefined}
               >
                 <span className="options-nav-icon">{icon}</span>
@@ -3900,7 +3901,7 @@ function OptionsApp(): React.JSX.Element {
                   type="button"
                   className="options-panel-expand"
                   onClick={() => setPerformanceWide((current) => !current)}
-                  title={performanceWide ? text.performanceCollapseWide : text.performanceExpandWide}
+                  data-deck-tooltip={performanceWide ? text.performanceCollapseWide : text.performanceExpandWide}
                   aria-label={performanceWide ? text.performanceCollapseWide : text.performanceExpandWide}
                 >
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -4188,7 +4189,7 @@ function OptionsApp(): React.JSX.Element {
                           {endpointSummaryRows.map(({ path, count, purpose, avgLatencyMs, p95LatencyMs, avgWaitMs, avgNetworkMs, errorCount }) => (
                             <tr key={path}>
                               <td>
-                                <div className="options-table-main" title={`${purpose}\n${path}`}>{purpose}</div>
+                                <div className="options-table-main" data-deck-tooltip={`${purpose}\n${path}`}>{purpose}</div>
                               </td>
                               <td>
                                 <div className="options-table-url">{path}</div>
@@ -4485,4 +4486,4 @@ if (!(root instanceof HTMLDivElement)) {
   throw new Error("Missing options root.");
 }
 
-createRoot(root).render(<OptionsApp />);
+createRoot(root).render(<><OptionsApp /><DeckTooltipLayer root={root} /></>);

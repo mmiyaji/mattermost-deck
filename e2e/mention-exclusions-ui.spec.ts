@@ -264,7 +264,7 @@ test("mention exclusions share author/thread rules, survive browser restart and 
     await expectAbsentBoth(root.id);
     posts = [future, ...posts];
     const beforeRefresh = searchRequests;
-    await inspect(`${review} button[title="Refresh"]`, "click");
+    await inspect(`${review} button[aria-label="Refresh"]`, "click");
     await expect.poll(() => searchRequests).toBeGreaterThan(beforeRefresh);
     // Do not restart the browser until the refresh has actually incorporated
     // the excluded reply. A search request starting does not mean its response

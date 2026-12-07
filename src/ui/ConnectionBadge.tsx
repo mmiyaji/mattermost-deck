@@ -66,7 +66,7 @@ export function ConnectionBadge({
       {status === "degraded" || status === "error" ? <span className="deck-status-badge-copy">{label}</span> : null}
     </button>
     <span className="deck-sr-only" role="status">{label}</span>
-    {visible && <div id={detailId} className="deck-connection-tooltip" role="tooltip">
+    {visible && <div id={detailId} className="deck-connection-tooltip deck-tooltip-surface" role="tooltip">
       <strong aria-hidden="true">{label}</strong>
       <span>{modeLabel}</span>
       {time && <span>{t("deck.connectionCheckedAt", { time })}</span>}

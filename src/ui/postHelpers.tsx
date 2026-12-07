@@ -248,7 +248,7 @@ function renderHighlightedTokens(tokens: PostTextToken[], terms: string[]): Reac
           href={token.href}
           target="_blank"
           rel="noreferrer"
-          title={token.raw}
+          data-deck-tooltip={token.raw}
           onClick={(event) => event.stopPropagation()}
         >
           {token.display}
@@ -257,7 +257,7 @@ function renderHighlightedTokens(tokens: PostTextToken[], terms: string[]): Reac
     } else if (token.raw.trim().length === 0) {
       nodes.push(<React.Fragment key={`token-${index}`}>{token.raw}</React.Fragment>);
     } else if (token.display !== token.raw) {
-      nodes.push(<span key={`token-${index}`} className="deck-inline-ellipsis" title={replaceEmojiShortcodes(token.raw)}>{replaceEmojiShortcodes(token.display)}</span>);
+      nodes.push(<span key={`token-${index}`} className="deck-inline-ellipsis" data-deck-tooltip={replaceEmojiShortcodes(token.raw)}>{replaceEmojiShortcodes(token.display)}</span>);
     } else {
       nodes.push(<React.Fragment key={`token-${index}`}>{renderTextHighlights(replaceEmojiShortcodes(token.raw), emojiTerms)}</React.Fragment>);
     }

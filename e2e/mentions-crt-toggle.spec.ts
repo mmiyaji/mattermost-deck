@@ -139,7 +139,7 @@ test("turning CRT off immediately ignores retained realtime thread markers", asy
     const headerToggle = '[data-deck-column-id="mentions"] .deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)';
     if (await inspect(headerToggle) !== "true") await clickInShadow(headerToggle);
     holdSearch = true;
-    await clickInShadow('[data-deck-column-id="mentions"] button[title="Refresh"]');
+    await clickInShadow('[data-deck-column-id="mentions"] button[aria-label="Refresh"]');
     await expect.poll(() => Boolean(releaseSearch), { timeout: 10_000 }).toBe(true);
     crtOn = false;
     socket!.send(JSON.stringify({

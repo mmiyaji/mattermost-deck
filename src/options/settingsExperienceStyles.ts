@@ -1,4 +1,7 @@
+import { tooltipCss } from "../ui/tooltipCss";
+
 export const settingsExperienceCss = `
+  ${tooltipCss}
   .perf-overview { display: grid; gap: 20px; }
   .perf-finding { padding: 18px 20px; border: 1px solid #496583; border-radius: 8px; }
   .perf-finding h3 { font-size: 18px; margin: 8px 0; }

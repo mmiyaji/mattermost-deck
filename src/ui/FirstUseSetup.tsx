@@ -43,7 +43,7 @@ export function FirstUseSetup({ ready, onApply, onSkip, showPostStyleHint = fals
       }
     }}>
     <button type="button" ref={trigger} className="deck-first-use-toggle" aria-expanded={expanded}
-      aria-controls={bodyId} aria-label={label} title={label} onClick={() => setExpanded(open => !open)}>
+      aria-controls={bodyId} aria-label={label} data-deck-tooltip={label} onClick={() => setExpanded(open => !open)}>
       <span>{label}</span><ChevronIcon expanded={expanded} />
       <svg className="deck-first-use-compact-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
         <rect x="2" y="3" width="12" height="10" rx="2" /><path d="M2 6h12M8 6v7" />

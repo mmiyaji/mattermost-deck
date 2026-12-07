@@ -164,7 +164,7 @@ async function getCenterSafety(page: Page): Promise<CenterSafety | null> {
     ).find((button) => {
       const label = [
         button.getAttribute("aria-label"),
-        button.getAttribute("title"),
+        button.getAttribute("data-deck-tooltip") ?? button.getAttribute("aria-description"),
         button.innerText,
       ].filter(Boolean).join(" ");
       return /^(Send Now|Send a message)\b/i.test(label.trim());

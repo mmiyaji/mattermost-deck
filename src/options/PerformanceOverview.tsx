@@ -276,7 +276,7 @@ export function PerformanceOverview({ entries, language, capturing, onReviewAdvi
         <thead><tr>{[label("時刻", "Time"), label("結果", "Outcome"), "API", label("所要時間", "Duration"), label("待ち時間", "Queue wait"), label("詳細", "Details")].map(title => <th key={title} scope="col">{title}</th>)}</tr></thead>
         <tbody>{displayed.map(request => <React.Fragment key={request.key}>
           <tr data-testid="performance-request-row" data-request-id={request.key}>
-            <td><time dateTime={new Date(request.entry.timestamp).toISOString()} title={date(request.entry.timestamp)}>{time(request.entry.timestamp)}</time></td>
+            <td><time dateTime={new Date(request.entry.timestamp).toISOString()} data-deck-tooltip={date(request.entry.timestamp)}>{time(request.entry.timestamp)}</time></td>
             <td><span className={`perf-request-outcome${request.failed ? " perf-request-outcome--failed" : ""}`}>{request.status === null ? label("HTTP応答なし／不明", "No / unknown HTTP response") : `HTTP ${request.status}`}</span></td>
             <td className="perf-request-path"><strong>{request.method}</strong> <code>{request.path}</code></td><td>{ms(request.total)}</td><td>{ms(request.queueWait)}</td>
             <td><button type="button" className="perf-request-expand options-button" data-testid="performance-request-expand" aria-expanded={expanded === request.key} aria-controls={`performance-request-${request.key}`} onClick={() => setExpanded(expanded === request.key ? null : request.key)}>{expanded === request.key ? label("閉じる", "Close") : label("詳細", "Details")}</button></td>

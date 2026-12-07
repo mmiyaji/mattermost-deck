@@ -5,13 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-for (const { reversed, lang, zoom, width, scale, label } of [
+for (const { reversed, lang, zoom, width, scale, label, style = "standard" } of [
+  { reversed: true, lang: "en", zoom: 1, width: 400, scale: 95, label: /Show 1 new post/, style: "mattermost" },
   { reversed: false, lang: "ja", zoom: 1, width: 400, scale: 95, label: /\u65b0\u7740\s*1\s*\u4ef6\u3092\u8868\u793a/ },
   { reversed: true, lang: "ja", zoom: 0.8, width: 400, scale: 95, label: /\u65b0\u7740\s*1\s*\u4ef6\u3092\u8868\u793a/ },
   { reversed: false, lang: "de", zoom: 1.25, width: 240, scale: 120, label: /1 neuen Beitrag anzeigen/ },
   { reversed: true, lang: "ru", zoom: 1.5, width: 240, scale: 120, label: /\u043d\u043e\u0432\u044b\u0435 \(1\)/ },
 ]) {
-  test(`mentions follow the latest edge; aligned in ${lang} at ${zoom * 100}% (${reversed ? "reversed" : "normal"})`, async ({}, info) => {
+  test(`mentions follow the latest edge; aligned in ${lang} at ${zoom * 100}% (${style}, ${reversed ? "reversed" : "normal"})`, async ({}, info) => {
     test.setTimeout(110_000);
     // Keep the browser fixture deterministic without touching any live workspace.
     const user = { id: "u".repeat(26), username: "tester", notify_props: { mention_keys: "tester", channel: "true" }};
@@ -22,7 +23,7 @@ for (const { reversed, lang, zoom, width, scale, label } of [
     const makePost = (i: number, label: string) => ({
       id: `p${String(i).padStart(25, "0")}`,
       channel_id: channel.id, user_id: author.id, create_at: now + i * 1000,
-      update_at: now + i * 1000, message: `@tester ${label}`,
+      update_at: now + i * 1000, message: `@tester ${label}${style === "mattermost" && i < 28 ? "\nA second line of example history.\nA third line kept to exercise the scroll anchor." : ""}`,
     });
     let searches = 0;
     let live = Array.from({ length: 28 }, (_, i) => makePost(i, `Earlier mention ${i}`)).reverse();
@@ -66,15 +67,16 @@ for (const { reversed, lang, zoom, width, scale, label } of [
     try {
       const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
       await waitForInstalledOptions(context, sw);
-      await sw.evaluate(({ origin, reversed, lang, scale, width }) => chrome.storage.local.set({
+      await sw.evaluate(({ origin, reversed, lang, scale, width, style }) => chrome.storage.local.set({
         "mattermostDeck.serverUrl.v1": origin,
         "mattermostDeck.language.v1": lang,
         "mattermostDeck.fontScalePercent.v1": String(scale),
         "mattermostDeck.theme.v1": reversed ? "dark" : "light",
         "mattermostDeck.reversedPostOrder.v1": reversed ? "true" : "false",
+        "mattermostDeck.postDisplayStyle.v1": style,
         "mattermostDeck.pollingIntervalSeconds.v1": "3600",
         "mattermostDeck.layout.v1": [{ id: "mentions", type: "mentions", width }],
-      }), { origin, reversed, lang, scale, width });
+      }), { origin, reversed, lang, scale, width, style });
       const page = await context.newPage();
       await page.addInitScript(() => localStorage.setItem("mattermostDeck.debugLogs", "1"));
       await page.goto(`${origin}/testteam/channels/town-square`);
@@ -206,6 +208,14 @@ for (const { reversed, lang, zoom, width, scale, label } of [
           const state = await inspect();
           return state ? (reversed ? state.maxScroll - state.top : state.top) : -1;
         }, { timeout: 10_000 }).toBeGreaterThanOrEqual(24);
+        // Sample after the real wheel gesture has settled, rather than during
+        // Chromium's asynchronous scroll animation (especially at 80% zoom).
+        await expect.poll(async () => {
+          const start = (await inspect())?.top;
+          await page.waitForTimeout(120);
+          const end = (await inspect())?.top;
+          return start !== undefined && end !== undefined ? Math.abs(start - end) : Infinity;
+        }).toBeLessThan(1);
       };
       await scrollIntoHistory();
       const before = (await inspect())!;

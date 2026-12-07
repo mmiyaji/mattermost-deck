@@ -43,7 +43,7 @@ export function SettingsThemeControl({ language }: { language: string }) {
     <div className="options-theme-buttons" role="group" aria-labelledby="settings-theme-label">
       {(["light", "dark", "system"] as const).map(value => {
         const label = value === "light" ? (ja ? "ライト" : "Light") : value === "dark" ? (ja ? "ダーク" : "Dark") : (ja ? "システムに合わせる" : "System");
-        return <button key={value} type="button" data-testid={`settings-theme-${value}`} title={label} aria-label={label}
+        return <button key={value} type="button" data-testid={`settings-theme-${value}`} data-deck-tooltip={label} aria-label={label}
           aria-pressed={theme === value} disabled={!ready || saving} onClick={async () => {
             if (theme === value) return;
             const previous = theme;

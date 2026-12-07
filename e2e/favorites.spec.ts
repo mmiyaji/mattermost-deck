@@ -59,7 +59,7 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
           } else if (action === "controls") {
             (section?.querySelector('.deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)') as HTMLElement | null)?.click();
           } else if (action === "refresh") {
-            const button = section?.querySelector<HTMLButtonElement>('button[aria-label="Refresh"], button[title="Refresh"]');
+            const button = section?.querySelector<HTMLButtonElement>('button[aria-label="Refresh"], button[aria-label="Refresh"]');
             if (button && !button.disabled) { button.click(); clicked = true; }
           } else if (action === "remove") {
             (section?.querySelector(".deck-favorites-unavailable button") as HTMLElement | null)?.click();

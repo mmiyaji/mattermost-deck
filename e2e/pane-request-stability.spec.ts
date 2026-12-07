@@ -154,7 +154,7 @@ test("navigation and unrelated deletions do not refetch fixed panes; held respon
       const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin));
       const [result] = await chrome.scripting.executeScript({ target: { tabId: tab!.id! }, func: () => {
         const root = (chrome as any).dom.openOrClosedShadowRoot(document.getElementById("mattermost-deck-root"));
-        const button = root.querySelector('[data-pane-id="watch"] button[title="Refresh"]') as HTMLButtonElement | null;
+        const button = root.querySelector('[data-pane-id="watch"] button[aria-label="Refresh"]') as HTMLButtonElement | null;
         if (!button || button.disabled) return false;
         button.click();
         return true;

@@ -115,6 +115,7 @@ import { APP_VERSION } from "../version";
 import { usePostStyleNotice } from "./postStyleNotice";
 import { useResolvedLanguage } from "./useResolvedLanguage";
 import { usePointerTooltip } from "./usePointerTooltip";
+import { DeckTooltipLayer } from "./DeckTooltipLayer";
 import { PostStyleUpdateBar } from "./PostStyleUpdateBar";
 import { getDeckDiagnosticsSnapshot, recordRenderCommit, recordSpecialMentionScan } from "../diagnostics";
 import { addTraceEntry } from "../traceLog";
@@ -2898,7 +2899,7 @@ function ImageLightbox({ src, name, onClose }: { src: string; name: string; onCl
         <button
           type="button"
           className="deck-lightbox-btn"
-          title={text.openInNewTab}
+          data-deck-tooltip={text.openInNewTab}
           aria-label={text.openInNewTab}
           onClick={(e) => {
             e.stopPropagation();
@@ -2907,10 +2908,10 @@ function ImageLightbox({ src, name, onClose }: { src: string; name: string; onCl
         >
           <IconExternalLink />
         </button>
-        <button type="button" className="deck-lightbox-btn" title={text.downloadImage} aria-label={text.downloadImage} onClick={handleDownload}>
+        <button type="button" className="deck-lightbox-btn" data-deck-tooltip={text.downloadImage} aria-label={text.downloadImage} onClick={handleDownload}>
           <IconDownload />
         </button>
-        <button type="button" className="deck-lightbox-btn deck-lightbox-btn--close" title={text.close} aria-label={text.close} onClick={onClose}>
+        <button type="button" className="deck-lightbox-btn deck-lightbox-btn--close" data-deck-tooltip={text.close} aria-label={text.close} onClick={onClose}>
           <IconClose />
         </button>
       </div>
@@ -2938,14 +2939,14 @@ function ImageLightbox({ src, name, onClose }: { src: string; name: string; onCl
 
       {/* Bottom controls */}
       <div className="deck-lightbox-controls" onClick={(e) => e.stopPropagation()}>
-        <span className="deck-lightbox-filename" title={name}>{name}</span>
+        <span className="deck-lightbox-filename" data-deck-tooltip={name}>{name}</span>
         <div className="deck-lightbox-zoom-group">
-          <button type="button" className="deck-lightbox-ctrl" title={text.zoomOut} aria-label={text.zoomOut} onClick={zoomOut}><IconZoomOut /></button>
-          <button type="button" className="deck-lightbox-ctrl deck-lightbox-ctrl--scale" title={text.fitToScreen} aria-label={`${text.fitToScreen} (${scaleLabel})`} onClick={fitScreen}>
+          <button type="button" className="deck-lightbox-ctrl" data-deck-tooltip={text.zoomOut} aria-label={text.zoomOut} onClick={zoomOut}><IconZoomOut /></button>
+          <button type="button" className="deck-lightbox-ctrl deck-lightbox-ctrl--scale" data-deck-tooltip={text.fitToScreen} aria-label={`${text.fitToScreen} (${scaleLabel})`} onClick={fitScreen}>
             {scaleLabel}
           </button>
-          <button type="button" className="deck-lightbox-ctrl" title={text.zoomIn} aria-label={text.zoomIn} onClick={zoomIn}><IconZoomIn /></button>
-          <button type="button" className="deck-lightbox-ctrl" title={text.fillScreen} aria-label={text.fillScreen} onClick={fillScreen}><IconMaximize /></button>
+          <button type="button" className="deck-lightbox-ctrl" data-deck-tooltip={text.zoomIn} aria-label={text.zoomIn} onClick={zoomIn}><IconZoomIn /></button>
+          <button type="button" className="deck-lightbox-ctrl" data-deck-tooltip={text.fillScreen} aria-label={text.fillScreen} onClick={fillScreen}><IconMaximize /></button>
         </div>
       </div>
     </div>,
@@ -3084,7 +3085,7 @@ function PostFileAttachments({
               <span className="deck-file-icon">
                 <FileTypeIcon mimeType={info.mime_type} extension={info.extension ?? ""} />
               </span>
-              <span className="deck-file-name" title={info.name}>{info.name}</span>
+              <span className="deck-file-name" data-deck-tooltip={info.name}>{info.name}</span>
               <span className="deck-file-size">{formatFileSize(info.size)}</span>
             </button>
           );
@@ -3618,7 +3619,7 @@ function PostList({
                 onMarkRead();
               }}
               aria-label={resolvedMarkReadLabel}
-              title={resolvedMarkReadLabel}
+              data-deck-tooltip={resolvedMarkReadLabel}
             >
               <span className="deck-unread-mark-read-toggle-label deck-unread-mark-read-toggle-label--idle">
                 {resolvedUnreadSeparatorLabel}
@@ -3697,14 +3698,14 @@ function PostList({
             className="deck-new-posts-button"
             data-new-post-count={newPostCount}
             onClick={scrollToLatest}
-            title={newPostCount > 0 ? resolvedNewPostsLabel(newPostCount) : resolvedJumpToLatestLabel}
+            data-deck-tooltip={newPostCount > 0 ? resolvedNewPostsLabel(newPostCount) : resolvedJumpToLatestLabel}
             aria-label={newPostCount > 0 ? resolvedNewPostsLabel(newPostCount) : resolvedJumpToLatestLabel}
           >
             <JumpToLatestIcon reversed={reversedPostOrder} />
             {floatingNewPosts && newPostCount > 0 ? <span>{resolvedNewPostsLabel(newPostCount)}</span> : null}
           </button>
           {floatingNewPosts && newPostCount > 0 ? (
-            <button type="button" className="deck-new-posts-dismiss" aria-label={text.close} title={text.close} onClick={clearNewPosts}>×</button>
+            <button type="button" className="deck-new-posts-dismiss" aria-label={text.close} data-deck-tooltip={text.close} onClick={clearNewPosts}>×</button>
           ) : null}
         </div>
       ) : null}
@@ -6883,7 +6884,7 @@ function MentionsColumn({
             </span>
           </PaneTitle>
         </div>
-        <div className="deck-badge" data-empty={(column.mentionReview ? (review.ready ? reviewPendingCount : 0) : mentionCount) === 0 ? "true" : undefined} aria-label={column.mentionReview ? `${reviewText.pending}: ${review.ready ? reviewPendingCount : "—"}` : text.mentionBadge(mentionCount, Boolean(column.teamId))} title={column.mentionReview ? `${reviewText.pending}: ${review.ready ? reviewPendingCount : "—"}` : text.mentionBadge(mentionCount, Boolean(column.teamId))}>
+        <div className="deck-badge" data-empty={(column.mentionReview ? (review.ready ? reviewPendingCount : 0) : mentionCount) === 0 ? "true" : undefined} aria-label={column.mentionReview ? `${reviewText.pending}: ${review.ready ? reviewPendingCount : "—"}` : text.mentionBadge(mentionCount, Boolean(column.teamId))} data-deck-tooltip={column.mentionReview ? `${reviewText.pending}: ${review.ready ? reviewPendingCount : "—"}` : text.mentionBadge(mentionCount, Boolean(column.teamId))}>
           {column.mentionReview ? (review.ready ? reviewPendingCount : "—") : mentionCount}
         </div>
         <div className="deck-column-actions">
@@ -6892,7 +6893,7 @@ function MentionsColumn({
             <button
               type="button"
               className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-              title={text.exitFocus}
+              data-deck-tooltip={text.exitFocus}
               aria-label={text.exitFocus}
               onClick={() => onToggleFocus(column.id)}
             >
@@ -6952,7 +6953,7 @@ function MentionsColumn({
                 data-new-count={newMentionCount}
                 onClick={handleApplyMentionUpdates}
                 aria-controls={mentionPostListId}
-                title={mentionUpdateLabel}
+                aria-label={mentionUpdateLabel} data-deck-tooltip={mentionUpdateLabel}
               >
                 <span className="deck-mention-updates-button-icon" aria-hidden="true">
                   <JumpToLatestIcon reversed={reversedPostOrder} />
@@ -6971,7 +6972,7 @@ function MentionsColumn({
               </span>
             </div>
           ) : (
-            <p title={selectedTeam ? selectedTeam.display_name || selectedTeam.name : text.allTeams}>
+            <p data-deck-tooltip={selectedTeam ? selectedTeam.display_name || selectedTeam.name : text.allTeams}>
               {column.mentionReview && showConfirmed ? `${reviewText.history} / ` : ""}
               {selectedTeam ? selectedTeam.display_name || selectedTeam.name : text.allTeams}
             </p>
@@ -7001,16 +7002,16 @@ function MentionsColumn({
       {showControls ? (
         <div className="deck-stack deck-stack--controls">
           <div className="deck-inline-actions">
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
               <ArrowIcon direction="left" />
             </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
               <ArrowIcon direction="right" />
             </button>
             <button
               type="button"
               className="deck-icon-button deck-icon-button--ghost"
-              title={text.refresh}
+              aria-label={text.refresh} data-deck-tooltip={text.refresh}
               onClick={() => {
                 startRefresh();
                 setRefreshNonce((current) => current + 1);
@@ -7023,7 +7024,7 @@ function MentionsColumn({
               type="button"
               className={`deck-icon-button deck-icon-button--ghost${paused ? " deck-icon-button--active" : ""}`}
               onClick={() => setPaused((v) => !v)}
-              title={paused ? text.resumePolling : text.pausePolling}
+              data-deck-tooltip={paused ? text.resumePolling : text.pausePolling}
               aria-label={paused ? text.resumePolling : text.pausePolling}
             >
               {paused ? <PlayIcon /> : <PauseIcon />}
@@ -7031,13 +7032,13 @@ function MentionsColumn({
             <button
               type="button"
               className={`deck-icon-button deck-icon-button--ghost${isFocusedPane ? " deck-icon-button--active" : ""}`}
-              title={isFocusedPane ? text.exitFocus : text.focusPane}
+              data-deck-tooltip={isFocusedPane ? text.exitFocus : text.focusPane}
               aria-label={isFocusedPane ? text.exitFocus : text.focusPane}
               onClick={() => onToggleFocus(column.id)}
             >
               <FocusIcon active={isFocusedPane} />
             </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.removeColumn} onClick={() => onRemove(column.id)}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => onRemove(column.id)}>
               <CloseIcon />
             </button>
           </div>
@@ -7165,7 +7166,7 @@ function MentionsColumn({
               isPostExcluded={isExcluded}
               renderActions={post => {
                 const rootPost = mentionPostDirectory.get(post.root_id || post.id);
-                return <div className="deck-post-action-group">{column.mentionReview ? <button type="button" className="deck-icon-button deck-icon-button--ghost deck-review-confirm" data-deck-review-confirm={!showConfirmed ? post.id : undefined} data-deck-review-restore={showConfirmed ? post.id : undefined} disabled={reviewBusy || !review.ready} aria-label={showConfirmed ? reviewText.restore : reviewText.confirm} title={showConfirmed ? reviewText.restore : reviewText.confirm} onClick={event => { event.stopPropagation(); void changeConfirmation(post.id, !showConfirmed); }} onKeyDown={event => event.stopPropagation()}>{showConfirmed ? "↶" : <svg className="deck-type-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}</button> : null}<MentionPostMenu key={exclusionContext} post={post} user={userDirectory[post.user_id]} rootPost={rootPost} rootUser={rootPost ? userDirectory[rootPost.user_id] : undefined} channelLabel={exclusionChannelLabels[post.channel_id] || post.channel_id} rules={exclusions} language={language} onFeedback={setExclusionFeedback} /></div>;
+                return <div className="deck-post-action-group">{column.mentionReview ? <button type="button" className="deck-icon-button deck-icon-button--ghost deck-review-confirm" data-deck-review-confirm={!showConfirmed ? post.id : undefined} data-deck-review-restore={showConfirmed ? post.id : undefined} disabled={reviewBusy || !review.ready} aria-label={showConfirmed ? reviewText.restore : reviewText.confirm} data-deck-tooltip={showConfirmed ? reviewText.restore : reviewText.confirm} onClick={event => { event.stopPropagation(); void changeConfirmation(post.id, !showConfirmed); }} onKeyDown={event => event.stopPropagation()}>{showConfirmed ? "↶" : <svg className="deck-type-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}</button> : null}<MentionPostMenu key={exclusionContext} post={post} user={userDirectory[post.user_id]} rootPost={rootPost} rootUser={rootPost ? userDirectory[rootPost.user_id] : undefined} channelLabel={exclusionChannelLabels[post.channel_id] || post.channel_id} rules={exclusions} language={language} onFeedback={setExclusionFeedback} /></div>;
               }}
               renderMeta={post => <span className="deck-review-post-meta"><span>{renderPostMeta(post)}{isExcluded(post) ? <span className="deck-excluded-badge">{language === "ja" ? "除外中" : "Excluded"}</span> : null}</span></span>}
               onOpenPost={(post) => {
@@ -7792,7 +7793,7 @@ function ChannelWatchColumn({
             </span>
           </PaneTitle>
           <p
-            title={
+            data-deck-tooltip={
               selectedChannel
                 ? mode === "dm"
                   ? selectedChannelKindLabel ?? text.directMessage
@@ -7817,7 +7818,7 @@ function ChannelWatchColumn({
             <button
               type="button"
               className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-              title={text.exitFocus}
+              data-deck-tooltip={text.exitFocus}
               aria-label={text.exitFocus}
               onClick={() => onToggleFocus(column.id)}
             >
@@ -7874,16 +7875,16 @@ function ChannelWatchColumn({
       {showControls ? (
         <div className="deck-stack deck-stack--controls">
           <div className="deck-inline-actions">
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
               <ArrowIcon direction="left" />
             </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
               <ArrowIcon direction="right" />
             </button>
             <button
               type="button"
               className="deck-icon-button deck-icon-button--ghost"
-              title={text.refresh}
+              aria-label={text.refresh} data-deck-tooltip={text.refresh}
               onClick={triggerRefresh}
               disabled={isRefreshing}
             >
@@ -7893,7 +7894,7 @@ function ChannelWatchColumn({
               type="button"
               className={`deck-icon-button deck-icon-button--ghost${paused ? " deck-icon-button--active" : ""}`}
               onClick={() => setPaused((v) => !v)}
-              title={paused ? text.resumePolling : text.pausePolling}
+              data-deck-tooltip={paused ? text.resumePolling : text.pausePolling}
               aria-label={paused ? text.resumePolling : text.pausePolling}
             >
               {paused ? <PlayIcon /> : <PauseIcon />}
@@ -7901,13 +7902,13 @@ function ChannelWatchColumn({
             <button
               type="button"
               className={`deck-icon-button deck-icon-button--ghost${isFocusedPane ? " deck-icon-button--active" : ""}`}
-              title={isFocusedPane ? text.exitFocus : text.focusPane}
+              data-deck-tooltip={isFocusedPane ? text.exitFocus : text.focusPane}
               aria-label={isFocusedPane ? text.exitFocus : text.focusPane}
               onClick={() => onToggleFocus(column.id)}
             >
               <FocusIcon active={isFocusedPane} />
             </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.removeColumn} onClick={() => onRemove(column.id)}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => onRemove(column.id)}>
               <CloseIcon />
             </button>
           </div>
@@ -8143,7 +8144,7 @@ function ColumnLoadingProgress({
   return (
     <div
       className="deck-column-loading-status"
-      title={`${title} ${detail}`}
+      data-deck-tooltip={`${title} ${detail}`}
       data-completed={completed}
       data-total={total}
     >
@@ -8502,7 +8503,7 @@ function SearchLikeColumn({
               <span>{title}</span>
             </span>
           </PaneTitle>
-          <p title={selectedTeam ? selectedTeam.display_name || selectedTeam.name : text.pickTeam}>
+          <p data-deck-tooltip={selectedTeam ? selectedTeam.display_name || selectedTeam.name : text.pickTeam}>
             {selectedTeam ? selectedTeam.display_name || selectedTeam.name : text.pickTeam}
           </p>
         </div>
@@ -8512,7 +8513,7 @@ function SearchLikeColumn({
             <button
               type="button"
               className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-              title={text.exitFocus}
+              data-deck-tooltip={text.exitFocus}
               aria-label={text.exitFocus}
               onClick={() => onToggleFocus(column.id)}
             >
@@ -8536,16 +8537,16 @@ function SearchLikeColumn({
       {showControls ? (
         <div className="deck-stack deck-stack--controls">
           <div className="deck-inline-actions">
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
               <ArrowIcon direction="left" />
             </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
               <ArrowIcon direction="right" />
             </button>
             <button
               type="button"
               className="deck-icon-button deck-icon-button--ghost"
-              title={text.refresh}
+              aria-label={text.refresh} data-deck-tooltip={text.refresh}
               onClick={() => {
                 startRefresh();
                 setRefreshNonce((current) => current + 1);
@@ -8558,7 +8559,7 @@ function SearchLikeColumn({
               type="button"
               className={`deck-icon-button deck-icon-button--ghost${paused ? " deck-icon-button--active" : ""}`}
               onClick={() => setPaused((v) => !v)}
-              title={paused ? text.resumePolling : text.pausePolling}
+              data-deck-tooltip={paused ? text.resumePolling : text.pausePolling}
               aria-label={paused ? text.resumePolling : text.pausePolling}
             >
               {paused ? <PlayIcon /> : <PauseIcon />}
@@ -8566,13 +8567,13 @@ function SearchLikeColumn({
             <button
               type="button"
               className={`deck-icon-button deck-icon-button--ghost${isFocusedPane ? " deck-icon-button--active" : ""}`}
-              title={isFocusedPane ? text.exitFocus : text.focusPane}
+              data-deck-tooltip={isFocusedPane ? text.exitFocus : text.focusPane}
               aria-label={isFocusedPane ? text.exitFocus : text.focusPane}
               onClick={() => onToggleFocus(column.id)}
             >
               <FocusIcon active={isFocusedPane} />
             </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.removeColumn} onClick={() => onRemove(column.id)}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => onRemove(column.id)}>
               <CloseIcon />
             </button>
           </div>
@@ -8607,7 +8608,7 @@ function SearchLikeColumn({
                 className="deck-icon-button deck-icon-button--ghost"
                 onClick={handleSaveSearch}
                 disabled={!draftQuery.trim() || savedSearches.includes(draftQuery.trim())}
-                title={text.saveSearchQuery}
+                data-deck-tooltip={text.saveSearchQuery}
                 aria-label={text.saveSearchQuery}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -8628,7 +8629,7 @@ function SearchLikeColumn({
                           setDraftQuery(q);
                           onUpdate(column.id, { query: q });
                         }}
-                        title={q}
+                        aria-label={q} data-deck-tooltip={q}
                       >
                         {q}
                       </button>
@@ -8737,11 +8738,11 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
         {props.isFocusedPane ? <button type="button"
           className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-          title={text.exitFocus} aria-label={text.exitFocus}
+          data-deck-tooltip={text.exitFocus} aria-label={text.exitFocus}
           onClick={() => props.onToggleFocus(column.id)}><FocusIcon active /></button> : null}
         <button type="button" className="deck-icon-button deck-icon-button--ghost"
           onClick={() => setShowControls(current => !current)}
-          title={showControls ? text.collapseControls(text.addFavorites) : text.expandControls(text.addFavorites)}
+          data-deck-tooltip={showControls ? text.collapseControls(text.addFavorites) : text.expandControls(text.addFavorites)}
           aria-label={showControls ? text.collapseControls(text.addFavorites) : text.expandControls(text.addFavorites)}
           aria-expanded={showControls} aria-controls={controlsId}>
           <ChevronIcon expanded={showControls} />
@@ -8752,12 +8753,12 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
     {showControls ? <div id={controlsId} className="deck-stack deck-stack--controls">
     <div className="deck-inline-actions">
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} title={text.moveLeft} disabled={!props.canMoveLeft} onClick={() => props.onMove(column.id, "left")}><ArrowIcon direction="left" /></button>
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} title={text.moveRight} disabled={!props.canMoveRight} onClick={() => props.onMove(column.id, "right")}><ArrowIcon direction="right" /></button>
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.refresh} title={text.refresh} disabled={!favorites.ready || favorites.refreshing} onClick={() => void favorites.refresh(true)}><RefreshIcon spinning={favorites.refreshing} /></button>
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={paused ? text.resumePolling : text.pausePolling} title={paused ? text.resumePolling : text.pausePolling} onClick={() => setPaused(v => !v)}>{paused ? <PlayIcon /> : <PauseIcon />}</button>
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={props.isFocusedPane ? text.exitFocus : text.focusPane} title={props.isFocusedPane ? text.exitFocus : text.focusPane} onClick={() => props.onToggleFocus(column.id)}><FocusIcon active={props.isFocusedPane} /></button>
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} title={text.removeColumn} onClick={() => props.onRemove(column.id)}>×</button>
+      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} disabled={!props.canMoveLeft} onClick={() => props.onMove(column.id, "left")}><ArrowIcon direction="left" /></button>
+      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} disabled={!props.canMoveRight} onClick={() => props.onMove(column.id, "right")}><ArrowIcon direction="right" /></button>
+      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.refresh} data-deck-tooltip={text.refresh} disabled={!favorites.ready || favorites.refreshing} onClick={() => void favorites.refresh(true)}><RefreshIcon spinning={favorites.refreshing} /></button>
+      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={paused ? text.resumePolling : text.pausePolling} data-deck-tooltip={paused ? text.resumePolling : text.pausePolling} onClick={() => setPaused(v => !v)}>{paused ? <PlayIcon /> : <PauseIcon />}</button>
+      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={props.isFocusedPane ? text.exitFocus : text.focusPane} data-deck-tooltip={props.isFocusedPane ? text.exitFocus : text.focusPane} onClick={() => props.onToggleFocus(column.id)}><FocusIcon active={props.isFocusedPane} /></button>
+      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => props.onRemove(column.id)}>×</button>
     </div>
     <p className="deck-favorites-status" role="status">{favorites.refreshing ? text.loading : i18n.t("deck.favoritesCacheHint")}</p>
     </div> : null}
@@ -9007,7 +9008,7 @@ function SavedPostsColumn({
             <button
               type="button"
               className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-              title={text.exitFocus}
+              data-deck-tooltip={text.exitFocus}
               aria-label={text.exitFocus}
               onClick={() => onToggleFocus(column.id)}
             >
@@ -9018,7 +9019,7 @@ function SavedPostsColumn({
             type="button"
             className="deck-icon-button deck-icon-button--ghost"
             onClick={() => setShowControls((current) => !current)}
-            title={
+            data-deck-tooltip={
               showControls
                 ? text.collapseControls(text.addSaved)
                 : text.expandControls(text.addSaved)
@@ -9043,16 +9044,16 @@ function SavedPostsColumn({
           className="deck-stack deck-stack--controls"
         >
           <div className="deck-inline-actions">
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
               <ArrowIcon direction="left" />
             </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
               <ArrowIcon direction="right" />
             </button>
             <button
               type="button"
               className="deck-icon-button deck-icon-button--ghost"
-              title={text.refresh}
+              aria-label={text.refresh} data-deck-tooltip={text.refresh}
               onClick={() => {
                 startRefresh();
                 setRefreshNonce((current) => current + 1);
@@ -9065,7 +9066,7 @@ function SavedPostsColumn({
               type="button"
               className={`deck-icon-button deck-icon-button--ghost${paused ? " deck-icon-button--active" : ""}`}
               onClick={() => setPaused((v) => !v)}
-              title={paused ? text.resumePolling : text.pausePolling}
+              data-deck-tooltip={paused ? text.resumePolling : text.pausePolling}
               aria-label={paused ? text.resumePolling : text.pausePolling}
             >
               {paused ? <PlayIcon /> : <PauseIcon />}
@@ -9073,13 +9074,13 @@ function SavedPostsColumn({
             <button
               type="button"
               className={`deck-icon-button deck-icon-button--ghost${isFocusedPane ? " deck-icon-button--active" : ""}`}
-              title={isFocusedPane ? text.exitFocus : text.focusPane}
+              data-deck-tooltip={isFocusedPane ? text.exitFocus : text.focusPane}
               aria-label={isFocusedPane ? text.exitFocus : text.focusPane}
               onClick={() => onToggleFocus(column.id)}
             >
               <FocusIcon active={isFocusedPane} />
             </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.removeColumn} onClick={() => onRemove(column.id)}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => onRemove(column.id)}>
               <CloseIcon />
             </button>
           </div>
@@ -9218,7 +9219,7 @@ function DiagnosticsColumn({
             <button
               type="button"
               className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-              title={text.exitFocus}
+              data-deck-tooltip={text.exitFocus}
               aria-label={text.exitFocus}
               onClick={() => onToggleFocus(column.id)}
             >
@@ -9229,7 +9230,7 @@ function DiagnosticsColumn({
             type="button"
             className="deck-icon-button deck-icon-button--ghost"
             onClick={() => setShowControls((current) => !current)}
-            title={
+            data-deck-tooltip={
               showControls
                 ? text.collapseControls(text.diagnosticsTitle)
                 : text.expandControls(text.diagnosticsTitle)
@@ -9253,26 +9254,26 @@ function DiagnosticsColumn({
           className="deck-stack deck-stack--controls"
         >
           <div className="deck-inline-actions">
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
               <ArrowIcon direction="left" />
             </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
               <ArrowIcon direction="right" />
             </button>
             <button
               type="button"
               className={`deck-icon-button deck-icon-button--ghost${isFocusedPane ? " deck-icon-button--active" : ""}`}
-              title={isFocusedPane ? text.exitFocus : text.focusPane}
+              data-deck-tooltip={isFocusedPane ? text.exitFocus : text.focusPane}
               aria-label={isFocusedPane ? text.exitFocus : text.focusPane}
               onClick={() => onToggleFocus(column.id)}
             >
               <FocusIcon active={isFocusedPane} />
             </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.removeColumn} onClick={() => onRemove(column.id)}>
+            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => onRemove(column.id)}>
               <CloseIcon />
             </button>
           </div>
-          <button type="button" className="deck-icon-button deck-icon-button--ghost" title={text.settingsButton} onClick={onOpenSettings}>
+          <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.settingsButton} data-deck-tooltip={text.settingsButton} onClick={onOpenSettings}>
             <SettingsIcon />
           </button>
         </div>
@@ -9331,13 +9332,13 @@ function DiagnosticsColumn({
             {diagnosticsLogs.length > 0 ? diagnosticsLogs.map((entry) => (
               <li key={`${entry.timestamp}-${entry.message}`} className={`deck-log-entry deck-log-entry--${entry.level}`}>
                 <span className="deck-log-time">{formatPostTime(entry.timestamp)}</span>
-                <span className="deck-log-text" title={entry.message}>{entry.summary}</span>
+                <span className="deck-log-text" data-deck-tooltip={entry.message}>{entry.summary}</span>
                 {entry.count > 1 ? <span className="deck-log-count">x{entry.count}</span> : null}
               </li>
             )) : (
               <li className="deck-log-entry deck-log-entry--info">
                 <span className="deck-log-time">-</span>
-                <span className="deck-log-text" title={text.noRecentEvents}>{text.noRecentEvents}</span>
+                <span className="deck-log-text" data-deck-tooltip={text.noRecentEvents}>{text.noRecentEvents}</span>
               </li>
             )}
           </ul>
@@ -11374,6 +11375,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         <button type="button" className="deck-button" onClick={() => setStorageFailure(false)}>{text.close}</button>
       </div> : null}
       <input
+    <DeckTooltipLayer root={shadowRoot} />
         ref={importFileInputRef}
         type="file"
         accept="application/json,.json"
@@ -11412,7 +11414,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         aria-controls={DECK_CONTENT_ID}
         aria-expanded={effectiveDrawerOpen}
         aria-label={effectiveDrawerOpen ? text.hideDeck : text.showDeck}
-        title={effectiveDrawerOpen ? text.hideDeck : text.showDeck}
+        data-deck-tooltip={effectiveDrawerOpen ? text.hideDeck : text.showDeck}
       >
         <DrawerToggleIcon open={effectiveDrawerOpen} />
       </button>
@@ -11467,7 +11469,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 type="button"
                 className="deck-button deck-button--secondary deck-topbar-button deck-settings-button"
                 onClick={handleOpenSettings}
-                title={text.settingsHint}
+                data-deck-tooltip={text.settingsHint}
                 aria-label={text.settingsHint}
               >
                 <SettingsIcon />
@@ -11643,7 +11645,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                                 channelId: target.channelId,
                               })
                             }
-                            title={`${target.teamLabel} / ${formatRecentTargetLabel(target)}`}
+                            aria-label={`${target.teamLabel} / ${formatRecentTargetLabel(target)}`} data-deck-tooltip={`${target.teamLabel} / ${formatRecentTargetLabel(target)}`}
                           >
                             <span>{formatRecentTargetLabel(target)}</span>
                             <small>{target.teamLabel}</small>
@@ -11761,7 +11763,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                                     channelId: target.channelId,
                                   })
                                 }
-                                title={`${target.teamLabel} / ${formatRecentTargetLabel(target)}`}
+                                aria-label={`${target.teamLabel} / ${formatRecentTargetLabel(target)}`} data-deck-tooltip={`${target.teamLabel} / ${formatRecentTargetLabel(target)}`}
                               >
                                 <span>{formatRecentTargetLabel(target)}</span>
                                 <small>{target.teamLabel}</small>
@@ -11890,8 +11892,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                         return next;
                       });
                     }}
-                    aria-label={text.addLabel}
-                    title={text.addLabel}
+                    aria-label={i18n.t("deck.addPaneRight")}
+                    data-deck-tooltip={i18n.t("deck.addPaneRight")}
                     data-add-row={rowIndex}
                     aria-expanded={showRailAddMenu && railAddButtonRef.current?.dataset.addNewRow !== "true" && railAddButtonRef.current?.dataset.addRow === String(rowIndex)}
                     aria-controls={RAIL_ADD_MENU_ID}
@@ -11899,11 +11901,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                     <PlusIcon />
                   </button>
                   {rowIndex === (layoutMode === "row" ? 0 : lastOccupiedRow) && (
-                    <span className="deck-row-add-target" title={rowCount >= MAX_DECK_ROWS ? i18n.t("deck.addRowLimit", { count: MAX_DECK_ROWS }) : undefined}>
+                    <span className="deck-row-add-target" data-deck-tooltip={rowCount >= MAX_DECK_ROWS ? i18n.t("deck.addRowLimit", { count: MAX_DECK_ROWS }) : undefined}>
                       <button type="button" className="deck-column-add-button deck-row-add-button"
                         disabled={!layoutModeReady || rowCount >= MAX_DECK_ROWS}
                         aria-label={rowCount >= MAX_DECK_ROWS ? i18n.t("deck.addRowLimit", { count: MAX_DECK_ROWS }) : i18n.t("deck.addRow")}
-                        title={rowCount < MAX_DECK_ROWS ? i18n.t("deck.addRow") : undefined}
+                        data-deck-tooltip={rowCount < MAX_DECK_ROWS ? i18n.t("deck.addRow") : undefined}
                         data-add-row={layoutMode === "row" ? 1 : lastOccupiedRow + 1} data-add-new-row="true"
                         aria-expanded={showRailAddMenu && railAddButtonRef.current?.dataset.addNewRow === "true"}
                         aria-controls={RAIL_ADD_MENU_ID}

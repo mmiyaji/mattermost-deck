@@ -179,7 +179,7 @@ export function FavoriteButton({ post }: { post: MattermostPost }): React.JSX.El
   const selected = favorites.entries.some(f => f.id === post.id);
   const label = i18n.t(selected ? "deck.favoriteRemove" : "deck.favoriteAdd");
   return <button type="button" className="deck-icon-button deck-icon-button--ghost deck-favorite-button"
-    aria-label={label} title={label} aria-pressed={selected} disabled={!favorites.ready}
+    aria-label={label} data-deck-tooltip={label} aria-pressed={selected} disabled={!favorites.ready}
     onClick={e => { e.stopPropagation(); void favorites.toggle(post); }}>
     <span aria-hidden="true">{selected ? "★" : "☆"}</span>
   </button>;

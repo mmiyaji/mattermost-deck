@@ -4,7 +4,7 @@ import { ShadowRootContext } from "./ShadowRootContext";
 
 /** A delayed, viewport-clamped hint outside a pane's overflow clipping. */
 export function usePointerTooltip({ root: suppliedRoot, placement = "below" }: {
-  root?: ShadowRoot | null; placement?: "below" | "side";
+  root?: ShadowRoot | HTMLElement | null; placement?: "below" | "side";
 } = {}) {
   const contextRoot = useContext(ShadowRootContext);
   const root = suppliedRoot ?? contextRoot;
@@ -49,12 +49,12 @@ export function usePointerTooltip({ root: suppliedRoot, placement = "below" }: {
     panel.current.style.top = `${Math.max(8, Math.min(top, window.innerHeight - tip.height - 8))}px`;
     panel.current.style.visibility = "visible";
   }, [payload, placement]);
-  const showForFocus = (anchor: HTMLElement, text: string) => {
-    if (!anchor.matches(":focus-visible")) return;
+  const showForFocus = useCallback((anchor: HTMLElement, text: string, focusTarget = anchor) => {
+    if (!focusTarget.matches(":focus-visible")) return;
     dismiss();
     setPayload({ anchor, text });
-  };
-  const show = (event: React.PointerEvent, anchor: HTMLElement, text: string, title?: string) => {
+  }, [dismiss]);
+  const show = useCallback((event: Pick<PointerEvent, "pointerType" | "buttons" | "clientY">, anchor: HTMLElement, text: string, title?: string) => {
     if (event.pointerType !== "mouse" || event.buttons !== 0) return;
     dismiss();
     const pointerY = event.clientY;
@@ -62,10 +62,11 @@ export function usePointerTooltip({ root: suppliedRoot, placement = "below" }: {
       timer.current = null;
       if (anchor.isConnected) setPayload({ anchor, text, title, pointerY });
     }, 450);
-  };
-  return { show, showForFocus, dismiss, node: root && payload ? createPortal(
-    <div ref={panel} className="deck-pointer-tooltip" role="tooltip" style={{visibility:"hidden"}}>
+  }, [dismiss]);
+  const target = payload?.anchor.closest("dialog[open]") ?? root;
+  return { show, showForFocus, dismiss, node: target && payload ? createPortal(
+    <div ref={panel} className="deck-pointer-tooltip deck-tooltip-surface" role="tooltip" style={{visibility:"hidden"}}>
       {payload.title && <strong>{payload.title}</strong>}
       <span>{payload.text}</span>
-    </div>, root) : null };
+    </div>, target) : null };
 }
