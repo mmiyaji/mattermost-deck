@@ -2927,9 +2927,14 @@ export const railCssText = `
   }
 
   .deck-column-resize {
-    position: relative; flex: none; width: 14px; height: 100%; margin-left: -8px; margin-right: -6px;
+    position: absolute; top: 0; left: calc(100% - 4px); width: 20px; height: 100%;
     z-index: 9; cursor: col-resize; touch-action: none;
     border-radius: 6px; background: transparent;
+  }
+  .deck-column-resize:is(:hover, :focus-visible, [data-resizing])::before {
+    content: ""; position: absolute; inset: 0 auto 0 50%; width: 12px;
+    transform: translateX(-50%); pointer-events: none;
+    background: color-mix(in srgb, var(--deck-accent) 15%, transparent);
   }
   .deck-resizer > span, .deck-column-resize > span {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -3086,6 +3091,7 @@ export const railCssText = `
 .deck-rename-dialog form > div { display: flex; justify-content: flex-end; gap: 8px; }
 .deck-rename-dialog button { padding: 6px 12px; font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--deck-border-strong); background: var(--deck-panel-2); color: var(--deck-text); }
 .deck-rename-dialog button[type="submit"] { background: var(--deck-accent); color: var(--deck-panel); }
+.deck-save-view-dialog button[type="submit"]:disabled { opacity: .55; cursor: not-allowed; }
 
 .deck-layout-tip { container-type: inline-size; display: flex; align-items: center; flex: 0 0 auto; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--deck-border); background: linear-gradient(100deg, color-mix(in srgb, var(--deck-accent) 9%, var(--deck-panel)), var(--deck-panel)); }
 .deck-layout-tip-preview { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; color: var(--deck-accent); background: color-mix(in srgb, var(--deck-accent) 10%, var(--deck-panel)); }

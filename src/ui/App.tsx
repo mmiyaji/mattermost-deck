@@ -9560,6 +9560,15 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   };
   const [recentTargets, rememberRecentTarget] = useRecentTargets();
   const [savedViews, saveView, removeView, getView] = useSavedViews();
+  const [saveViewDraft, setSaveViewDraft] = useState<string | null>(null);
+  const saveViewDialogRef = useRef<HTMLDialogElement>(null);
+  const saveViewTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const saveViewDialogOpen = saveViewDraft !== null;
+  useEffect(() => {
+    const dialog = saveViewDialogRef.current;
+    if (saveViewDialogOpen && dialog && !dialog.open) dialog.showModal();
+  }, [saveViewDialogOpen]);
+
   const automaticThreadLayoutEnabled = (
     deckSettings.loaded &&
     deckSettings.autoAdjustThreadLayout
@@ -10714,20 +10723,26 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   }, [showActionsMenu, showAddMenu, showRailAddMenu, showViewsMenu]);
 
   const handleSaveCurrentView = () => {
-    const currentColumns = columns ?? [];
-    if (currentColumns.length === 0) {
-      return;
-    }
-
-    const name = window.prompt(text.viewNamePrompt, "");
-    if (!name) {
-      return;
-    }
-
-    saveView(name, currentColumns, layoutMode, rowSplit, rowHeights);
+    if (!columns?.length || !layoutModeReady) return;
+    // Window prompts can be silently dismissed by an embedded or controlled browser.
+    saveViewTriggerRef.current = (showActionsMenu ? actionsMenuRef : viewsMenuRef).current?.querySelector("button[aria-expanded]") ?? null;
+    setSaveViewDraft("");
     setShowViewsMenu(false);
     setShowActionsMenu(false);
     setShowRailAddMenu(false);
+  };
+
+  const closeSaveCurrentView = () => {
+    saveViewDialogRef.current?.close();
+    setSaveViewDraft(null);
+    saveViewTriggerRef.current?.focus({ preventScroll: true });
+  };
+
+  const submitSaveCurrentView = () => {
+    const name = saveViewDraft?.trim();
+    if (!name || !columns?.length || !layoutModeReady) return;
+    saveView(name, columns, layoutMode, rowSplit, rowHeights);
+    closeSaveCurrentView();
   };
 
   const handleLoadSavedView = (id: string) => {
@@ -11345,6 +11360,25 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           <button type="button" className="deck-button" onClick={(event) => { if (event.detail <= 1) closePostDialog(true); }}>{i18n.t("options.openMattermost")}</button>
         </div>
       </dialog>
+      {saveViewDraft !== null && (
+        <dialog className="deck-rename-dialog deck-save-view-dialog" ref={saveViewDialogRef}
+          aria-labelledby="deck-save-view-title"
+          onCancel={event => { event.preventDefault(); closeSaveCurrentView(); }}
+          onKeyDown={event => {
+            event.stopPropagation();
+            if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
+          }}>
+          <form onSubmit={event => { event.preventDefault(); submitSaveCurrentView(); }}>
+            <label id="deck-save-view-title" htmlFor="deck-save-view-name">{text.viewNamePrompt}</label>
+            <input id="deck-save-view-name" autoFocus value={saveViewDraft}
+              maxLength={80} onChange={event => setSaveViewDraft(event.target.value)} />
+            <div>
+              <button type="button" onClick={closeSaveCurrentView}>{text.cancel}</button>
+              <button type="submit" disabled={!saveViewDraft.trim()}>{i18n.t("options.save")}</button>
+            </div>
+          </form>
+        </dialog>
+      )}
       {storageFailure ? <div className="deck-favorites-error" role="alert">
         {deckSettings.language === "ja" ? "設定の読み込み・保存に失敗しました。ページを再読み込みして再試行してください。" : "Settings could not be loaded or saved. Reload the page and try again."}
         <button type="button" className="deck-button" onClick={() => window.location.reload()}>{deckSettings.language === "ja" ? "再読み込み" : "Reload"}</button>
@@ -11462,7 +11496,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                     <div className="deck-add-menu-title">{text.viewsLabel}</div>
                     {renderLayoutModeControls()}
                     <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.savedSetsLabel}</div>
-                    <button type="button" className="deck-add-item" onClick={handleSaveCurrentView}>
+                    <button type="button" className="deck-add-item deck-save-current-set" disabled={!columns?.length || !layoutModeReady} onClick={handleSaveCurrentView}>
                       {text.saveCurrentSet}
                     </button>
                     {savedViews.length > 0 ? (
@@ -11592,7 +11626,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.viewsLabel}</div>
                         {renderLayoutModeControls()}
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.savedSetsLabel}</div>
-                        <button type="button" className="deck-add-item" onClick={handleSaveCurrentView}>
+                        <button type="button" className="deck-add-item deck-save-current-set" disabled={!columns?.length || !layoutModeReady} onClick={handleSaveCurrentView}>
                           {text.saveCurrentSet}
                         </button>
                         {savedViews.length > 0 ? (

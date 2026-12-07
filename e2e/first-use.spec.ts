@@ -150,6 +150,7 @@ async function inspect(worker: Worker, page: Page) {
           (Math.max(menuRect.top, overlappingPane.top) + Math.min(menuRect.bottom, overlappingPane.bottom)) / 2,
         ) : null;
         return {
+          saveDialog: !!root.querySelector(".deck-save-view-dialog[open]"),
           paneShadow: pane ? getComputedStyle(root.querySelector(".deck-column")!).boxShadow : null,
           popup: menu ? {
             width: menuRect?.width,
@@ -426,3 +427,39 @@ test("Add and Views have matching widths and auto-fit keeps pane rows and order"
       clip: { x: 950, y: 0, width: 850, height: 620 }, animations: "disabled" });
   } finally { await fixture.dispose(); }
 });
+
+for (const compact of [false, true]) {
+  test(`saved sets use a visible, keyboard-accessible Deck dialog (${compact ? "compact" : "full"} header)`, async ({}, testInfo) => {
+    const fixture = await firstUseFixture();
+    try {
+      await fixture.page.setViewportSize({ width: 1800, height: 950 });
+      await fixture.set({ "mattermostDeck.theme.v1": "light", "mattermostDeck.preferredRailWidth.v1": compact ? "430" : "850" });
+      await fixture.open();
+      await expect.poll(fixture.inspect, { timeout: 15_000 }).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+      const menu = compact ? "mattermost-deck-actions-menu" : "mattermost-deck-views-menu";
+      const trigger = `button[aria-controls="${menu}"]`;
+      const save = `#${menu} .deck-save-current-set`;
+      await fixture.click(trigger);
+      await fixture.click(save);
+      await expect.poll(async () => (await fixture.inspect())?.saveDialog).toBe(true);
+      await fixture.page.keyboard.press("Escape");
+      await expect.poll(async () => (await fixture.inspect())?.saveDialog).toBe(false);
+      expect((await fixture.read())[viewsKey]).toBeUndefined();
+      await fixture.click(trigger);
+      await fixture.click(save);
+      await expect.poll(async () => (await fixture.inspect())?.saveDialog).toBe(true);
+      await fixture.page.keyboard.insertText("  Morning layout  ");
+      await fixture.page.screenshot({ path: testInfo.outputPath("save-layout-dialog.png"), animations: "disabled" });
+      await fixture.page.keyboard.press("Enter");
+      await expect.poll(async () => {
+        const data = (await fixture.read())[viewsKey];
+        return typeof data === "string" ? JSON.parse(data) : data;
+      }).toMatchObject([{ name: "Morning layout", layoutMode: "row", columns: [{ type: "mentions" }, { type: "channelWatch" }] }]);
+      await fixture.page.reload();
+      await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+      await fixture.click(trigger);
+      await fixture.click(`#${menu} .deck-add-item--recent`);
+      await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+    } finally { await fixture.dispose(); }
+  });
+}

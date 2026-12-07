@@ -67,7 +67,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
         if (click === "focus") el?.focus();
         else if (click === "compose-start" || click === "compose-end") el?.dispatchEvent(new CompositionEvent(click === "compose-start" ? "compositionstart" : "compositionend", { bubbles: true }));
         else if (click) el?.click();
-        return el ? { inputValue: (el as HTMLInputElement).value, scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, text: el.textContent, pressed: el.getAttribute("aria-pressed"), value: el.getAttribute("aria-valuenow"), expanded: el.getAttribute("aria-expanded"), borderStyle: getComputedStyle(el).borderTopStyle, background: getComputedStyle(el).backgroundColor, outline: getComputedStyle(el).outlineStyle, opacity: getComputedStyle(el).opacity, visibility: getComputedStyle(el).visibility, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, height: el.getBoundingClientRect().height, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
+        return el ? { inputValue: (el as HTMLInputElement).value, scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, text: el.textContent, pressed: el.getAttribute("aria-pressed"), value: el.getAttribute("aria-valuenow"), expanded: el.getAttribute("aria-expanded"), borderStyle: getComputedStyle(el).borderTopStyle, background: getComputedStyle(el).backgroundColor, outline: getComputedStyle(el).outlineStyle, hoverBand: getComputedStyle(el, "::before").width, opacity: getComputedStyle(el).opacity, visibility: getComputedStyle(el).visibility, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, height: el.getBoundingClientRect().height, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
       }, args: [selector, click] });
       return result.result;
     }, { origin, selector, click });
@@ -246,8 +246,12 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(() => inspect(".deck-pointer-tooltip")).toBeNull();
     const before = await inspect(handle);
     await page.mouse.move(before!.right - 6, before!.top + 100);
-    expect(await inspect(handle)).toMatchObject({ background: 'rgba(0, 0, 0, 0)', outline: 'none' });
+    expect(await inspect(handle)).toMatchObject({ background: 'rgba(0, 0, 0, 0)', outline: 'none', hoverBand: '12px' });
     expect(await inspect(handle + ' > span')).toMatchObject({ width: 3, height: 40 });
+    const widthGrip = (await inspect(handle + ' > span'))!;
+    const firstPane = (await inspect('[data-pane-id="watch"]'))!;
+    const nextPane = (await inspect('[data-pane-id="favorites"]'))!;
+    expect(Math.abs((widthGrip.left + widthGrip.right) / 2 - (firstPane.right + nextPane.left) / 2)).toBeLessThan(1);
     await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toContain("Double-click");
     await page.mouse.down();
     await expect.poll(() => inspect(".deck-pointer-tooltip")).toBeNull();
@@ -378,8 +382,11 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(async () => (await inspect('.deck-columns--two-rows'))?.width).toBeGreaterThan(0);
 
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
-    page.once('dialog', dialog => dialog.accept('Two-row workspace'));
-    await inspect('Save current set', 'text');
+    await inspect('.deck-save-current-set', true);
+    await expect.poll(async () => (await inspect('.deck-save-view-dialog[open]'))?.text).toContain('Name this saved view');
+    await page.keyboard.insertText('Two-row workspace');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => inspect('.deck-save-view-dialog[open]')).toBeNull();
     await expect.poll(async () => {
       const data = await sw.evaluate(() => chrome.storage.local.get('mattermostDeck.savedViews.v1'));
       const stored = data['mattermostDeck.savedViews.v1'];
@@ -693,8 +700,11 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await page.keyboard.press('Enter');
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
     await expect.poll(async () => (await inspect('[data-pane-id="watch2"] h2'))?.text).toContain('Review queue');
-    page.once('dialog', dialog => dialog.accept('Uneven rows'));
-    await inspect('Save current set', 'text');
+    await inspect('.deck-save-current-set', true);
+    await expect.poll(async () => (await inspect('.deck-save-view-dialog[open]'))?.text).toContain('Name this saved view');
+    await page.keyboard.insertText('Uneven rows');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => inspect('.deck-save-view-dialog[open]')).toBeNull();
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
     await inspect('.deck-balance-rows', true);
     await expect.poll(async () => (await rowLayout()).map(row => row.length)).toEqual([3,2]);
