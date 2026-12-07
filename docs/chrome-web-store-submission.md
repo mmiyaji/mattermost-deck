@@ -14,7 +14,7 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 - Show mentions and the open channel automatically on first use. Existing layouts stay unchanged.
 - Turn an empty pane into a watch for the current channel without adding a new pane.
 - New posts in mentions, watched channels, and DMs load automatically. Keep your reading position and jump from the floating count, or always follow the latest.
-- Stack up to four rows and resize them. Separate controls add a pane to the right or a row below.
+- Stack up to four rows and resize them. Choose where to add panes, adjust widths and heights in Views, and save named layouts to switch back later.
 - Choose Standard, Compact, or Mattermost-style in Appearance. Mattermost-style puts the newest posts at the bottom. It is the default on new installs; existing users can try it from the update bar and undo the change.
 - Follow the browser UI language with an English fallback. The Language shortcut stays findable in English.
 - Confirm opening a post in Deck before going to Mattermost, or choose to open it directly. Clearer status, tooltips, and keyboard focus. No additional extension permissions.

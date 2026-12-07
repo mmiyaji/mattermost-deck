@@ -36,9 +36,7 @@ Two-row layout with custom pane titles:
 
 ## Features
 
-- Use the add-row button beside the panes to add a row below. Views lets you switch back to a single row.
 - Give each pane a custom title: double-click or right-click its title, or focus it and press F2. Save an empty title to restore the original. Aliases are retained in saved sets and layout exports.
-- In Views, switch between Single row and Stacked rows. The first switch to stacked mode distributes panes across two rows. Use **Add a row below** to expand up to four rows; **Add pane to the right** adds another pane to the current row. Use **Distribute evenly between rows** to rebalance panes.
 - Drag a pane title to change its position, including between rows. A filled, dashed placeholder shows the destination; release to save, or press Escape to cancel.
 - Each row scrolls horizontally on its own. In a two-row layout, drag the divider to adjust the split (20–80%); in three- or four-row layouts, drag an individual row edge to change only that row's height. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
 - Resize each pane by dragging its right edge (200–800 px). Double-click or press Home on the resize handle to restore the default width; arrow keys adjust it. Saved sets and layout exports retain the widths and arrangement.
@@ -55,7 +53,6 @@ Two-row layout with custom pane titles:
   - `diagnostics`
 - Personal Favorites pane with add/remove star controls on Deck posts, independent of Mattermost saved posts and shared pins. Keeps up to 100 favorites per server/account in this browser, displays cached posts first, and refreshes in a batch every five minutes while the pane is open. Includes manual refresh and pause. Cached bodies older than seven days are discarded on the next load; favorite membership remains until removed.
 - Each post pane has a subtle search icon for instantly filtering loaded posts by message or author. Shows the query and match count, waits for IME composition, and supports clear and Escape. Filters are independent per pane, remain in memory only, and do not request additional server data.
-- Saved pane sets from the Views menu
 - Layout export and import as JSON
 - Optional realtime updates with a Mattermost PAT
 - Mattermost-aligned mention collection across teams and joined channels, including custom mention keys, group and special mentions, CRT and non-CRT thread semantics, and DM/GM conversations
@@ -70,6 +67,19 @@ Two-row layout with custom pane titles:
 - Japanese, English, German, Chinese (Simplified), French, Russian, Ukrainian, Spanish, and Korean UI
 - Localized extension package name and description for Chrome
 - Direct links from Settings to the official website, privacy policy, terms, support, and Chrome Web Store listing
+
+## Arrange and save your workspace
+
+Open **Views** to switch between **Single row** and **Stacked rows**. The first stacked layout uses two rows; use **Add a row below** to expand to four. In the header **Add** menu, choose **Add pane to the right** or **Add a row below**, then choose the pane type. The pane-area shortcuts also let you add panes or rows directly.
+
+| Views action | What it does |
+| --- | --- |
+| **Equalize pane widths** | Fits panes to the available width of each row without moving them. |
+| **Restore default pane widths** | Clears individual widths and uses the preferred pane width in Settings → Appearance. |
+| **Balance panes across rows** | Redistributes panes across rows while keeping their order. |
+| **Equalize row heights** | Clears custom heights and restores equal automatic heights. |
+
+Select **Views → Save current set** and give the set a name to keep the current panes, their order, and sizes. Select the saved name to restore the arrangement. Hover over the save button or focus it with the keyboard to read its ⓘ help. The trash icon asks for confirmation and removes only the saved set, not the panes currently on screen. Use layout export and import for a separate JSON copy.
 
 ## Mention Review
 
