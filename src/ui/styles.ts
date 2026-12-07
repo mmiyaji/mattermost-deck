@@ -289,14 +289,6 @@ export const railCssText = `
     background: var(--deck-panel);
   }
 
-  .deck-menu-row--toolbar .deck-add-item {
-    flex: 1 1 0;
-    min-width: 0;
-    justify-content: flex-start;
-    text-align: start;
-    overflow-wrap: anywhere;
-  }
-
   :is(.deck-add-menu--views, .deck-add-menu--compact) > .deck-add-menu-title {
     padding-inline: 12px;
   }
@@ -340,56 +332,6 @@ export const railCssText = `
     color: var(--deck-text-faint);
   }
 
-  .deck-view-target {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .deck-view-target-glyph {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 26px;
-    height: 26px;
-    width: 26px;
-    padding: 0;
-    border-radius: 999px;
-    background: var(--deck-accent-soft);
-    color: var(--deck-accent-strong);
-  }
-
-  .deck-view-target-glyph--mentions {
-    background: color-mix(in srgb, var(--deck-column-accent, #2f6fed) 18%, transparent);
-    color: var(--deck-column-accent, #2f6fed);
-  }
-
-  .deck-view-target-glyph--channel {
-    background: color-mix(in srgb, var(--deck-column-accent, #1f9d7a) 18%, transparent);
-    color: var(--deck-column-accent, #1f9d7a);
-  }
-
-  .deck-view-target-glyph--dm {
-    background: color-mix(in srgb, var(--deck-column-accent, #8b5cf6) 18%, transparent);
-    color: var(--deck-column-accent, #8b5cf6);
-  }
-
-  .deck-view-target-glyph--search {
-    background: color-mix(in srgb, var(--deck-column-accent, #0891b2) 18%, transparent);
-    color: var(--deck-column-accent, #0891b2);
-  }
-
-  .deck-view-target-glyph--saved {
-    background: color-mix(in srgb, var(--deck-column-accent, #c2410c) 18%, transparent);
-    color: var(--deck-column-accent, #c2410c);
-  }
-
-  .deck-view-target-glyph--diagnostics {
-    background: color-mix(in srgb, var(--deck-column-accent, #64748b) 18%, transparent);
-    color: var(--deck-column-accent, #64748b);
-  }
-
   .deck-type-icon {
     width: 14px;
     height: 14px;
@@ -411,29 +353,6 @@ export const railCssText = `
     font-weight: 700;
     line-height: 1;
     flex: none;
-  }
-
-  .deck-view-target-copy {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    gap: 2px;
-  }
-
-  .deck-view-target-copy span,
-  .deck-view-target-copy small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .deck-view-target-copy span {
-    color: var(--deck-text);
-    font-weight: 600;
-  }
-
-  .deck-view-target-copy small {
-    color: var(--deck-text-faint);
   }
 
   .deck-connection { display: inline-flex; flex: none; min-width: 0; }
@@ -1228,11 +1147,6 @@ export const railCssText = `
     display: flex;
     align-items: center;
     gap: 10px;
-  }
-
-  .deck-inline-actions--stack {
-    flex-direction: column;
-    gap: 8px;
   }
 
   .deck-review-create { padding: 6px 10px; font-size: inherit; flex-basis: 100%; justify-content: center; }
@@ -2559,15 +2473,6 @@ export const railCssText = `
     display: flex;
     align-items: stretch;
     gap: 8px;
-  }
-
-  .deck-menu-row--view .deck-add-item {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .deck-menu-row--view .deck-icon-button {
-    align-self: center;
   }
 
   .deck-resizer {

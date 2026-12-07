@@ -28,7 +28,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Allow manual Deck resizing past the old 1,400 px cap while protecting the Mattermost reading area.
 - Use the full message width in Mattermost-style posts; the star overlays the post without changing its wrapping.
 - Use one tooltip design for Deck controls, labels, and resize handles, with distinct wording for adding a pane to the right or a row below.
-- Align layout and arrangement controls in the Views menu.
+- Keep the Views menu focused on layout and saved sets. Use drag to move individual panes, or reset row heights from Views.
 - Show the optional post-opening confirmation inside Deck so it remains visible even when the browser dismisses a native prompt. Keep direct navigation and the disabled option.
 - Keep pane icons centered at larger browser zoom levels and with translated labels. Keep keyboard focus inside pane titles so it doesn't cover team names.
 - Avoid applying a stale or same-named channel after switching teams, and improve the readability of muted cards in light palettes.

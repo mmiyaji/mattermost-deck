@@ -1087,20 +1087,6 @@ function Sparkline({
 }
 
 
-function ColumnViewTarget({ type, title, subtitle }: { type: DeckColumnType; title: string; subtitle?: string }): React.JSX.Element {
-  return (
-    <span className="deck-view-target">
-      <span className={`deck-view-target-glyph deck-view-target-glyph--${getColumnGlyph(type)}`}>
-        <ColumnTypeIcon type={type} />
-      </span>
-      <span className="deck-view-target-copy">
-        <span>{title}</span>
-        {subtitle ? <small>{subtitle}</small> : null}
-      </span>
-    </span>
-  );
-}
-
 function ColumnTypeBadge({ type }: { type: DeckColumnType }): React.JSX.Element {
   return (
     <span className={`deck-title-type-glyph deck-title-type-glyph--${getColumnGlyph(type)}`}>
@@ -9519,8 +9505,13 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       className="deck-add-item" disabled={!layoutModeReady} aria-pressed={layoutMode === mode}
       onClick={() => changeLayoutMode(mode)}>{i18n.t(mode === "row" ? "deck.layoutRow" : "deck.layoutTwoRows")}</button>)}
   </div>
-    {layoutMode === "twoRows" && <button type="button" className="deck-add-item deck-balance-rows" disabled={!columns?.length || !layoutModeReady}
-      onClick={() => replaceColumns(balancePaneRows(columns ?? []))}>{i18n.t("deck.balanceRows")}</button>}
+    {layoutMode === "twoRows" && <>
+      <button type="button" className="deck-add-item deck-balance-rows" disabled={!columns?.length || !layoutModeReady}
+        onClick={() => replaceColumns(balancePaneRows(columns ?? []))}>{i18n.t("deck.balanceRows")}</button>
+      <button type="button" className="deck-add-item deck-reset-row-heights"
+        disabled={!layoutModeReady || (rowSplit === 50 && !rowHeights.length)}
+        onClick={() => { changeRowSplit(50); changeRowHeights([]); }}>{i18n.t("deck.resetRowHeights")}</button>
+    </>}
   </>;
 
   realtimeMentionScopeRef.current = {
@@ -9583,8 +9574,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [showActionsMenu, setShowActionsMenu] = useState(false);
   const [showRailAddMenu, setShowRailAddMenu] = useState(false);
   const [railAddAnchor, setRailAddAnchor] = useState<HTMLButtonElement | null>(null);
-  const [viewReorderMode, setViewReorderMode] = useState(false);
-  const [viewReorderDraft, setViewReorderDraft] = useState<DeckColumn[] | null>(null);
   const [railAddMenuPosition, setRailAddMenuPosition] = useState<{ top: number; right: number } | null>(null);
   const compactHeaderBreakpoint = COMPACT_HEADER_BREAKPOINT_PX + Math.max(0, deckSettings.fontScalePercent - 95) * 3;
   const isCompactHeader = railWidth < compactHeaderBreakpoint;
@@ -9782,44 +9771,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     (target: RecentChannelTarget) => getRecentTargetLabel(target.channelLabel, userDirectory, state.userId),
     [state.userId, userDirectory],
   );
-  const getLocalizedColumnTitle = useCallback((type: DeckColumnType) => {
-    switch (type) {
-      case "mentions":
-        return text.addMentions;
-      case "channelWatch":
-        return text.addChannelWatch;
-      case "dmWatch":
-        return text.addDmWatch;
-      case "keywordWatch":
-      case "search":
-        return text.addSearch;
-      case "favorites":
-        return text.addFavorites;
-      case "saved":
-        return text.addSaved;
-      case "diagnostics":
-        return text.addDiagnostics;
-    }
-  }, [
-    text.addChannelWatch,
-    text.addDiagnostics,
-    text.addDmWatch,
-    text.addMentions,
-    text.addSaved,
-    text.addFavorites,
-    text.addSearch,
-  ]);
-
-  const getColumnViewMeta = useCallback((column: DeckColumn) => {
-    const root = columnRefs.current[column.id];
-    const title = root?.querySelector(".deck-column-heading h2")?.textContent?.replace(/\s+/g, " ").trim();
-    const subtitle = root?.querySelector(".deck-column-heading p")?.textContent?.replace(/\s+/g, " ").trim();
-    return {
-      title: column.customTitle ?? (title && title.length > 0 ? title : column.mentionReview ? (deckSettings.language === "ja" ? "要確認メンション" : "Mentions to review") : getLocalizedColumnTitle(column.type)),
-      subtitle: subtitle && subtitle.length > 0 ? subtitle : undefined,
-    };
-  }, [getLocalizedColumnTitle, deckSettings.language]);
-
   const connectionModeLabel = realtimeAuthError ? text.pollingRealtimeAuthFailed : effectiveRealtimeEnabled ? text.realtime : text.polling;
   const shouldSafeStop = shouldSafeStopDeckState(state);
   const openPostDialogRef = useRef<HTMLDialogElement>(null);
@@ -10763,70 +10714,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     setShowRailAddMenu(false);
   };
 
-  const handleFocusColumn = (id: string) => {
-    const element = columnRefs.current[id];
-    if (!element) {
-      return;
-    }
-
-    element.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "start" });
-    setShowViewsMenu(false);
-    setShowActionsMenu(false);
-    setShowRailAddMenu(false);
-  };
-
-  const handleCloseColumnFromMenu = (id: string) => {
-    removeColumn(id);
-    setShowViewsMenu(false);
-    setShowActionsMenu(false);
-    setShowRailAddMenu(false);
-  };
-
-  const handleStartViewReorder = () => {
-    setViewReorderDraft([...(columns ?? [])]);
-    setViewReorderMode(true);
-  };
-
-  const handleCancelViewReorder = () => {
-    setViewReorderMode(false);
-    setViewReorderDraft(null);
-  };
-
-  const handleApplyViewReorder = () => {
-    if (viewReorderDraft) {
-      replaceColumns(viewReorderDraft);
-    }
-    setViewReorderMode(false);
-    setViewReorderDraft(null);
-  };
-
-  const handleMoveViewDraft = (id: string, direction: "up" | "down") => {
-    setViewReorderDraft((current) => {
-      if (!current) {
-        return current;
-      }
-      const index = current.findIndex((column) => column.id === id);
-      if (index < 0) {
-        return current;
-      }
-      const targetIndex = direction === "up" ? index - 1 : index + 1;
-      if (targetIndex < 0 || targetIndex >= current.length) {
-        return current;
-      }
-      const next = [...current];
-      const [column] = next.splice(index, 1);
-      next.splice(targetIndex, 0, column);
-      return next;
-    });
-  };
-
-  useEffect(() => {
-    if (!showViewsMenu && viewReorderMode) {
-      setViewReorderMode(false);
-      setViewReorderDraft(null);
-    }
-  }, [showViewsMenu, viewReorderMode]);
-
   const handleExportLayout = () => {
     const payload = JSON.stringify({ columns: columns ?? [], layoutMode, rowSplit, rowHeights }, null, 2);
     const blob = new Blob([payload], { type: "application/json" });
@@ -11543,63 +11430,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   <div id={VIEWS_MENU_ID} className="deck-add-menu deck-add-menu--views">
                     <div className="deck-add-menu-title">{text.viewsLabel}</div>
                     {layoutModeControls}
-                    <div className="deck-menu-row deck-menu-row--toolbar">
-                      {!viewReorderMode ? (
-                        <button type="button" className="deck-add-item" onClick={handleStartViewReorder}>
-                          {text.reorderPanes}
-                        </button>
-                      ) : (
-                        <>
-                          <button type="button" className="deck-add-item" onClick={handleApplyViewReorder}>
-                            {text.applyOrder}
-                          </button>
-                          <button type="button" className="deck-add-item deck-add-item--secondary" onClick={handleCancelViewReorder}>
-                            {text.cancel}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    {(viewReorderMode ? viewReorderDraft ?? [] : columns ?? []).map((column, index, source) => {
-                      const meta = getColumnViewMeta(column);
-                      return (
-                        <div key={column.id} className="deck-menu-row deck-menu-row--view">
-                          <button type="button" className="deck-add-item" onClick={() => handleFocusColumn(column.id)}>
-                            <ColumnViewTarget type={column.type} title={`${index + 1}. ${meta.title}`} subtitle={meta.subtitle} />
-                          </button>
-                          {viewReorderMode ? (
-                            <div className="deck-inline-actions deck-inline-actions--stack">
-                              <button
-                                type="button"
-                                className="deck-icon-button deck-icon-button--ghost"
-                                onClick={() => handleMoveViewDraft(column.id, "up")}
-                                aria-label={text.moveViewUp(meta.title)}
-                                disabled={index === 0}
-                              >
-                                <ArrowIcon direction="left" />
-                              </button>
-                              <button
-                                type="button"
-                                className="deck-icon-button deck-icon-button--ghost"
-                                onClick={() => handleMoveViewDraft(column.id, "down")}
-                                aria-label={text.moveViewDown(meta.title)}
-                                disabled={index === source.length - 1}
-                              >
-                                <ArrowIcon direction="right" />
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              className="deck-icon-button deck-icon-button--ghost"
-                              onClick={() => handleCloseColumnFromMenu(column.id)}
-                              aria-label={text.closeView(meta.title)}
-                            >
-                              <CloseIcon />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
                     <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.savedSetsLabel}</div>
                     <button type="button" className="deck-add-item" onClick={handleSaveCurrentView}>
                       {text.saveCurrentSet}
@@ -11730,24 +11560,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                       <>
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.viewsLabel}</div>
                         {layoutModeControls}
-                        {(columns ?? []).map((column, index) => {
-                          const meta = getColumnViewMeta(column);
-                          return (
-                            <div key={column.id} className="deck-menu-row deck-menu-row--view">
-                              <button type="button" className="deck-add-item" onClick={() => handleFocusColumn(column.id)}>
-                                <ColumnViewTarget type={column.type} title={`${index + 1}. ${meta.title}`} subtitle={meta.subtitle} />
-                              </button>
-                              <button
-                                type="button"
-                                className="deck-icon-button deck-icon-button--ghost"
-                                onClick={() => handleCloseColumnFromMenu(column.id)}
-                                aria-label={text.closeView(meta.title)}
-                              >
-                                <CloseIcon />
-                              </button>
-                            </div>
-                          );
-                        })}
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.savedSetsLabel}</div>
                         <button type="button" className="deck-add-item" onClick={handleSaveCurrentView}>
                           {text.saveCurrentSet}

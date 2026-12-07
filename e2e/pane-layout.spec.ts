@@ -265,11 +265,12 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(async () => (await inspect('.deck-layout-mode'))?.text).toContain('Stacked rows');
     const modeLeft = (await inspect('.deck-layout-mode button:first-child'))!;
     const modeRight = (await inspect('.deck-layout-mode button:last-child'))!;
-    const reorder = (await inspect('.deck-menu-row--toolbar > button'))!;
-    expect(Math.abs(modeLeft.left - reorder.left)).toBeLessThan(1);
-    expect(Math.abs(modeRight.right - reorder.right)).toBeLessThan(1);
     expect(Math.abs(modeLeft.width - modeRight.width)).toBeLessThan(1);
     await inspect('.deck-layout-mode button:nth-child(2)', true);
+    await expect.poll(async () => (await inspect('.deck-balance-rows'))?.width ?? 0).toBeGreaterThan(0);
+    const balance = (await inspect('.deck-balance-rows'))!;
+    expect(Math.abs(modeLeft.left - balance.left)).toBeLessThan(1);
+    expect(Math.abs(modeRight.right - balance.right)).toBeLessThan(1);
     await expect.poll(async () => (await geometry())[2].y > (await geometry())[0].y + 100).toBe(true);
     const grid = await geometry();
     expect(grid[0].y).toBe(grid[1].y);
@@ -399,6 +400,16 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(async () => (await inspect(divider))?.value).toBe('60');
     await expect.poll(async () => (await inspect('.deck-columns--two-rows'))?.width).toBeGreaterThan(0);
 
+    await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
+    await page.screenshot({ path: testInfo.outputPath('layout-only-views.png') });
+    expect(await inspect('.deck-menu-row--view')).toBeNull();
+    expect((await inspect('#mattermost-deck-views-menu'))?.text).not.toContain('Reorder panes');
+    await inspect('.deck-reset-row-heights', true);
+    await expect.poll(async () => (await inspect(divider))?.value).toBe('50');
+    await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
+    await page.reload();
+    await expect.poll(async () => (await inspect(divider))?.value).toBe('50');
+
     // Both rows overflow: native horizontal wheel input must affect only the hovered row.
     for (let row = 1; row <= 2; row++) {
       for (let column = 1; column <= 2; column++) {
@@ -417,7 +428,6 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
         if (action === 'endOuter') root.querySelector('.deck-scroll-wrap').scrollLeft = root.querySelector('.deck-scroll-wrap').scrollWidth;
         if (action === 'resetOuter') root.querySelector('.deck-scroll-wrap').scrollLeft = 0;
         if (action === 'reset') scrollers.forEach(row => { row.scrollLeft = 0; });
-        if (action === 'lastView') (root.querySelectorAll('.deck-menu-row--view .deck-add-item')[3] as HTMLElement)?.click();
         return { outer: root.querySelector('.deck-scroll-wrap').scrollLeft, rows: scrollers.map(row => ({
           left: row.scrollLeft, max: row.scrollWidth - row.clientWidth, x: row.getBoundingClientRect().left, y: row.getBoundingClientRect().top,
         })) };
@@ -440,10 +450,6 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     expect((await inspect(divider))!.left).toBe(fixedBoundary.left);
     await page.screenshot({path:testInfo.outputPath('independent-scroll.png')});
     await rowScroll('reset');
-    await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
-    await rowScroll('lastView');
-    await expect.poll(async () => (await rowScroll()).rows[1].left).toBeGreaterThan(0);
-    expect((await rowScroll()).rows[0].left).toBe(0);
 
     const rowLayout = () => sw.evaluate(async origin => {
       const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
@@ -684,7 +690,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await page.keyboard.insertText('Review queue');
     await page.keyboard.press('Enter');
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
-    await expect.poll(async () => (await inspect('#mattermost-deck-views-menu'))?.text).toContain('Review queue');
+    await expect.poll(async () => (await inspect('[data-pane-id="watch2"] h2'))?.text).toContain('Review queue');
     page.once('dialog', dialog => dialog.accept('Uneven rows'));
     await inspect('Save current set', 'text');
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
