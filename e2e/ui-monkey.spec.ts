@@ -6,6 +6,7 @@ import {
   type BrowserContext,
   type CDPSession,
   type Page,
+  type Worker,
   type TestInfo,
 } from "@playwright/test";
 import {
@@ -156,6 +157,7 @@ interface DeckState {
   effectiveDrawerOpen?: boolean;
   canResizeRail?: boolean;
   maximumInteractiveRailWidth?: number;
+  hostLayout?: { mattermostWidth: number; centerWidth: number; rightSidebarWidth: number; baseChromeWidth?: number; minimumCenterWidth?: number };
   columns: Array<{
     id: string;
     type: string;
@@ -719,28 +721,34 @@ async function openSearch(
   ).toBeVisible({ timeout: 20_000 });
 }
 
-async function dragDeckToWidth(
-  page: Page,
-  targetWidth: number,
-): Promise<void> {
-  const deckBox = await page
-    .locator("#mattermost-deck-root")
-    .boundingBox();
-  if (!deckBox) {
-    throw new Error(
-      "Deck bounds are unavailable for resize",
-    );
-  }
-  const handleX = deckBox.x + 7;
-  const handleY = deckBox.y + deckBox.height / 2;
-  await page.mouse.move(handleX, handleY);
+async function dragDeckToWidth(page: Page, worker: Worker, targetWidth: number): Promise<void> {
+  const inspect = () => worker.evaluate(async (url) => {
+    const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === url);
+    if (!tab?.id) return null;
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const host = document.getElementById("mattermost-deck-root");
+        const dom = chrome as typeof chrome & { dom: { openOrClosedShadowRoot(el: Element): ShadowRoot | null } };
+        const root = host && dom.dom.openOrClosedShadowRoot(host);
+        const handle = root?.querySelector<HTMLButtonElement>(".deck-resizer:not(:disabled)");
+        if (!handle) return null;
+        const rect = handle.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const hit = root?.elementFromPoint(x, y);
+        const width = Number(handle.getAttribute("aria-valuenow"));
+        return hit && handle.contains(hit) && width > 0 ? { x, y, width } : null;
+      },
+    });
+    return result.result ?? null;
+  }, page.url());
+  await expect.poll(inspect, { timeout: 5_000, message: "Deck resize handle is enabled and receives pointer input" }).not.toBeNull();
+  const { x, y, width } = (await inspect())!;
+  await page.mouse.move(x, y);
   await page.mouse.down();
   try {
-    await page.mouse.move(
-      handleX - (targetWidth - deckBox.width),
-      handleY,
-      { steps: 6 },
-    );
+    await page.mouse.move(x - (targetWidth - width), y, { steps: 6 });
   } finally {
     await page.mouse.up();
   }
@@ -1603,8 +1611,15 @@ test(
               if (!control || !root) return null;
               if (kind !== "confirm") control.scrollIntoView({ block: "nearest", inline: "nearest" });
               const rect = control.getBoundingClientRect();
-              const x = kind === "body" ? rect.left + Math.min(12, rect.width / 2) : rect.left + rect.width / 2;
-              const y = rect.top + rect.height / 2;
+              const clip = control.closest(".deck-list-viewport")?.getBoundingClientRect();
+              const hostRect = kind === "confirm" ? null : host!.getBoundingClientRect();
+              const left = Math.max(rect.left, hostRect?.left ?? 0, clip?.left ?? 0, 0);
+              const top = Math.max(rect.top, hostRect?.top ?? 0, clip?.top ?? 0, 0);
+              const right = Math.min(rect.right, hostRect?.right ?? innerWidth, clip?.right ?? innerWidth, innerWidth);
+              const bottom = Math.min(rect.bottom, hostRect?.bottom ?? innerHeight, clip?.bottom ?? innerHeight, innerHeight);
+              if (right <= left || bottom <= top) return null;
+              const x = (left + right) / 2;
+              const y = (top + bottom) / 2;
               const hit = root.elementFromPoint(x, y);
               return hit && control.contains(hit)
                 ? { x, y, pressed: control.getAttribute("aria-pressed") }
@@ -1744,46 +1759,27 @@ test(
                 height: 900,
               });
             }
-            const resizeState = await ensureDeckOpen(actionName);
-            const targetWidth =
-              360 +
-              Math.floor(randomValue * 440);
-            const expectedWidth = Math.min(
-              targetWidth,
-              resizeState.maximumInteractiveRailWidth ?? targetWidth,
-            );
-            await dragDeckToWidth(
-              page!,
-              targetWidth,
-            );
-            await expect
-              .poll(
-                async () =>
-                  (
-                    await debugRequest<DeckState>(
-                      page!,
-                      "getState",
-                    )
-                  ).railWidth ?? 0,
-                { timeout: 10_000 },
-              )
-              .toBeGreaterThanOrEqual(
-                expectedWidth - 12,
-              );
-            const actualWidth =
-              (
-                await debugRequest<DeckState>(
-                  page!,
-                  "getState",
-                )
-              ).railWidth ?? 0;
-            expect(actualWidth).toBeLessThanOrEqual(
-              expectedWidth + 12,
-            );
+            await ensureDeckOpen(actionName);
+            const targetWidth = 360 + Math.floor(randomValue * 440);
+            await dragDeckToWidth(page!, serviceWorker, targetWidth);
+            const getWidthState = () => debugRequest<DeckState>(page!, "getState");
+            // Dragging can reveal a previously unknown native Mattermost
+            // center minimum. Verify the intent and the settled host limit
+            // independently so a dropped drag cannot pass as clamping.
+            await expect.poll(async () => (await getWidthState()).requestedRailWidth,
+              { timeout: 10_000, message: "Drag preserves the requested width" },
+            ).toBe(targetWidth);
+            await expect.poll(async () => {
+              const state = await getWidthState();
+              if (state.railWidth === undefined || state.maximumInteractiveRailWidth === undefined) return Infinity;
+              return Math.abs(state.railWidth - Math.min(targetWidth, state.maximumInteractiveRailWidth));
+            }, { timeout: 10_000, message: "Rendered width respects the settled Mattermost constraint" }).toBeLessThanOrEqual(12);
+            const state = await getWidthState();
             return {
               targetWidth,
-              expectedWidth,
-              actualWidth,
+              actualWidth: state.railWidth,
+              maximumWidth: state.maximumInteractiveRailWidth,
+              hostLayout: state.hostLayout,
             };
           }
           case "horizontal-scroll": {
@@ -2083,7 +2079,7 @@ test(
             control: "collapseControls",
           },
         );
-        await dragDeckToWidth(page!, 620);
+        await dragDeckToWidth(page!, serviceWorker, 620);
         await debugRequest(
           page!,
           "setHorizontalScrollLeft",
