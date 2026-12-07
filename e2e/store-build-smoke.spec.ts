@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { SUPPORTED_LANGUAGES } from "../src/ui/language";
+import { waitForInstalledOptions } from "./extension-install";
 
 // The store archive resolves its language from the host browser, which differs
 // between local runs and CI. Compare the denial message against the locale the
@@ -60,7 +61,6 @@ test("store release candidate starts ungranted and handles native permission den
   try {
     const [existingSw] = context.serviceWorkers();
     const sw = existingSw ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
-    const extensionId = new URL(sw.url()).host;
     const packageState = await sw.evaluate(async () => {
       const manifest = chrome.runtime.getManifest();
       const [hasLocalhostPermission, scripts] = await Promise.all([
@@ -82,8 +82,7 @@ test("store release candidate starts ungranted and handles native permission den
       registeredScriptCount: 0,
     });
 
-    const optionsPage = await context.newPage();
-    await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+    const optionsPage = await waitForInstalledOptions(context, sw);
     await expect(optionsPage.locator(".options-app")).toBeVisible({ timeout: 10_000 });
     // Headless Chromium cannot render the native optional-host permission
     // dialog and leaves request() pending. Keep the real archive and storage
