@@ -32,7 +32,7 @@ async function close(server: Server) {
   await closed;
 }
 
-async function firstUseFixture() {
+async function firstUseFixture(legacyBuild?: string) {
   let currentUser = user;
   const server = createServer((req, res) => {
     const route = new URL(req.url ?? "/", "http://localhost").pathname;
@@ -77,8 +77,10 @@ async function firstUseFixture() {
     const origin = `http://127.0.0.1:${serverPort}`;
     const alternateOrigin = `http://localhost:${serverPort}`;
     profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-first-use-test-"));
-    const extension = path.resolve("dist");
-    context = await chromium.launchPersistentContext(profile, {
+    const currentBuild = path.resolve("dist");
+    const extension = legacyBuild ? path.join(profile, "qa-extension") : currentBuild;
+    if (legacyBuild) await fs.cp(path.resolve(legacyBuild), extension, { recursive: true });
+    const launch = () => chromium.launchPersistentContext(profile!, {
       channel: "chromium", headless: true, viewport: { width: fixtureWidth, height: 860 },
       args: [
         `--disable-extensions-except=${extension}`, `--load-extension=${extension}`,
@@ -87,16 +89,31 @@ async function firstUseFixture() {
         "--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
       ],
     });
-    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
+    context = await launch();
+    const extensionWorker = (browser: BrowserContext) => browser.serviceWorkers()[0] ?? browser.waitForEvent("serviceworker", { timeout: 15_000 });
+    let worker = await extensionWorker(context);
     const options = await waitForInstalledOptions(context, worker);
-    const page = await context.newPage();
+    let page = await context.newPage();
     await options.close();
     const set = (values: Record<string, unknown>) => worker.evaluate(values => chrome.storage.local.set(values), values);
     const read = () => worker.evaluate(() => chrome.storage.local.get(null));
     await set({ [serverKey]: origin, "mattermostDeck.language.v1": "en", "mattermostDeck.preferredRailWidth.v1": "420" });
 
     return {
-      page, origin, alternateOrigin, set, read, dispose,
+      get page() { return page; }, origin, alternateOrigin, set, read, dispose,
+      version: () => worker.evaluate(() => chrome.runtime.getManifest().version),
+      upgrade: async () => {
+        if (!legacyBuild || !context) throw new Error("Legacy build required");
+        const before = new URL(worker.url()).host;
+        await page.close();
+        await context.close();
+        await fs.rename(extension, extension + "-previous");
+        await fs.cp(currentBuild, extension, { recursive: true });
+        context = await launch();
+        worker = await extensionWorker(context);
+        page = await context.newPage();
+        return { before, after: new URL(worker.url()).host };
+      },
       identity: (value: typeof user) => { currentUser = value; },
       open: (base = origin, route = fixturePage) => page.goto(base + route),
       inspect: () => inspect(worker, page),
@@ -119,6 +136,9 @@ async function inspect(worker: Worker, page: Page) {
         const root = host ? (chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot : null;
         if (!root) return null;
         return {
+          firstUseBanner: !!root.querySelector(".deck-first-use"),
+          split: root.querySelector(".deck-row-resize")?.getAttribute("aria-valuenow"),
+          paneIds: [...root.querySelectorAll<HTMLElement>(".deck-pane-frame")].map(frame => frame.dataset.paneId),
           banners: root.querySelectorAll(".deck-first-use, .deck-layout-tip").length,
           review: !!root.querySelector('[data-deck-mention-review="true"]'),
           twoRows: !!root.querySelector(".deck-columns--two-rows"),
@@ -261,3 +281,41 @@ test("header Add can create a pane on the right or a new row below", async ({}, 
     await expect.poll(fixture.inspect).toMatchObject({ twoRows: true });
   } finally { await fixture.dispose(); }
 });
+
+for (const version of ["1.4.4", "1.3.2"] as const) {
+  const legacyBuild = process.env["DECK_LEGACY_" + version.replaceAll(".", "_")];
+  test(`preserves panes, row size and saved sets across a same-profile ${version} upgrade`, async () => {
+    test.skip(!legacyBuild, "Set DECK_LEGACY_" + version.replaceAll(".", "_") + " to a build of the tagged release");
+    const fixture = await firstUseFixture(legacyBuild);
+    const modeKey = "mattermostDeck.layoutMode.v1";
+    const splitKey = "mattermostDeck.rowSplit.v1";
+    const paneConfig = [
+      { id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 340, row: 0, customTitle: "Primary desk" },
+      { id: "mentions", type: "mentions", row: 1 },
+      { id: "favorites", type: "favorites", row: 1, customTitle: "Keep for later" },
+    ];
+    const saved = [{ id: "preset-a", name: "Older setup", columns: paneConfig, layoutMode: "twoRows", rowSplit: 63 }];
+    try {
+      expect(await fixture.version()).toBe(version);
+      await fixture.set({ [layoutKey]: paneConfig, [viewsKey]: saved, [modeKey]: "twoRows", [splitKey]: 63 });
+      await fixture.open();
+      await expect.poll(fixture.inspect).toMatchObject({
+        twoRows: true, titles: expect.arrayContaining(["Primary desk", "Keep for later"]),
+      });
+      const prior = await fixture.read();
+      const extensionId = await fixture.upgrade();
+      expect(await fixture.version()).toBe("1.5.0");
+      // Chromium does not dispatch the Store update notice for an unpacked version swap.
+      // Assert the original extension identity and retained data instead.
+      await fixture.open();
+      await expect.poll(fixture.inspect).toMatchObject({
+        twoRows: true, firstUseBanner: false, titles: expect.arrayContaining(["Primary desk", "Keep for later"]),
+        paneIds: ["watch", "mentions", "favorites"], split: "63",
+      });
+      expect(extensionId.after).toBe(extensionId.before);
+      const after = await fixture.read();
+      for (const key of [layoutKey, viewsKey, modeKey, splitKey]) expect(after[key]).toEqual(prior[key]);
+      expect(after[scopedLayout(fixture.origin)]).toBeUndefined();
+    } finally { await fixture.dispose(); }
+  });
+}
