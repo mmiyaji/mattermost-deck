@@ -55,7 +55,7 @@ async function firstUseFixture(legacyBuild?: string) {
     else if (p.endsWith("/off-topic") || p.endsWith(secondChannel.id)) data = secondChannel;
     else if (p.includes("/channels/")) data = channel;
     else if (p.includes("/threads")) data = { total: 0, threads: [] };
-    else if (p.endsWith("/posts/search")) data = { order: [], posts: {} };
+    else if (p.endsWith("/posts/search") || p.endsWith("/posts")) data = { order: [], posts: {} };
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify(data));
   });
@@ -135,7 +135,29 @@ async function inspect(worker: Worker, page: Page) {
         const host = document.getElementById("mattermost-deck-root");
         const root = host ? (chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot : null;
         if (!root) return null;
+        const topbar = root.querySelector(".deck-topbar")?.getBoundingClientRect();
+        const pane = root.querySelector(".deck-column")?.getBoundingClientRect();
+        const drawer = root.querySelector(".deck-drawer-toggle");
+        const drawerRect = drawer?.getBoundingClientRect();
+        const menu = root.querySelector(".deck-add-menu");
+        const menuRect = menu?.getBoundingClientRect();
+        const overlappingPane = menuRect && Array.from(root.querySelectorAll(".deck-column")).map(el => el.getBoundingClientRect()).find(
+          rect => Math.min(rect.right, menuRect.right) - Math.max(rect.left, menuRect.left) > 5
+            && Math.min(rect.bottom, menuRect.bottom) - Math.max(rect.top, menuRect.top) > 5,
+        );
+        const hit = menuRect && overlappingPane ? root.elementFromPoint(
+          (Math.max(menuRect.left, overlappingPane.left) + Math.min(menuRect.right, overlappingPane.right)) / 2,
+          (Math.max(menuRect.top, overlappingPane.top) + Math.min(menuRect.bottom, overlappingPane.bottom)) / 2,
+        ) : null;
         return {
+          popup: menu ? {
+            overlaps: !!overlappingPane,
+            inFront: !!hit && menu.contains(hit),
+            opaque: /^rgb\(/.test(getComputedStyle(menu).backgroundColor),
+            paneGap: topbar && pane ? Math.round(pane.top - topbar.bottom) : null,
+            titlePadding: Number.parseFloat(getComputedStyle(root.querySelector(".deck-column")!).paddingTop),
+            drawerClickable: !!drawerRect && !!drawer?.contains(root.elementFromPoint(drawerRect.x + drawerRect.width / 2, drawerRect.y + drawerRect.height / 2)),
+          } : null,
           firstUseBanner: !!root.querySelector(".deck-first-use"),
           split: root.querySelector(".deck-row-resize")?.getAttribute("aria-valuenow"),
           paneIds: [...root.querySelectorAll<HTMLElement>(".deck-pane-frame")].map(frame => frame.dataset.paneId),
@@ -316,6 +338,45 @@ for (const version of ["1.4.4", "1.3.2"] as const) {
       const after = await fixture.read();
       for (const key of [layoutKey, viewsKey, modeKey, splitKey]) expect(after[key]).toEqual(prior[key]);
       expect(after[scopedLayout(fixture.origin)]).toBeUndefined();
+    } finally { await fixture.dispose(); }
+  });
+}
+
+for (const compact of [false, true]) {
+  test(`add popup stays above the panes with balanced spacing (${compact ? "compact" : "full"} header)`, async ({}, testInfo) => {
+    const fixture = await firstUseFixture();
+    try {
+      await fixture.page.setViewportSize({ width: 1800, height: 950 });
+      await fixture.set({ "mattermostDeck.preferredRailWidth.v1": compact ? "430" : "850" });
+      await fixture.page.addInitScript(compact => {
+        const colors = compact
+          ? { bg: "#182237", panel: "rgba(35, 48, 71, .65)", text: "#f4f7fc", sidebarText: "#ffffff", button: "#2361d0" }
+          : { bg: "#e6edf7", panel: "rgba(251, 253, 255, .65)", text: "#273547", sidebarText: "#273547", button: "#2361d0" };
+        document.addEventListener("DOMContentLoaded", () => {
+          for (const [k, v] of Object.entries({
+            "--sidebar-bg": colors.bg, "--sidebar-text": colors.sidebarText, "--sidebar-text-80": colors.sidebarText,
+            "--center-channel-bg": colors.panel, "--center-channel-color": colors.text,
+            "--button-bg": colors.button, "--button-color": "#ffffff",
+          })) document.documentElement.style.setProperty(k, v);
+        });
+      }, compact);
+      await fixture.open();
+      await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+      const selector = compact ? "#mattermost-deck-actions-menu" : "#mattermost-deck-add-menu";
+      await fixture.click(`button[aria-controls="${selector.slice(1)}"]`);
+      await expect.poll(async () => (await fixture.inspect())?.popup).toMatchObject({
+        overlaps: true, inFront: true, opaque: true, paneGap: 12, titlePadding: 6, drawerClickable: true,
+      });
+      const width = compact ? 430 : 850;
+      await fixture.page.screenshot({ path: testInfo.outputPath("popup-over-panes.png"),
+        clip: { x: 1800 - width, y: 0, width, height: 650 }, animations: "disabled" });
+      if (!compact) {
+        await fixture.page.keyboard.press("Escape");
+        await fixture.click(".deck-column-tail .deck-row-add-button");
+        await expect.poll(async () => (await fixture.inspect())?.popup).toMatchObject({
+          overlaps: true, inFront: true, opaque: true, paneGap: 12,
+        });
+      }
     } finally { await fixture.dispose(); }
   });
 }

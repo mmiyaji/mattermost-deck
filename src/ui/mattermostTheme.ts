@@ -7,6 +7,7 @@ export type MattermostThemeStyle = React.CSSProperties & {
   ["--deck-bg-soft"]?: string;
   ["--deck-panel"]?: string;
   ["--deck-panel-2"]?: string;
+  ["--deck-popup-bg"]?: string;
   ["--deck-card"]?: string;
   ["--deck-card-soft"]?: string;
   ["--deck-border"]?: string;
@@ -298,6 +299,12 @@ export function extractMattermostThemeStyle(): MattermostThemeStyle {
     ["--center-channel-color", "--center-channel-text", "--center-channel-color-88"],
     postAreaStyle.color || "rgb(61, 60, 64)",
   );
+  // Menus must not show the panes through translucent host theme colors.
+  const popupRgb = parseCssColor(centerBg);
+  const invisiblePanel = /^(?:transparent|rgba\(\s*0,\s*0,\s*0,\s*0\s*\))$/i.test(centerBg);
+  const popupBackground = !invisiblePanel && popupRgb
+    ? "rgb(" + popupRgb.join(", ") + ")"
+    : relativeLuminance(centerText) > 0.4 ? "#20334f" : "#ffffff";
   const centerTextSoft = readMattermostThemeValue(
     rootStyle,
     ["--center-channel-color-72", "--center-channel-color-64"],
@@ -388,6 +395,7 @@ export function extractMattermostThemeStyle(): MattermostThemeStyle {
     "--deck-bg-soft": shellBgSoft,
     "--deck-panel": centerBg,
     "--deck-panel-2": centerBg,
+    "--deck-popup-bg": popupBackground,
     "--deck-card": colorMixFallback(centerText, centerBg, 0.04),
     "--deck-card-soft": centerBg,
     "--deck-border": border,
