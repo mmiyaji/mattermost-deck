@@ -264,28 +264,35 @@ for (const style of ["standard", "mattermost"] as const) test("post clicks open 
         const root = host && (chrome as unknown as { dom: { openOrClosedShadowRoot(el: Element): ShadowRoot } }).dom.openOrClosedShadowRoot(host);
         const card = root?.querySelector('[data-pane-id="' + paneId + '"] [data-deck-post-id="' + postId + '"] .deck-card--post[role="button"] p');
         if (!card) return null;
-        if (focus) card.closest<HTMLElement>("[role=button]")?.focus();
+        const control = card.closest<HTMLElement>("[role=button]");
+        if (!control) return null;
+        if (focus) control.focus();
         const rect = card.getBoundingClientRect();
         const x = rect.left + 12;
         const y = rect.top + rect.height / 2;
         const hit = root?.elementFromPoint(x, y);
-        return hit && card.contains(hit) ? { x, y, style: root?.querySelector(".deck-shell")?.getAttribute("data-post-style") } : null;
+        return hit && card.contains(hit) ? { x, y, tabIndex: control.tabIndex, style: root?.querySelector(".deck-shell")?.getAttribute("data-post-style") } : null;
       }, args: [paneId, postId, focus] });
       return result.result;
     }, { url: baseUrl, paneId, postId, focus });
-    const dialogPoint = () => sw.evaluate(async (url) => {
+    const dialogPoint = (observeClick = false) => sw.evaluate(async ({ url, observeClick }) => {
       const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(url));
       if (!tab?.id) return null;
-      const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+      const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [observeClick], func: (observeClick) => {
         const host = document.getElementById("mattermost-deck-root");
         const root = host && (chrome as unknown as { dom: { openOrClosedShadowRoot(el: Element): ShadowRoot } }).dom.openOrClosedShadowRoot(host);
-        const button = root?.querySelector(".deck-post-open-dialog[open] .deck-post-open-actions button:last-child");
+        const button = root?.querySelector<HTMLButtonElement>(".deck-post-open-dialog[open] .deck-post-open-actions button:last-child");
         if (!button) return null;
+        if (observeClick) {
+          button.addEventListener("click", event => {
+            button.dataset.qaClickDetail = String(event.detail);
+          }, { capture: true, once: true });
+        }
         const rect = button.getBoundingClientRect();
-        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, focused: root?.activeElement === button };
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, focused: root?.activeElement === button, clickDetail: button.dataset.qaClickDetail };
       } });
       return result.result;
-    }, baseUrl);
+    }, { url: baseUrl, observeClick });
     for (const [paneId, id, accept, route, message] of [
       ["nav-top", parent.id, false, "/channels/town-square", parentMessage],
       ["nav-top", parent.id, true, "/channels/town-square/" + parent.id, parentMessage],
@@ -295,36 +302,39 @@ for (const style of ["standard", "mattermost"] as const) test("post clicks open 
       const point = (await postPoint(paneId, id))!;
       const keyboard = paneId === "nav-bottom";
       if (keyboard) {
+        expect(point.tabIndex).toBeGreaterThanOrEqual(0);
         await postPoint(paneId, id, true);
         await page.keyboard.press("Enter");
       } else {
         await page.mouse.click(point.x, point.y);
       }
-      await expect.poll(dialogPoint, { timeout: 3_000 }).toMatchObject({ x: expect.any(Number), y: expect.any(Number) });
+      await expect.poll(() => dialogPoint(), { timeout: 3_000 }).toMatchObject({ x: expect.any(Number), y: expect.any(Number) });
       const screenshot = process.env.DECK_POST_CONFIRM_SCREENSHOT;
       if (screenshot && style === "mattermost" && accept && paneId === "nav-top") {
         await page.screenshot({ path: screenshot });
       }
-      if (keyboard) {
+      if (keyboard && !accept) {
+        await page.keyboard.press("Escape");
+      } else if (keyboard) {
         await page.keyboard.press("Tab");
-        await expect.poll(dialogPoint).toMatchObject({ focused: true });
+        await expect.poll(() => dialogPoint()).toMatchObject({ focused: true });
         await page.keyboard.press("Enter");
       } else if (accept) {
         const button = (await dialogPoint())!;
         await page.mouse.click(button.x, button.y);
       } else {
-        const button = (await dialogPoint())!;
+        const button = (await dialogPoint(true))!;
         // Playwright's clickCount:2 emits a normal first click too. Here the
         // first click was on the post; only dispatch the second click to Open.
         const cdp = await page.context().newCDPSession(page);
         await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: button.x, y: button.y, button: "left", clickCount: 2 });
         await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: button.x, y: button.y, button: "left", clickCount: 2 });
         await cdp.detach();
-        await expect.poll(dialogPoint).not.toBeNull();
+        await expect.poll(() => dialogPoint()).toMatchObject({ clickDetail: "2" });
         await expect(page).toHaveURL(new RegExp(route + "$"));
         await page.keyboard.press("Escape");
       }
-      await expect.poll(dialogPoint).toBeNull();
+      await expect.poll(() => dialogPoint()).toBeNull();
       await expect(page).toHaveURL(new RegExp(route + "$"), { timeout: 15_000 });
       if (accept) await expect(page.getByText(message, { exact: true }).first()).toBeVisible({ timeout: 15_000 });
     }
@@ -334,7 +344,7 @@ for (const style of ["standard", "mattermost"] as const) test("post clicks open 
     const directPoint = (await postPoint("nav-top", parent.id))!;
     await page.mouse.click(directPoint.x, directPoint.y);
     await expect(page).toHaveURL(new RegExp("/channels/town-square/" + parent.id + "$"), { timeout: 15_000 });
-    await expect.poll(dialogPoint).toBeNull();
+    await expect.poll(() => dialogPoint()).toBeNull();
   } finally {
     await context.close();
     await fs.rm(userDataDir, { recursive: true, force: true });
