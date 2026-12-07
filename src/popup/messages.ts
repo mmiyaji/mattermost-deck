@@ -1,4 +1,4 @@
-import { resolveDeckLanguage, type DeckLanguage } from "../ui/language";
+import { normaliseDeckLanguagePreference, resolveDeckLanguage, type DeckLanguage } from "../ui/language";
 
 export type PopupLocale = DeckLanguage;
 
@@ -81,7 +81,7 @@ export function resolvePopupLocale(
   browserLanguages: readonly string[] = [],
   chromeUiLanguage?: unknown,
 ): PopupLocale {
-  return resolveDeckLanguage(value, chromeUiLanguage, browserLanguages);
+  return resolveDeckLanguage(normaliseDeckLanguagePreference(value), chromeUiLanguage, browserLanguages);
 }
 
 export function getPopupMessages(locale: PopupLocale): PopupMessages {

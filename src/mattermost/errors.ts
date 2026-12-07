@@ -7,6 +7,19 @@ export class ApiRequestTimeoutError extends Error {
   }
 }
 
+export class MattermostTransportError extends Error {
+  constructor(cause: TypeError) {
+    super("mattermost_transport_failed", { cause });
+    this.name = "MattermostTransportError";
+  }
+}
+
+export function isTransientMattermostFailure(error: unknown): boolean {
+  if (error instanceof MattermostTransportError || error instanceof ApiRequestTimeoutError) return true;
+  const status = getMattermostApiErrorStatus(error);
+  return status === 408 || status === 429 || (status !== null && status >= 500 && status <= 599);
+}
+
 export class MattermostApiError extends Error {
   readonly method: MattermostApiMethod;
   readonly pathname: string;

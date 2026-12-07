@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import i18n from "./i18n";
+import { usePointerTooltip } from "./usePointerTooltip";
 import { MAX_PANE_TITLE_LENGTH, normalisePaneTitle } from "./paneTitleValue";
 
 export const PaneTitleContext = createContext<{ customTitle?: string; onRename: (title: string | undefined) => void }>({ onRename: () => {} });
@@ -13,7 +14,9 @@ export function PaneTitle({ children, title, ...props }: React.HTMLAttributes<HT
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
-  const open = () => { setDraft(customTitle ?? ""); setEditing(true); };
+  const tooltip = usePointerTooltip();
+  const renameHint = i18n.t("deck.renamePaneHint");
+  const open = () => { tooltip.dismiss(); setDraft(customTitle ?? ""); setEditing(true); };
   const close = () => { setEditing(false); heading.current?.focus({ preventScroll: true }); };
   useEffect(() => {
     if (!editing) return;
@@ -26,13 +29,26 @@ export function PaneTitle({ children, title, ...props }: React.HTMLAttributes<HT
     ? React.cloneElement(children, {}, React.Children.toArray(children.props.children)[0], <span>{customTitle}</span>)
     : children;
   return <>
-    <h2 {...props} ref={heading} tabIndex={0} title={[customTitle ?? title, i18n.t("deck.renamePaneHint")].filter(Boolean).join("\n")}
-      aria-description={i18n.t("deck.renamePaneHint")}
+    <h2 {...props} ref={heading} tabIndex={0}
+      aria-description={renameHint}
+      onPointerEnter={event => {
+        if (editing) return;
+        const anchor = event.currentTarget;
+        const label = anchor.querySelector<HTMLElement>(".deck-title-with-icon > span:last-child:not(:first-child)");
+        const clipped = (label ? label.scrollWidth - label.clientWidth : anchor.scrollWidth - anchor.clientWidth) > 1;
+        tooltip.show(event, anchor.closest<HTMLElement>(".deck-column-header") ?? anchor, renameHint,
+          clipped ? customTitle ?? title ?? (anchor.textContent?.trim() || undefined) : undefined);
+      }}
+      onPointerLeave={tooltip.dismiss}
+      onPointerDown={event => { event.currentTarget.dataset.pointerFocus = "true"; }}
+      onBlur={event => { delete event.currentTarget.dataset.pointerFocus; props.onBlur?.(event); }}
       onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); open(); }}
       onContextMenu={event => { event.preventDefault(); event.stopPropagation(); open(); }}
       onKeyDown={event => {
+        delete event.currentTarget.dataset.pointerFocus;
         if (event.key === "F2") { event.preventDefault(); event.stopPropagation(); open(); }
       }}>{content}</h2>
+    {tooltip.node}
     {editing && <dialog ref={dialog} className="deck-rename-dialog" aria-labelledby={id}
       onCancel={event => { event.preventDefault(); close(); }}
       onPointerDown={event => event.stopPropagation()}

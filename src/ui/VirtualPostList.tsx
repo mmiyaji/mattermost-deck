@@ -6,6 +6,8 @@ const List = React.forwardRef<HTMLDivElement, ListProps>(function List(props, re
   return <div {...props} ref={ref} role="list" />;
 });
 const components = { List };
+type ListContext = { leadingContent?: React.ReactNode };
+const bottomAlignedComponents = { List, Header: ({ context }: { context?: ListContext }) => <>{context?.leadingContent}</> };
 
 interface Props<T extends { key: string }> {
   entries: T[];
@@ -13,9 +15,13 @@ interface Props<T extends { key: string }> {
   compact: boolean;
   id?: string;
   reversed: boolean;
+  followLatestGeneration?: number;
+  followLatestWhenAtEdge?: boolean;
+  alignShortHistoryToBottom?: boolean;
+  leadingContent?: React.ReactNode;
   renderEntry: (entry: T, index: number) => React.ReactNode;
 }
-type Anchor = Array<{ key: string; offset: number }> | null;
+type Anchor = Array<{ key: string; offset: number }> | "latest" | null;
 
 function sameEntryOrder<T extends { key: string }>(previous: T[], next: T[]): boolean {
   return previous === next || (previous.length === next.length &&
@@ -27,13 +33,67 @@ function sameEntryOrder<T extends { key: string }>(previous: T[], next: T[]): bo
 export class VirtualPostList<T extends { key: string }> extends React.Component<Props<T>> {
   private handle = React.createRef<VirtuosoHandle>();
   private frame = 0;
+  private resizeObserver?: ResizeObserver;
+  private resizeFrame = 0;
+  private viewportHeight = 0;
+  private viewportWidth = 0;
+  private restoreBottomOnResize = false;
   private cancel = () => cancelAnimationFrame(this.frame);
+  private cancelResize = () => {
+    cancelAnimationFrame(this.resizeFrame);
+    this.resizeFrame = 0;
+  };
+  private onUserScroll = () => {
+    this.restoreBottomOnResize = false;
+    this.cancelResize();
+    this.cancel();
+  };
+  private rememberBottom = () => {
+    const v = this.props.viewport;
+    if (this.resizeFrame || this.viewportHeight !== v.clientHeight || this.viewportWidth !== v.clientWidth) return;
+    this.restoreBottomOnResize = v.scrollHeight - v.clientHeight - v.scrollTop < 2;
+  };
+  private observeNativeViewport() {
+    if (!this.props.alignShortHistoryToBottom) return;
+    const v = this.props.viewport;
+    this.viewportHeight = v.clientHeight;
+    this.viewportWidth = v.clientWidth;
+    this.rememberBottom();
+    v.addEventListener("scroll", this.rememberBottom, { passive: true });
+    this.resizeObserver = new ResizeObserver(() => {
+      if (v.clientHeight === this.viewportHeight && v.clientWidth === this.viewportWidth) return;
+      this.viewportHeight = v.clientHeight;
+      this.viewportWidth = v.clientWidth;
+      if (!this.restoreBottomOnResize || this.props.entries.length === 0) return;
+      this.cancel();
+      this.cancelResize();
+      // Resize can change wrapping and the measured height of the virtual
+      // header. Use the final DOM scroll extent rather than also requesting a
+      // different virtual index offset. Stop after two frames.
+      let remaining = 2;
+      const settle = () => {
+        const bottom = v.scrollHeight - v.clientHeight;
+        if (Math.abs(v.scrollTop - bottom) > 0.5) v.scrollTop = bottom;
+        if (--remaining > 0) this.resizeFrame = requestAnimationFrame(settle);
+        else {
+          this.resizeFrame = 0;
+          this.rememberBottom();
+        }
+      };
+      this.resizeFrame = requestAnimationFrame(settle);
+    });
+    this.resizeObserver.observe(v);
+  }
   componentDidMount() {
-    for (const event of ["wheel", "pointerdown", "keydown"]) this.props.viewport.addEventListener(event, this.cancel, { passive: true });
+    for (const event of ["wheel", "pointerdown", "keydown"]) this.props.viewport.addEventListener(event, this.onUserScroll, { passive: true });
+    this.observeNativeViewport();
   }
   componentWillUnmount() {
     this.cancel();
-    for (const event of ["wheel", "pointerdown", "keydown"]) this.props.viewport.removeEventListener(event, this.cancel);
+    for (const event of ["wheel", "pointerdown", "keydown"]) this.props.viewport.removeEventListener(event, this.onUserScroll);
+    this.props.viewport.removeEventListener("scroll", this.rememberBottom);
+    this.resizeObserver?.disconnect();
+    this.cancelResize();
   }
   getSnapshotBeforeUpdate(previous: Props<T>): Anchor {
     // Progress/read-state updates can recreate the array without changing the
@@ -41,7 +101,9 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     // anchor corrections are only needed when rows are added/removed/reordered.
     if (sameEntryOrder(previous.entries, this.props.entries)) return null;
     const { viewport, reversed } = previous;
-    if ((!reversed && viewport.scrollTop < 24) || (reversed && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 24)) return null;
+    if ((!reversed && viewport.scrollTop < 24) || (reversed && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 24)) {
+      return this.props.followLatestWhenAtEdge ? "latest" : null;
+    }
     const bounds = viewport.getBoundingClientRect();
     const rows = Array.from(viewport.querySelectorAll<HTMLElement>("[data-deck-entry-key]"));
     const visible = rows.filter(row => { const r = row.getBoundingClientRect(); return r.top >= bounds.top && r.bottom <= bounds.bottom; });
@@ -51,12 +113,34 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   componentDidUpdate(previous: Props<T>, _state: unknown, anchors: Anchor) {
     // A progress-only render must not interrupt a real row-removal correction.
     if (!sameEntryOrder(previous.entries, this.props.entries)) this.cancel();
+    if (anchors === "latest" || previous.followLatestGeneration !== this.props.followLatestGeneration) {
+      this.cancel();
+      let remaining = 3;
+      const follow = () => {
+        const { entries, reversed, viewport } = this.props;
+        if (entries.length === 0) return;
+        if (reversed) {
+          this.handle.current?.scrollToIndex({ index: entries.length - 1, align: "end", behavior: "auto" });
+          viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight;
+        } else {
+          viewport.scrollTop = 0;
+        }
+        if (--remaining > 0) this.frame = requestAnimationFrame(follow);
+      };
+      this.frame = requestAnimationFrame(follow);
+      return;
+    }
     const anchor = anchors?.find(a => this.props.entries.some(e => e.key === a.key));
     if (!anchor) return;
     this.frame = requestAnimationFrame(() => {
       const index = this.props.entries.findIndex(e => e.key === anchor.key);
       if (index < 0) return;
-      this.handle.current?.scrollToIndex({ index, align: "start", offset: -anchor.offset, behavior: "auto" });
+      // If Virtuoso retained the row, correct its real position instead of
+      // queuing a second, estimated scroll into an already rendered window.
+      const { viewport } = this.props;
+      if (!Array.from(viewport.querySelectorAll<HTMLElement>("[data-deck-entry-key]")).some(row => row.dataset.deckEntryKey === anchor.key)) {
+        this.handle.current?.scrollToIndex({ index, align: "start", offset: -anchor.offset, behavior: "auto" });
+      }
       // Variable-height rows settle after Virtuoso's ResizeObserver pass.
       let remaining = 4;
       const correct = () => {
@@ -69,8 +153,8 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     });
   }
   render() {
-    const { entries, viewport, compact, id, reversed, renderEntry } = this.props;
-    return <Virtuoso
+    const { entries, viewport, compact, id, reversed, renderEntry, alignShortHistoryToBottom, leadingContent } = this.props;
+    return <Virtuoso<T, ListContext>
     ref={this.handle}
     id={id}
     className={`deck-virtual-list${compact ? " deck-virtual-list--compact" : ""}`}
@@ -80,7 +164,9 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     defaultItemHeight={compact ? 36 : 128}
     initialTopMostItemIndex={reversed ? { index: "LAST", align: "end" } : 0}
     increaseViewportBy={320}
-    components={components}
+    alignToBottom={alignShortHistoryToBottom}
+    context={alignShortHistoryToBottom ? { leadingContent } : undefined}
+    components={alignShortHistoryToBottom ? bottomAlignedComponents : components}
     itemContent={(index, entry) => renderEntry(entry, index)}
   />;
   }

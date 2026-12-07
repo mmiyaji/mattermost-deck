@@ -33,9 +33,24 @@ function hasPresentationChanged(
   );
 }
 
+/** Keep the reader's historical position; only follow at the latest edge. */
+export function isAtLatestMentionEdge(
+  scrollTop: number,
+  scrollHeight: number,
+  clientHeight: number,
+  reversed: boolean,
+): boolean {
+  if (clientHeight <= 0 || ![scrollTop, scrollHeight, clientHeight].every(Number.isFinite)) return false;
+  const edgeDistance = reversed
+    ? Math.max(0, scrollHeight - clientHeight - scrollTop)
+    : Math.max(0, scrollTop);
+  return edgeDistance < 24;
+}
+
 export interface MentionPresentationChangeSummary {
   count: number;
   hasAdditionsOrUpdates: boolean;
+  additionCount: number;
 }
 
 export interface MentionDisplaySnapshotConditions {
@@ -86,6 +101,7 @@ export function summariseMentionPresentationChanges(
     ...refreshedById.keys(),
   ]);
   let changeCount = 0;
+  let additionCount = 0;
   let hasAdditionsOrUpdates = false;
 
   for (const postId of postIds) {
@@ -97,6 +113,7 @@ export function summariseMentionPresentationChanges(
       hasPresentationChanged(displayed, refreshed)
     ) {
       changeCount += 1;
+      if (!displayed && refreshed) additionCount += 1;
       if (refreshed) {
         hasAdditionsOrUpdates = true;
       }
@@ -105,6 +122,7 @@ export function summariseMentionPresentationChanges(
 
   return {
     count: changeCount,
+    additionCount,
     hasAdditionsOrUpdates,
   };
 }

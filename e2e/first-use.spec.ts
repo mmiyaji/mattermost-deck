@@ -95,7 +95,7 @@ async function firstUseFixture() {
       page, origin, alternateOrigin, set, read, dispose,
       identity: (value: typeof user) => { currentUser = value; },
       open: (base = origin) => page.goto(base + fixturePage),
-      inspect: (action: "focusApply" | "focusActions" | "skip" | "none" = "none") => inspect(worker, page, action),
+      inspect: (action: "focusApply" | "focusActions" | "focusToggle" | "outside" | "skip" | "none" = "none") => inspect(worker, page, action),
     };
   } catch (error) {
     await dispose();
@@ -103,7 +103,7 @@ async function firstUseFixture() {
   }
 }
 
-async function inspect(worker: Worker, page: Page, action: "focusApply" | "focusActions" | "skip" | "none") {
+async function inspect(worker: Worker, page: Page, action: "focusApply" | "focusActions" | "focusToggle" | "outside" | "skip" | "none") {
   return worker.evaluate(async ({ url, action }) => {
     // Match only the active fixture URL, not Chrome's startup/options page or a former origin.
     const tab = (await chrome.tabs.query({})).find(tab => tab.url === url);
@@ -115,18 +115,31 @@ async function inspect(worker: Worker, page: Page, action: "focusApply" | "focus
         const root = host ? (chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot : null;
         if (!root) return null;
         const banner = root.querySelector<HTMLElement>(".deck-first-use");
-        const apply = banner?.querySelector<HTMLButtonElement>("button");
+        const apply = banner?.querySelector<HTMLButtonElement>(".deck-first-use-apply");
+        const toggle = banner?.querySelector<HTMLButtonElement>(".deck-first-use-toggle");
+        const details = banner?.querySelector<HTMLElement>(".deck-first-use-details");
+        const noteBox = banner?.getBoundingClientRect();
         const actions = root.querySelector<HTMLButtonElement>(".deck-actions-button");
         if (action === "focusApply") apply?.focus();
+        if (action === "focusToggle") toggle?.focus();
         if (action === "focusActions") actions?.focus();
-        if (action === "skip") banner?.querySelectorAll<HTMLButtonElement>("button")[1]?.click();
+        if (action === "outside") root.querySelector(".deck-scroll-wrap")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+        if (action === "skip") banner?.querySelector<HTMLButtonElement>(".deck-first-use-skip")?.click();
+        const head = root.querySelector(".deck-topbar")?.getBoundingClientRect();
+        const popup = details?.getBoundingClientRect();
+        const postsY = root.querySelector(".deck-scroll-wrap")?.getBoundingClientRect().top;
         const bounds = Array.from(root.querySelectorAll(".deck-pane-frame"), frame => {
           const { top, left } = frame.getBoundingClientRect();
           return { top, left };
         });
         return {
           width: Number.parseFloat(document.documentElement.style.getPropertyValue("--mattermost-deck-rail-width")),
-          offer: !!banner, applyReady: !!apply && !apply.disabled, applyFocused: root.activeElement === apply,
+          offer: !!banner, applyReady: !!apply && !apply.disabled && !details?.hidden, applyFocused: root.activeElement === apply,
+          toggleFocused: root.activeElement === toggle, expanded: toggle?.getAttribute("aria-expanded"), detailsHidden: details?.hidden,
+          noteWidth: noteBox?.width, noteHeight: noteBox?.height,
+          postsY, inHeader: !!banner?.closest(".deck-topbar"),
+          popupFits: !!(head && popup && popup.width > 0 && popup.left >= head.left && popup.right <= head.right && popup.top >= head.bottom),
+          hasSecondBanner: !!root.querySelector(".deck-layout-tip"),
           review: !!root.querySelector('[data-deck-mention-review="true"]'),
           twoRows: !!root.querySelector(".deck-columns--two-rows"),
           bounds, actionsExpanded: actions?.getAttribute("aria-expanded"), actionsFocused: root.activeElement === actions,
@@ -141,6 +154,10 @@ async function inspect(worker: Worker, page: Page, action: "focusApply" | "focus
 type Fixture = Awaited<ReturnType<typeof firstUseFixture>>;
 
 async function applyNarrow(fixture: Fixture) {
+  await expect.poll(async () => (await fixture.inspect())?.expanded, { timeout: 15_000 }).toBe("false");
+  await fixture.page.bringToFront();
+  expect((await fixture.inspect("focusToggle"))?.toggleFocused).toBe(true);
+  await fixture.page.keyboard.press("Enter");
   await expect.poll(async () => (await fixture.inspect())?.applyReady, { timeout: 15_000 }).toBe(true);
   // Wait for the real rail measurement; the viewport or stored preference alone is not the rendered width.
   await expect.poll(async () => (await fixture.inspect())?.width ?? Infinity, { timeout: 15_000 }).toBeLessThan(700);
@@ -157,6 +174,26 @@ test("fresh narrow setup applies with Enter and restores the actions menu focus"
   const fixture = await firstUseFixture();
   try {
     await fixture.open();
+    await expect.poll(async () => (await fixture.inspect())?.detailsHidden).toBe(true);
+    const before = (await fixture.inspect())!;
+    expect(before.inHeader).toBe(true);
+    expect(before.noteWidth).toBeLessThan(before.width);
+    await fixture.page.bringToFront();
+    expect((await fixture.inspect("focusToggle"))?.toggleFocused).toBe(true);
+    await fixture.page.keyboard.press("Enter");
+    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("true");
+    const open = (await fixture.inspect())!;
+    expect(open.popupFits).toBe(true);
+    expect(open.postsY).toEqual(before.postsY);
+    await fixture.page.keyboard.press("Tab");
+    await expect.poll(async () => (await fixture.inspect())?.applyFocused).toBe(true);
+    await fixture.page.keyboard.press("Escape");
+    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("false");
+    expect((await fixture.inspect())?.toggleFocused).toBe(true);
+    await fixture.page.keyboard.press("Enter");
+    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("true");
+    await fixture.inspect("outside");
+    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("false");
     await applyNarrow(fixture);
     const placed = (await fixture.inspect())!;
     expect(placed.bounds[1].top).toBeGreaterThan(placed.bounds[0].top);
@@ -196,8 +233,13 @@ test("applied layout and skipped decision persist separately by account and serv
     fixture.identity(other);
     await fixture.page.reload();
     await expectOffer(true);
+    await fixture.page.bringToFront();
+    await fixture.inspect("focusToggle");
+    await fixture.page.keyboard.press("Enter");
+    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("true");
     await fixture.inspect("skip");
     await expectOffer(false);
+    expect((await fixture.inspect())?.hasSecondBanner).toBe(false);
     const skippedKeys = Object.entries(await fixture.read()).filter(([key, value]) => key.endsWith(":decision") && value === "skip");
     expect(skippedKeys).toHaveLength(1);
     await fixture.page.reload();
@@ -210,6 +252,10 @@ test("applied layout and skipped decision persist separately by account and serv
     await fixture.set({ [serverKey]: fixture.alternateOrigin });
     await fixture.open(fixture.alternateOrigin);
     await expectOffer(true);
+    await fixture.page.bringToFront();
+    await fixture.inspect("focusToggle");
+    await fixture.page.keyboard.press("Enter");
+    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("true");
     await fixture.inspect("skip");
     await expectOffer(false);
     await fixture.set({ [serverKey]: fixture.origin });

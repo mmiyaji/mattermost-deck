@@ -285,22 +285,6 @@ test("mention exclusions share author/thread rules, survive browser restart and 
     await inspect(`${normal} [data-deck-restore-excluded-thread="${root.id}"]`, "click");
     await expectPresentBoth(root.id);
     await expectPresentBoth(reply.id);
-    await expect.poll(async () => {
-      const normalAfterRestore = await columnState(normal);
-      return Boolean(
-        normalAfterRestore?.visiblePostIds.includes(future.id) ||
-        normalAfterRestore?.mentionBufferedPostIds?.includes(future.id),
-      );
-    }).toBe(true);
-    const normalAfterRestore = await columnState(normal);
-    if (!normalAfterRestore) throw new Error("Normal mention column state disappeared after restore");
-    if (normalAfterRestore?.mentionBufferedPostIds?.includes(future.id)) {
-      expect(normalAfterRestore.mentionUpdatePending).toBe(true);
-      expect(normalAfterRestore.mentionPendingUpdateCount).toBeGreaterThan(0);
-      expect(await debugAction("applyMentionUpdates", { id: "mentions" })).toBe(true);
-    } else {
-      expect(normalAfterRestore?.visiblePostIds).toContain(future.id);
-    }
     await expectPresentBoth(future.id);
     // Search can add a user who has not authored a loaded post.
     await inspect(`${normal} [data-deck-exclusion-user-search]`, "focus");

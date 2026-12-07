@@ -108,7 +108,7 @@ test("SPA routes and Deck display switches preserve the document and Deck root",
     await expect(page).toHaveURL(new RegExp("/testteam/pl/" + reply.id + "$"));
     await page.waitForTimeout(650);
     await stable();
-    for (const label of ["Two rows", "Single row", "Saved two rows"]) {
+    for (const label of ["Stacked rows", "Single row", "Saved two rows"]) {
       if (!(await inDeck(label, false, true))?.present) {
         await inDeck('[aria-controls="mattermost-deck-views-menu"]', true);
       }

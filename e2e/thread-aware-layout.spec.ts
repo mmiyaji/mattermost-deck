@@ -138,7 +138,8 @@ async function dismissFirstRunOverlays(page: Page): Promise<void> {
     );
     if (await visibleOverlays.count() > 0) {
       await visibleOverlays.last().click({
-        position: { x: 10, y: 10 },
+        // Stay below the native Mattermost preview announcement banner.
+        position: { x: 10, y: 120 },
         timeout: 5_000,
       }).catch(async (error: unknown) => {
         if (await visibleOverlays.count() > 0) {
@@ -1073,6 +1074,8 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     await autoAdjustToggle.uncheck();
     await optionsPage.getByTestId("options-save").click();
     await expect(optionsPage.locator("#options-save-status")).toHaveAttribute("data-status-code", "saved", { timeout: 15_000 });
+    // Return to the existing Mattermost tab just as a user would after saving.
+    await page.bringToFront();
 
     await expect.poll(
       async () => await debugRequest<DeckDebugState>(page, "getState"),
@@ -1101,6 +1104,7 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     await expect(page.locator(`#rhsPost_${replyPost.id}`)).toBeVisible();
     await capture(page, testInfo, "04-auto-adjust-off.png");
 
+    await optionsPage.bringToFront();
     await optionsPage.reload({ waitUntil: "domcontentloaded" });
     await expect(optionsPage.locator(".options-app")).toHaveAttribute("data-loaded", "true", { timeout: 15_000 });
     await optionsPage.getByTestId("options-nav-appearance").click();
@@ -1114,6 +1118,8 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     await reloadedAutoAdjustToggle.check();
     await optionsPage.getByTestId("options-save").click();
     await expect(optionsPage.locator("#options-save-status")).toHaveAttribute("data-status-code", "saved", { timeout: 15_000 });
+    // Return to the existing Mattermost tab just as a user would after saving.
+    await page.bringToFront();
 
     await expect.poll(
       async () => await debugRequest<DeckDebugState>(page, "getState"),

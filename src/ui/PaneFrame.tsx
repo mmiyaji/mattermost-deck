@@ -2,6 +2,7 @@ import { PaneTitleContext } from "./PaneTitle";
 import { createPortal } from "react-dom";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import i18n from "./i18n";
+import { usePointerTooltip } from "./usePointerTooltip";
 import { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH, normalisePreferredColumnWidth } from "./columnWidth";
 
 /** Resize only this frame during a gesture; persist once when the pointer is released. */
@@ -18,6 +19,8 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   onResize: (width: number | undefined) => void;
 }): React.JSX.Element | null {
   const [preview, setPreview] = useState<number | null>(null);
+  const tooltip = usePointerTooltip({ placement: "side" });
+  const resizeHint = i18n.t("deck.resizeColumnHint");
   const gesture = useRef<{ pointer: number; x: number; width: number; next: number } | null>(null);
   useEffect(() => { gesture.current = null; setPreview(null); }, [width, focused]);
   const cancel = () => { gesture.current = null; setPreview(null); };
@@ -43,8 +46,11 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
       aria-label={i18n.t("deck.resizeColumn")}
       aria-orientation="vertical" aria-valuemin={MIN_PREFERRED_COLUMN_WIDTH}
       aria-valuemax={MAX_PREFERRED_COLUMN_WIDTH} aria-valuenow={preview ?? width}
-      title={i18n.t("deck.resizeColumnHint")}
+      aria-description={resizeHint}
+      onPointerEnter={event => tooltip.show(event, event.currentTarget, resizeHint)}
+      onPointerLeave={tooltip.dismiss}
       onPointerDown={event => {
+        tooltip.dismiss();
         if (event.button !== 0 || !event.isPrimary) return;
         event.preventDefault(); event.stopPropagation();
         event.currentTarget.focus({ preventScroll: true });
@@ -78,5 +84,6 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
         else onResize(normalisePreferredColumnWidth(width + (event.key === "ArrowRight" ? 1 : -1) * (event.shiftKey ? 40 : 10)));
       }} onKeyUp={event => event.stopPropagation()} onKeyPress={event => event.stopPropagation()}
     />}
+    {!focused && tooltip.node}
   </>, host) : null;
 }

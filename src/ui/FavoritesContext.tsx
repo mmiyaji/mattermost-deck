@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getPostsByIds, type MattermostPost } from "../mattermost/api";
+import { isTransientMattermostFailure } from "../mattermost/errors";
 import { getLocalizedApiErrorMessage } from "./apiErrorMessage";
 import i18n from "./i18n";
 import { cacheFavoritePost, favoriteMembership, favoriteStorageKey, FAVORITES_REFRESH_MS, readFavorites, reconcileFavorites, type Favorite, type FavoriteMembership } from "./favorites";
@@ -88,7 +89,7 @@ export function FavoritesProvider({ server, userId, children, deletedPostIds = E
           (area === "session" && (changes[FAVORITE_CACHE_CHANGED_KEY]?.newValue as { scope?: string } | undefined)?.scope === scope)) void reload().catch(() => undefined);
     };
     chrome.storage.onChanged.addListener(listener);
-    if (userId) void reload().catch(() => { if (active.current) setError(i18n.t("deck.favoritesError")); });
+    if (userId) void reload().catch(() => { if (active.current) setError(i18n.t("deck.failedToLoad")); });
     return () => { active.current = false; loadRevision.current++; chrome.storage.onChanged.removeListener(listener); };
   }, [key, scope, userId, reload]);
 
@@ -153,7 +154,11 @@ export function FavoritesProvider({ server, userId, children, deletedPostIds = E
       })) }).catch(() => undefined);
       await reload();
     } catch (e) {
-      if (active.current) setError(getLocalizedApiErrorMessage(e, i18n.t("deck.favoritesError")));
+      // A content refresh is not a favorite membership write. In particular
+      // a connection drop should leave the snapshot and not raise a save alert.
+      if (active.current && force && !isTransientMattermostFailure(e)) {
+        setError(getLocalizedApiErrorMessage(e, i18n.t("deck.failedToLoad")));
+      }
     } finally {
       busy.current = false;
       if (active.current) setRefreshing(false);

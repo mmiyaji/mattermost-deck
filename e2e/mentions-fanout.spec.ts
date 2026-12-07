@@ -54,6 +54,7 @@ interface MentionPresentationState {
   progressPresent?: boolean;
   updateButtonPresent?: boolean;
   updateCount?: number;
+  newMentionCount?: number;
   updateButtonText?: string | null;
   newPostsButtonPresent?: boolean;
   newPostCount?: number;
@@ -61,6 +62,7 @@ interface MentionPresentationState {
   skeletonCount?: number;
   viewportTop?: number | null;
   viewportScrollTop?: number | null;
+  viewportHeight?: number | null;
   firstPostTop?: number | null;
   firstPostHeight?: number | null;
 }
@@ -77,6 +79,49 @@ interface PostCardDebugState {
   viewportTop?: number | null;
   viewportBottom?: number | null;
   viewportScrollTop?: number | null;
+}
+
+// A populated Mattermost fixture can place a new mention between the two
+// ends of the virtual list. Walk overlapping viewports until the exact card
+// mounts; its presence in the backing model is not sufficient.
+async function mountPostCard(
+  page: Page,
+  columnId: string,
+  text: string,
+): Promise<PostCardDebugState> {
+  const readCard = () => debugRequest<PostCardDebugState>(page, "getPostCardState", {
+    columnId,
+    text,
+  });
+  let card = await readCard();
+  if (card.present) return card;
+
+  const scroll = (value: number) => debugRequest<number>(page, "setMentionScrollTop", {
+    id: columnId,
+    value,
+  });
+  const view = await debugRequest<MentionPresentationState>(page, "getMentionPresentationState", {
+    id: columnId,
+  });
+  const moveAndRead = async (top: number) => {
+    const actualTop = await scroll(top);
+    await page.evaluate(() => new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    ));
+    card = await readCard();
+    return actualTop;
+  };
+  const end = await moveAndRead(Number.MAX_SAFE_INTEGER);
+  if (card.present) return card;
+  const step = Math.max(1, Math.floor((view.viewportHeight ?? 0) * 0.75));
+  if (step === 1 || typeof end !== "number") {
+    throw new Error("Mention viewport geometry unavailable");
+  }
+  for (let top = 0; top < end; top += step) {
+    await moveAndRead(top);
+    if (card.present) return card;
+  }
+  return card;
 }
 
 // A pointer click needs real viewport coordinates, so the card has to be on
@@ -464,7 +509,7 @@ async function collectBrowserMemorySnapshot(
   };
 }
 
-test("all-teams mention refresh keeps rows stable until updates are applied", async ({}, testInfo) => {
+test("all-teams refresh protects a focused post until updates are applied", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const state = await readState();
   const extensionPath = path.resolve("./dist");
@@ -919,28 +964,11 @@ test("all-teams mention refresh keeps rows stable until updates are applied", as
     }>(page, "getMentionPresentationState", {
       id: mentionsColumn!.id,
     });
-    let finalizedCardState: {
-      present?: boolean;
-      clickable?: boolean;
-    } | null = null;
-    for (const edge of ["start", "end"] as const) {
-      await debugRequest(page, "scrollPostWindow", {
-        id: mentionsColumn!.id,
-        edge,
-      });
-      await expect.poll(async () => {
-        const card = await debugRequest<{ present?: boolean }>(page, "getPostCardState", {
-          columnId: mentionsColumn!.id,
-          text: createdMentions[0].marker,
-        });
-        return card.present === true;
-      }, { timeout: 2_000 }).toBe(true).catch(() => undefined);
-      finalizedCardState = await debugRequest<{ present?: boolean; clickable?: boolean }>(page, "getPostCardState", {
-        columnId: mentionsColumn!.id,
-        text: createdMentions[0].marker,
-      });
-      if (finalizedCardState.present) break;
-    }
+    const finalizedCardState = await mountPostCard(
+      page,
+      mentionsColumn!.id,
+      createdMentions[0].marker,
+    );
     expect(finalizedCardState).toMatchObject({
       present: true,
       clickable: true,
@@ -1255,24 +1283,7 @@ test("all-teams mention refresh keeps rows stable until updates are applied", as
     expect(cacheOnlyIndex).toBeGreaterThanOrEqual(0);
     const cacheOnlyPostId = baselineVisiblePostIds[cacheOnlyIndex];
     const stableVisiblePostIds = baselineVisiblePostIds.filter((id) => id !== cacheOnlyPostId);
-    let cachedCardState: PostCardDebugState = {};
-    for (const edge of ["start", "end"] as const) {
-      await debugRequest(page, "scrollPostWindow", { id: mentionsColumn!.id, edge });
-      cachedCardState = await debugRequest<PostCardDebugState>(
-        page,
-        "getPostCardState",
-        {
-          columnId: mentionsColumn!.id,
-          text: initialRealtimeMarker,
-        },
-      );
-      if (cachedCardState.present) break;
-    }
-    await scrollPostCardIntoView(page, mentionsColumn!.id, initialRealtimeMarker);
-    cachedCardState = await debugRequest<PostCardDebugState>(page, "getPostCardState", {
-      columnId: mentionsColumn!.id,
-      text: initialRealtimeMarker,
-    });
+    const cachedCardState = await mountPostCard(page, mentionsColumn!.id, initialRealtimeMarker);
     expect(cachedCardState.present).toBe(true);
     await expectPointerClickConfirmation(
       page,
@@ -1284,7 +1295,7 @@ test("all-teams mention refresh keeps rows stable until updates are applied", as
       "setMentionScrollTop",
       { id: mentionsColumn!.id, value: 120 },
     );
-    expect(baselineScrollTop).toBeGreaterThan(0);
+    expect(baselineScrollTop).toBeGreaterThanOrEqual(24);
     const cachedPresentationState =
       await waitForStableMentionPresentation(
         page,
@@ -1379,6 +1390,31 @@ test("all-teams mention refresh keeps rows stable until updates are applied", as
     expectStablePixels(earlyCardState, scrolledCachedCardState,
       ["top", "height", "relativeTop", "viewportTop", "viewportScrollTop"]);
 
+    // An explicitly focused post is one of the narrow exceptions to automatic
+    // UI reconciliation. Fetching still completes in the background.
+    const protectedPostFocused = await sw.evaluate(async (href) => {
+      const tab = (await chrome.tabs.query({})).find(tab => tab.url === href);
+      if (tab?.id === undefined) return false;
+      const [result] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host) as unknown as ShadowRoot;
+          const pane = root?.querySelector(".deck-column--mentions .deck-list-viewport");
+          if (!pane) return false;
+          const viewport = pane.getBoundingClientRect();
+          const card = [...pane.querySelectorAll<HTMLElement>('.deck-card--post[tabindex]')].find(row => {
+            const bounds = row.getBoundingClientRect();
+            return bounds.top > viewport.top + 140 && bounds.bottom < viewport.bottom;
+          });
+          if (!card) return false;
+          card.focus({ preventScroll: true });
+          return root?.activeElement === card;
+        },
+      });
+      return result?.result === true;
+    }, page.url());
+    expect(protectedPostFocused).toBe(true);
     holdLateRequests = false;
     releaseLateRequests();
     releaseHeldSearchRequests = null;
@@ -1429,9 +1465,30 @@ test("all-teams mention refresh keeps rows stable until updates are applied", as
       { columnId: mentionsColumn!.id, text: initialRealtimeMarker },
     );
     expect(pendingCardState.present).toBe(true);
-    const pendingViewportY = (pendingCardState.top ?? 0) + (pendingCardState.height ?? 0) / 2;
-    const pendingCardX = ((pendingCardState.left ?? 0) + (pendingCardState.right ?? 0)) / 2;
-    await page.mouse.move(pendingCardX, pendingViewportY);
+    // Deck intentionally uses a closed shadow root. Get the visible scroll
+    // surface from the test bridge, then send a genuine pointer wheel event.
+    // A mounted virtual card's own vertical midpoint may be offscreen.
+    const {
+      left: cardLeft,
+      right: cardRight,
+      viewportTop,
+      viewportBottom,
+    } = pendingCardState;
+    if (
+      typeof cardLeft !== "number" || typeof cardRight !== "number" ||
+      typeof viewportTop !== "number" || typeof viewportBottom !== "number"
+    ) {
+      throw new Error("Mention scroll bounds are unavailable for pointer wheel");
+    }
+    const rootBounds = await page.locator("#mattermost-deck-root").boundingBox();
+    if (!rootBounds) throw new Error("Deck host bounds are unavailable for pointer wheel");
+    const top = Math.max(viewportTop, rootBounds.y, 0);
+    const bottom = Math.min(viewportBottom, rootBounds.y + rootBounds.height);
+    const left = Math.max(cardLeft, rootBounds.x, 0);
+    const right = Math.min(cardRight, rootBounds.x + rootBounds.width);
+    expect(bottom - top, "visible mention scroller height").toBeGreaterThan(24);
+    expect(right - left, "visible mention scroller width").toBeGreaterThan(24);
+    await page.mouse.move(left + (right - left) / 3, (top + bottom) / 2);
     await page.mouse.wheel(0, 240);
     let pendingPresentationState: MentionPresentationState = {};
     await expect.poll(async () => {
@@ -1450,8 +1507,10 @@ test("all-teams mention refresh keeps rows stable until updates are applied", as
     expect(pendingPresentationState.updateCount).toBe(
       pendingUpdateCount,
     );
+    expect(pendingPresentationState.newMentionCount).toBeGreaterThan(0);
+    expect(pendingPresentationState.newMentionCount).toBeLessThanOrEqual(pendingUpdateCount);
     expect(pendingPresentationState.updateButtonText).toContain(
-      String(pendingUpdateCount),
+      String(pendingPresentationState.newMentionCount),
     );
     expect(pendingPresentationState.newPostsButtonPresent).toBe(true);
     expect(pendingPresentationState.newPostCount).toBe(0);

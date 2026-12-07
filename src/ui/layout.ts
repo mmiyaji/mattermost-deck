@@ -8,6 +8,12 @@ export type DeckColumnType =
   | "saved"
   | "diagnostics";
 
+export const MAX_DECK_ROWS = 4;
+export type DeckRow = 0 | 1 | 2 | 3;
+export function isDeckRow(value: unknown): value is DeckRow {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < MAX_DECK_ROWS;
+}
+
 export interface DeckColumn {
   id: string;
   type: DeckColumnType;
@@ -19,7 +25,7 @@ export interface DeckColumn {
   unreadOnly?: boolean;
   mentionReview?: boolean;
   width?: number;
-  row?: 0 | 1;
+  row?: DeckRow;
   customTitle?: string;
 }
 

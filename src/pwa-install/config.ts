@@ -7,7 +7,7 @@ import {
 } from "./bridge";
 import { getProfileStorageKey, PROFILES_STORAGE_KEY } from "../ui/profiles";
 import { SETTINGS_KEYS } from "../ui/settings";
-import { resolveDeckLanguage } from "../ui/language";
+import { normaliseDeckLanguagePreference, resolveDeckLanguage } from "../ui/language";
 
 async function getConfiguredLanguage(): Promise<string> {
   const payload = await chrome.storage.local.get([SETTINGS_KEYS.language, PROFILES_STORAGE_KEY]);
@@ -19,12 +19,12 @@ async function getConfiguredLanguage(): Promise<string> {
     const profilePayload = await chrome.storage.local.get(profileKey);
     const profileValue = profilePayload[profileKey];
     if (typeof profileValue === "string" && profileValue) {
-      return resolveDeckLanguage(profileValue);
+      return resolveDeckLanguage(normaliseDeckLanguagePreference(profileValue));
     }
   }
 
   const value = payload[SETTINGS_KEYS.language];
-  return resolveDeckLanguage(value);
+  return resolveDeckLanguage(normaliseDeckLanguagePreference(value));
 }
 
 function waitForInstallGuide(documentElement: HTMLElement): Promise<void> {

@@ -22,14 +22,15 @@ import {
   normalisePreferredRailWidth,
   normaliseServerUrl,
   originToPermissionPattern,
+  resolvePostDisplayStyle,
   saveDeckSettings,
   type ColumnColorKey,
-  type DeckLanguage,
   type DeckSettings,
   type DeckTheme,
   type PostClickAction,
 } from "../ui/settings";
-import { SUPPORTED_LANGUAGES } from "../ui/language";
+import { normaliseDeckLanguagePreference, SUPPORTED_LANGUAGES } from "../ui/language";
+import { useResolvedLanguage } from "../ui/useResolvedLanguage";
 import {
   createDeckProfile,
   deleteDeckProfile,
@@ -244,8 +245,6 @@ function useOptionsText() {
     autoAdjustThreadLayoutHint: t("options.autoAdjustThreadLayoutHint"),
     columnWidthLabel: t("options.columnWidthLabel"),
     columnWidthHint: t("options.columnWidthHint", { min: MIN_PREFERRED_COLUMN_WIDTH, max: MAX_PREFERRED_COLUMN_WIDTH }),
-    compactModeLabel: t("options.compactModeLabel"),
-    compactModeHint: t("options.compactModeHint"),
     showImagePreviewsLabel: t("options.showImagePreviewsLabel"),
     showImagePreviewsHint: t("options.showImagePreviewsHint"),
     themeSystem: t("options.themeSystem"),
@@ -1997,6 +1996,7 @@ function OptionsApp(): React.JSX.Element {
   const [bodyCacheClearing, setBodyCacheClearing] = useState(false);
   const [bodyCacheClearStatus, setBodyCacheClearStatus] = useState<string | null>(null);
   const [settings, setSettings] = useState<DeckSettings>(DEFAULT_SETTINGS);
+  const activeLanguage = useResolvedLanguage(settings.language);
   const [savedSettings, setSavedSettings] = useState<DeckSettings>(DEFAULT_SETTINGS);
   const [pendingProfile, setPendingProfile] = useState<DeckProfileSummary | null>(null);
   const [tokenSettingsOpen, setTokenSettingsOpen] = useState(false);
@@ -2028,7 +2028,32 @@ function OptionsApp(): React.JSX.Element {
   const [installPwaError, setInstallPwaError] = useState<string | null>(null);
   const [releaseNotice, setReleaseNotice] = useState<ReleaseNotice | null>(null);
   const [showReleaseNotesModal, setShowReleaseNotesModal] = useState(false);
-  const [activePanel, setActivePanel] = useState<ActivePanel>("conn");
+  const [jumpToLanguage, setJumpToLanguage] = useState(false);
+  const [activePanel, setActivePanel] = useState<ActivePanel>(() =>
+    new URLSearchParams(window.location.search).get("section") === "post-style" ? "appearance" : "conn");
+  useEffect(() => {
+    if (!jumpToLanguage || activePanel !== "appearance") return;
+    const frame = requestAnimationFrame(() => {
+      const field = document.getElementById("language-label")?.closest(".options-field");
+      field?.scrollIntoView({ block: "center" });
+      field?.querySelector("button")?.focus({ preventScroll: true });
+      setJumpToLanguage(false);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activePanel, jumpToLanguage]);
+  const hasJumpedToPostStyle = useRef(false);
+  useEffect(() => {
+    if (activePanel !== "appearance" || hasJumpedToPostStyle.current ||
+      new URLSearchParams(window.location.search).get("section") !== "post-style") return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById("post-display-style-label");
+      if (!target) return;
+      hasJumpedToPostStyle.current = true;
+      target.scrollIntoView({ block: "center" });
+      target.closest(".options-field")?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   const [performanceWide, setPerformanceWide] = useState(true);
   const [performancePresetPreview, setPerformancePresetPreview] = useState<Exclude<PerformancePresetId, "custom"> | null>(null);
   const [performanceCustomMode, setPerformanceCustomMode] = useState(false);
@@ -2036,10 +2061,10 @@ function OptionsApp(): React.JSX.Element {
   const savedPerformancePreset = matchPerformancePreset(savedSettings);
   const currentPerformancePreset = matchPerformancePreset(settings);
   const performancePresetName = (id: PerformancePresetId) => ({
-    low: settings.language === "ja" ? "低" : "Low",
-    standard: settings.language === "ja" ? "標準" : "Standard",
-    high: settings.language === "ja" ? "高" : "High",
-    custom: settings.language === "ja" ? "カスタム" : "Custom",
+    low: activeLanguage === "ja" ? "低" : "Low",
+    standard: activeLanguage === "ja" ? "標準" : "Standard",
+    high: activeLanguage === "ja" ? "高" : "High",
+    custom: activeLanguage === "ja" ? "カスタム" : "Custom",
   })[id];
   useEffect(() => {
     const matched = matchPerformancePreset(settings);
@@ -2139,11 +2164,11 @@ function OptionsApp(): React.JSX.Element {
   };
 
   useEffect(() => {
-    document.documentElement.lang = settings.language;
-  }, [settings.language]);
+    document.documentElement.lang = activeLanguage;
+  }, [activeLanguage]);
 
   const { t } = useTranslation();
-  useEffect(() => { void i18n.changeLanguage(settings.language); }, [settings.language]);
+  useEffect(() => { void i18n.changeLanguage(activeLanguage); }, [activeLanguage]);
   const text = useOptionsText();
   const hasUnsavedChanges = loaded && hasSettingsChanges(settings, savedSettings);
   const resetDraft = () => {
@@ -2204,7 +2229,7 @@ function OptionsApp(): React.JSX.Element {
     document.title = t("options.documentTitle", {
       defaultValue: text.title,
     });
-  }, [settings.language, t, text.title]);
+  }, [activeLanguage, t, text.title]);
   const version = useMemo(() => getManifestVersion(), []);
   const patStorageSessionLabel = t("options.patStorageSessionLabel");
   const patStoragePersistentLabel = t("options.patStoragePersistentLabel");
@@ -2228,14 +2253,15 @@ function OptionsApp(): React.JSX.Element {
     ],
     [text, t],
   );
-  const languageOptions = useMemo<CustomSelectOption[]>(
-    () =>
-      SUPPORTED_LANGUAGES.map((definition) => ({
-        value: definition.code,
-        label: t(definition.labelKey),
-      })),
-    [t],
-  );
+  const bilingualLanguageLabel = (label: string, english: string) => label === english ? english :
+    activeLanguage === "ja" ? `${label}（${english}）` : `${label} (${english})`;
+  const languageOptions: CustomSelectOption[] = [
+    { value: "system", label: bilingualLanguageLabel(t("options.languageSystem"), "Follow system") },
+    ...SUPPORTED_LANGUAGES.map((definition) => ({
+      value: definition.code,
+      label: bilingualLanguageLabel(t(definition.labelKey), t(definition.labelKey, { lng: "en" })),
+    })),
+  ];
   const postClickActionOptions = useMemo<CustomSelectOption[]>(
     () => [
       { value: "navigate", label: t("options.postClickNavigate") },
@@ -2327,7 +2353,7 @@ function OptionsApp(): React.JSX.Element {
       .slice()
       .sort((left, right) => {
         if (endpointSummarySort.key === "purpose") {
-          return left.purpose.localeCompare(right.purpose, settings.language) * multiplier;
+          return left.purpose.localeCompare(right.purpose, activeLanguage) * multiplier;
         }
         if (endpointSummarySort.key === "avgLatencyMs") {
           return (left.avgLatencyMs - right.avgLatencyMs) * multiplier;
@@ -2341,7 +2367,7 @@ function OptionsApp(): React.JSX.Element {
         return (left.count - right.count) * multiplier;
       })
       .slice(0, 10);
-  }, [endpointSummarySort, performanceSummary.endpointRows, settings.language]);
+  }, [endpointSummarySort, performanceSummary.endpointRows, activeLanguage]);
   const recentTraceRows = useMemo(() => {
     const multiplier = recentTraceSort.direction === "asc" ? 1 : -1;
     return apiTraceLogEntries
@@ -2351,7 +2377,7 @@ function OptionsApp(): React.JSX.Element {
           return formatPerformancePurpose(left.payload?.purpose)
             .localeCompare(
               formatPerformancePurpose(right.payload?.purpose),
-              settings.language,
+              activeLanguage,
             ) * multiplier;
         }
         if (recentTraceSort.key === "status") {
@@ -2363,7 +2389,7 @@ function OptionsApp(): React.JSX.Element {
         return (left.timestamp - right.timestamp) * multiplier;
       })
       .slice(0, 40);
-  }, [apiTraceLogEntries, formatPerformancePurpose, recentTraceSort, settings.language]);
+  }, [apiTraceLogEntries, formatPerformancePurpose, recentTraceSort, activeLanguage]);
   const serverUrlMissing = loaded && settings.serverUrl.trim().length === 0;
   const serverUrlFieldError = saveError === text.invalidServerUrl
     ? text.invalidServerUrl
@@ -2682,7 +2708,7 @@ function OptionsApp(): React.JSX.Element {
       return {
         title: "v1.5.0",
         added: [t("options.releaseNote150Themes"), t("options.releaseNote150Start")],
-        changed: [t("options.releaseNote150Controls")],
+        changed: [t("options.releaseNote150Mentions"), t("options.releaseNote150Controls")],
         fixed: [],
       } satisfies ReleaseNotes;
     }
@@ -2878,16 +2904,25 @@ function OptionsApp(): React.JSX.Element {
           <strong title={initialServerUrl}>{initialServerUrl || t("options.noServerConfigured")}</strong>
           <span>{activeProfile ? formatProfileName(activeProfile) : text.profilesDefaultName}</span>
         </div>
-        <SettingsThemeControl language={settings.language} />
+        <div className="options-topbar-actions">
+          <button type="button" className="options-language-shortcut" data-testid="language-shortcut"
+            aria-label="Language" onClick={() => { setJumpToLanguage(true); setActivePanel("appearance"); }}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" />
+            </svg>
+            <span>{bilingualLanguageLabel(text.languageLabel, "Language")}</span>
+          </button>
+          <SettingsThemeControl language={activeLanguage} />
+        </div>
       </header>
 
       {loadError && (
         <div role="alert" className="options-status options-status--error" data-testid="options-load-error">
-          <p>{settings.language === "ja"
+          <p>{activeLanguage === "ja"
             ? "設定を読み込めませんでした。再試行してください。"
             : "Settings could not be loaded. Please try again."}</p>
           <button type="button" className="options-button" onClick={() => setLoadAttempt(attempt => attempt + 1)}>
-            {settings.language === "ja" ? "再試行" : "Retry"}
+            {activeLanguage === "ja" ? "再試行" : "Retry"}
           </button>
         </div>
       )}
@@ -3270,7 +3305,7 @@ function OptionsApp(): React.JSX.Element {
                   />
                   <span id="mattermost-team-hint" className="options-hint">{text.teamSlugHint}</span>
                   <details className="options-connection-advanced options-team-help">
-                    <summary>{settings.language === "ja" ? "チームを指定する方法" : "How to choose one team"}</summary>
+                    <summary>{activeLanguage === "ja" ? "チームを指定する方法" : "How to choose one team"}</summary>
                     <p className="options-copy">{t("options.teamSlugAdvancedHint")}</p>
                   </details>
                 </div>
@@ -3593,25 +3628,16 @@ function OptionsApp(): React.JSX.Element {
                   <p className="options-hint" id="deck-theme-hint">{t("options.deckThemeHint")}</p>
                 </div>
                 <div className="options-field">
-                  <span id="language-label" className="options-label">{text.languageLabel}</span>
+                  <span id="language-label" className="options-label">{bilingualLanguageLabel(text.languageLabel, "Language")}</span>
                   <CustomSelect
                     options={languageOptions}
                     value={settings.language}
                     placeholder={text.languageLabel}
                     allowClear={false}
                     ariaLabelledBy="language-label"
-                    onChange={(v) => setSettings((s) => ({ ...s, language: v as DeckLanguage }))}
+                    onChange={(v) => setSettings((s) => ({ ...s, language: normaliseDeckLanguagePreference(v) }))}
                   />
                 </div>
-              </div>
-              </section>
-              <section className="options-appearance-group" aria-labelledby="appearance-layout-group">
-                <h3 id="appearance-layout-group">{t("options.appearanceLayoutGroup")}</h3>
-                <details className="options-connection-advanced options-width-diagram-details">
-                  <summary>{t("options.widthDiagramSummary")}</summary>
-                  <WidthDiagram settings={settings} />
-                </details>
-              <div className="options-grid">
                 <label className="options-field">
                   <span className="options-label">{text.fontScaleLabel}</span>
                   <input
@@ -3630,6 +3656,69 @@ function OptionsApp(): React.JSX.Element {
                   />
                   <span className="options-hint">{text.fontScaleHint}</span>
                 </label>
+              </div>
+              </section>
+              <section className="options-appearance-group" aria-labelledby="appearance-posts-group">
+                <h3 id="appearance-posts-group">{t("options.appearancePostsGroup")}</h3>
+              <div className="options-grid">
+                <div className="options-field">
+                  <span id="post-display-style-label" className="options-label">{t("options.postDisplayStyleLabel")}</span>
+                  <CustomSelect
+                    options={[
+                      { value: "standard", label: t("options.postDisplayStyleDeck") },
+                      { value: "compact", label: t("options.postDisplayStyleCompact") },
+                      { value: "mattermost", label: t("options.postDisplayStyleMattermost") },
+                    ]}
+                    value={settings.postDisplayStyle}
+                    ariaLabelledBy="post-display-style-label"
+                    ariaDescribedBy="post-display-style-hint"
+                    allowClear={false}
+                    placeholder={t("options.postDisplayStyleDeck")}
+                    onChange={value => setSettings(s => ({ ...s, postDisplayStyle: resolvePostDisplayStyle(value, null, null, null) }))}
+                  />
+                  <span id="post-display-style-hint" className="options-hint">{t("options.postDisplayStyleHint")}</span>
+                </div>
+                <div className="options-field">
+                  <span id="reversed-post-order-label" className="options-label">{text.reversedPostOrderLabel}</span>
+                  <CustomSelect
+                    options={[
+                      { value: "top", label: t("options.postOrderNewestTop") },
+                      { value: "bottom", label: t("options.postOrderNewestBottom") },
+                    ]}
+                    value={settings.postDisplayStyle === "mattermost" || settings.reversedPostOrder ? "bottom" : "top"}
+                    disabled={settings.postDisplayStyle === "mattermost"}
+                    ariaLabelledBy="reversed-post-order-label"
+                    ariaDescribedBy="reversed-post-order-hint"
+                    allowClear={false}
+                    placeholder={t("options.postOrderNewestTop")}
+                    onChange={value => setSettings(s => ({ ...s, reversedPostOrder: value === "bottom" }))}
+                  />
+                  <span id="reversed-post-order-hint" className="options-hint">{settings.postDisplayStyle === "mattermost" ? t("options.postDisplayStyleOrderHint") : text.reversedPostOrderHint}</span>
+                </div>
+
+                <div className="options-field">
+                  <span id="image-previews-label" className="options-label">{text.showImagePreviewsLabel}</span>
+                  <label className="options-choice">
+                    <input
+                      type="checkbox"
+                      checked={settings.showImagePreviews}
+                      aria-labelledby="image-previews-label"
+                      aria-describedby="image-previews-hint"
+                      onChange={(e) => setSettings((s) => ({ ...s, showImagePreviews: e.target.checked }))}
+                    />
+                    <span id="image-previews-hint">{text.showImagePreviewsHint}</span>
+                  </label>
+                </div>
+              </div>
+
+              </section>
+              <section className="options-appearance-group" aria-labelledby="appearance-layout-group">
+                <h3 id="appearance-layout-group">{t("options.appearanceLayoutGroup")}</h3>
+                <details className="options-connection-advanced options-width-diagram-details">
+                  <summary>{t("options.widthDiagramSummary")}</summary>
+                  <WidthDiagram settings={settings} />
+                </details>
+              <div className="options-grid">
                 <label className="options-field">
                   <span className="options-label">{text.paneWidthLabel}</span>
                   <input
@@ -3647,6 +3736,24 @@ function OptionsApp(): React.JSX.Element {
                     }
                   />
                   <span className="options-hint">{text.paneWidthHint}</span>
+                </label>
+                <label className="options-field">
+                  <span className="options-label">{text.columnWidthLabel}</span>
+                  <input
+                    className="options-input"
+                    type="number"
+                    min={MIN_PREFERRED_COLUMN_WIDTH}
+                    max={MAX_PREFERRED_COLUMN_WIDTH}
+                    step={10}
+                    value={settings.preferredColumnWidth}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        preferredColumnWidth: normalisePreferredColumnWidth(e.target.value),
+                      }))
+                    }
+                  />
+                  <span className="options-hint">{text.columnWidthHint}</span>
                 </label>
                 <div className="options-field">
                   <span id="auto-adjust-thread-layout-label" className="options-label">
@@ -3669,61 +3776,11 @@ function OptionsApp(): React.JSX.Element {
                     </span>
                   </label>
                 </div>
-                <label className="options-field">
-                  <span className="options-label">{text.columnWidthLabel}</span>
-                  <input
-                    className="options-input"
-                    type="number"
-                    min={MIN_PREFERRED_COLUMN_WIDTH}
-                    max={MAX_PREFERRED_COLUMN_WIDTH}
-                    step={10}
-                    value={settings.preferredColumnWidth}
-                    onChange={(e) =>
-                      setSettings((s) => ({
-                        ...s,
-                        preferredColumnWidth: normalisePreferredColumnWidth(e.target.value),
-                      }))
-                    }
-                  />
-                  <span className="options-hint">{text.columnWidthHint}</span>
-                </label>
               </div>
               </section>
-              <section className="options-appearance-group" aria-labelledby="appearance-posts-group">
-                <h3 id="appearance-posts-group">{t("options.appearancePostsGroup")}</h3>
-              <div className="options-grid">
-                <div className="options-field">
-                  <span id="compact-mode-label" className="options-label">{text.compactModeLabel}</span>
-                  <label className="options-choice">
-                    <input
-                      type="checkbox"
-                      checked={settings.compactMode}
-                      aria-labelledby="compact-mode-label"
-                      aria-describedby="compact-mode-hint"
-                      onChange={(e) => setSettings((s) => ({ ...s, compactMode: e.target.checked }))}
-                    />
-                    <span id="compact-mode-hint">{text.compactModeHint}</span>
-                  </label>
-                </div>
-                <div className="options-field">
-                  <span id="image-previews-label" className="options-label">{text.showImagePreviewsLabel}</span>
-                  <label className="options-choice">
-                    <input
-                      type="checkbox"
-                      checked={settings.showImagePreviews}
-                      aria-labelledby="image-previews-label"
-                      aria-describedby="image-previews-hint"
-                      onChange={(e) => setSettings((s) => ({ ...s, showImagePreviews: e.target.checked }))}
-                    />
-                    <span id="image-previews-hint">{text.showImagePreviewsHint}</span>
-                  </label>
-                </div>
-              </div>
-
-              <div className="options-divider" />
-
+              <section className="options-appearance-group" aria-labelledby="appearance-pane-identity-group">
+                <h3 id="appearance-pane-identity-group">{text.paneIdentityLabel}</h3>
               <div className="options-subsection">
-                <span className="options-subsection-label">{text.paneIdentityLabel}</span>
                 <p className="options-hint">{text.paneIdentityHint}</p>
                 <label className="options-choice">
                   <input
@@ -3782,6 +3839,22 @@ function OptionsApp(): React.JSX.Element {
                   />
                   <span id="post-click-action-hint" className="options-hint">{text.postClickActionHint}</span>
                 </div>
+                <div className="options-field">
+                  <span id="new-post-scroll-label" className="options-label">{t("options.newPostScrollLabel")}</span>
+                  <CustomSelect
+                    options={[
+                      { value: "preserve", label: t("options.newPostScrollPreserve") },
+                      { value: "follow", label: t("options.newPostScrollFollow") },
+                    ]}
+                    value={settings.alwaysFollowNewPosts ? "follow" : "preserve"}
+                    ariaLabelledBy="new-post-scroll-label"
+                    ariaDescribedBy="new-post-scroll-hint"
+                    allowClear={false}
+                    placeholder={t("options.newPostScrollPreserve")}
+                    onChange={value => setSettings(s => ({ ...s, alwaysFollowNewPosts: value === "follow" }))}
+                  />
+                  <span id="new-post-scroll-hint" className="options-hint">{t("options.newPostScrollHint")}</span>
+                </div>
                 <label className="options-field">
                   <span className="options-label">{text.highlightKeywordsLabel}</span>
                   <input
@@ -3797,7 +3870,7 @@ function OptionsApp(): React.JSX.Element {
                 </label>
                 <div className="options-field options-field--toggle">
                   <span id="high-z-index-label" className="options-label">{text.highZIndexLabel}</span>
-                  <SettingState enabled={settings.highZIndex} dirty={settings.highZIndex !== savedSettings.highZIndex} language={settings.language} />
+                  <SettingState enabled={settings.highZIndex} dirty={settings.highZIndex !== savedSettings.highZIndex} language={activeLanguage} />
                   <label className="options-choice">
                     <input
                       type="checkbox"
@@ -3807,20 +3880,6 @@ function OptionsApp(): React.JSX.Element {
                       onChange={(e) => setSettings((s) => ({ ...s, highZIndex: e.target.checked }))}
                     />
                     <span id="high-z-index-hint">{text.highZIndexHint}</span>
-                  </label>
-                </div>
-                <div className="options-field options-field--toggle">
-                  <span id="reversed-post-order-label" className="options-label">{text.reversedPostOrderLabel}</span>
-                  <SettingState enabled={settings.reversedPostOrder} dirty={settings.reversedPostOrder !== savedSettings.reversedPostOrder} language={settings.language} />
-                  <label className="options-choice">
-                    <input
-                      type="checkbox"
-                      checked={settings.reversedPostOrder}
-                      aria-labelledby="reversed-post-order-label"
-                      aria-describedby="reversed-post-order-hint"
-                      onChange={(e) => setSettings((s) => ({ ...s, reversedPostOrder: e.target.checked }))}
-                    />
-                    <span id="reversed-post-order-hint">{text.reversedPostOrderHint}</span>
                   </label>
                 </div>
 
@@ -3874,12 +3933,12 @@ function OptionsApp(): React.JSX.Element {
 
               <div className="performance-controls-grid">
               <section className="options-callout options-cache-purpose" aria-labelledby="performance-cache-title" data-testid="performance-cache-purpose">
-                <strong id="performance-cache-title">{settings.language === "ja" ? "キャッシュ保持設定" : "Cache retention settings"}</strong>
-                <p id="performance-cache-description" className="options-hint">{settings.language === "ja" ? "オンにすると、メンションの投稿を次回すぐに表示できます。" : "On keeps mention posts ready to show on your next visit."}</p>
+                <strong id="performance-cache-title">{activeLanguage === "ja" ? "キャッシュ保持設定" : "Cache retention settings"}</strong>
+                <p id="performance-cache-description" className="options-hint">{activeLanguage === "ja" ? "オンにすると、メンションの投稿を次回すぐに表示できます。" : "On keeps mention posts ready to show on your next visit."}</p>
                 <details className="performance-help-details">
-                  <summary>{settings.language === "ja" ? "キャッシュ管理" : "Cache management"}</summary>
+                  <summary>{activeLanguage === "ja" ? "キャッシュ管理" : "Cache management"}</summary>
                   <p>{text.persistMentionCacheHint}</p>
-                  <p className="options-hint">{settings.language === "ja" ? "変更後は、下の「保存」で適用します。オフにすると、次回は取得した投稿から表示します。" : "Apply changes with Save below. When off, posts appear as they are fetched on each visit."}</p>
+                  <p className="options-hint">{activeLanguage === "ja" ? "変更後は、下の「保存」で適用します。オフにすると、次回は取得した投稿から表示します。" : "Apply changes with Save below. When off, posts appear as they are fetched on each visit."}</p>
                   <div className="options-field options-cache-clear">
                     <span className="options-label">{i18n.language.startsWith("ja") ? "本文キャッシュの削除" : "Clear body caches"}</span>
                     <p className="options-hint">{i18n.language.startsWith("ja")
@@ -3899,48 +3958,48 @@ function OptionsApp(): React.JSX.Element {
                   </div>
                 </details>
                 <fieldset className="options-cache-retention" aria-describedby="performance-cache-description">
-                  <legend>{settings.language === "ja" ? "メンションのキャッシュ" : "Mention cache"}</legend>
+                  <legend>{activeLanguage === "ja" ? "メンションのキャッシュ" : "Mention cache"}</legend>
                   <div className="options-cache-retention-choices">
                     <label className={settings.persistMentionCache ? "is-selected" : ""}>
                       <input type="radio" name="performance-cache" data-testid="performance-cache-on" checked={settings.persistMentionCache}
                         onChange={() => setSettings(current => ({ ...current, persistMentionCache: true }))} />
-                      <span>{settings.language === "ja" ? "保持する（オン）" : "Keep (On)"}</span>
+                      <span>{activeLanguage === "ja" ? "保持する（オン）" : "Keep (On)"}</span>
                     </label>
                     <label className={!settings.persistMentionCache ? "is-selected" : ""}>
                       <input type="radio" name="performance-cache" data-testid="performance-cache-off" checked={!settings.persistMentionCache}
                         onChange={() => setSettings(current => ({ ...current, persistMentionCache: false }))} />
-                      <span>{settings.language === "ja" ? "保持しない（オフ）" : "Do not keep (Off)"}</span>
+                      <span>{activeLanguage === "ja" ? "保持しない（オフ）" : "Do not keep (Off)"}</span>
                     </label>
                   </div>
-                  <SettingState enabled={settings.persistMentionCache} dirty={settings.persistMentionCache !== savedSettings.persistMentionCache} language={settings.language} />
+                  <SettingState enabled={settings.persistMentionCache} dirty={settings.persistMentionCache !== savedSettings.persistMentionCache} language={activeLanguage} />
                 </fieldset>
               </section>
               <div className="options-callout performance-trace-capture" role="note" data-testid="performance-trace-capture">
                 <strong>{text.performanceCaptureLabel}</strong>
                 <div className="options-inline options-trace-controls">
                   <fieldset className="options-cache-retention">
-                    <legend>{settings.language === "ja" ? "トレースの記録" : "Trace recording"}</legend>
+                    <legend>{activeLanguage === "ja" ? "トレースの記録" : "Trace recording"}</legend>
                     <div className="options-cache-retention-choices">
                       <label className={traceCaptureEnabled ? "is-selected" : ""}>
                         <input type="radio" name="trace-capture" data-testid="trace-capture-on" checked={traceCaptureEnabled}
                           onChange={() => setTraceCaptureEnabled(true)} />
-                        <span>{settings.language === "ja" ? "記録する（オン）" : "Record (On)"}</span>
+                        <span>{activeLanguage === "ja" ? "記録する（オン）" : "Record (On)"}</span>
                       </label>
                       <label className={!traceCaptureEnabled ? "is-selected" : ""}>
                         <input type="radio" name="trace-capture" data-testid="trace-capture-off" checked={!traceCaptureEnabled}
                           onChange={() => setTraceCaptureEnabled(false)} />
-                        <span>{settings.language === "ja" ? "記録しない（オフ）" : "Do not record (Off)"}</span>
+                        <span>{activeLanguage === "ja" ? "記録しない（オフ）" : "Do not record (Off)"}</span>
                       </label>
                     </div>
                     <strong role="status" data-testid="trace-capture-state">{traceCaptureEnabled
-                      ? (settings.language === "ja" ? "オン · 記録中" : "On · Recording")
-                      : (settings.language === "ja" ? "オフ · 停止中" : "Off · Stopped")}</strong>
+                      ? (activeLanguage === "ja" ? "オン · 記録中" : "On · Recording")
+                      : (activeLanguage === "ja" ? "オフ · 停止中" : "Off · Stopped")}</strong>
                   </fieldset>
                 </div>
                 <details className="performance-help-details">
-                  <summary>{settings.language === "ja" ? "記録の詳細とツール" : "Recording details and tools"}</summary>
+                  <summary>{activeLanguage === "ja" ? "記録の詳細とツール" : "Recording details and tools"}</summary>
                   <p>{text.performanceCaptureHint}</p>
-                  <p>{settings.language === "ja"
+                  <p>{activeLanguage === "ja"
                     ? "詳細ログは24時間・最大10,000件または10 MBまで保持します。1分集計は7日間保持し、記録をOFFにすると両方を削除します。変更はすぐに適用されます。"
                     : "Detailed logs are retained for 24 hours, up to 10,000 entries or 10 MB. One-minute aggregates are retained for 7 days. Turning capture off clears both. Changes apply immediately; Save is not required."}</p>
                   <div className="options-inline options-trace-tools">
@@ -3949,31 +4008,31 @@ function OptionsApp(): React.JSX.Element {
                   </div>
                 </details>
                 {traceExportError && <p className="options-hint" role="alert" data-testid="trace-export-error">
-                  {settings.language === "ja" ? "診断ログをエクスポートできませんでした。" : "Could not export diagnostic logs."}
-                  {" "}<button type="button" className="options-button" data-testid="trace-export-retry" onClick={() => void handleExportTraceJsonl()}>{settings.language === "ja" ? "再試行" : "Retry"}</button>
+                  {activeLanguage === "ja" ? "診断ログをエクスポートできませんでした。" : "Could not export diagnostic logs."}
+                  {" "}<button type="button" className="options-button" data-testid="trace-export-retry" onClick={() => void handleExportTraceJsonl()}>{activeLanguage === "ja" ? "再試行" : "Retry"}</button>
                 </p>}
                 {traceClearError && <p className="options-hint" role="alert" data-testid="trace-clear-error">
-                  {settings.language === "ja" ? "診断ログを削除できませんでした。" : "Could not clear diagnostic logs."}
-                  {" "}<button type="button" className="options-button" data-testid="trace-clear-retry" onClick={() => void handleClearTraceLog()}>{settings.language === "ja" ? "再試行" : "Retry"}</button>
+                  {activeLanguage === "ja" ? "診断ログを削除できませんでした。" : "Could not clear diagnostic logs."}
+                  {" "}<button type="button" className="options-button" data-testid="trace-clear-retry" onClick={() => void handleClearTraceLog()}>{activeLanguage === "ja" ? "再試行" : "Retry"}</button>
                 </p>}
               </div>
 
               <section className="options-callout performance-preset" aria-labelledby="performance-preset-title" data-testid="performance-preset">
-                <strong id="performance-preset-title">{settings.language === "ja" ? "パフォーマンス設定" : "Performance preset"}</strong>
-                <p>{settings.language === "ja" ? "取得負荷と更新頻度を選択します。プレビュー後に下書きへ適用し、保存すると反映されます。" : "Choose request load and refresh frequency. Preview, apply to your draft, then Save."}</p>
+                <strong id="performance-preset-title">{activeLanguage === "ja" ? "パフォーマンス設定" : "Performance preset"}</strong>
+                <p>{activeLanguage === "ja" ? "取得負荷と更新頻度を選択します。プレビュー後に下書きへ適用し、保存すると反映されます。" : "Choose request load and refresh frequency. Preview, apply to your draft, then Save."}</p>
                 <div className="performance-preset-status" data-testid="performance-preset-state" aria-live="polite">
-                  <span><strong>{settings.language === "ja" ? "保存済み" : "Saved"}:</strong> {performancePresetName(savedPerformancePreset)}</span>
-                  <span><strong>{settings.language === "ja" ? "編集中" : "Editing"}:</strong> {performancePresetName(currentPerformancePreset)}{PERFORMANCE_FIELDS.some(field => settings[field] !== savedSettings[field]) ? ` · ${settings.language === "ja" ? "未保存の変更" : "Unsaved changes"}` : ` · ${settings.language === "ja" ? "プリセット変更なし" : "No preset changes"}`}</span>
-                  {performancePresetPreview && <span data-testid="performance-preset-preview-status"><strong>{settings.language === "ja" ? "プレビュー" : "Preview"}:</strong> {performancePresetName(performancePresetPreview)} · {settings.language === "ja" ? "未適用" : "Not applied"}</span>}
+                  <span><strong>{activeLanguage === "ja" ? "保存済み" : "Saved"}:</strong> {performancePresetName(savedPerformancePreset)}</span>
+                  <span><strong>{activeLanguage === "ja" ? "編集中" : "Editing"}:</strong> {performancePresetName(currentPerformancePreset)}{PERFORMANCE_FIELDS.some(field => settings[field] !== savedSettings[field]) ? ` · ${activeLanguage === "ja" ? "未保存の変更" : "Unsaved changes"}` : ` · ${activeLanguage === "ja" ? "プリセット変更なし" : "No preset changes"}`}</span>
+                  {performancePresetPreview && <span data-testid="performance-preset-preview-status"><strong>{activeLanguage === "ja" ? "プレビュー" : "Preview"}:</strong> {performancePresetName(performancePresetPreview)} · {activeLanguage === "ja" ? "未適用" : "Not applied"}</span>}
                 </div>
                 <fieldset className="performance-preset-choices" data-testid="performance-preset-guidance">
-                  <legend>{settings.language === "ja" ? "プリセットを選択" : "Choose a preset"}</legend>
+                  <legend>{activeLanguage === "ja" ? "プリセットを選択" : "Choose a preset"}</legend>
                   <div className="performance-preset-grid">
                     {([
-                      ["low", settings.language === "ja" ? "API取得量を抑え、メンションの更新頻度も下げます。" : "Fewer API requests; mentions refresh less often."],
-                      ["standard", settings.language === "ja" ? "従来の既定値です。" : "The existing default values."],
-                      ["high", settings.language === "ja" ? "取得枠を増やします。サーバー負荷が増える場合があります。" : "Larger request budgets may increase server load."],
-                      ["custom", settings.language === "ja" ? "詳細設定で項目ごとに調整します。" : "Tune individual values in Advanced settings."],
+                      ["low", activeLanguage === "ja" ? "API取得量を抑え、メンションの更新頻度も下げます。" : "Fewer API requests; mentions refresh less often."],
+                      ["standard", activeLanguage === "ja" ? "従来の既定値です。" : "The existing default values."],
+                      ["high", activeLanguage === "ja" ? "取得枠を増やします。サーバー負荷が増える場合があります。" : "Larger request budgets may increase server load."],
+                      ["custom", activeLanguage === "ja" ? "詳細設定で項目ごとに調整します。" : "Tune individual values in Advanced settings."],
                     ] as const).map(([id, description]) => {
                       const value = id as PerformancePresetId;
                       const checked = performancePresetPreview
@@ -3995,35 +4054,35 @@ function OptionsApp(): React.JSX.Element {
                   </div>
                 </fieldset>
                 <details className="performance-help-details">
-                  <summary>{settings.language === "ja" ? "各プリセットについて" : "About presets"}</summary>
+                  <summary>{activeLanguage === "ja" ? "各プリセットについて" : "About presets"}</summary>
                   <ul className="performance-preset-explanations">
-                    <li>{settings.language === "ja" ? "低：API取得量を抑え、メンションの更新頻度も下げます。" : "Low: Fewer API requests; mentions refresh less often."}</li>
-                    <li>{settings.language === "ja" ? "標準：従来の既定値です。" : "Standard: The existing default values."}</li>
-                    <li>{settings.language === "ja" ? "高：取得枠を増やします。サーバー負荷が増える場合があります。" : "High: Larger request budgets may increase server load."}</li>
-                    <li>{settings.language === "ja" ? "カスタム：詳細設定で項目ごとに調整します。" : "Custom: Tune individual values in Advanced settings."}</li>
+                    <li>{activeLanguage === "ja" ? "低：API取得量を抑え、メンションの更新頻度も下げます。" : "Low: Fewer API requests; mentions refresh less often."}</li>
+                    <li>{activeLanguage === "ja" ? "標準：従来の既定値です。" : "Standard: The existing default values."}</li>
+                    <li>{activeLanguage === "ja" ? "高：取得枠を増やします。サーバー負荷が増える場合があります。" : "High: Larger request budgets may increase server load."}</li>
+                    <li>{activeLanguage === "ja" ? "カスタム：詳細設定で項目ごとに調整します。" : "Custom: Tune individual values in Advanced settings."}</li>
                   </ul>
                 </details>
-                {performanceCustomMode && currentPerformancePreset !== "custom" && <p className="performance-preset-custom-hint" data-testid="performance-custom-mode-hint">{settings.language === "ja" ? "詳細設定の値を変更すると、編集中の設定はカスタムとして判定されます。変更せずに閉じると現在の設定が維持されます。" : "Editing values below marks the current draft Custom. Close without edits to keep the current settings."}</p>}
+                {performanceCustomMode && currentPerformancePreset !== "custom" && <p className="performance-preset-custom-hint" data-testid="performance-custom-mode-hint">{activeLanguage === "ja" ? "詳細設定の値を変更すると、編集中の設定はカスタムとして判定されます。変更せずに閉じると現在の設定が維持されます。" : "Editing values below marks the current draft Custom. Close without edits to keep the current settings."}</p>}
                 {performancePresetPreview && <div className="performance-preset-preview" data-testid="performance-preset-preview">
-                  <h3>{settings.language === "ja" ? `${performancePresetName(performancePresetPreview)}の変更内容` : `${performancePresetName(performancePresetPreview)} preset changes`}</h3>
-                  <p>{settings.language === "ja" ? "下書きに適用する前に、現在の値と変更後の値を確認してください。" : "Review current and proposed values before applying them to your draft."}</p>
+                  <h3>{activeLanguage === "ja" ? `${performancePresetName(performancePresetPreview)}の変更内容` : `${performancePresetName(performancePresetPreview)} preset changes`}</h3>
+                  <p>{activeLanguage === "ja" ? "下書きに適用する前に、現在の値と変更後の値を確認してください。" : "Review current and proposed values before applying them to your draft."}</p>
                   {PERFORMANCE_FIELDS.some(field => settings[field] !== PERFORMANCE_PRESETS[performancePresetPreview][field]) ? <div className="performance-preset-table-wrap">
                     <table className="performance-preset-table">
-                      <thead><tr><th scope="col">{settings.language === "ja" ? "設定項目" : "Setting"}</th><th scope="col">{settings.language === "ja" ? "現在" : "Current"}</th><th scope="col">{settings.language === "ja" ? "変更後" : "Proposed"}</th></tr></thead>
+                      <thead><tr><th scope="col">{activeLanguage === "ja" ? "設定項目" : "Setting"}</th><th scope="col">{activeLanguage === "ja" ? "現在" : "Current"}</th><th scope="col">{activeLanguage === "ja" ? "変更後" : "Proposed"}</th></tr></thead>
                       <tbody>{PERFORMANCE_FIELDS.filter(field => settings[field] !== PERFORMANCE_PRESETS[performancePresetPreview][field]).map(field => <tr key={field}>
                         <td>{t(`options.performanceSettings.fields.${field}`)}</td>
-                        <td data-label={settings.language === "ja" ? "現在" : "Current"}>{settings[field]}</td>
-                        <td data-label={settings.language === "ja" ? "変更後" : "Proposed"}>{PERFORMANCE_PRESETS[performancePresetPreview][field]}</td>
+                        <td data-label={activeLanguage === "ja" ? "現在" : "Current"}>{settings[field]}</td>
+                        <td data-label={activeLanguage === "ja" ? "変更後" : "Proposed"}>{PERFORMANCE_PRESETS[performancePresetPreview][field]}</td>
                       </tr>)}</tbody>
                     </table>
-                  </div> : <p>{settings.language === "ja" ? "現在編集中の値と同じです。" : "These values already match the current draft."}</p>}
-                  <button type="button" className="options-button" data-testid="performance-preset-apply" onClick={() => { setSettings(current => ({ ...current, ...PERFORMANCE_PRESETS[performancePresetPreview] })); setPerformancePresetPreview(null); }}>{settings.language === "ja" ? "下書きに適用" : "Apply to draft"}</button>
+                  </div> : <p>{activeLanguage === "ja" ? "現在編集中の値と同じです。" : "These values already match the current draft."}</p>}
+                  <button type="button" className="options-button" data-testid="performance-preset-apply" onClick={() => { setSettings(current => ({ ...current, ...PERFORMANCE_PRESETS[performancePresetPreview] })); setPerformancePresetPreview(null); }}>{activeLanguage === "ja" ? "下書きに適用" : "Apply to draft"}</button>
                 </div>}
               </section>
 
               <details className="options-connection-advanced" data-testid="performance-settings">
                 <summary>{t("options.performanceSettings.title")}</summary>
-                <p className="options-hint">{settings.language === "ja" ? "取得頻度や並列数を細かく調整したい方のための設定です。通常は変更する必要はありません。" : "For users who want to tune request rates and concurrency. Most users can keep the defaults."}</p>
+                <p className="options-hint">{activeLanguage === "ja" ? "取得頻度や並列数を細かく調整したい方のための設定です。通常は変更する必要はありません。" : "For users who want to tune request rates and concurrency. Most users can keep the defaults."}</p>
                 <div className="options-subsection">
                   <p className="options-copy">{t("options.performanceSettings.description")}</p>
                   <p className="options-hint">{t("options.performanceSettings.apiHint")}</p>
@@ -4041,15 +4100,15 @@ function OptionsApp(): React.JSX.Element {
                 </div>
               </details>
               </div>
-              <h3 className="options-diagnostics-title">{settings.language === "ja" ? "診断ログ" : "Diagnostic logs"}</h3>
+              <h3 className="options-diagnostics-title">{activeLanguage === "ja" ? "診断ログ" : "Diagnostic logs"}</h3>
 
-              <PerformanceOverview entries={traceEntries} language={settings.language} capturing={traceCaptureEnabled} onReviewAdvice={preset => {
+              <PerformanceOverview entries={traceEntries} language={activeLanguage} capturing={traceCaptureEnabled} onReviewAdvice={preset => {
                 setPerformancePresetPreview(preset);
                 const advanced = document.querySelector<HTMLDetailsElement>('[data-testid="performance-settings"]');
                 document.querySelector('[data-testid="performance-preset"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
                 if (advanced) advanced.open = true;
               }} />
-              <p className="options-hint">{settings.language === "ja"
+              <p className="options-hint">{activeLanguage === "ja"
                 ? "以下のエンドポイント・最近のトレース一覧は直近100件の詳細ログを使います。期間全体の集計と詳細検索は上の分析パネルを使用してください。"
                 : "The endpoint and recent trace tables below use the latest 100 detailed records. Use the analysis above for range-wide aggregates and filtered detail search."}</p>
               <div className="options-grid">
@@ -4092,7 +4151,7 @@ function OptionsApp(): React.JSX.Element {
                               <SortableHeader
                                 active={endpointSummarySort.key === "avgLatencyMs"}
                                 direction={endpointSummarySort.direction}
-                                label={settings.language === "ja" ? "所要時間 平均" : "Mean total time"}
+                                label={activeLanguage === "ja" ? "所要時間 平均" : "Mean total time"}
                                 onClick={() => setEndpointSummarySort((current) => ({
                                   key: "avgLatencyMs",
                                   direction: current.key === "avgLatencyMs" && current.direction === "desc" ? "asc" : "desc",
@@ -4103,15 +4162,15 @@ function OptionsApp(): React.JSX.Element {
                               <SortableHeader
                                 active={endpointSummarySort.key === "p95LatencyMs"}
                                 direction={endpointSummarySort.direction}
-                                label={settings.language === "ja" ? "所要時間 p95" : "Total time p95"}
+                                label={activeLanguage === "ja" ? "所要時間 p95" : "Total time p95"}
                                 onClick={() => setEndpointSummarySort((current) => ({
                                   key: "p95LatencyMs",
                                   direction: current.key === "p95LatencyMs" && current.direction === "desc" ? "asc" : "desc",
                                 }))}
                               />
                             </th>
-                            <th>{settings.language === "ja" ? "拡張内の待ち 平均" : "Mean queue wait"}</th>
-                            <th>{settings.language === "ja" ? "通信・応答 平均" : "Mean network / response"}</th>
+                            <th>{activeLanguage === "ja" ? "拡張内の待ち 平均" : "Mean queue wait"}</th>
+                            <th>{activeLanguage === "ja" ? "通信・応答 平均" : "Mean network / response"}</th>
                             <th aria-sort={endpointSummarySort.key === "errorRate" ? (endpointSummarySort.direction === "asc" ? "ascending" : "descending") : "none"}>
                               <SortableHeader
                                 active={endpointSummarySort.key === "errorRate"}
@@ -4217,7 +4276,7 @@ function OptionsApp(): React.JSX.Element {
                         <tbody>
                           {recentTraceRows.map((entry) => (
                             <tr key={`${entry.timestamp}-${entry.source}-${entry.event}`}>
-                              <td>{new Date(entry.timestamp).toLocaleTimeString(settings.language)}</td>
+                              <td>{new Date(entry.timestamp).toLocaleTimeString(activeLanguage)}</td>
                               <td>{formatPerformancePurpose(entry.payload?.purpose)}</td>
                               <td>
                                 <div className="options-table-url">{String(entry.payload?.fullPath ?? entry.payload?.path ?? "-")}</div>

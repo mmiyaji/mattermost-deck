@@ -161,10 +161,14 @@ test("settings use the selected navy and white shell and keep the appearance pre
     await imageToggle.uncheck();
     await expect(page.locator(".options-preview-post img")).toHaveCount(0);
     await expect(page.locator(".options-preview-file")).toHaveCount(2);
-    const compactToggle = page.locator('input[aria-labelledby="compact-mode-label"]');
-    await compactToggle.check();
+    const postStyle = page.locator('button[aria-labelledby="post-display-style-label"]');
+    await postStyle.click();
+    await page.getByRole("option", {name: "\u30b3\u30f3\u30d1\u30af\u30c8", exact: true}).click();
     await expect(page.locator(".options-preview-post--compact")).toHaveCount(4);
-    await compactToggle.uncheck(); await imageToggle.check();
+    await postStyle.click();
+    await page.getByRole("option", {name: "Mattermost\u98a8", exact: true}).click();
+    await expect(page.locator(".options-preview-post--mattermost")).toHaveCount(4);
+    await imageToggle.check();
     await expect(page.locator(".options-preview-post img")).toHaveCount(2);
     await page.locator('.options-color-grid input[type="color"]').nth(2).fill("#654321");
     await page.locator(".options-subsection").filter({ has: page.locator(".options-color-grid") }).getByRole("checkbox").check();

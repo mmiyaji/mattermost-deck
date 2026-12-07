@@ -29,6 +29,10 @@ export const settingsExperienceCss = `
   body[data-theme="light"] .perf-overview .options-metric-card strong { color: #365471; }
   body[data-theme="light"] .perf-overview figcaption strong { color: #365471; }
   .options-content { min-width: 0; }
+  .options-topbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; max-width: 100%; }
+  .options-language-shortcut { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; min-height: 30px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 7px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+  .options-language-shortcut svg { flex: none; }
+  .options-language-shortcut:is(:hover, :focus-visible) { background: color-mix(in srgb, currentColor 12%, transparent); }
   .options-topbar { height: auto; min-height: 54px; flex-wrap: wrap; gap: 10px 24px; padding: 12px 20px; }
   .options-editing-target { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; min-width: 0; }
   .options-editing-target > strong { overflow-wrap: anywhere; }
@@ -89,6 +93,9 @@ export const settingsExperienceCss = `
   .options-preview-post p { margin: 8px 0 0; }
   .options-preview-post img { margin-top: 8px; object-fit: contain; }
   .options-preview-file { display: block; border: 1px solid #496583; border-radius: 4px; padding: 8px; margin-top: 8px; font-size: .85em; }
+  .options-preview-deck .options-preview-post--mattermost { position: relative; border: 0; border-radius: 0; background: transparent; padding: 5px 5px 5px 29px; }
+  .options-preview-post--mattermost .options-preview-post-meta { flex-direction: row-reverse; justify-content: flex-end; gap: 5px; }
+  .options-preview-avatar { position: absolute; inset: 5px auto auto 2px; display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; background: #2469ba; color: white; font-weight: 650; font-size: 11px; }
   .options-preview-post--compact { display: flex; align-items: baseline; gap: 6px; border: 0; border-radius: 0; margin-top: 2px; padding: 4px 0; }
   .options-preview-post--compact .options-preview-post-meta { flex: none; gap: 6px; }
   .options-preview-post--compact p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }

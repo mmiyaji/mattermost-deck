@@ -119,9 +119,10 @@ describe("session-only storage", () => {
 it("retains valid pane rows and ignores invalid imported row assignments", () => {
   const result = normaliseColumns([
     {id:'top',type:'favorites',row:0}, {id:'bottom',type:'saved',row:1},
-    {id:'invalid',type:'search',row:2}, {id:'legacy',type:'mentions'},
+    {id:'third',type:'search',row:2}, {id:'fourth',type:'saved',row:3},
+    {id:'invalid',type:'search',row:4}, {id:'fractional',type:'search',row:1.5}, {id:'legacy',type:'mentions'},
   ]);
-  expect(result.map(column => column.row)).toEqual([0,1,undefined,undefined]);
+  expect(result.map(column => column.row)).toEqual([0,1,2,3,undefined,undefined,undefined]);
 });
 
 

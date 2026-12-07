@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createColumn, createDefaultLayout, STORAGE_KEY, type DeckColumn, type DeckColumnType } from "./layout";
+import { createColumn, createDefaultLayout, STORAGE_KEY, type DeckColumn, type DeckColumnType, type DeckRow } from "./layout";
 import { loadDeckLayout, loadStoredJson, loadStoredNumber, saveDeckLayout, saveStoredJson, saveStoredNumber } from "./storage";
 import { persistUiSetting } from "./storageFailure";
-import { movePaneRelative } from "./paneOrder";
+import { compactExtraPaneRows, movePaneRelative } from "./paneOrder";
 import { dedupeRecentTargets, type RecentChannelTarget } from "./recentTargets";
 import { MAX_PREFERRED_RAIL_WIDTH, MIN_PREFERRED_RAIL_WIDTH } from "./settings";
 
@@ -14,6 +14,7 @@ export const MIN_RAIL_WIDTH = MIN_PREFERRED_RAIL_WIDTH;
 export const MAX_RAIL_WIDTH = MAX_PREFERRED_RAIL_WIDTH;
 export interface SavedDeckView {
   rowSplit?: number;
+  rowHeights?: Array<number | null>;
   layoutMode?: "row" | "twoRows";
   id: string;
   name: string;
@@ -27,7 +28,7 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
   (id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>) => void,
   (id: string, direction: "left" | "right") => void,
   (nextColumns: DeckColumn[]) => void,
-  (source: string, target: string | null, after: boolean, row?: 0 | 1) => void,
+  (source: string, target: string | null, after: boolean, row?: DeckRow) => void,
 ] {
   const [columns, setColumns] = useState<DeckColumn[] | null>(null);
   const layoutLoadedRef = useRef(false);
@@ -92,7 +93,7 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
   const removeColumn = useCallback((id: string): void => {
     persistFromCurrent((current) => {
       const nextColumns = current.filter((column) => column.id !== id);
-      return nextColumns.length > 0 ? nextColumns : [createColumn("mentions")];
+      return nextColumns.length > 0 ? compactExtraPaneRows(nextColumns) : [createColumn("mentions")];
     });
   }, [persistFromCurrent]);
 
@@ -128,7 +129,7 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
     });
   }, [persistFromCurrent]);
 
-  const reorderColumn = useCallback((source: string, target: string | null, after: boolean, row?: 0 | 1) => {
+  const reorderColumn = useCallback((source: string, target: string | null, after: boolean, row?: DeckRow) => {
     persistFromCurrent(current => movePaneRelative(current, source, target, after, row));
   }, [persistFromCurrent]);
   return [loadedKeyRef.current === storageKey ? columns : null, addColumn, removeColumn, updateColumn, moveColumn, persist, reorderColumn];
@@ -193,7 +194,7 @@ export function isSavedView(value: unknown): value is SavedDeckView {
 
 export function useSavedViews(): [
   SavedDeckView[],
-  (name: string, columns: DeckColumn[], layoutMode: "row" | "twoRows", rowSplit: number) => void,
+  (name: string, columns: DeckColumn[], layoutMode: "row" | "twoRows", rowSplit: number, rowHeights: Array<number | null>) => void,
   (id: string) => void,
   (id: string) => SavedDeckView | undefined,
 ] {
@@ -217,7 +218,7 @@ export function useSavedViews(): [
     };
   }, []);
 
-  const saveView = useCallback((name: string, columns: DeckColumn[], layoutMode: "row" | "twoRows", rowSplit: number) => {
+  const saveView = useCallback((name: string, columns: DeckColumn[], layoutMode: "row" | "twoRows", rowSplit: number, rowHeights: Array<number | null>) => {
     if (!viewsLoadedRef.current) { void persistUiSetting(Promise.reject(new Error("Views are not loaded"))); return; }
     const normalized = name.trim();
     if (!normalized) {
@@ -227,8 +228,8 @@ export function useSavedViews(): [
     setViews((current) => {
       const existing = current.find((entry) => entry.name.toLowerCase() === normalized.toLowerCase());
       const nextEntry: SavedDeckView = existing
-        ? { ...existing, columns, layoutMode, rowSplit }
-        : { id: crypto.randomUUID(), name: normalized, columns, layoutMode, rowSplit };
+        ? { ...existing, columns, layoutMode, rowSplit, rowHeights }
+        : { id: crypto.randomUUID(), name: normalized, columns, layoutMode, rowSplit, rowHeights };
       const next = [nextEntry, ...current.filter((entry) => entry.id !== nextEntry.id)].slice(0, MAX_SAVED_VIEWS);
       void persistUiSetting(saveStoredJson(SAVED_VIEWS_STORAGE_KEY, next));
       return next;

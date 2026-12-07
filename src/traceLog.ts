@@ -1,6 +1,6 @@
 import {
   TRACE_STORAGE_MESSAGE, TRACE_CAPTURE_STORAGE_KEY, TRACE_LOG_STORAGE_KEY, TRACE_STATE_STORAGE_KEY,
-  TRACE_LOG_TTL_MS, retainTraceEntries, sanitizeTraceEntry, traceBytes,
+  retainTraceEntries, sanitizeTraceEntry, traceBytes,
   type TraceLogEntry, type TraceStorageRequest, type TraceStorageSnapshot,
 } from "./traceProtocol";
 export type { TraceLogEntry, TraceLogLevel, TraceLogSource } from "./traceProtocol";
@@ -198,9 +198,18 @@ export async function refreshTraceEntries(): Promise<boolean> {
   if(detailRefreshPending)return false;
   detailRefreshPending = true;
   try {
-    const snapshot = await send({ operation: "query", from: Date.now() - TRACE_LOG_TTL_MS, to: Date.now(), limit: 100 });
-    accept(snapshot);
-    persistenceError=false;return true;
+    // Use the background's current retention window. A metadata update can
+    // overtake an earlier reply while the subscriber's refresh is coalesced.
+    // Retry stale replies, without accepting obsolete details or spinning
+    // indefinitely during a burst of requests.
+    for (let attempt = 0; attempt < 3 && !runtimeDisposed; attempt++) {
+      const snapshot = await send({ operation: "query", limit: 100 });
+      if (snapshot.revision < revision) continue;
+      accept(snapshot);
+      persistenceError = false;
+      return !runtimeDisposed;
+    }
+    return false;
   } catch { persistenceError=true;notify();return false; }
   finally { detailRefreshPending = false; }
 }

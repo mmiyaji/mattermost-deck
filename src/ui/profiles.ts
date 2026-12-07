@@ -38,6 +38,7 @@ const PROFILE_SCOPED_STORAGE_KEYS = [
   "mattermostDeck.autoAdjustThreadLayout.v1",
   "mattermostDeck.preferredColumnWidth.v1",
   "mattermostDeck.compactMode.v1",
+  "mattermostDeck.postDisplayStyle.v1",
   "mattermostDeck.columnColorEnabled.v1",
   "mattermostDeck.columnIdentityMode.v1",
   "mattermostDeck.postClickAction.v1",
@@ -47,6 +48,8 @@ const PROFILE_SCOPED_STORAGE_KEYS = [
   "mattermostDeck.showImagePreviews.v1",
   "mattermostDeck.highZIndex.v1",
   "mattermostDeck.reversedPostOrder.v1",
+  "mattermostDeck.mattermostPostStyle.v1",
+  "mattermostDeck.alwaysFollowNewPosts.v1",
   "mattermostDeck.persistMentionCache.v1",
   PROFILE_SETTINGS_INITIALIZED_KEY,
 ] as const;

@@ -576,37 +576,17 @@ test("non-CRT plain reply to my root follows the channel read marker", async ({}
       baselinePostIds: string[],
       timeout: number,
     ) => {
-      // A completed refresh queues additions when visible rows must stay stable;
-      // an empty feed can publish the new row immediately.
-      let queued = false;
-      await expect.poll(async () => {
-        const column = await getColumnState();
-        if (!column) return false;
-        const targetVisible = isTargetVisible(column);
-        queued = Boolean(
-          column.mentionUpdatePending === true &&
-          (column.mentionPendingUpdateCount ?? 0) > 0 &&
-          !targetVisible,
-        );
-        return column.mentionCount === expectedMentionCount &&
-          (targetVisible || queued);
-      }, { timeout }).toBe(true);
-
-      if (queued) {
-        expect((await getColumnState())?.visiblePostIds ?? []).toEqual(baselinePostIds);
-        expect(await debugRequest<boolean>(page, "applyMentionUpdates", {
-          id: "mentions-non-crt-root-reply",
-        })).toBe(true);
-      }
-
+      // Polling must merge without a manual "show updates" action.
       await expect.poll(async () => {
         const column = await getColumnState();
         return Boolean(
           column &&
           isTargetVisible(column) &&
-          column.mentionCount === expectedMentionCount,
+          column.mentionCount === expectedMentionCount &&
+          column.mentionUpdatePending !== true &&
+          (column.visiblePostIds ?? []).filter(id => baselinePostIds.includes(id)).length === baselinePostIds.length,
         );
-      }, { timeout: 15_000 }).toBe(true);
+      }, { timeout }).toBe(true);
     };
     await expect.poll(async () => {
       const column = await getColumnState();

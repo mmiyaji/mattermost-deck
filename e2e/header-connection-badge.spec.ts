@@ -18,21 +18,34 @@ test("connection status stays legible without taking width while healthy", async
     import { railCssText } from "./src/ui/styles";
     import { getDeckThemePresetStyle } from "./src/ui/deckThemePresets";
     import ja from "./src/ui/locales/ja.json";
+    import { extractMattermostThemeStyle } from "./src/ui/mattermostTheme";
     const params=new URLSearchParams(location.search);
     const theme=params.get("theme") || "mm-denim";
     const status=params.get("status") || "healthy";
+    const greens={
+      "deep-green":["#173f31","#f4fff9","#3cc184"],
+      "pale-green":["#dff2e6","#1f392a","#268452"],
+      "bright-green":["#7bcb61","#172b15","#85dc6d"]
+    };
+    const palette=greens[theme];
+    if(palette) {
+      for(const key of ["sidebar-bg","sidebar-header-bg","sidebar-teambar-bg"]) document.documentElement.style.setProperty("--"+key,palette[0]);
+      document.documentElement.style.setProperty("--sidebar-text",palette[1]);
+      document.documentElement.style.setProperty("--online-indicator",palette[2]);
+    }
+    const themeStyle=palette ? extractMattermostThemeStyle() : getDeckThemePresetStyle(theme);
     const compact=params.has("compact");
     const root=document.querySelector("main").attachShadow({mode:"open"});
     const css=document.createElement("style");css.textContent=railCssText;const mount=document.createElement("div");
     root.append(css,mount);
     i18next.init({lng:"ja",resources:{ja:{translation:ja}},initImmediate:false}).then(()=>{
       createRoot(mount).render(<I18nextProvider i18n={i18next}>
-      <div className="deck-shell" data-theme="preset" style={{...getDeckThemePresetStyle(theme),width:compact?290:650,height:220}}>
+      <div className="deck-shell" data-theme="preset" style={{...themeStyle,width:compact?290:650,height:220}}>
         <header className={"deck-topbar deck-topbar--compact"+(compact?" deck-topbar--collapsed":"")}>
           <div className="deck-topbar-copy"><h1><span>Mattermost Deck</span></h1></div>
           <div className="deck-topbar-actions">
             <ConnectionBadge health={{status:status==="pending"?"healthy":status,checkedAt:status==="pending"?null:Date.parse("2026-12-06T06:50:00Z")}}
-              modeLabel="Polling" compact={compact}/>
+              modeLabel="Polling" compact={compact} themeStyle={themeStyle}/>
             <button type="button" className="deck-button deck-button--secondary deck-topbar-button deck-settings-button">Settings</button>
           </div>
         </header>
@@ -72,6 +85,36 @@ test("connection status stays legible without taking width while healthy", async
     expect(bounds.width).toBeLessThanOrEqual(104);
     await expect(page.getByRole("button",{name:"Settings"})).toBeVisible();
     await page.screenshot({path:testInfo.outputPath("connection-"+status+".png"),clip:{x:8,y:8,width:290,height:80}});
+  }
+  for (const theme of ["mm-onyx", "community-catppuccin", "deep-green", "pale-green", "bright-green"]) {
+    await page.mouse.move(760,360);
+    await page.goto(`http://127.0.0.1:8089/?theme=${theme}`);
+    await expect(good).toBeVisible();
+    const contrast = () => good.evaluate(button => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d")!;
+      const paint = (color: string) => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); };
+      const luminance = () => Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3)
+        .reduce((sum, channel, i) => {
+          const v = channel / 255;
+          return sum + (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4) * [.2126, .7152, .0722][i];
+        }, 0);
+      paint(getComputedStyle(button.closest("header")!).backgroundColor);
+      paint(getComputedStyle(button).backgroundColor);
+      const bg = luminance();
+      paint(getComputedStyle(button.querySelector("svg")!).stroke);
+      const fg = luminance();
+      return (Math.max(bg, fg) + .05) / (Math.min(bg, fg) + .05);
+    });
+    const resting = await contrast();
+    await good.hover();
+    const hover = await contrast();
+    await page.mouse.move(760,360);
+    await page.keyboard.press("Tab");
+    await expect(good).toBeFocused();
+    const focus = await contrast();
+    expect(Math.min(resting, hover, focus), `${theme}: normal / hover / focus = ${[resting, hover, focus]}`).toBeGreaterThanOrEqual(3);
   }
   await page.goto("http://127.0.0.1:8089/?status=pending");
   const pending=page.getByRole("button",{name:ja.deck.connectionPending});

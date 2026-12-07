@@ -1,0 +1,232 @@
+import { chromium, expect, test } from "@playwright/test";
+import { createServer } from "node:http";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
+
+for (const { reversed, mode } of [
+  { reversed: false, mode: "channelWatch" },
+  { reversed: true, mode: "dmWatch" },
+]) {
+  test(`${mode}: keep reading position by default, opt in to always follow`, async ({}, info) => {
+    test.setTimeout(75_000);
+    const user = { id: "u".repeat(26), username: "tester" };
+    const author = { id: "a".repeat(26), username: "author" };
+    const team = { id: "t".repeat(26), name: "testteam", display_name: "Test workspace" };
+    const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "Town Square", type: "O" };
+    const target = mode === "dmWatch"
+      ? { ...channel, id: "d".repeat(26), team_id: "", name: `${author.id}__${user.id}`, display_name: "", type: "D" }
+      : channel;
+    const now = Date.now();
+    const makePost = (i: number, message: string) => ({
+      id: `p${String(i).padStart(25, "0")}`, channel_id: target.id, user_id: author.id,
+      create_at: now + i * 1000, update_at: now + i * 1000, message,
+    });
+    let live = Array.from({ length: 40 }, (_, i) => makePost(i, `Earlier post ${i} with enough text to be a visible row.`)).reverse();
+    let postRequests = 0;
+    const fixture = createServer((req,res) => {
+      const request = new URL(req.url ?? "/", "http://localhost");
+      const p = request.pathname;
+      if (!p.startsWith("/api/v4/")) {
+        res.setHeader("Content-Type","text/html");
+        res.end('<!doctype html><html lang="en"><body class="app__body"><main id="root" class="app__content"><h1>Test workspace</h1></main></body></html>');
+        return;
+      }
+      let result: unknown = [];
+      if (p === "/api/v4/users/me") result = user;
+      else if (p === "/api/v4/users/ids") result = [user, author];
+      else if (p === "/api/v4/users/me/teams") result = [team];
+      else if (p === "/api/v4/system/ping") result = { status: "OK" };
+      else if (p === `/api/v4/channels/${target.id}/posts`) {
+        postRequests++;
+        const rows = Number(request.searchParams.get("page") ?? 0) > 0 ? [] : live;
+        result = { order: rows.map(post => post.id), posts: Object.fromEntries(rows.map(post => [post.id, post])) };
+      } else if (p.endsWith("/channels/name/town-square")) result = channel;
+      else if (p.endsWith("/channels/ids")) result = [channel, target];
+      else if (p.endsWith("/users/me/channels")) result = [target];
+      else if (p.endsWith("/channels")) result = [channel];
+      else if (p.endsWith("/channels/" + channel.id)) result = channel;
+      else if (p.endsWith("/channels/" + target.id)) result = target;
+      res.setHeader("Content-Type","application/json");
+      res.end(JSON.stringify(result));
+    });
+    await new Promise<void>(resolve => fixture.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(fixture.address() as { port: number }).port}`;
+    const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-watch-follow-"));
+    const extension = path.resolve("dist");
+    const context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true,
+      viewport: { width: 1560, height: 840 }, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
+    try {
+      const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+      const options = await waitForInstalledOptions(context, worker);
+      await worker.evaluate(({ origin, reversed, mode, team, target }) => chrome.storage.local.set({
+        "mattermostDeck.serverUrl.v1": origin,
+        "mattermostDeck.language.v1": "en",
+        "mattermostDeck.postDisplayStyle.v1": "standard",
+        "mattermostDeck.reversedPostOrder.v1": String(reversed),
+        "mattermostDeck.theme.v1": "mm-denim",
+        "mattermostDeck.pollingIntervalSeconds.v1": "15",
+        "mattermostDeck.layout.v1": [{ id: "watch", type: mode, teamId: team.id, channelId: target.id, width: 410 }],
+      }), {origin, reversed, mode, team, target});
+      const page = await context.newPage();
+      await page.goto(`${origin}/testteam/channels/town-square`);
+      await page.bringToFront();
+      const inspect = (command = "read", anchor = "") => worker.evaluate(async ({ origin, reversed, command, anchor }) => {
+        const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+        if (tab?.id === undefined) return null;
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: {tabId: tab.id}, args: [reversed, command, anchor], func: (reversed, command, anchor) => {
+            const host = document.getElementById("mattermost-deck-root");
+            const root = host && chrome.dom.openOrClosedShadowRoot(host);
+            const pane = root?.querySelector<HTMLElement>('[data-pane-id="watch"]');
+            const viewport = pane?.querySelector<HTMLDivElement>(".deck-list-viewport");
+            if (!pane || !viewport) return null;
+            const toggle = pane.querySelector<HTMLButtonElement>(".deck-column-actions [aria-expanded]:last-child");
+            if (command === "toggleControls") toggle?.click();
+            if (command === "history") {
+              viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: reversed ? -430 : 430 }));
+              viewport.scrollTop = reversed ? viewport.scrollHeight - viewport.clientHeight - 430 : 430;
+            }
+            if (command === "jump") pane.querySelector<HTMLButtonElement>(".deck-list-floating-action--notice .deck-new-posts-button")?.click();
+            const v = viewport.getBoundingClientRect(), b = pane.getBoundingClientRect();
+            const visible = Array.from(viewport.querySelectorAll<HTMLElement>("[data-deck-post-id]"))
+              .find(e => anchor ? e.dataset.deckPostId === anchor : e.getBoundingClientRect().top >= v.top + 48 && e.getBoundingClientRect().bottom <= v.bottom - 48);
+            const notice = pane.querySelector<HTMLElement>(".deck-list-floating-action--notice");
+            return { text: viewport.textContent ?? "", hasOverflow: viewport.scrollHeight > viewport.clientHeight + 800,
+              near: (reversed ? viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop : viewport.scrollTop) < 24,
+              added: Number(notice?.querySelector("button")?.getAttribute("data-new-post-count") ?? 0),
+              pos: visible ? { id: visible.dataset.deckPostId!, y: visible.getBoundingClientRect().top - v.top } : null,
+              controls: toggle?.getAttribute("aria-expanded"),
+              clip: { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) },
+            };
+          },
+        });
+        return result;
+      }, { origin, reversed, command, anchor });
+      await expect.poll(async () => (await inspect())?.hasOverflow).toBe(true);
+      if ((await inspect())?.controls === "false") await inspect("toggleControls");
+      await inspect("history");
+      await expect.poll(async () => (await inspect())?.near).toBe(false);
+      // Let Virtuoso measure the scroll window before recording its anchor.
+      // For the channel case also outwait the former eight-second cutoff.
+      await page.waitForTimeout(reversed ? 300 : 8200);
+      const before = (await inspect())!.pos!;
+      expect(before).not.toBeNull();
+      live = [makePost(40, "A new post while reading"), ...live];
+      await expect.poll(async () => (await inspect())?.added, { timeout: 22_000 }).toBe(1);
+      await expect.poll(async () => {
+        const current = (await inspect("read", before.id))?.pos;
+        return current ? Math.abs(current.y - before.y) : Infinity;
+      }).toBeLessThan(5);
+      await page.screenshot({path: info.outputPath(`${mode}-new-posts.png`), clip:(await inspect())!.clip});
+      const beforeJumpRequests = postRequests;
+      await inspect("jump");
+      await expect.poll(async () => (await inspect())?.text).toContain("A new post while reading");
+      expect(postRequests).toBe(beforeJumpRequests);
+      await expect.poll(async () => (await inspect())?.near).toBe(true);
+      expect((await inspect())?.added).toBe(0);
+
+      await options.reload();
+      await options.getByTestId("options-nav-behavior").click();
+      const setting = options.locator('button[aria-labelledby="new-post-scroll-label"]');
+      await expect(setting).toContainText("Keep reading position (default)");
+      await setting.click();
+      await options.getByRole("option", { name: "Always go to the latest" }).click();
+      await options.getByTestId("options-save").click();
+      await expect.poll(() => worker.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
+        .some(([key, value]) => key.startsWith("mattermostDeck.alwaysFollowNewPosts.v1") && value === "true"))).toBe(true);
+      await page.bringToFront();
+      await inspect("history");
+      await expect.poll(async () => (await inspect())?.near).toBe(false);
+      live = [makePost(41, "A new auto-followed post"), ...live];
+      await expect.poll(async () => (await inspect())?.text, { timeout: 22_000 }).toContain("A new auto-followed post");
+      await expect.poll(async () => (await inspect())?.near).toBe(true);
+      expect((await inspect())?.added).toBe(0);
+      await options.reload();
+      await options.getByTestId("options-nav-behavior").click();
+      await expect(setting).toContainText("Always go to the latest");
+      if (!reversed) {
+        await options.getByTestId("options-nav-appearance").click();
+        const presentation = options.locator('button[aria-labelledby="post-display-style-label"]');
+        await expect(presentation).toContainText("Standard (cards)");
+        const ordering = options.locator('button[aria-labelledby="reversed-post-order-label"]');
+        await expect(ordering).toContainText("Newest at the top");
+        await presentation.click();
+        await options.getByRole("option", {name:"Mattermost-style"}).click();
+        await expect(ordering).toContainText("Newest at the bottom");
+        await expect(ordering).toBeDisabled();
+        await options.getByTestId("options-save").click();
+        await expect.poll(() => worker.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
+          .some(([key, value]) => key.startsWith("mattermostDeck.postDisplayStyle.v1") && value === "mattermost"))).toBe(true);
+        await page.bringToFront();
+        const view = () => worker.evaluate(async (origin) => {
+          const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+          if (tab?.id === undefined) return null;
+          const [{result}] = await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{
+            const host=document.getElementById("mattermost-deck-root");
+            const root=host&&chrome.dom.openOrClosedShadowRoot(host);
+            const list=root?.querySelector(".deck-list-viewport");
+            const box=list?.querySelector(".deck-card--post");
+            if(!list || !box) return null;
+            const rows=Array.from(list.querySelectorAll<HTMLElement>("[data-deck-post-id]"))
+              .map(r=>r.dataset.deckPostId);
+            return {mode:root?.querySelector(".deck-shell")?.getAttribute("data-post-style"),
+              bottom:list.scrollHeight-list.clientHeight-list.scrollTop < 24,
+              top:list.scrollTop < 24,
+              first:rows[0], last:rows[rows.length-1], radius:getComputedStyle(box).borderRadius,
+              background:getComputedStyle(box).backgroundColor };
+          }});
+          return result;
+        },origin);
+        const newestId=live[0].id;
+        await expect.poll(view).toMatchObject({mode:"mattermost",bottom:true,last:newestId,radius:"0px",background:"rgba(0, 0, 0, 0)"});
+        await page.screenshot({path:info.outputPath("mattermost-style-posts.png"),clip:(await inspect())!.clip});
+        // Two timelines at different widths can cross the scrollbar threshold
+        // independently. Their latest edge must settle on every layout resize.
+        await worker.evaluate(({team,target}) => chrome.storage.local.set({
+          "mattermostDeck.layout.v1": [
+            {id:"watch",type:"channelWatch",teamId:team.id,channelId:target.id,width:410,row:0},
+            {id:"watch-2",type:"channelWatch",teamId:team.id,channelId:target.id,width:320,row:1},
+          ],
+          "mattermostDeck.layoutMode.v1":"twoRows",
+        }),{team,target});
+        await page.reload();
+        await page.bringToFront();
+        const twoRowsAtLatest = () => worker.evaluate(async (origin) => {
+          const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+          if(tab?.id===undefined)return null;
+          const [{result}] = await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{
+            const host=document.getElementById("mattermost-deck-root"), root=host&&chrome.dom.openOrClosedShadowRoot(host);
+            const lists=Array.from(root?.querySelectorAll<HTMLElement>(".deck-columns--two-rows .deck-list-viewport")??[]);
+            if(lists.length!==2 || lists.some(v=>v.querySelectorAll("[data-deck-post-id]").length===0)) return null;
+            return Promise.resolve(lists.map(v=>Math.round(v.scrollHeight-v.clientHeight-v.scrollTop)));
+          }});
+          return result;
+        },origin);
+        for(const height of [1040,760,960,660,840]){
+          await page.setViewportSize({width:1560,height});
+          await expect.poll(twoRowsAtLatest,{timeout:10_000}).toEqual([0,0]);
+          await page.waitForTimeout(350);
+          expect(await twoRowsAtLatest()).toEqual([0,0]);
+        }
+        await worker.evaluate(() => chrome.storage.local.set({"mattermostDeck.layoutMode.v1":"row"}));
+        await page.reload();
+        await options.reload();
+        await options.getByTestId("options-nav-appearance").click();
+        await expect(presentation).toContainText("Mattermost-style");
+        await presentation.click();
+        await options.getByRole("option",{name:"Standard (cards)"}).click();
+        await expect(ordering).toContainText("Newest at the top");
+        await expect(ordering).toBeEnabled();
+        await options.getByTestId("options-save").click();
+        await page.bringToFront();
+        await expect.poll(view).toMatchObject({mode:"standard",top:true,first:newestId});
+      }
+    } finally {
+      await context.close();
+      await new Promise<void>(resolve => { fixture.close(() => resolve()); fixture.closeAllConnections(); });
+      await fs.rm(profile, {recursive:true, force:true});
+    }
+  });
+}

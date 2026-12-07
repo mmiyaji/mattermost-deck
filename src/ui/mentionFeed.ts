@@ -159,6 +159,23 @@ export function postMatchesServerMention(
   return messageMatchesMentionKeys(post.message, mentionKeys);
 }
 
+// Mattermost tries the full handle before stripping terminal punctuation.
+// Check each longer spelling first; a dotted username is valid on the server.
+export function trailingPeriodMentionAlternates(message: string, username?: string): string[] {
+  if (!username || !/^[a-z0-9._-]+$/i.test(username)) return [];
+  const pattern = new RegExp(
+    `(^|[^a-z0-9._@-])@${escapeRegExp(username)}(\\.{1,3})(?![\\p{L}\\p{N}._:@-])`,
+    "giu",
+  );
+  const alternates = new Set<string>();
+  for (const match of message.matchAll(pattern)) {
+    for (let length = 1; length <= match[2].length; length++) {
+      alternates.add(username.toLowerCase() + ".".repeat(length));
+    }
+  }
+  return Array.from(alternates);
+}
+
 export function postMatchesMentionCandidate(
   post: MattermostPost,
   channelType: string | undefined,

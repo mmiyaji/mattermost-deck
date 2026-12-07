@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normaliseDeckLanguage, resolveDeckLanguage } from "./language";
+import { normaliseDeckLanguage, normaliseDeckLanguagePreference, resolveDeckLanguage } from "./language";
 
 describe("Deck language resolution", () => {
   it.each([
@@ -29,4 +29,13 @@ describe("Deck language resolution", () => {
     expect(resolveDeckLanguage(undefined, "it-IT", ["ja-JP"])).toBe("ja");
     expect(resolveDeckLanguage(undefined, "it-IT", ["pt-PT"])).toBe("en");
   });
+});
+
+it("follows the primary browser UI language and falls back to English when it is unsupported", () => {
+  expect(resolveDeckLanguage("system", "ja-JP", ["de-DE"])).toBe("ja");
+  expect(resolveDeckLanguage("system", "it-IT", ["ja-JP"])).toBe("en");
+  expect(resolveDeckLanguage("system", "", ["ko-KR", "ja-JP"])).toBe("ko");
+  expect(resolveDeckLanguage("system", "", ["pt-PT", "ja-JP"])).toBe("en");
+  expect(resolveDeckLanguage("ja", "it-IT", ["en-US"])).toBe("ja");
+  expect(normaliseDeckLanguagePreference(undefined)).toBe("system");
 });

@@ -54,6 +54,32 @@ describe("trace client control protocol",()=>{
     for(const listener of s.listeners)listener(changes,"local");
     expect(client.getTraceEntries()).toEqual([]);
   });
+  it("reloads latest request details when a newer revision overtakes an in-flight query", async () => {
+    const s = await setup(), client = await s.client();
+    const originalSend = s.sendMessage.getMockImplementation()!;
+    let resolveStale!: (value: TraceStorageSnapshot & { success: boolean }) => void;
+    const stale = new Promise<TraceStorageSnapshot & { success: boolean }>(resolve => { resolveStale = resolve; });
+    const entry = { id: "latest", timestamp: Date.now(), source: "api" as const, level: "info" as const, event: "request.complete" };
+    let queries = 0;
+    s.sendMessage.mockImplementation(message => {
+      if (message.operation !== "query") return originalSend(message);
+      return ++queries === 1 ? stale : Promise.resolve({
+        success: true, captureEnabled: true, generation: "g1", revision: 1,
+        entries: [entry], entriesAuthoritative: true,
+      });
+    });
+    const reading = client.refreshTraceEntries();
+    const changes: Record<string, chrome.storage.StorageChange> = {
+      [TRACE_STATE_STORAGE_KEY]: { newValue: { generation: "g1", revision: 1 } },
+    };
+    for (const listener of s.listeners) listener(changes, "local");
+    resolveStale({ success: true, captureEnabled: true, generation: "g1", revision: 0,
+      entries: [], entriesAuthoritative: true });
+    await reading;
+    expect(queries).toBe(2);
+    expect(client.getTraceEntries().map(item => item.id)).toEqual(["latest"]);
+  });
+
   it("keeps unacknowledged entries through a transport failure and retries on later append",async()=>{
     const s=await setup(),client=await s.client();s.sendMessage.mockRejectedValueOnce(new Error("offline"));
     client.addTraceEntry({source:"api",level:"info",event:"first"});await vi.advanceTimersByTimeAsync(300);

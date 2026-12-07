@@ -1,0 +1,4 @@
+Material Symbols Rounded: splitscreen_add
+Source: https://github.com/google/material-design-icons/blob/master/symbols/web/splitscreen_add/materialsymbolsrounded/splitscreen_add_24px.svg
+License: Apache License, Version 2.0 (material-symbols-APACHE-2.0.txt).
+The original SVG path is unchanged; the JSX wrapper uses the active UI color and display size.

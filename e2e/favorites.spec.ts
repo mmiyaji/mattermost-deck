@@ -59,7 +59,8 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
           } else if (action === "controls") {
             (section?.querySelector('.deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)') as HTMLElement | null)?.click();
           } else if (action === "refresh") {
-            (section?.querySelector('[aria-label="Refresh"]') as HTMLElement | null)?.click();
+            const button = section?.querySelector<HTMLButtonElement>('button[aria-label="Refresh"], button[title="Refresh"]');
+            if (button && !button.disabled) { button.click(); clicked = true; }
           } else if (action === "remove") {
             (section?.querySelector(".deck-favorites-unavailable button") as HTMLElement | null)?.click();
           }
@@ -171,11 +172,42 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
       });
     });
     const restored = await context!.newPage();
-    await restored.route("**/api/v4/posts/ids", route => route.abort());
+    // Load both panes first, then simulate a connection drop without blocking
+    // the Mattermost page itself or touching production network settings.
     await restored.goto(url);
     await expect.poll(async () => (await deck(url, "read"))?.text).toContain(marker);
-    await expect.poll(async () => (await deck(url, "read"))?.error).not.toBe("");
+    await expect.poll(async () => (await deck(url, "read", "channel"))?.text).toContain(marker);
+    let channelFailures = 0;
+    const channelPostsUrl = (url: URL) => url.pathname === "/api/v4/channels/" + channel.id + "/posts";
+    await restored.route(channelPostsUrl, async route => {
+      await route.abort("internetdisconnected");
+      channelFailures++;
+    });
+    await restored.route("**/api/v4/posts/ids", route => route.abort("internetdisconnected"));
+    // Force the stale favorite lookup so the test does not merely read a fresh cache.
+    await deck(url, "controls");
+    await expect.poll(async () => (await deck(url, "read"))?.controls).toBe("true");
+    const favoriteFailure = restored.waitForEvent("requestfailed", request => request.url().endsWith("/api/v4/posts/ids"));
+    await deck(url, "refresh");
+    await favoriteFailure;
+    await deck(url, "controls", "channel");
+    await expect.poll(async () => (await deck(url, "read", "channel"))?.controls).toBe("true");
+    // A refresh within the one-second read coalescing window can reuse the
+    // previous result. Require an actual failed network request, not a click.
+    await expect.poll(async () => {
+      if (channelFailures === 0) await deck(url, "refresh", "channel");
+      return channelFailures;
+    }, { timeout: 20_000, intervals: [1_200] }).toBeGreaterThan(0);
+    await deck(url, "controls", "channel");
+    await expect.poll(async () => ({
+      favorite: (await deck(url, "read"))?.text?.includes(marker),
+      channel: (await deck(url, "read", "channel"))?.text?.includes(marker),
+      error: (await deck(url, "read"))?.error,
+    })).toEqual({ favorite: true, channel: true, error: "" });
+    await restored.screenshot({ path: testInfo.outputPath("favorites-disconnected.png"), fullPage: true });
+    await restored.unroute(channelPostsUrl);
     await restored.unroute("**/api/v4/posts/ids");
+    await deck(url, "controls");
     expect((await deck(url, "read"))?.controls).toBe("false");
     await deck(url, "controls");
     await expect.poll(async () => (await deck(url, "read"))?.controls).toBe("true");

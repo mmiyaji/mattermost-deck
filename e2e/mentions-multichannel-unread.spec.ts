@@ -607,3 +607,94 @@ test("polling includes a plain direct message and clears it at the channel read 
     }).catch(() => undefined);
   }
 });
+
+test("channel scan recovers a sentence-ending @mention before search returns it", async ({}, testInfo) => {
+  test.setTimeout(90_000);
+  const state = await readState();
+  const adminToken = await loginViaApi(state.adminUser.username, state.adminUser.password);
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), "mattermost-deck-punctuation-"));
+  const suffix = Date.now();
+  const createdChannelIds: string[] = [];
+  let context: BrowserContext | null = null;
+  try {
+    const makeChannel = async (label: string) => {
+      const channel = await apiPost<{ id: string; name: string }>(adminToken, "/channels", {
+        team_id: state.team.id,
+        name: `mention-${label}-${suffix}`,
+        display_name: `QA ${label} ${suffix}`,
+        type: "O",
+      });
+      createdChannelIds.push(channel.id);
+      await apiPost(adminToken, `/channels/${channel.id}/members`, { user_id: state.memberUser.id });
+      return channel;
+    };
+    const remote = await makeChannel("punctuation");
+    const openChannel = await makeChannel("current");
+    await apiPost(state.memberUser.token, "/channels/members/me/view", { channel_id: remote.id });
+    await expect.poll(async () => {
+      const member = await apiGet<ChannelMember>(state.memberUser.token, `/channels/${remote.id}/members/me`);
+      return member.mention_count;
+    }).toBe(0);
+    const recipient = state.memberUser.username;
+    const body = (message: string) => ({ channel_id: remote.id, message });
+    const notMentioned = await apiPost<{ id: string }>(adminToken, "/posts", body(`QA different handle @${recipient}.other`));
+    const ordinary = await apiPost<{ id: string }>(adminToken, "/posts", body(`QA ordinary mention @${recipient}`));
+    const punctuation = await apiPost<{ id: string }>(adminToken, "/posts", body(`QA sentence-ending mention @${recipient}.`));
+    await expect.poll(async () => {
+      const member = await apiGet<ChannelMember>(state.memberUser.token, `/channels/${remote.id}/members/me`);
+      return member.mention_count;
+    }).toBe(2);
+
+    const ext = path.resolve("dist");
+    context = await chromium.launchPersistentContext(profile, {
+      channel: "chromium", headless: true, viewport: { width: 1500, height: 920 },
+      args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+    });
+    const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await sw.evaluate(({ baseUrl, teamId, key }) => chrome.storage.local.set({
+      "mattermostDeck.serverUrl.v1": baseUrl,
+      "mattermostDeck.language.v1": "en",
+      [key]: [{ id: "punctuation", type: "mentions", teamId, unreadOnly: true }],
+    }), { baseUrl, teamId: state.team.id, key: LAYOUT_STORAGE_KEY });
+    let searchGaps = 0;
+    await context.route("**/api/v4/teams/*/posts/search", async route => {
+      const response = await route.fetch();
+      if (!response.ok()) { await route.fulfill({ response }); return; }
+      const p = await response.json() as { order: string[]; posts: Record<string, unknown> };
+      // Keep Mattermost otherwise intact. Simulate these new posts not having
+      // reached the search index; only the real channel scan can supply them.
+      const hidden = new Set([ordinary.id, punctuation.id, notMentioned.id]);
+      p.order = p.order.filter(id => !hidden.has(id));
+      for (const id of hidden) delete p.posts[id];
+      searchGaps++;
+      await route.fulfill({ response, json: p });
+    });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      localStorage.setItem("mattermostDeck.debugLogs", "1");
+    });
+    await login(page, state.memberUser.username, state.memberUser.password);
+    await page.goto(`${baseUrl}/${state.team.name}/channels/${openChannel.name}`);
+    await expect(page.locator("#mattermost-deck-root")).toBeAttached();
+    await expect.poll(() => searchGaps, { timeout: 12_000 }).toBeGreaterThan(0);
+    await expect.poll(async () => {
+      const state = await debugRequest<{ visiblePostIds?: string[] } | null>(
+        page, "getColumnState", { id: "punctuation" },
+      );
+      const ids = state?.visiblePostIds ?? [];
+      return {
+        ordinary: ids.includes(ordinary.id),
+        punctuation: ids.includes(punctuation.id),
+        differentHandle: ids.includes(notMentioned.id),
+      };
+    }, { timeout: 12_000 }).toEqual({ ordinary: true, punctuation: true, differentHandle: false });
+    await page.screenshot({ path: testInfo.outputPath("real-mattermost-channel-mention-recovery.png"), fullPage: true });
+  } finally {
+    await context?.close();
+    for (const id of createdChannelIds) await apiDelete(adminToken, `/channels/${id}`);
+    const relative = path.relative(os.tmpdir(), profile);
+    if (relative.startsWith("mattermost-deck-punctuation-") && !relative.includes(path.sep)) {
+      await fs.rm(profile, { recursive: true, force: true });
+    }
+  }
+});

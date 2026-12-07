@@ -30,6 +30,18 @@ export const DECK_LANGUAGE_CODES = SUPPORTED_LANGUAGES.map(
 ) as readonly DeckLanguage[];
 
 export const DEFAULT_DECK_LANGUAGE: DeckLanguage = "en";
+export const SYSTEM_DECK_LANGUAGE = "system" as const;
+export type DeckLanguagePreference = DeckLanguage | typeof SYSTEM_DECK_LANGUAGE;
+
+export function normaliseDeckLanguagePreference(value: unknown): DeckLanguagePreference {
+  return normaliseDeckLanguage(value) ?? SYSTEM_DECK_LANGUAGE;
+}
+
+export function resolveSystemDeckLanguage(chromeUiLanguage: unknown, navigatorLanguages: readonly unknown[]): DeckLanguage {
+  const browserUi = typeof chromeUiLanguage === "string" && chromeUiLanguage.trim()
+    ? chromeUiLanguage : navigatorLanguages[0];
+  return normaliseDeckLanguage(browserUi) ?? DEFAULT_DECK_LANGUAGE;
+}
 
 export function normaliseDeckLanguage(value: unknown): DeckLanguage | null {
   if (typeof value !== "string") {
@@ -85,6 +97,7 @@ export function resolveDeckLanguage(
   chromeUiLanguage: unknown = getChromeUiLanguage(),
   navigatorLanguages: readonly unknown[] = getNavigatorLanguages(),
 ): DeckLanguage {
+  if (storedLanguage === SYSTEM_DECK_LANGUAGE) return resolveSystemDeckLanguage(chromeUiLanguage, navigatorLanguages);
   const candidates = [storedLanguage, chromeUiLanguage, ...navigatorLanguages];
   for (const candidate of candidates) {
     const language = normaliseDeckLanguage(candidate);

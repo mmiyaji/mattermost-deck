@@ -25,7 +25,7 @@ test("current package exposes the 1.5.0 localized release notes in all supported
       await banner.locator(".options-release-banner-actions button").first().click();
       const dialog = page.getByRole("dialog", { name: "v1.5.0" });
       await expect(dialog).toBeVisible();
-      for (const key of ["releaseNote150Themes", "releaseNote150Start", "releaseNote150Controls"]) {
+      for (const key of ["releaseNote150Themes", "releaseNote150Start", "releaseNote150Mentions", "releaseNote150Controls"]) {
         await expect(dialog).toContainText(resource.options[key]);
       }
       if (language === "ja") await page.screenshot({ path: info.outputPath("release150-ja.png"), animations: "disabled" });

@@ -28,7 +28,7 @@ void i18n.use(initReactI18next).init({
   resources: Object.fromEntries(
     Object.entries(translations).map(([code, translation]) => [code, { translation }]),
   ),
-  lng: resolveDeckLanguage(),
+  lng: resolveDeckLanguage("system"),
   fallbackLng: DEFAULT_DECK_LANGUAGE,
   interpolation: {
     escapeValue: false,

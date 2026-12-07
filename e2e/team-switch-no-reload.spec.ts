@@ -506,6 +506,13 @@ test("switching teams keeps Deck panes mounted and avoids a full refetch", async
       ))?.postStatus).toBe("ready");
     }
   } finally {
+    // Close active documents first so the browser can release native fetches
+    // and sockets before shutting down the persistent extension profile.
+    await withTimeout(
+      Promise.all(context.pages().map((page) => page.close({ runBeforeUnload: false }))),
+      "close QA pages before Chromium shutdown",
+      10_000,
+    );
     await withTimeout(context.close(), "close Chromium extension context", 15_000);
     await withTimeout(
       fs.rm(userDataDir, { recursive: true, force: true }),

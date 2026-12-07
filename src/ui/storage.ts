@@ -1,6 +1,6 @@
 import { normalisePaneTitle } from "./paneTitleValue";
 import { normalisePreferredColumnWidth } from "./columnWidth";
-import { createDefaultLayout, type DeckColumn } from "./layout";
+import { createDefaultLayout, isDeckRow, type DeckColumn } from "./layout";
 
 interface LayoutPayload {
   columns: DeckColumn[];
@@ -65,7 +65,7 @@ function normaliseColumnsOrNull(value: unknown): DeckColumn[] | null {
     ...(normalisePaneTitle(column.customTitle) ? { customTitle: normalisePaneTitle(column.customTitle) } : {}),
     unreadOnly: column.unreadOnly,
     ...(column.type === "mentions" && column.mentionReview ? { mentionReview: true } : {}),
-    ...(column.row === 0 || column.row === 1 ? { row: column.row } : {}),
+    ...(isDeckRow(column.row) ? { row: column.row } : {}),
     ...(typeof column.width === "number" && Number.isFinite(column.width)
       ? { width: normalisePreferredColumnWidth(column.width) } : {}),
   }));

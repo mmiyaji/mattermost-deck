@@ -218,10 +218,31 @@ test("switching channels keeps Deck panes mounted and avoids a full refetch", as
       root.dataset.e2eMarker = marker;
     }, rootMarker);
 
-    await page.waitForTimeout(500);
+    // Ready posts can be a cache hit before initial Deck metadata settles.
+    // Observe Deck's own scheduler here, not unrelated Mattermost startup
+    // fetches. Every assertion after the click is unchanged.
+    let lastRequestTotal: number | null = null;
+    let quietSince = Date.now();
+    await expect.poll(async () => {
+      const column = await debugRequest<{
+        mentionLoadActive?: boolean;
+        mentionRefreshPhase?: string;
+      } | null>(page, "getColumnState", { id: "mentions-route-stability" });
+      const api = await debugRequest<{
+        totalRequests: number;
+        activeRequestSlots: number;
+        queuedRequests: number;
+      }>(page, "getApiActivity");
+      if (!api || api.totalRequests !== lastRequestTotal || api.activeRequestSlots || api.queuedRequests) {
+        lastRequestTotal = api?.totalRequests ?? null;
+        quietSince = Date.now();
+      }
+      return {
+        feedReady: column?.mentionLoadActive === false && column.mentionRefreshPhase === "ready",
+        idle: !!api && api.activeRequestSlots === 0 && api.queuedRequests === 0 && Date.now() - quietSince >= 1_250,
+      };
+    }, { timeout: 25_000, intervals: [125, 250] }).toEqual({ feedReady: true, idle: true });
     await clearTraceEntries(context, sw);
-    await setTraceCapture(context, sw, true);
-    await page.waitForTimeout(500);
 
     capture = true;
     const offTopicLink = page.locator(`a[href="/${state.teamName}/channels/off-topic"]`).first();
@@ -294,30 +315,60 @@ test("switching channels keeps Deck panes mounted and avoids a full refetch", as
     // /<team>/<kind>/<item>. A direct load must still inject Deck and retain
     // the team without mistaking a trailing sub-route for a channel name.
     capture = false;
-    await page.goto(`${baseUrl}/${state.teamName}/threads`);
-    await page.waitForURL(
-      new RegExp(`/${state.teamName}/threads(?:[/?#]|$)`),
-      { timeout: 30_000 },
-    );
-    await expect(page.locator("#mattermost-deck-root")).toBeAttached({
-      timeout: 20_000,
-    });
-    await expect.poll(async () => {
-      const snapshot = await debugRequest<{
-        stateStatus?: string;
-        currentTeamId?: string;
-        currentChannelId?: string;
-      }>(page, "getState");
-      return {
-        stateStatus: snapshot.stateStatus,
-        currentTeamId: snapshot.currentTeamId,
-        currentChannelId: snapshot.currentChannelId ?? null,
-      };
-    }, { timeout: 30_000 }).toEqual({
-      stateStatus: "ready",
-      currentTeamId: team!.id,
-      currentChannelId: null,
-    });
+    // If CRT is off, Mattermost redirects /threads to the last channel.
+    // Enable it on this synthetic account for the direct-load check only.
+    const preferencePath = "/users/" + state.memberUser.id + "/preferences";
+    const threadsOn = {
+      user_id: state.memberUser.id,
+      category: "display_settings",
+      name: "collapsed_reply_threads",
+      value: "on",
+    };
+    const preferences = await apiGet<(typeof threadsOn)[]>(token, preferencePath);
+    const originalThreads = preferences.find((entry) =>
+      entry.category === threadsOn.category && entry.name === threadsOn.name);
+    const savePreference = async (method: string, endpoint: string, pref: typeof threadsOn) => {
+      const response = await fetch(baseUrl + "/api/v4" + endpoint, {
+        method,
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify([pref]),
+      });
+      if (!response.ok) throw new Error("CRT fixture preference " + method + " failed: " + response.status);
+    };
+    await savePreference("PUT", preferencePath, threadsOn);
+    try {
+      await page.goto(`${baseUrl}/${state.teamName}/threads`);
+      await page.waitForURL(
+        new RegExp(`/${state.teamName}/threads(?:[/?#]|$)`),
+        { timeout: 30_000 },
+      );
+      await expect(page.locator("#mattermost-deck-root")).toBeAttached({
+        timeout: 20_000,
+      });
+      await expect.poll(async () => {
+        const snapshot = await debugRequest<{
+          stateStatus?: string;
+          currentTeamId?: string;
+          currentChannelId?: string;
+        }>(page, "getState");
+        return {
+          stateStatus: snapshot.stateStatus,
+          currentTeamId: snapshot.currentTeamId,
+          currentChannelId: snapshot.currentChannelId ?? null,
+        };
+      }, { timeout: 30_000 }).toEqual({
+        stateStatus: "ready",
+        currentTeamId: team!.id,
+        currentChannelId: null,
+      });
+      await expect(page).toHaveURL(new RegExp("/" + state.teamName + "/threads(?:[/?#]|$)"));
+    } finally {
+      if (originalThreads) {
+        await savePreference("PUT", preferencePath, originalThreads);
+      } else {
+        await savePreference("POST", preferencePath + "/delete", threadsOn);
+      }
+    }
   } finally {
     await context.close();
     await fs.rm(userDataDir, { recursive: true, force: true });

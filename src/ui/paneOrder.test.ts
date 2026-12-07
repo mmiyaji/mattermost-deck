@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { movePaneRelative, initialisePaneRows, balancePaneRows } from "./paneOrder";
+import { movePaneRelative, initialisePaneRows, balancePaneRows, compactExtraPaneRows } from "./paneOrder";
 import type { DeckColumn } from "./layout";
 
 const panes: DeckColumn[] = [
@@ -36,4 +36,13 @@ it("moves into an empty row and preserves row assignments in single-row reorders
   expect(moved.map(p => [p.id,p.row])).toEqual([['c',0],['a',1],['b',1]]);
   const single = movePaneRelative(moved, 'c', 'b', true);
   expect(single.map(p => [p.id,p.row])).toEqual([['a',1],['b',1],['c',0]]);
+});
+
+it("balances four rows and closes holes without dropping pane settings", () => {
+  const rows: DeckColumn[] = [...panes.map((pane, index) => ({ ...pane, row: index as 0 | 1 | 2 })), { id: "d", type: "saved", row: 3 }];
+  expect(balancePaneRows(rows).map(pane => pane.row)).toEqual([0, 1, 2, 3]);
+  expect(compactExtraPaneRows(rows.filter(pane => pane.id !== "b")).map(({ id, row }) => [id, row])).toEqual([["a", 0], ["c", 1], ["d", 2]]);
+  const moved = movePaneRelative(rows, "b", "d", true, 3);
+  expect(moved.map(({ id, row }) => [id, row])).toEqual([["a", 0], ["c", 1], ["d", 2], ["b", 2]]);
+  expect(moved[0]).toBe(rows[0]);
 });

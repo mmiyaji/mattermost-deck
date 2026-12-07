@@ -1,7 +1,7 @@
 import { UNKNOWN_MESSAGE_TYPE_ERROR } from "./messageErrors";
-import { SETTINGS_KEYS, normaliseServerUrl, originToPermissionPattern } from "./ui/settings";
+import { SETTINGS_KEYS, POST_DISPLAY_DEFAULT_STORAGE_KEY, normaliseServerUrl, originToPermissionPattern } from "./ui/settings";
 import { getProfileStorageKey, PROFILES_STORAGE_KEY } from "./ui/profiles";
-import { resolveDeckLanguage } from "./ui/language";
+import { normaliseDeckLanguagePreference, resolveDeckLanguage } from "./ui/language";
 import { handleReviewStorageRequest, REVIEW_STORAGE_MESSAGE } from "./reviewStorage";
 import { handleMentionCacheStorageRequest } from "./mentionCacheDatabase";
 import { handleMentionCacheSessionRequest } from "./mentionCacheSession";
@@ -98,12 +98,12 @@ export async function getConfiguredLanguage(): Promise<string> {
     const profilePayload = await chrome.storage.local.get(profileKey);
     const profileValue = profilePayload[profileKey];
     if (typeof profileValue === "string" && profileValue) {
-      return resolveDeckLanguage(profileValue);
+      return resolveDeckLanguage(normaliseDeckLanguagePreference(profileValue));
     }
   }
 
   const value = payload[SETTINGS_KEYS.language];
-  return resolveDeckLanguage(value);
+  return resolveDeckLanguage(normaliseDeckLanguagePreference(value));
 }
 
 function createDeckContentScript(originPattern: string): chrome.scripting.RegisteredContentScript {
@@ -388,8 +388,12 @@ chrome.runtime.onInstalled.addListener((details) => {
   });
 
   if (details.reason === "install") {
-    void chrome.storage.local.set({ "mattermostDeck.firstUseEligible.v1": true });
-    void chrome.runtime.openOptionsPage();
+    void chrome.storage.local.set({
+      "mattermostDeck.firstUseEligible.v1": true,
+      [POST_DISPLAY_DEFAULT_STORAGE_KEY]: "mattermost",
+    }).then(() => chrome.runtime.openOptionsPage()).catch(error => {
+      console.error("[Mattermost Deck] Failed to initialize fresh installation settings", error);
+    });
     return;
   }
 
@@ -479,7 +483,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return;
       }
       if (message?.type === "mattermost-deck:open-options") {
-        await chrome.runtime.openOptionsPage();
+        if (message.section === "post-style") {
+          await chrome.tabs.create({ url: chrome.runtime.getURL("options.html?section=post-style") });
+        } else {
+          await chrome.runtime.openOptionsPage();
+        }
         sendResponse({ success: true });
         return;
       }

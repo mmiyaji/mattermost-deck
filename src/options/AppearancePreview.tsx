@@ -39,6 +39,9 @@ export function AppearancePreview({ settings, columnType }: { settings: DeckSett
     dmWatch: "options.paneTypeDmWatch", keywordWatch: "options.paneTypeKeywordWatch",
     search: "options.paneTypeSearch", saved: "options.paneTypeSaved", diagnostics: "options.paneTypeDiagnostics",
   } as const;
+  const compact = settings.postDisplayStyle === "compact";
+  const native = settings.postDisplayStyle === "mattermost";
+  const newestAtBottom = native || settings.reversedPostOrder;
   const types: ColumnColorKey[] = [columnType, columnType === "channelWatch" ? "mentions" : "channelWatch"];
   return <section className="options-appearance-preview" aria-labelledby="appearance-preview-title">
     <h3 id="appearance-preview-title">{t("options.appearancePreviewTitle")}</h3>
@@ -56,10 +59,11 @@ export function AppearancePreview({ settings, columnType }: { settings: DeckSett
             style={{ width: settings.preferredColumnWidth }}>
             <h4><span className="options-preview-type-icon" data-testid="appearance-preview-type-icon"
               style={{ color: settings.columnColorEnabled ? settings.columnColors[type] : "inherit" }}><ColumnTypeIcon type={type} /></span><span className="options-preview-pane-title">{t(typeLabels[type])}</span></h4>
-            {[0, 1].map((post) => <div key={post} className={`options-preview-post${settings.compactMode ? " options-preview-post--compact" : ""}`}>
+            {(newestAtBottom ? [1, 0] : [0, 1]).map((post) => <div key={post} className={`options-preview-post${compact ? " options-preview-post--compact" : native ? " options-preview-post--mattermost" : ""}`}>
+              {native && <span className="options-preview-avatar" aria-hidden="true">S</span>}
               <div className="options-preview-post-meta"><strong>{post === 0 ? "10:30" : "10:15"}</strong><span>@sample</span></div>
               <p>{t(post === 0 ? "options.previewMessage" : "options.previewReply")}</p>
-              {!settings.compactMode && post === 0 && (settings.showImagePreviews
+              {!compact && post === 0 && (settings.showImagePreviews
                 ? <img src="assets/icons/icon-48.png" width="48" height="48" alt="Mattermost Deck" />
                 : <span className="options-preview-file">icon-48.png</span>)}
             </div>)}

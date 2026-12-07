@@ -2,7 +2,7 @@ import { RequestQueue } from "./requestQueue";
 import { bodyCacheIdentity, clearBodyCaches, expireBodyCacheSession, isBodyAccessDenied } from "../bodyCachePrivacyClient";
 import { AdaptiveConcurrencyController } from "./adaptiveConcurrency";
 import { addTraceEntry } from "../traceLog";
-import { ApiRequestTimeoutError, MattermostApiError } from "./errors";
+import { ApiRequestTimeoutError, MattermostApiError, MattermostTransportError } from "./errors";
 import { PERFORMANCE_DEFAULTS, normalizePerformanceSettings, type PerformanceSettings } from "../performanceSettings";
 
 export interface MattermostUser {
@@ -726,6 +726,9 @@ async function fetchWithTimeout<T>(
         const response = await fetch(input, {
           ...init,
           signal: controller.signal,
+        }).catch((error: unknown) => {
+          if (error instanceof TypeError) throw new MattermostTransportError(error);
+          throw error;
         });
         return {
           response,
@@ -1134,6 +1137,21 @@ export async function searchUsers(term: string): Promise<MattermostUser[]> {
 export async function checkApiHealth(pathname: string): Promise<boolean> {
   const response = await apiGetAbsolute(getConfiguredPath(pathname));
   return response.ok;
+}
+
+/** Distinguish a missing exact handle from a handle we are not allowed to inspect. */
+export async function isExactMentionUsernameAbsent(username: string): Promise<boolean> {
+  try {
+    await apiGet<MattermostUser>(`/users/username/${encodeURIComponent(username)}`, {
+      priority: "background",
+      reason: "mention-punctuation-exact-username",
+    });
+    return false;
+  } catch (error) {
+    if (error instanceof MattermostApiError && error.status === 404) return true;
+    if (error instanceof MattermostApiError && error.status === 403) return false;
+    throw error;
+  }
 }
 
 export async function getUsersByIds(userIds: string[]): Promise<MattermostUser[]> {

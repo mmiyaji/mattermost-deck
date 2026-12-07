@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MattermostPost } from "../mattermost/api";
 import {
   countMentionPresentationChanges,
+  isAtLatestMentionEdge,
   reconcileMentionPresentation,
   shouldCaptureMentionDisplaySnapshot,
   summariseMentionPresentationChanges,
@@ -20,6 +21,22 @@ function post(
     ...overrides,
   };
 }
+
+describe("mention latest edge", () => {
+  it.each([
+    [0, 900, 300, false, true],
+    [23, 900, 300, false, true],
+    [24, 900, 300, false, false],
+    [601, 900, 300, true, true],
+    [576, 900, 300, true, false],
+    [500, 900, 300, true, false],
+    [0, 300, 300, true, true],
+    [0, 900, 0, false, false],
+    [NaN, 900, 300, true, false],
+  ])("checks scroll=%s height=%s view=%s reversed=%s", (scrollTop, scrollHeight, clientHeight, reversed, expected) => {
+    expect(isAtLatestMentionEdge(scrollTop, scrollHeight, clientHeight, reversed)).toBe(expected);
+  });
+});
 
 describe("countMentionPresentationChanges", () => {
   it("counts additions, updates, and removals once per post ID", () => {
@@ -41,6 +58,7 @@ describe("countMentionPresentationChanges", () => {
       summariseMentionPresentationChanges(displayed, refreshed),
     ).toEqual({
       count: 3,
+      additionCount: 1,
       hasAdditionsOrUpdates: true,
     });
   });
@@ -53,6 +71,7 @@ describe("countMentionPresentationChanges", () => {
       ),
     ).toEqual({
       count: 1,
+      additionCount: 0,
       hasAdditionsOrUpdates: false,
     });
   });

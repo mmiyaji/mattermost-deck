@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import i18n from "./i18n";
+import { usePointerTooltip } from "./usePointerTooltip";
 import { DEFAULT_ROW_SPLIT, MIN_ROW_SPLIT, MAX_ROW_SPLIT, normaliseRowSplit } from "./rowSplit";
 
 export function RowSplitter({ value, onChange }: {
   value: number;
   onChange: (value: number) => void;
 }): React.JSX.Element {
+  const tooltip = usePointerTooltip();
+  const tooltipHint = i18n.t("deck.resizeRowsHint");
   const elementRef = useRef<HTMLDivElement | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
   const drag = useRef<{ id: number; y: number; start: number; height: number; next: number; container: HTMLElement } | null>(null);
@@ -26,10 +29,11 @@ export function RowSplitter({ value, onChange }: {
     return restore;
   }, [value]);
   return <div ref={elementRef} className="deck-row-resize" role="separator" tabIndex={0}
-    aria-label={i18n.t("deck.resizeRows")} title={i18n.t("deck.resizeRowsHint")}
+    aria-label={i18n.t("deck.resizeRows")} aria-description={tooltipHint}
     aria-orientation="horizontal" aria-valuemin={MIN_ROW_SPLIT} aria-valuemax={MAX_ROW_SPLIT}
     aria-valuenow={preview ?? value} aria-valuetext={i18n.t("deck.rowHeightRatio", { top: preview ?? value, bottom: 100 - (preview ?? value) })}
     onPointerDown={event => {
+      tooltip.dismiss();
       if (event.button !== 0 || !event.isPrimary) return;
       const container = event.currentTarget.closest<HTMLElement>(".deck-columns");
       if (!container) return;
@@ -66,5 +70,6 @@ export function RowSplitter({ value, onChange }: {
       event.preventDefault();
       onChange(event.key === "Home" ? DEFAULT_ROW_SPLIT : normaliseRowSplit(value + (event.key === "ArrowDown" ? 1 : -1) * (event.shiftKey ? 10 : 2)));
     }} onKeyUp={event => event.stopPropagation()} onKeyPress={event => event.stopPropagation()}
-  ><span /></div>;
+    onPointerEnter={event => tooltip.show(event, event.currentTarget, tooltipHint)} onPointerLeave={tooltip.dismiss}
+  ><span />{tooltip.node}</div>;
 }

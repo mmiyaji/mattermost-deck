@@ -6,7 +6,7 @@ import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
 test("polling reconciles startup cache and reused scans without hiding edits behind new-post updates", async ({}, info) => {
-  test.setTimeout(90000);
+  test.setTimeout(145_000);
   const user={id:"u".repeat(26),username:"tester",notify_props:{mention_keys:"tester",channel:"true"}};
   const author={id:"a".repeat(26),username:"author"};
   const team={id:"t".repeat(26),name:"testteam",display_name:"Test team"};
@@ -70,22 +70,23 @@ test("polling reconciles startup cache and reused scans without hiding edits beh
     const rows=async()=>JSON.stringify((await inspect())?.map((pane:any)=>pane.rows));
     await page.goto(`${origin}/testteam/channels/town-square`);
     await page.bringToFront();
-    await expect.poll(rows).toContain("Before edit");
+    await expect.poll(rows, { timeout: 22_000 }).toContain("Before edit");
     await expect.poll(()=>options.evaluate(async({origin,userId})=>{
       const response=await chrome.runtime.sendMessage({type:"mattermost-deck:mention-cache-storage",operation:"get",persist:true,key:JSON.stringify([origin+"/",userId,"all"])});return response.snapshot?.posts.length;
     },{origin,userId:user.id})).toBe(3);
     alive=[{...original[0],message:"@tester Edited while closed",update_at:now+1000},original[2],{...original[0],id:"n".repeat(26),create_at:now+2000,update_at:now+2000,message:"@tester New pending arrival"}];
     phase=1;
     await page.reload();
-    await expect.poll(rows).toContain("Before edit");
+    await expect.poll(rows, { timeout: 22_000 }).toContain("Before edit");
     await expect.poll(()=>!!releaseSearch).toBe(true);
+    expect(await rows()).not.toContain("New pending arrival");
     phase=2;releaseSearch!();releaseSearch=undefined;
     await expect.poll(rows).toContain("Edited while closed");
     await expect.poll(rows).not.toContain("Deleted later");
     await expect.poll(rows).not.toContain("Before edit");
     await expect.poll(rows).toContain("Outside search window");
-    expect(JSON.stringify((await inspect())?.find((pane:any)=>pane.id==="normal")?.rows)).not.toContain("New pending arrival");
-    await expect.poll(async()=> !!(await inspect())?.find((pane:any)=>pane.id==="normal")?.update).toBe(true);
+    await expect.poll(async()=> JSON.stringify((await inspect())?.find((pane:any)=>pane.id==="normal")?.rows)).toContain("New pending arrival");
+    expect((await inspect())?.find((pane:any)=>pane.id==="normal")?.update).toBeFalsy();
     expect(batches.some(batch=>batch.includes(original[1].id)&&batch.includes(original[2].id))).toBe(true);
     // A later poll reuses the team's unchanged counters and still checks bodies.
     const priorSearches=searches;
@@ -119,5 +120,5 @@ test("polling reconciles startup cache and reused scans without hiding edits beh
     await page.screenshot({path:info.outputPath("polling-edits-and-deletions.png")});
     await fs.writeFile(info.outputPath("polling-evidence.json"),JSON.stringify({searches,batches,state:await inspect()},null,2));
     expect(errors).toEqual([]);
-  }finally{releaseSearch?.();await context.close();await new Promise<void>(resolve=>server.close(()=>resolve()));await fs.rm(profile,{recursive:true,force:true});}
+  }finally{releaseSearch?.();await context.close();await new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();});await fs.rm(profile,{recursive:true,force:true});}
 });

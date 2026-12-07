@@ -27,6 +27,7 @@ import {
   postMatchesImplicitMention,
   postMatchesRealtimeMentionCandidate,
   postMatchesServerMention,
+  trailingPeriodMentionAlternates,
 } from "./mentionFeed";
 
 function post(id: string, channelId: string, createAt: number, rootId?: string): MattermostPost {
@@ -39,6 +40,18 @@ function post(id: string, channelId: string, createAt: number, rootId?: string):
     root_id: rootId,
   };
 }
+
+describe("trailing-period mention recovery", () => {
+  it("returns only exact longer handles that may take precedence", () => {
+    expect(trailingPeriodMentionAlternates("Hello @deck. @Deck...", "deck"))
+      .toEqual(["deck.", "deck..", "deck..."]);
+    expect(trailingPeriodMentionAlternates("Hello @a.b.", "a.b")).toEqual(["a.b."]);
+  });
+  it.each(["@deck.other", "@deck._", "@deck...other", "@deck-bot", "mail@deck.", "@deck。", "@deck....", "@deck.名"])(
+    "does not treat %s as an ambiguous terminal-period mention",
+    (message) => expect(trailingPeriodMentionAlternates(message, "deck")).toEqual([]),
+  );
+});
 
 describe("mention feed", () => {
   it("detects edits that can change mention membership", () => {

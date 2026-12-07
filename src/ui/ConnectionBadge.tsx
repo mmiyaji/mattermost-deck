@@ -1,5 +1,6 @@
-import React, { useId, useState } from "react";
+import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { readHealthyIconColor } from "./connectionContrast";
 
 export type ApiHealthStatus = "healthy" | "degraded" | "error";
 export type ApiHealth = { status: ApiHealthStatus; checkedAt: number | null };
@@ -24,8 +25,8 @@ function HealthIcon({ status }: { status: BadgeStatus }) {
 }
 
 export function ConnectionBadge({
-  health, modeLabel, compact,
-}: { health: ApiHealth; modeLabel: string; compact: boolean }) {
+  health, modeLabel, compact, themeStyle, themeMode,
+}: { health: ApiHealth; modeLabel: string; compact: boolean; themeStyle?: object; themeMode?: string }) {
   const { t, i18n } = useTranslation();
   const detailId = useId();
   const [hovered, setHovered] = useState(false);
@@ -33,6 +34,14 @@ export function ConnectionBadge({
   const [pinned, setPinned] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const status = health.checkedAt === null && health.status === "healthy" ? "pending" : health.status;
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    if (!button || status !== "healthy") return;
+    const color = readHealthyIconColor(button);
+    if (color) button.style.setProperty("--deck-health-icon-readable", color);
+    return () => { button.style.removeProperty("--deck-health-icon-readable"); };
+  }, [status, themeStyle, themeMode]);
   const label = t(labels[status]);
   const visible = !dismissed && (hovered || focused || pinned);
   const time = health.checkedAt === null ? null : new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language, {
@@ -41,7 +50,7 @@ export function ConnectionBadge({
   return <div className="deck-connection"
     onPointerEnter={event => { if (event.pointerType !== "touch") { setHovered(true); setDismissed(false); } }}
     onPointerLeave={() => setHovered(false)}>
-    <button type="button" className={`deck-status-badge deck-status-badge--${status}${compact ? " deck-status-badge--compact" : ""}`}
+    <button type="button" ref={buttonRef} className={`deck-status-badge deck-status-badge--${status}${compact ? " deck-status-badge--compact" : ""}`}
       aria-label={label} aria-describedby={visible ? detailId : undefined}
       onFocus={() => { setFocused(true); setDismissed(false); }}
       onBlur={() => { setFocused(false); setPinned(false); }}

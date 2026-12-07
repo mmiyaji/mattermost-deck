@@ -76,6 +76,38 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     const handle = '.deck-column-motion .deck-column-resize';
     await expect.poll(async () => (await inspect(pane))?.width).toBe(260);
     await expect.poll(async () => (await inspect('.deck-layout-tip-try'))?.text).toContain('Try two rows');
+    const titleFocus = () => sw.evaluate(async origin => {
+      const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+      if (!tab?.id) return null;
+      const [{ result }] = await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{
+        const host = document.getElementById("mattermost-deck-root");
+        const root = host && (chrome as any).dom.openOrClosedShadowRoot(host);
+        const title = root?.querySelector('[data-pane-id="watch"] .deck-column-heading > h2') as HTMLElement | null;
+        const subtitle = title?.parentElement?.querySelector("p");
+        if (!title || !subtitle) return null;
+        const r = title.getBoundingClientRect();
+        const css = getComputedStyle(title);
+        return { x: r.left + 20, y: (r.top + r.bottom) / 2, overlap: r.bottom - subtitle.getBoundingClientRect().top,
+          outlined: css.outlineStyle !== "none", offset: css.outlineOffset, keyboard: title.matches(":focus-visible") };
+      }});
+      return result;
+    }, origin);
+    const titleBoundsBefore = (await titleFocus())!;
+    await page.mouse.click(titleBoundsBefore.x, titleBoundsBefore.y);
+    await expect.poll(titleFocus).toMatchObject({ outlined: false, overlap: expect.any(Number) });
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect.poll(titleFocus).toMatchObject({ outlined: true, offset: "-2px", keyboard: true });
+    expect((await titleFocus())!.overlap).toBeLessThanOrEqual(0);
+    await page.mouse.move(8, 8);
+    await page.mouse.move(titleBoundsBefore.x, titleBoundsBefore.y);
+    await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toContain("Double-click");
+    const tooltipBox = (await inspect(".deck-pointer-tooltip"))!;
+    const headerBox = (await inspect('[data-pane-id="watch"] .deck-column-header'))!;
+    expect(tooltipBox.top).toBeGreaterThanOrEqual(headerBox.bottom);
+    await page.mouse.move(8, 8);
+    await expect.poll(() => inspect(".deck-pointer-tooltip")).toBeNull();
+    await page.screenshot({path: testInfo.outputPath('title-keyboard-inset.png')});
     await page.screenshot({path:testInfo.outputPath('try-two-rows.png')});
     await inspect('.deck-layout-tip-try', true);
     await expect.poll(async () => !!(await inspect('.deck-columns--two-rows'))).toBe(true);
@@ -168,14 +200,14 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
         return { headerHeight:pane.querySelector('.deck-column-header').getBoundingClientRect().height,
           controlHeight:pane.querySelector('.deck-stack--controls > .deck-inline-actions').getBoundingClientRect().height,
           sameHeaderRow:Math.abs(heading.top-actions.top)<2,
-          titleContained:heading.right <= pane.querySelector(".deck-column-header").getBoundingClientRect().right, titleTooltip:pane.querySelector("h2").title, buttonRows:new Set(buttons.map((b:any)=>Math.round(b.top))).size,
+          titleContained:heading.right <= pane.querySelector(".deck-column-header").getBoundingClientRect().right, titleDescription:pane.querySelector("h2").getAttribute("aria-description"), buttonRows:new Set(buttons.map((b:any)=>Math.round(b.top))).size,
           buttonCount:buttons.length, minButtonWidth:Math.min(...buttons.map((b:any)=>b.width)) };
       }}); return result.result!;
     }, origin);
     console.log('minimum-width header/control geometry', compactHeader);
     expect(compactHeader.sameHeaderRow).toBe(true);
     expect(compactHeader.titleContained).toBe(true);
-    expect(compactHeader.titleTooltip).toContain(channel.display_name);
+    expect(compactHeader.titleDescription).toContain("Double-click");
     expect(compactHeader.buttonCount).toBe(6);
     expect(compactHeader.buttonRows).toBe(1);
     expect(compactHeader.minButtonWidth).toBeGreaterThanOrEqual(28);
@@ -215,9 +247,16 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     expect((await inspect(headerActions))!.opacity).toBe('1');
     await touch.send('Emulation.setTouchEmulationEnabled', {enabled: false});
     await touch.detach();
+    const railGrip = (await inspect(".deck-resizer"))!;
+    await page.mouse.move((railGrip.left + railGrip.right)/2, railGrip.top + 92);
+    await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toMatch(/drag/i);
+    await page.mouse.move(12, 12);
+    await expect.poll(() => inspect(".deck-pointer-tooltip")).toBeNull();
     const before = await inspect(handle);
     await page.mouse.move(before!.right - 6, before!.top + 100);
+    await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toContain("Double-click");
     await page.mouse.down();
+    await expect.poll(() => inspect(".deck-pointer-tooltip")).toBeNull();
     await page.mouse.move(before!.right + 94, before!.top + 100, {steps: 8});
     await page.mouse.up();
     await expect.poll(async () => (await geometry())[0].width).toBe(360);
@@ -231,7 +270,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(async () => (await inspect(pane))?.width).toBe(260);
     // Open Views through its real button and switch layout.
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
-    await expect.poll(async () => (await inspect('.deck-layout-mode'))?.text).toContain('Two rows');
+    await expect.poll(async () => (await inspect('.deck-layout-mode'))?.text).toContain('Stacked rows');
     await inspect('.deck-layout-mode button:nth-child(2)', true);
     await expect.poll(async () => (await geometry())[2].y > (await geometry())[0].y + 100).toBe(true);
     const grid = await geometry();
@@ -669,6 +708,77 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(async () => (await rowLayout()).map(row => row.length)).toEqual([2,4]);
     const finalRows = await rowLayout();
     expect(await order()).toEqual(finalRows.flat());
+
+    // Adding rows keeps the previous layout, and each extra row has an
+    // independent resize control rather than squeezing its neighbors.
+    for (const count of [3, 4]) {
+      await inspect('.deck-row-add-button', true);
+      await expect.poll(() => inspect('.deck-add-menu--tail')).not.toBeNull();
+      await inspect('.deck-add-menu--tail .deck-add-item', true);
+      await expect.poll(async () => (await rowLayout()).length).toBe(count);
+    }
+    await inspect('.deck-column-row:first-child .deck-row-resize--individual', 'focus');
+    const goToTop = () => sw.evaluate(async origin => {
+      const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+      await chrome.scripting.executeScript({ target: { tabId: tab!.id! }, func: () => {
+        const host = document.getElementById("mattermost-deck-root");
+        const root = host && (chrome as any).dom.openOrClosedShadowRoot(host);
+        root.querySelector(".deck-scroll-wrap").scrollTop = 0;
+      } });
+    }, origin);
+    await page.waitForTimeout(450);
+    await goToTop();
+    const sizes = async () => await Promise.all([1,2,3,4].map(async n => {
+      const view = await inspect(`.deck-column-row:nth-child(${n})`);
+      return view ? Math.round(view.bottom - view.top) : 0;
+    }));
+    const initial = await sizes();
+    const grip = (await inspect('.deck-column-row:first-child .deck-row-resize--individual'))!;
+    await page.mouse.move(grip.left + 48, grip.top + 6);
+    await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toContain("Double-click or press Home");
+    await page.mouse.down();
+    await page.mouse.move(grip.left + 48, grip.top + 110, { steps: 8 });
+    await page.mouse.up();
+    const enlarged = [initial[0] + 104, ...initial.slice(1)];
+    await expect.poll(sizes).toEqual(enlarged);
+    await page.reload();
+    await expect.poll(async () => (await rowLayout())?.length).toBe(4);
+    await expect.poll(sizes).toEqual(enlarged);
+    await page.screenshot({path:testInfo.outputPath('four-rows-with-individual-heights.png')});
+
+    await sw.evaluate(() => chrome.storage.local.set({
+      "mattermostDeck.postDisplayStyle.v1": "compact",
+      "mattermostDeck.reversedPostOrder.v1": "false",
+      "mattermostDeck.releaseNotice.v1": { version: "1.5.0", previousVersion: "1.4.4", seen: false },
+    }));
+    const update = ".deck-post-style-update";
+    await expect.poll(async () => (await inspect(update))?.text).toContain("Try it");
+    await expect.poll(() => inspect('.deck-shell[data-post-style="compact"]')).not.toBeNull();
+    expect(await inspect(".deck-pointer-tooltip")).toBeNull();
+    const barGeometry = (await inspect(update))!;
+    const tryButton = (await inspect(update + " .deck-layout-tip-try"))!;
+    await page.mouse.move((tryButton.left + tryButton.right)/2, (tryButton.top + tryButton.bottom)/2);
+    await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toContain("Mattermost-style avatars and grouping, with the newest at the bottom");
+    expect((await inspect(update))!.bottom).toBe(barGeometry.bottom);
+    await page.mouse.move(12, 12);
+    await expect.poll(() => inspect(".deck-pointer-tooltip")).toBeNull();
+    await inspect(update + " .deck-layout-tip-dismiss", "focus");
+    await page.keyboard.press("Shift+Tab");
+    await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toContain("newest at the bottom");
+    await page.keyboard.press("Escape");
+    await expect.poll(() => inspect(".deck-pointer-tooltip")).toBeNull();
+    await inspect(update + " .deck-layout-tip-try", true);
+    await expect.poll(async () => (await inspect(update))?.text).toContain("Undo");
+    await expect.poll(() => inspect('.deck-shell[data-post-style="mattermost"]')).not.toBeNull();
+    await page.reload();
+    await expect.poll(async () => (await inspect(update))?.text).toContain("Undo");
+    await inspect(update + " .deck-layout-tip-try", true);
+    await expect.poll(() => inspect('.deck-shell[data-post-style="compact"]')).not.toBeNull();
+    await inspect(update + " .deck-layout-tip-dismiss", true);
+    await page.reload();
+    await expect.poll(() => inspect('.deck-shell[data-post-style="compact"]')).not.toBeNull();
+    await expect.poll(() => inspect(update)).toBeNull();
+    expect(await sw.evaluate(async () => (await chrome.storage.local.get("mattermostDeck.reversedPostOrder.v1"))["mattermostDeck.reversedPostOrder.v1"])).toBe("false");
   } finally {
     await context.close();
     await new Promise<void>(resolve => server.close(() => resolve()));

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_SETTINGS,
   SETTINGS_KEYS,
+  POST_DISPLAY_DEFAULT_STORAGE_KEY,
+  resolvePostDisplayStyle,
   loadDeckSettings,
   normaliseAllowedRouteKinds,
   normaliseServerUrl,
@@ -90,6 +92,20 @@ describe("server URL normalization", () => {
   });
 });
 
+describe("post display migration", () => {
+  it.each([
+    [null, null, null, null, "standard"],
+    [null, null, null, "mattermost", "mattermost"],
+    [null, "true", null, null, "compact"],
+    [null, "true", "true", null, "mattermost"],
+    [null, "false", "false", "mattermost", "standard"],
+    ["standard", "true", "true", "mattermost", "standard"],
+    ["compact", null, "true", "mattermost", "compact"],
+  ])("resolves %s, legacy compact %s, legacy Mattermost %s and install default %s", (style, compact, mattermost, fresh, expected) => {
+    expect(resolvePostDisplayStyle(style, compact, mattermost, fresh)).toBe(expected);
+  });
+});
+
 describe("allowed Mattermost routes", () => {
   it("keeps the team Threads screen enabled by default without changing explicit route choices", () => {
     expect(DEFAULT_SETTINGS.allowedRouteKinds).toContain("threads");
@@ -122,6 +138,19 @@ describe("profile-aware settings", () => {
         onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
       },
     });
+  });
+
+  it("loads the real fresh-install default and persists only the unified style", async () => {
+    expect((await loadDeckSettings()).postDisplayStyle).toBe("standard");
+    localValues.set(POST_DISPLAY_DEFAULT_STORAGE_KEY, "mattermost");
+    expect((await loadDeckSettings()).postDisplayStyle).toBe("mattermost");
+    localValues.set(SETTINGS_KEYS.compactMode, "true");
+    expect((await loadDeckSettings()).postDisplayStyle).toBe("compact");
+    const settings = await loadDeckSettings();
+    await saveDeckSettings({ ...settings, postDisplayStyle: "standard", reversedPostOrder: true });
+    expect(await loadDeckSettings()).toMatchObject({ postDisplayStyle: "standard", reversedPostOrder: true });
+    expect([...localValues.entries()].filter(([key]) => key.startsWith(SETTINGS_KEYS.postDisplayStyle)).map(([, value]) => value)).toEqual(["standard"]);
+    expect(localValues.get(SETTINGS_KEYS.compactMode)).toBe("true");
   });
 
   it("preserves existing modes and all preset IDs in profile storage, with Auto as fallback", async () => {
@@ -304,12 +333,12 @@ describe("profile-aware settings", () => {
 
   it("publishes the active server URL and reloads the last active server profile from Options", async () => {
     const serverUrl = "https://mattermost.example.test/company/mattermost";
-    await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl, compactMode: true }, serverUrl);
+    await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl, postDisplayStyle: "compact" }, serverUrl);
 
     const stored = await chrome.storage.local.get(null);
     expect(stored[SETTINGS_KEYS.serverUrl]).toBe(serverUrl);
     expect(Object.keys(stored)).toContainEqual(expect.stringMatching(/^mattermostDeck\.serverUrl\.v1\.profile\./));
-    await expect(loadDeckSettings()).resolves.toMatchObject({ serverUrl, compactMode: true });
+    await expect(loadDeckSettings()).resolves.toMatchObject({ serverUrl, postDisplayStyle: "compact" });
   });
 
   it.each([
@@ -375,10 +404,20 @@ describe("profile-aware settings", () => {
     expect(localValues.get(SETTINGS_KEYS.serverUrl)).toBe("https://a.example.test");
   });
 
-  it("uses the Chrome UI language for empty storage before navigator language", async () => {
-    await expect(loadDeckSettings()).resolves.toMatchObject({
-      language: "de",
-    });
+  it("preserves the system language as a preference and does not persist the detected locale", async () => {
+    const settings = await loadDeckSettings();
+    expect(settings.language).toBe("system");
+    await saveDeckSettings(settings);
+    const keys = [...localValues.keys()].filter(key => key.startsWith(SETTINGS_KEYS.language));
+    expect(keys.map(key => localValues.get(key))).toContain("system");
+    await saveDeckSettings({ ...settings, language: "ja" });
+    expect((await loadDeckSettings()).language).toBe("ja");
+  });
+
+  it("resolves storage profile only once per settings snapshot", async () => {
+    const localGet = vi.mocked(chrome.storage.local.get);
+    await loadDeckSettings();
+    expect(localGet.mock.calls.filter(([key]) => key === PROFILES_STORAGE_KEY)).toHaveLength(1);
   });
 
   it("enables thread layout adjustment by default and persists an opt-out per profile", async () => {

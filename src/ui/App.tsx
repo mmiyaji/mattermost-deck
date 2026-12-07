@@ -1,10 +1,11 @@
 import { ConnectionBadge, type ApiHealth } from "./ConnectionBadge";
 import { getDeckThemePresetStyle, isDeckThemePreset } from "./deckThemePresets";
-import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailWidth, useStoredBoolean, MAX_RAIL_WIDTH } from "./deckStateHooks";
+import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailWidth, useStoredBoolean } from "./deckStateHooks";
 import { useFirstUse } from "./firstUse";
+import { FirstUseSetup } from "./FirstUseSetup";
 import { type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
 import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconExternalLink, IconDownload, IconClose, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
-import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, ViewsIcon, HamburgerIcon, RefreshIcon, PauseIcon, PlayIcon, JumpToLatestIcon, SearchIcon } from "./icons";
+import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewsIcon, HamburgerIcon, RefreshIcon, PauseIcon, PlayIcon, JumpToLatestIcon, SearchIcon } from "./icons";
 import { isInitialPostWindow } from "./postListWindow";
 import { isReviewContextInvalidated } from "./reviewStorageClient";
 import { persistUiSetting, STORAGE_ERROR_EVENT } from "./storageFailure";
@@ -24,9 +25,11 @@ import { ColumnTypeIcon } from "./ColumnTypeIcon";
 import { TwoRowHint } from "./TwoRowHint";
 import { preservePaneScroll } from "./paneScroll";
 import { usePaneReorder } from "./usePaneReorder";
-import { movePaneRelative, paneRow, initialisePaneRows, balancePaneRows } from "./paneOrder";
+import { movePaneRelative, paneRow, initialisePaneRows, balancePaneRows, occupiedPaneRows, compactExtraPaneRows } from "./paneOrder";
 import { RowSplitter } from "./RowSplitter";
 import { normaliseRowSplit } from "./rowSplit";
+import { RowHeightHandle } from "./RowHeightHandle";
+import { MIN_DECK_ROW_HEIGHT, normaliseDeckRowHeights } from "./rowHeights";
 import { PaneTitle } from "./PaneTitle";
 import { PaneFrame } from "./PaneFrame";
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -48,6 +51,7 @@ import {
   getDirectChannelsForCurrentUser,
   getApiPerformanceSnapshot,
   getFlaggedPosts,
+  isExactMentionUsernameAbsent,
   getMattermostClientConfig,
   getMentionGroupsForUser,
   getPostsByIds,
@@ -92,6 +96,8 @@ import {
   createColumn,
   createDefaultLayout,
   STORAGE_KEY,
+  MAX_DECK_ROWS,
+  isDeckRow,
   type DeckColumn,
   type DeckColumnType,
 } from "./layout";
@@ -106,6 +112,10 @@ import {
 } from "./storage";
 import { getProfileStorageKey, loadCurrentDeckProfile, PROFILES_STORAGE_KEY } from "./profiles";
 import { APP_VERSION } from "../version";
+import { usePostStyleNotice } from "./postStyleNotice";
+import { useResolvedLanguage } from "./useResolvedLanguage";
+import { usePointerTooltip } from "./usePointerTooltip";
+import { PostStyleUpdateBar } from "./PostStyleUpdateBar";
 import { getDeckDiagnosticsSnapshot, recordRenderCommit, recordSpecialMentionScan } from "../diagnostics";
 import { addTraceEntry } from "../traceLog";
 import { CustomSelect, type CustomSelectOption } from "./CustomSelect";
@@ -123,8 +133,10 @@ import {
   type ColumnColorKey,
   type ColumnColorSettings,
   type DeckLanguage,
+  type DeckLanguagePreference,
   type DeckTheme,
   type PostClickAction,
+  type PostDisplayStyle,
 } from "./settings";
 import {
   buildSearchSnippet,
@@ -166,6 +178,7 @@ import {
   type ResponsiveRailMode,
 } from "./railLayout";
 import { getLocalizedApiErrorMessage, isMattermostSessionExpiredError } from "./apiErrorMessage";
+import { isTransientMattermostFailure } from "../mattermost/errors";
 import { bindBodyCacheIdentity, bodyCachePrivacyEpoch, bodyCacheScopeMatches, subscribeBodyCacheClears } from "../bodyCachePrivacyClient";
 import { getMattermostApiErrorStatus } from "../mattermost/errors";
 import {
@@ -186,6 +199,7 @@ import {
   mergeMentionReadStates,
   postMatchesMentionCandidate,
   postMatchesRealtimeMentionCandidate,
+  trailingPeriodMentionAlternates,
   postMatchesImplicitMention,
   type MattermostMentionKey,
   type MentionReadMarkers,
@@ -202,6 +216,7 @@ import {
 } from "./mentionCache";
 import {
   shouldCaptureMentionDisplaySnapshot,
+  isAtLatestMentionEdge,
   summariseMentionPresentationChanges,
   reconcileMentionPresentation,
 } from "./mentionPresentation";
@@ -680,7 +695,14 @@ function useColumnPolling(
       }
     };
     rescheduleRef.current = handleVisibility;
+    const handleOnline = () => {
+      if (running || cancelled) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = null;
+      void execute();
+    };
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("online", handleOnline);
 
     return () => {
       if (rescheduleRef.current === handleVisibility) rescheduleRef.current = null;
@@ -689,6 +711,7 @@ function useColumnPolling(
         window.clearTimeout(timer);
       }
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("online", handleOnline);
     };
   }, dependencies);
   useEffect(() => { rescheduleRef.current?.(); }, [intervalMs]);
@@ -1314,7 +1337,8 @@ function useDeckState(
               }
             : {
                 ...current,
-                status: "error",
+                status: current.status === "ready" && current.userId && isTransientMattermostFailure(error)
+                  ? "ready" : "error",
                 error: message,
                 sessionExpired: false,
               });
@@ -1355,7 +1379,14 @@ function useDeckState(
         schedule();
       }
     };
+    const handleOnline = () => {
+      if (running || cancelled) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = null;
+      void execute(false);
+    };
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("online", handleOnline);
 
     return () => {
       cancelled = true;
@@ -1363,6 +1394,7 @@ function useDeckState(
         window.clearTimeout(timer);
       }
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("online", handleOnline);
     };
   }, [pollingIntervalSeconds, realtimeEnabled, refreshNonce, state.sessionExpired]);
 
@@ -1599,40 +1631,42 @@ function useDeckSettingsState(): {
   loaded: boolean;
   wsPat: string;
   theme: DeckTheme;
-  language: DeckLanguage;
+  language: DeckLanguagePreference;
   pollingIntervalSeconds: number;
   fontScalePercent: number;
   preferredRailWidth: number;
   autoAdjustThreadLayout: boolean;
   preferredColumnWidth: number;
   healthCheckPath: string;
-  compactMode: boolean;
+  postDisplayStyle: PostDisplayStyle;
   columnColorEnabled: boolean;
   postClickAction: PostClickAction;
   highlightKeywords: string;
   columnColors: ColumnColorSettings;
   showImagePreviews: boolean;
   reversedPostOrder: boolean;
+  alwaysFollowNewPosts: boolean;
   persistMentionCache: boolean;
 } {
   const [settings, setSettings] = useState<{
     loaded: boolean;
     wsPat: string;
     theme: DeckTheme;
-    language: DeckLanguage;
+    language: DeckLanguagePreference;
     pollingIntervalSeconds: number;
     fontScalePercent: number;
     preferredRailWidth: number;
     autoAdjustThreadLayout: boolean;
     preferredColumnWidth: number;
     healthCheckPath: string;
-    compactMode: boolean;
+    postDisplayStyle: PostDisplayStyle;
     columnColorEnabled: boolean;
     postClickAction: PostClickAction;
     highlightKeywords: string;
     columnColors: ColumnColorSettings;
     showImagePreviews: boolean;
     reversedPostOrder: boolean;
+    alwaysFollowNewPosts: boolean;
     persistMentionCache: boolean;
   }>({
     loaded: false,
@@ -1645,13 +1679,14 @@ function useDeckSettingsState(): {
     autoAdjustThreadLayout: DEFAULT_SETTINGS.autoAdjustThreadLayout,
     preferredColumnWidth: DEFAULT_SETTINGS.preferredColumnWidth,
     healthCheckPath: DEFAULT_SETTINGS.healthCheckPath,
-    compactMode: DEFAULT_SETTINGS.compactMode,
+    postDisplayStyle: DEFAULT_SETTINGS.postDisplayStyle,
     columnColorEnabled: DEFAULT_SETTINGS.columnColorEnabled,
     postClickAction: DEFAULT_SETTINGS.postClickAction,
     highlightKeywords: DEFAULT_SETTINGS.highlightKeywords,
     columnColors: DEFAULT_COLUMN_COLORS,
     showImagePreviews: DEFAULT_SETTINGS.showImagePreviews,
     reversedPostOrder: DEFAULT_SETTINGS.reversedPostOrder,
+    alwaysFollowNewPosts: DEFAULT_SETTINGS.alwaysFollowNewPosts,
     persistMentionCache: DEFAULT_SETTINGS.persistMentionCache,
   });
 
@@ -2388,7 +2423,7 @@ function useRailWidth(
     viewportResizeOverride?.mode ?? calculatedThreadLayoutMode;
   previousLayoutModeRef.current = threadLayoutMode;
   const interactiveMaximumRailWidth = calculateHostConstrainedRailLayout(
-    MAX_RAIL_WIDTH,
+    viewportWidth,
     viewportWidth,
     hostLayout,
     MIN_MANUAL_MATTERMOST_WIDTH,
@@ -2424,7 +2459,7 @@ function useRailWidth(
       if (stored !== null) {
         hasManualOverrideRef.current = true;
         setHasManualOverride(true);
-        const normalizedStoredWidth = clampUserRailWidth(stored, MAX_RAIL_WIDTH);
+        const normalizedStoredWidth = clampUserRailWidth(stored, Number.MAX_SAFE_INTEGER);
         requestedRailWidthRef.current = normalizedStoredWidth;
         setRequestedRailWidth(normalizedStoredWidth);
       } else {
@@ -2595,7 +2630,7 @@ function useRailWidth(
     // Store the user's intended width even when today's host geometry forces
     // a narrower render; the requested size can return when the RHS closes or
     // the viewport grows.
-    return clampUserRailWidth(nextWidth, MAX_RAIL_WIDTH);
+    return clampUserRailWidth(nextWidth, Number.MAX_SAFE_INTEGER);
   }, []);
 
   const updateRailWidth = useCallback((nextWidth: number) => {
@@ -3066,6 +3101,8 @@ function PostFileAttachments({
   );
 }
 
+const PostStyleContext = React.createContext(false);
+
 function PostListItem({
   entry,
   entryIndex,
@@ -3277,7 +3314,7 @@ function PostList({
   posts: originalPosts,
   paneSearch,
   userDirectory,
-  compactMode = false,
+  compactMode: preferCompact = false,
   hasMore = false,
   loadingMore = false,
   onLoadMore,
@@ -3303,6 +3340,9 @@ function PostList({
   deferredPostIds,
   busy = false,
   listId,
+  followLatestGeneration,
+  floatingNewPosts = false,
+  alwaysFollowNewPosts = false,
 }: {
   posts: MattermostPost[];
   paneSearch?: PaneSearchState;
@@ -3333,6 +3373,9 @@ function PostList({
   deferredPostIds?: ReadonlySet<string>;
   busy?: boolean;
   listId?: string;
+  followLatestGeneration?: number;
+  floatingNewPosts?: boolean;
+  alwaysFollowNewPosts?: boolean;
 }): React.JSX.Element {
   const text = useAppText();
   const [virtualViewport, setVirtualViewport] = useState<HTMLDivElement | null>(null);
@@ -3340,6 +3383,10 @@ function PostList({
   const posts = paneSearch?.posts ?? originalPosts;
   const filterQuery = paneSearch?.query.trim() ?? "";
   const previousFilterQueryRef = useRef(filterQuery);
+  const reversedFooterHeightRef = useRef(0);
+  const measureReversedFooter = useCallback((node: HTMLDivElement | null) => {
+    if (node) reversedFooterHeightRef.current = node.getBoundingClientRect().height;
+  }, []);
   const filteredHighlightTerms = useMemo(() => filterQuery ? [...highlightTerms, filterQuery] : highlightTerms, [highlightTerms, filterQuery]);
   const filteredRenderBody = useCallback((post: MattermostPost, { isVisible }: { isVisible: boolean }) => {
     const snippet = buildSearchSnippet(post.message, filterQuery);
@@ -3348,6 +3395,8 @@ function PostList({
   const resolvedUnreadSeparatorLabel =
     unreadSeparatorLabel ?? text.unreadSeparatorLabel;
   const resolvedMarkReadLabel = markReadLabel ?? text.markRead;
+  const mattermostPostStyle = useContext(PostStyleContext);
+  const compactMode = preferCompact && !mattermostPostStyle;
   const resolvedJumpToLatestLabel =
     jumpToLatestLabel ?? text.jumpToLatest;
   const resolvedNewPostsLabel = newPostsLabel ?? text.newPosts;
@@ -3358,6 +3407,13 @@ function PostList({
   const lastInteractionAtRef = useRef(Date.now());
   const previousTopPostIdRef = useRef<string | null>(posts[0]?.id ?? null);
   const previousPostCountRef = useRef(posts.length);
+  const previouslyLoadedPosts = useRef(posts);
+  const unseenNewPosts = useRef(new Set<string>());
+  const [localFollowLatest, setLocalFollowLatest] = useState(0);
+  const clearNewPosts = useCallback(() => {
+    unseenNewPosts.current.clear();
+    setNewPostCount(0);
+  }, []);
   const entries = useMemo(() => buildPostListEntries(posts, lastViewedAt), [posts, lastViewedAt]);
   const displayEntries = useMemo(
     () => reversedPostOrder ? [...entries].reverse() : entries,
@@ -3376,7 +3432,13 @@ function PostList({
     if (!viewport) {
       return;
     }
-    if (reversedPostOrderRef.current) {
+    if (floatingNewPosts) {
+      // A running smooth scroll can race virtualization and restore an obsolete
+      // offset after the list has already settled at the newest item.
+      viewport.scrollTo({ top: reversedPostOrderRef.current ? viewport.scrollHeight : 0, behavior: "instant" });
+      setLocalFollowLatest(value => value + 1);
+      viewport.focus({ preventScroll: true });
+    } else if (reversedPostOrderRef.current) {
       const target = viewport.scrollHeight - viewport.clientHeight;
       viewport.scrollTo({
         top: target,
@@ -3388,10 +3450,10 @@ function PostList({
         behavior: getPreferredScrollBehavior(),
       });
     }
-    setNewPostCount(0);
+    clearNewPosts();
     setShowJumpToLatest(false);
     markInteraction();
-  }, [markInteraction]);
+  }, [clearNewPosts, floatingNewPosts, markInteraction]);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -3428,14 +3490,14 @@ function PostList({
   }, []);
 
   useEffect(() => {
-    if (!reversedPostOrder || hasInitialScrolledRef.current) return;
+    if (!reversedPostOrder || mattermostPostStyle || hasInitialScrolledRef.current) return;
     const viewport = viewportRef.current;
     if (!viewport || viewportHeight === 0) return;
     const target = viewport.scrollHeight - viewport.clientHeight;
     if (target <= 0) return;
     viewport.scrollTop = target;
     hasInitialScrolledRef.current = true;
-  }, [reversedPostOrder, viewportHeight]);
+  }, [reversedPostOrder, viewportHeight, mattermostPostStyle]);
 
   useEffect(() => {
     const nextTopPostId = posts[0]?.id ?? null;
@@ -3450,6 +3512,36 @@ function PostList({
       const viewport = viewportRef.current;
       if (viewport) viewport.scrollTop = reversedPostOrderRef.current ? viewport.scrollHeight : 0;
     }
+    if (floatingNewPosts) {
+      const previous = previouslyLoadedPosts.current;
+      previouslyLoadedPosts.current = posts;
+      if (filterQuery || filterChanged || posts.length === 0) {
+        clearNewPosts();
+        setShowJumpToLatest(false);
+        return;
+      }
+      if (suppressNewPostNotifications || previous.length === 0) return;
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      const priorIds = new Set(previous.map(post => post.id));
+      const currentIds = new Set(posts.map(post => post.id));
+      const newestPreviously = previous[0].create_at;
+      const unseen = unseenNewPosts.current;
+      for (const id of unseen) if (!currentIds.has(id)) unseen.delete(id);
+      const newAtLatest = posts.filter(post => post.create_at >= newestPreviously && !priorIds.has(post.id));
+      if (alwaysFollowNewPosts && newAtLatest.length > 0) {
+        setLocalFollowLatest(value => value + 1);
+        clearNewPosts();
+        setShowJumpToLatest(false);
+      } else if (alwaysFollowNewPosts || isAtLatestMentionEdge(viewport.scrollTop, viewport.scrollHeight, viewport.clientHeight, reversedPostOrder)) {
+        clearNewPosts();
+      } else {
+        for (const post of newAtLatest) unseen.add(post.id);
+        setNewPostCount(unseen.size);
+      }
+      return;
+    }
+
     if (suppressNewPostNotifications || filterQuery || filterChanged) {
       setNewPostCount(0);
       // Clearing the count is what suppresses the notification. The jump button
@@ -3502,7 +3594,7 @@ function PostList({
       setNewPostCount(0);
       setShowJumpToLatest(false);
     }
-  }, [posts, suppressNewPostNotifications, filterQuery]);
+  }, [posts, suppressNewPostNotifications, filterQuery, floatingNewPosts, alwaysFollowNewPosts, clearNewPosts, reversedPostOrder]);
 
   const Separator = "div";
   const renderEntry = (entry: PostListEntry, entryIndex: number): React.ReactNode => {
@@ -3587,13 +3679,19 @@ function PostList({
     </div>
   ) : null;
 
+  // Keep the top loading/read-all row inside Virtuoso for bottom alignment;
+  // a flex offset on the custom viewport distorts its measured scroll range.
+  const reversedLeadingContent = footerNode ? <div ref={measureReversedFooter}>{footerNode}</div>
+    : suppressEndState && !filterQuery && reversedFooterHeightRef.current > 0
+      ? <div aria-hidden="true" style={{ height: reversedFooterHeightRef.current }} />
+      : null;
   return (
     <div
       className="deck-post-list"
       aria-busy={busy || undefined}
     >
       {newPostCount > 0 || showJumpToLatest ? (
-        <div className="deck-list-floating-action">
+        <div className={`deck-list-floating-action${floatingNewPosts && newPostCount > 0 ? ` deck-list-floating-action--notice${reversedPostOrder ? " deck-list-floating-action--bottom" : ""}` : ""}`}>
           <button
             type="button"
             className="deck-new-posts-button"
@@ -3603,7 +3701,11 @@ function PostList({
             aria-label={newPostCount > 0 ? resolvedNewPostsLabel(newPostCount) : resolvedJumpToLatestLabel}
           >
             <JumpToLatestIcon reversed={reversedPostOrder} />
+            {floatingNewPosts && newPostCount > 0 ? <span>{resolvedNewPostsLabel(newPostCount)}</span> : null}
           </button>
+          {floatingNewPosts && newPostCount > 0 ? (
+            <button type="button" className="deck-new-posts-dismiss" aria-label={text.close} title={text.close} onClick={clearNewPosts}>×</button>
+          ) : null}
         </div>
       ) : null}
       <div
@@ -3616,7 +3718,7 @@ function PostList({
             ? el.scrollHeight - el.scrollTop - el.clientHeight < 24
             : el.scrollTop < 24;
           if (nearEdge) {
-            setNewPostCount(0);
+            clearNewPosts();
             setShowJumpToLatest(false);
           } else {
             setShowJumpToLatest(true);
@@ -3626,8 +3728,11 @@ function PostList({
         onWheel={markInteraction}
         onPointerDown={markInteraction}
       >
-        {reversedPostOrder && footerNode}
-        {virtualViewport ? <VirtualPostList key={`${reversedPostOrder}:${filterQuery}`} entries={displayEntries} viewport={virtualViewport} compact={compactMode} reversed={reversedPostOrder} id={listId} renderEntry={renderEntry} /> : null}
+        {reversedPostOrder && !mattermostPostStyle ? reversedLeadingContent : null}
+        {virtualViewport ? <VirtualPostList key={`${reversedPostOrder}:${mattermostPostStyle}:${filterQuery}`} entries={displayEntries} viewport={virtualViewport}
+          compact={compactMode} reversed={reversedPostOrder} id={listId} followLatestGeneration={(followLatestGeneration ?? 0) + localFollowLatest}
+          followLatestWhenAtEdge={floatingNewPosts} alignShortHistoryToBottom={mattermostPostStyle && reversedPostOrder}
+          leadingContent={mattermostPostStyle && reversedPostOrder ? reversedLeadingContent : undefined} renderEntry={renderEntry} /> : null}
         {!reversedPostOrder && footerNode}
       </div>
     </div>
@@ -3719,6 +3824,7 @@ function MentionsColumn({
   showImagePreviews,
   language,
   reversedPostOrder,
+  alwaysFollowNewPosts,
   highlightKeywords,
   persistMentionCache,
   isFocusedPane,
@@ -3761,6 +3867,7 @@ function MentionsColumn({
   showImagePreviews: boolean;
   language: DeckLanguage;
   reversedPostOrder: boolean;
+  alwaysFollowNewPosts: boolean;
   highlightKeywords: string;
   /** null until the saved settings load, so no fetch picks the wrong area. */
   persistMentionCache: boolean | null;
@@ -3907,6 +4014,7 @@ function MentionsColumn({
     );
   const [mentionDisplaySnapshot, setMentionDisplaySnapshot] =
     useState<MentionDisplaySnapshot | null>(null);
+  const [mentionFollowLatestGeneration, setMentionFollowLatestGeneration] = useState(0);
   const [
     suppressAppliedMentionNotifications,
     setSuppressAppliedMentionNotifications,
@@ -4112,14 +4220,15 @@ function MentionsColumn({
     () =>
       snapshotPosts && exclusions.loaded
         ? summariseMentionPresentationChanges(
-            exclusions.ready ? snapshotPosts.filter(post => !isExcluded(post)) : snapshotPosts,
-            exclusions.ready ? resolvedVisiblePosts.filter(post => !isExcluded(post)) : resolvedVisiblePosts,
+            exclusions.ready && !showExcluded ? snapshotPosts.filter(post => !isExcluded(post)) : snapshotPosts,
+            exclusions.ready && !showExcluded ? resolvedVisiblePosts.filter(post => !isExcluded(post)) : resolvedVisiblePosts,
           )
         : {
             count: 0,
+            additionCount: 0,
             hasAdditionsOrUpdates: false,
           },
-    [resolvedVisiblePosts, snapshotPosts, exclusions.loaded, exclusions.ready, isExcluded],
+    [resolvedVisiblePosts, snapshotPosts, exclusions.loaded, exclusions.ready, isExcluded, showExcluded],
   );
   const pendingMentionUpdateCount = pendingMentionChanges.count;
   const pendingMentionHasAdditionsOrUpdates =
@@ -4244,6 +4353,7 @@ function MentionsColumn({
       ".deck-list-viewport",
     );
     setSuppressAppliedMentionNotifications(true);
+    setMentionFollowLatestGeneration((previous) => previous + 1);
     setMentionDisplaySnapshot(null);
     window.requestAnimationFrame(() => {
       if (
@@ -4469,6 +4579,7 @@ function MentionsColumn({
         channelId: activeChannelId,
       } = currentRouteRef.current;
       let hadScanFailure = false;
+      const trailingPeriodKeywords = new Map<string, Promise<boolean>>();
       const now = Date.now();
       const memberCache = specialMentionMembersCacheRef.current;
       for (const [cachedTeamId, cachedEntry] of Object.entries(memberCache)) {
@@ -4635,6 +4746,7 @@ function MentionsColumn({
               | "failed"
             >();
             let memberPosts: MattermostPost[] = [];
+            let punctuationLookupFailed = false;
             const filterAndPublishBatch = async (
               batchContextPosts: MattermostPost[],
               batchOrderedPosts: MattermostPost[],
@@ -4709,6 +4821,40 @@ function MentionsColumn({
                 }
                 if (!isUnread) {
                   continue;
+                }
+
+                if (
+                  serverCountedChannel &&
+                  (channelType === "O" || channelType === "P") &&
+                  post.user_id !== currentUserId &&
+                  !post.type?.startsWith("system_")
+                ) {
+                  const alternates = trailingPeriodMentionAlternates(
+                    post.message,
+                    currentUser?.username,
+                  );
+                  if (alternates.length > 0) {
+                    try {
+                      const checks = alternates.map((username) => {
+                        const pending = trailingPeriodKeywords.get(username);
+                        if (pending) return pending;
+                        const lookup = isExactMentionUsernameAbsent(username);
+                        trailingPeriodKeywords.set(username, lookup);
+                        return lookup;
+                      });
+                      const absent = await Promise.all(checks);
+                      if (shouldCancel()) break;
+                      if (absent.every(Boolean)) {
+                        filteredPosts.push(post);
+                        continue;
+                      }
+                    } catch {
+                      // A transient lookup failure cannot validate or cache a
+                      // partial scan; still publish every unambiguous mention.
+                      punctuationLookupFailed = true;
+                      hadScanFailure = true;
+                    }
+                  }
                 }
 
                 const rootPost = post.root_id
@@ -4907,7 +5053,7 @@ function MentionsColumn({
                 memberPosts.length >=
                   MENTIONS_MAX_BUFFER,
             );
-            if (scanSignature !== null && !shouldCancel()) {
+            if (scanSignature !== null && !punctuationLookupFailed && !shouldCancel()) {
               completedScanSignatures.push([member.channel_id, scanSignature]);
             }
           } catch {
@@ -4948,6 +5094,7 @@ function MentionsColumn({
       collapsedReplyThreads,
       commentsNotify,
       mentionKeys,
+      currentUser?.username,
       specialMentionMemberTtlMs,
     ],
   );
@@ -5970,7 +6117,7 @@ function MentionsColumn({
           return;
         }
         setPostState((current) => ({
-          status: "error",
+          status: isTransientMattermostFailure(error) && current.posts.length > 0 ? "ready" : "error",
           posts: current.posts,
           error: getLocalizedApiErrorMessage(error, text.failedToLoadMentions),
           nextPage: current.nextPage,
@@ -6642,6 +6789,72 @@ function MentionsColumn({
   }, [currentUserId, deletedPostIds, feedOwner, review.values]);
   useEffect(() => { if (column.mentionReview && currentUserId) void ensureUsers(reviewPosts.map(post => post.user_id)); }, [column.mentionReview, currentUserId, reviewPosts, ensureUsers]);
   const paneSearch = usePaneSearch(visiblePosts, userDirectory);
+  const mentionPaneQuery = paneSearch.query.trim();
+  const newMentionCount = mentionPaneQuery ? 0 : pendingMentionChanges.additionCount;
+  const mentionUpdateLabel = newMentionCount > 0
+    ? text.showNewMentionPosts(newMentionCount)
+    : text.applyMentionChanges;
+  // Keep the existing stable snapshot while the search/fan-out is running.
+  // At completion (or when the reader returns to the edge), apply it without
+  // focusing anything. Only the explicit button should move keyboard focus.
+  useLayoutEffect(() => {
+    if (
+      column.mentionReview || mentionPaneQuery || !mentionDisplaySnapshot ||
+      mentionLoadProgress.active || !hasCompletedInitialLoad || pendingMentionUpdateCount < 1
+    ) return;
+    const viewport = sectionNode?.querySelector(".deck-list-viewport");
+    if (!(viewport instanceof HTMLElement)) return;
+    let applied = false;
+    let resumeFrame: number | undefined;
+    const root = viewport.getRootNode();
+    const hasSelectionInPane = () => {
+      const selection = document.getSelection();
+      if (!selection || selection.isCollapsed) return false;
+      const ranges = typeof selection.getComposedRanges === "function"
+        ? selection.getComposedRanges({ shadowRoots: root instanceof ShadowRoot ? [root] : [] })
+        : Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index));
+      return ranges.some(range =>
+        viewport.contains(range.startContainer) || viewport.contains(range.endContainer),
+      );
+    };
+    const tryApply = () => {
+      const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+      if (
+        applied || document.visibilityState !== "visible" ||
+        (active && active !== viewport && viewport.contains(active)) ||
+        (active instanceof HTMLElement && sectionNode?.contains(active) && active.closest(".deck-mention-updates-button")) ||
+        hasSelectionInPane()
+      ) return;
+      applied = true;
+      // Merge the data even while reading history. VirtualPostList preserves the visible anchor.
+      if ((alwaysFollowNewPosts && pendingMentionChanges.additionCount > 0) || isAtLatestMentionEdge(viewport.scrollTop, viewport.scrollHeight, viewport.clientHeight, reversedPostOrder)) {
+        setMentionFollowLatestGeneration((previous) => previous + 1);
+      }
+      setMentionDisplaySnapshot(null);
+    };
+    const retryAfterInteraction = () => {
+      if (applied || resumeFrame !== undefined) return;
+      resumeFrame = window.requestAnimationFrame(() => {
+        resumeFrame = undefined;
+        tryApply();
+      });
+    };
+    tryApply();
+    viewport.addEventListener("scroll", tryApply, { passive: true });
+    sectionNode?.addEventListener("focusout", retryAfterInteraction);
+    document.addEventListener("selectionchange", retryAfterInteraction);
+    document.addEventListener("visibilitychange", tryApply);
+    return () => {
+      viewport.removeEventListener("scroll", tryApply);
+      sectionNode?.removeEventListener("focusout", retryAfterInteraction);
+      document.removeEventListener("selectionchange", retryAfterInteraction);
+      document.removeEventListener("visibilitychange", tryApply);
+      if (resumeFrame !== undefined) window.cancelAnimationFrame(resumeFrame);
+    };
+  }, [
+    column.mentionReview, mentionPaneQuery, mentionDisplaySnapshot, mentionLoadProgress.active,
+    hasCompletedInitialLoad, pendingMentionUpdateCount, sectionNode, reversedPostOrder, alwaysFollowNewPosts, pendingMentionChanges.additionCount,
+  ]);
   const exclusionChannelLabels = useMemo(() => Object.fromEntries(Object.values(channelDirectory).map(channel => [channel.id, getChannelLabel(channel, userDirectory, memberDirectory, null)])), [channelDirectory, userDirectory, memberDirectory]);
   const mentionPostDirectory = useMemo(() => new Map([...postState.posts, ...mentionCacheState.posts, ...review.entries.map(entry => entry.post)].map(post => [post.id, post])), [postState.posts, mentionCacheState.posts, review.entries]);
 
@@ -6669,7 +6882,34 @@ function MentionsColumn({
               <span>{column.mentionReview ? reviewText.title : text.addMentions}</span>
             </span>
           </PaneTitle>
-          <div className="deck-mention-subtitle">
+        </div>
+        <div className="deck-badge" data-empty={(column.mentionReview ? (review.ready ? reviewPendingCount : 0) : mentionCount) === 0 ? "true" : undefined} aria-label={column.mentionReview ? `${reviewText.pending}: ${review.ready ? reviewPendingCount : "—"}` : text.mentionBadge(mentionCount, Boolean(column.teamId))} title={column.mentionReview ? `${reviewText.pending}: ${review.ready ? reviewPendingCount : "—"}` : text.mentionBadge(mentionCount, Boolean(column.teamId))}>
+          {column.mentionReview ? (review.ready ? reviewPendingCount : "—") : mentionCount}
+        </div>
+        <div className="deck-column-actions">
+          <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
+          {isFocusedPane ? (
+            <button
+              type="button"
+              className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
+              title={text.exitFocus}
+              aria-label={text.exitFocus}
+              onClick={() => onToggleFocus(column.id)}
+            >
+              <FocusIcon active />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="deck-icon-button deck-icon-button--ghost"
+            onClick={() => setShowControls((current) => !current)}
+            aria-expanded={showControls}
+            aria-label={showControls ? text.collapseControls("mentions") : text.expandControls("mentions")}
+          >
+            <ChevronIcon expanded={showControls} />
+          </button>
+        </div>
+        <div className="deck-mention-subtitle">
           {mentionLoadProgress.active ? (
             <ColumnLoadingProgress
               title={
@@ -6709,13 +6949,16 @@ function MentionsColumn({
                 type="button"
                 className="deck-mention-updates-button"
                 data-update-count={pendingMentionUpdateCount}
+                data-new-count={newMentionCount}
                 onClick={handleApplyMentionUpdates}
                 aria-controls={mentionPostListId}
+                title={mentionUpdateLabel}
               >
+                <span className="deck-mention-updates-button-icon" aria-hidden="true">
+                  <JumpToLatestIcon reversed={reversedPostOrder} />
+                </span>
                 <span className="deck-mention-updates-button-label">
-                  {text.showMentionUpdates(
-                    pendingMentionUpdateCount,
-                  )}
+                  {mentionUpdateLabel}
                 </span>
               </button>
               <span
@@ -6724,9 +6967,7 @@ function MentionsColumn({
                 aria-live="polite"
                 aria-atomic="true"
               >
-                {text.mentionUpdatesAvailable(
-                  pendingMentionUpdateCount,
-                )}
+                {mentionUpdateLabel}
               </span>
             </div>
           ) : (
@@ -6735,33 +6976,6 @@ function MentionsColumn({
               {selectedTeam ? selectedTeam.display_name || selectedTeam.name : text.allTeams}
             </p>
           )}
-          </div>
-        </div>
-        <div className="deck-badge" data-empty={(column.mentionReview ? (review.ready ? reviewPendingCount : 0) : mentionCount) === 0 ? "true" : undefined} aria-label={column.mentionReview ? `${reviewText.pending}: ${review.ready ? reviewPendingCount : "—"}` : text.mentionBadge(mentionCount, Boolean(column.teamId))} title={column.mentionReview ? `${reviewText.pending}: ${review.ready ? reviewPendingCount : "—"}` : text.mentionBadge(mentionCount, Boolean(column.teamId))}>
-          {column.mentionReview ? (review.ready ? reviewPendingCount : "—") : mentionCount}
-        </div>
-        <div className="deck-column-actions">
-          <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
-          {isFocusedPane ? (
-            <button
-              type="button"
-              className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-              title={text.exitFocus}
-              aria-label={text.exitFocus}
-              onClick={() => onToggleFocus(column.id)}
-            >
-              <FocusIcon active />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="deck-icon-button deck-icon-button--ghost"
-            onClick={() => setShowControls((current) => !current)}
-            aria-expanded={showControls}
-            aria-label={showControls ? text.collapseControls("mentions") : text.expandControls("mentions")}
-          >
-            <ChevronIcon expanded={showControls} />
-          </button>
         </div>
       </header>
       <div className="deck-column-body">
@@ -6973,7 +7187,7 @@ function MentionsColumn({
               unreadSeparatorLabel={text.unreadSeparatorLabel}
               markReadLabel={text.markRead}
               jumpToLatestLabel={text.jumpToLatest}
-              newPostsLabel={text.newPosts}
+              newPostsLabel={text.showNewMentionPosts}
               suppressEndState={
                 mentionLoadProgress.active ||
                 mentionCacheActiveForContext ||
@@ -6985,6 +7199,9 @@ function MentionsColumn({
               deferredPostIds={visibleDeferredMentionPostIds}
               busy={mentionLoadProgress.active}
               listId={mentionPostListId}
+              followLatestGeneration={mentionFollowLatestGeneration}
+              floatingNewPosts
+              alwaysFollowNewPosts={alwaysFollowNewPosts}
             />
           ) : null}
         </>
@@ -7076,6 +7293,7 @@ function ChannelWatchColumn({
   showImagePreviews,
   language,
   reversedPostOrder,
+  alwaysFollowNewPosts,
   highlightKeywords,
   isFocusedPane,
   onToggleFocus,
@@ -7111,6 +7329,7 @@ function ChannelWatchColumn({
   showImagePreviews: boolean;
   language: DeckLanguage;
   reversedPostOrder: boolean;
+  alwaysFollowNewPosts: boolean;
   highlightKeywords: string;
   isFocusedPane: boolean;
   onToggleFocus: (id: string) => void;
@@ -7242,11 +7461,9 @@ function ChannelWatchColumn({
         if (cancelled) {
           return;
         }
-        setChannelState({
-          status: "error",
-          channels: [],
-          error: getLocalizedApiErrorMessage(error, text.failedToLoadChannels),
-        });
+        setChannelState((current) => isTransientMattermostFailure(error) && current.scope === channelDirectoryScope
+          ? { ...current, status: "ready", error: null }
+          : { status: "error", channels: [], error: getLocalizedApiErrorMessage(error, text.failedToLoadChannels) });
         finishRefresh();
       }
     };
@@ -7401,14 +7618,16 @@ function ChannelWatchColumn({
         if (isCancelled()) {
           return;
         }
-        setPostState({
-          status: "error",
-          posts: [],
-          error: getLocalizedApiErrorMessage(error, text.failedToLoadPosts),
-          nextPage: 1,
-          hasMore: false,
-          loadingMore: false,
-        });
+        setPostState((current) => isTransientMattermostFailure(error) && current.posts.length > 0
+          ? { ...current, status: "ready", error: null, loadingMore: false }
+          : {
+              status: "error",
+              posts: [],
+              error: getLocalizedApiErrorMessage(error, text.failedToLoadPosts),
+              nextPage: 1,
+              hasMore: false,
+              loadingMore: false,
+            });
         setHasCompletedInitialLoad(true);
         finishRefresh();
       }
@@ -7810,6 +8029,9 @@ function ChannelWatchColumn({
           markReadLabel={text.markRead}
           jumpToLatestLabel={text.jumpToLatest}
           newPostsLabel={text.newPosts}
+          listId={`mattermost-deck-watch-${column.id}`}
+          floatingNewPosts
+          alwaysFollowNewPosts={alwaysFollowNewPosts}
         />
       )}
       </div>
@@ -8149,14 +8371,16 @@ function SearchLikeColumn({
         if (isCancelled()) {
           return;
         }
-        setPostState({
-          status: "error",
-          posts: [],
-          error: getLocalizedApiErrorMessage(error, text.failedToLoadResults),
-          nextPage: 1,
-          hasMore: false,
-          loadingMore: false,
-        });
+        setPostState((current) => isTransientMattermostFailure(error) && current.posts.length > 0
+          ? { ...current, status: "ready", error: null, loadingMore: false }
+          : {
+              status: "error",
+              posts: [],
+              error: getLocalizedApiErrorMessage(error, text.failedToLoadResults),
+              nextPage: 1,
+              hasMore: false,
+              loadingMore: false,
+            });
         setHasCompletedInitialLoad(true);
         finishRefresh();
       }
@@ -8674,14 +8898,16 @@ function SavedPostsColumn({
         if (isCancelled()) {
           return;
         }
-        setPostState({
-          status: "error",
-          posts: [],
-          error: getLocalizedApiErrorMessage(error, text.failedToLoadSavedPosts),
-          nextPage: 1,
-          hasMore: false,
-          loadingMore: false,
-        });
+        setPostState((current) => isTransientMattermostFailure(error) && current.posts.length > 0
+          ? { ...current, status: "ready", error: null, loadingMore: false }
+          : {
+              status: "error",
+              posts: [],
+              error: getLocalizedApiErrorMessage(error, text.failedToLoadSavedPosts),
+              nextPage: 1,
+              hasMore: false,
+              loadingMore: false,
+            });
         setHasCompletedInitialLoad(true);
         finishRefresh();
       }
@@ -9124,6 +9350,7 @@ function DiagnosticsColumn({
 }
 
 export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
+  const railTooltip = usePointerTooltip({ root: shadowRoot, placement: "side" });
   const renderStartedAt = window.performance.now();
   useLayoutEffect(() => {
     // Keep diagnostics bounded without enabling React's full-subtree Profiler
@@ -9183,7 +9410,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     window.addEventListener(STORAGE_ERROR_EVENT, failed);
     return () => window.removeEventListener(STORAGE_ERROR_EVENT, failed);
   }, []);
-  const deckSettings = useDeckSettingsState();
+  const storedDeckSettings = useDeckSettingsState();
+  const activeLanguage = useResolvedLanguage(storedDeckSettings.language);
+  const deckSettings = { ...storedDeckSettings, language: activeLanguage };
+  const isMattermostPostStyle = deckSettings.postDisplayStyle === "mattermost";
+  const isCompactPostStyle = deckSettings.postDisplayStyle === "compact";
+  const displayPostsNewestAtBottom = isMattermostPostStyle || deckSettings.reversedPostOrder;
   const initialDeckLanguageRef = useRef(deckSettings.language);
   const text = useAppText();
   useEffect(() => { void i18n.changeLanguage(deckSettings.language); }, [deckSettings.language]);
@@ -9223,6 +9455,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     }
   }, [state.userId, state.currentUser?.collapsed_reply_threads]);
   const [mentionsLastReadAt, setMentionsLastReadAt] = useMentionsLastReadAt();
+  const postStyleNotice = usePostStyleNotice();
+  const showPostStyleUpdate = postStyleNotice.offer && deckSettings.loaded && state.status === "ready"
+    && (!isMattermostPostStyle || postStyleNotice.trial !== null);
   const firstUse = useFirstUse(cacheServerScope, state.userId, state.status === "ready");
   const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn] = useDeckLayout(firstUse.layoutKey, firstUse.failed);
   const mentionFeedOwnersRef = useRef(new Map<string, string>());
@@ -9230,20 +9465,29 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [layoutMode, setLayoutMode] = useState<"row" | "twoRows">("row");
   const [layoutModeReady, setLayoutModeReady] = useState(false);
   const [rowSplit, setRowSplit] = useState(50);
+  const [rowHeights, setRowHeights] = useState<Array<number | null>>([]);
   const layoutModeKey = firstUse.layoutKey && firstUse.layoutKey !== STORAGE_KEY ? `${firstUse.layoutKey}:mode` : "mattermostDeck.layoutMode.v1";
   const rowSplitKey = firstUse.layoutKey && firstUse.layoutKey !== STORAGE_KEY ? `${firstUse.layoutKey}:rowSplit` : "mattermostDeck.rowSplit.v1";
+  const rowHeightKey = firstUse.layoutKey && firstUse.layoutKey !== STORAGE_KEY ? `${firstUse.layoutKey}:rowHeights` : "mattermostDeck.rowHeights.v1";
   useEffect(() => {
     let cancelled = false;
     setLayoutModeReady(false);
     if (!firstUse.layoutKey) return () => { cancelled = true; };
-    void persistUiSetting(Promise.all([loadStoredJson(layoutModeKey, "row"), loadStoredJson(rowSplitKey, 50)]).then(([mode, split]) => {
-      if (!cancelled) { setLayoutMode(mode === "twoRows" ? "twoRows" : "row"); setRowSplit(normaliseRowSplit(split)); setLayoutModeReady(true); }
+    void persistUiSetting(Promise.all([loadStoredJson(layoutModeKey, "row"), loadStoredJson(rowSplitKey, 50), loadStoredJson<unknown>(rowHeightKey, [])]).then(([mode, split, heights]) => {
+      if (!cancelled) {
+        setLayoutMode(mode === "twoRows" ? "twoRows" : "row");
+        setRowSplit(normaliseRowSplit(split));
+        setRowHeights(normaliseDeckRowHeights(heights));
+        setLayoutModeReady(true);
+      }
     }));
     return () => { cancelled = true; };
-  }, [firstUse.layoutKey, layoutModeKey, rowSplitKey]);
+  }, [firstUse.layoutKey, layoutModeKey, rowSplitKey, rowHeightKey]);
   useEffect(() => {
-    if (layoutModeReady && layoutMode === "twoRows" && columns?.some(column => column.row === undefined)) {
-      replaceColumns(initialisePaneRows(columns));
+    if (layoutModeReady && layoutMode === "twoRows" && columns) {
+      const initialized = columns.some(column => column.row === undefined) ? initialisePaneRows(columns) : columns;
+      const next = compactExtraPaneRows(initialized);
+      if (next !== columns) replaceColumns(next);
     }
   }, [layoutModeReady, layoutMode, columns, replaceColumns]);
   const moveColumn = (id: string, direction: "left" | "right") => {
@@ -9262,6 +9506,17 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     const next = normaliseRowSplit(value);
     setRowSplit(next);
     void persistUiSetting(saveStoredJson(rowSplitKey, next));
+  };
+  const changeRowHeights = (value: unknown) => {
+    const next = normaliseDeckRowHeights(value);
+    setRowHeights(next);
+    void persistUiSetting(saveStoredJson(rowHeightKey, next));
+  };
+  const resizeIndividualRow = (measured: number[], index: number, value: number | null) => {
+    if (value === null && rowHeights[index] == null) return;
+    const next = rowHeights.length ? [...rowHeights] : measured;
+    next[index] = value;
+    changeRowHeights(next);
   };
   const layoutModeControls = <><div className="deck-layout-mode" role="group" aria-label={i18n.t("deck.layoutMode")}>
     {(["row", "twoRows"] as const).map(mode => <button key={mode} type="button"
@@ -9330,6 +9585,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [showViewsMenu, setShowViewsMenu] = useState(false);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
   const [showRailAddMenu, setShowRailAddMenu] = useState(false);
+  const [railAddAnchor, setRailAddAnchor] = useState<HTMLButtonElement | null>(null);
   const [viewReorderMode, setViewReorderMode] = useState(false);
   const [viewReorderDraft, setViewReorderDraft] = useState<DeckColumn[] | null>(null);
   const [railAddMenuPosition, setRailAddMenuPosition] = useState<{ top: number; right: number } | null>(null);
@@ -9347,6 +9603,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const wasThreadConstrainedRef = useRef(false);
   const deckContentHadFocusRef = useRef(false);
   const paneOrderKey = JSON.stringify([layoutMode, (columns ?? []).map(column => [column.id, column.row])]);
+  const lastOccupiedRow = occupiedPaneRows(columns ?? []).at(-1) ?? 0;
+  const rowCount = layoutMode === "twoRows" ? Math.max(2, lastOccupiedRow + 1) : 1;
+  const scrollableRows = rowCount > 2 && !focusedColumnId;
   const paneRows = useRef<Array<HTMLDivElement | null>>([]);
   const columnRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const previousColumnRectsRef = useRef<Record<string, DOMRect>>({});
@@ -9383,9 +9642,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         ...(deckSettings.theme === "mattermost" ? mattermostThemeStyle : presetThemeStyle),
         ["--deck-font-scale"]: String(deckSettings.fontScalePercent / 100),
         ["--deck-column-width"]: `${normalisePreferredColumnWidth(deckSettings.preferredColumnWidth)}px`,
-        ["--deck-density-scale"]: deckSettings.compactMode ? "0.86" : "1",
+        ["--deck-density-scale"]: isCompactPostStyle ? "0.86" : "1",
       }) as MattermostThemeStyle,
-    [deckSettings.compactMode, deckSettings.fontScalePercent, deckSettings.preferredColumnWidth, deckSettings.theme, mattermostThemeStyle, presetThemeStyle],
+    [isCompactPostStyle, deckSettings.fontScalePercent, deckSettings.preferredColumnWidth, deckSettings.theme, mattermostThemeStyle, presetThemeStyle],
   );
 
 
@@ -10272,9 +10531,19 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     type: DeckColumnType,
     defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>,
   ): string => {
+    const triggerRow = showRailAddMenu ? Number(railAddButtonRef.current?.dataset.addRow) : Number.NaN;
     const row = layoutMode === "twoRows" || columns?.some(column => column.row !== undefined)
-      ? (showRailAddMenu && railAddButtonRef.current?.dataset.addRow === "1" ? 1 : 0) : undefined;
-    const nextId = addColumn(type, { row, ...defaults }, layoutMode === "twoRows");
+      ? isDeckRow(triggerRow) ? triggerRow : 0 : undefined;
+    const startingRows = layoutMode === "row" && showRailAddMenu && railAddButtonRef.current?.dataset.addNewRow === "true";
+    let nextId: string;
+    if (startingRows) {
+      const next = createColumn(type, { ...defaults, row: 1 });
+      replaceColumns([...(columns ?? []).map(column => ({ ...column, row: 0 as const })), next]);
+      changeLayoutMode("twoRows");
+      nextId = next.id;
+    } else {
+      nextId = addColumn(type, { row, ...defaults }, layoutMode === "twoRows");
+    }
     setPendingScrollColumnId(nextId);
     setShowAddMenu(false);
     setShowViewsMenu(false);
@@ -10354,7 +10623,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     }
 
     const shell = shellRef.current;
-    const button = railAddButtonRef.current;
+    const button = railAddAnchor;
     if (!shell || !button) {
       return;
     }
@@ -10366,25 +10635,27 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       const margin = 12;
       const belowTop = buttonRect.bottom - shellRect.top + 8;
       const aboveTop = buttonRect.top - shellRect.top - estimatedHeight - 8;
-      const top = aboveTop >= margin ? aboveTop : Math.min(Math.max(margin, belowTop), shellRect.height - estimatedHeight - margin);
-      const right = Math.max(margin, shellRect.right - buttonRect.right);
+      const top = aboveTop >= margin ? aboveTop : Math.max(margin, Math.min(belowTop, shellRect.height - estimatedHeight - margin));
+      const menuWidth = Math.min(260, shellRect.width - 2 * margin);
+      const right = Math.max(margin, Math.min(shellRect.right - buttonRect.right, shellRect.width - menuWidth - margin));
       setRailAddMenuPosition({ top, right });
     };
 
     updatePosition();
     window.addEventListener("resize", updatePosition);
     const scrollPositions = new Map([...shell.querySelectorAll<HTMLElement>(".deck-row-scroll, .deck-scroll-wrap")]
-      .map(element => [element, element.scrollLeft]));
+      .map(element => [element, [element.scrollLeft, element.scrollTop]] as const));
     const closeOnScroll = (event: Event) => {
       const element = event.target as HTMLElement;
-      if (scrollPositions.has(element) && scrollPositions.get(element) !== element.scrollLeft) setShowRailAddMenu(false);
+      const position = scrollPositions.get(element);
+      if (position && (position[0] !== element.scrollLeft || position[1] !== element.scrollTop)) setShowRailAddMenu(false);
     };
     shell.addEventListener("scroll", closeOnScroll, true);
     return () => {
       shell.removeEventListener("scroll", closeOnScroll, true);
       window.removeEventListener("resize", updatePosition);
     };
-  }, [showRailAddMenu]);
+  }, [showRailAddMenu, railAddAnchor]);
 
   useEffect(() => {
     if (!showAddMenu && !showViewsMenu && !showActionsMenu && !showRailAddMenu) {
@@ -10428,7 +10699,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       return;
     }
 
-    saveView(name, currentColumns, layoutMode, rowSplit);
+    saveView(name, currentColumns, layoutMode, rowSplit, rowHeights);
     setShowViewsMenu(false);
     setShowActionsMenu(false);
     setShowRailAddMenu(false);
@@ -10443,6 +10714,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     replaceColumns(normaliseColumns(view.columns));
     changeLayoutMode(view.layoutMode === "twoRows" ? "twoRows" : "row");
     changeRowSplit(normaliseRowSplit(view.rowSplit));
+    changeRowHeights(view.rowHeights);
     setShowViewsMenu(false);
     setShowActionsMenu(false);
     setShowRailAddMenu(false);
@@ -10513,7 +10785,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   }, [showViewsMenu, viewReorderMode]);
 
   const handleExportLayout = () => {
-    const payload = JSON.stringify({ columns: columns ?? [], layoutMode, rowSplit }, null, 2);
+    const payload = JSON.stringify({ columns: columns ?? [], layoutMode, rowSplit, rowHeights }, null, 2);
     const blob = new Blob([payload], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -10540,13 +10812,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
 
     try {
       const raw = await file.text();
-      const parsed = JSON.parse(raw) as { columns?: DeckColumn[]; layoutMode?: unknown; rowSplit?: unknown };
+      const parsed = JSON.parse(raw) as { columns?: DeckColumn[]; layoutMode?: unknown; rowSplit?: unknown; rowHeights?: unknown };
       if (!Array.isArray(parsed.columns)) {
         return;
       }
       replaceColumns(normaliseColumns(parsed.columns));
       changeLayoutMode(parsed.layoutMode === "twoRows" ? "twoRows" : "row");
       changeRowSplit(normaliseRowSplit(parsed.rowSplit));
+      changeRowHeights(parsed.rowHeights);
       setShowActionsMenu(false);
       setShowRailAddMenu(false);
     } catch {
@@ -10659,6 +10932,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         result = debugApi?.getState() ?? null;
       } else if (action === "getPerformanceSettings") {
         result = getPerformanceSettings();
+      } else if (action === "getApiActivity") {
+        const { totalRequests, activeRequestSlots, queuedRequests } = getApiPerformanceSnapshot();
+        result = { totalRequests, activeRequestSlots, queuedRequests };
       } else if (action === "reconcileMentions") {
         scheduleMentionReconcile("e2e-reconcile");
         result = true;
@@ -10791,6 +11067,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           updateCount: Number(
             updateButton?.getAttribute("data-update-count") ?? 0,
           ),
+          newMentionCount: Number(updateButton?.getAttribute("data-new-count") ?? 0),
           updateButtonText:
             updateButton?.textContent?.replace(/\s+/g, " ").trim() ??
             null,
@@ -10812,6 +11089,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               ".deck-loading-skeleton",
             ).length ?? 0,
           viewportTop: viewportRect?.top ?? null,
+          viewportHeight: viewport instanceof HTMLElement ? viewport.clientHeight : null,
           viewportScrollTop:
             viewport instanceof HTMLElement
               ? viewport.scrollTop
@@ -11070,6 +11348,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
 
   return (
     <ShadowRootContext.Provider value={shadowRoot}>
+    <PostStyleContext.Provider value={isMattermostPostStyle}>
     <FavoritesProvider key={`${getMattermostUrl("/")}:${state.userId ?? ""}`} server={getMattermostUrl("/")} userId={state.userId} deletedPostIds={deletedPostIds}>
     <aside
       ref={shellRef}
@@ -11078,6 +11357,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       lang={deckSettings.language}
       data-theme={isDeckThemePreset(deckSettings.theme) ? "preset" : resolveTheme(deckSettings.theme)}
       data-theme-preset={isDeckThemePreset(deckSettings.theme) ? deckSettings.theme : undefined}
+      data-post-style={deckSettings.postDisplayStyle}
       data-column-color-enabled={deckSettings.columnColorEnabled ? "true" : "false"}
       data-thread-layout-mode={
         threadLayoutOverride &&
@@ -11106,7 +11386,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       <button
         type="button"
         className={`deck-resizer${isResizing ? " deck-resizer--active" : ""}`}
-        onPointerDown={handleResizeStart}
+        onPointerDown={event => { railTooltip.dismiss(); handleResizeStart(event); }}
+        onPointerEnter={event => { if (canResizeRail) railTooltip.show(event, event.currentTarget, text.resizeDrag); }}
+        onPointerLeave={railTooltip.dismiss}
         onKeyDown={handleResizeKeyDown}
         disabled={!canResizeRail}
         role="separator"
@@ -11116,10 +11398,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         aria-valuenow={railWidth}
         aria-label={text.resizeLabel}
         aria-keyshortcuts="ArrowLeft ArrowRight"
-        title={text.resizeDrag}
+        aria-description={text.resizeDrag}
       >
         <span />
       </button>
+      {canResizeRail && railTooltip.node}
 
       <button
         ref={drawerToggleRef}
@@ -11164,7 +11447,22 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               </p>
             </div>
             <div className="deck-topbar-actions">
-              <ConnectionBadge health={apiHealth} modeLabel={connectionModeLabel} compact={isCompactHeader} />
+              {firstUse.offer && columns && state.status === "ready" ? (
+                <FirstUseSetup key={firstUse.layoutKey} ready={layoutModeReady && deckSettings.loaded} showPostStyleHint={isMattermostPostStyle}
+                  onSkip={() => { void firstUse.decide("skip").catch(error => { void persistUiSetting(Promise.reject(error)); }); }}
+                  onApply={() => {
+                    const recommendedMode = railWidth < 700 ? "twoRows" : "row";
+                    const recommended = [
+                      createColumn("mentions", { mentionReview: true, ...(recommendedMode === "twoRows" ? { row: 0 } : {}) }),
+                      createColumn("channelWatch", { ...(state.currentChannelId && state.currentTeamId ? { teamId: state.currentTeamId, channelId: state.currentChannelId } : {}), ...(recommendedMode === "twoRows" ? { row: 1 } : {}) }),
+                    ];
+                    void firstUse.decide("apply", recommended, recommendedMode).then(applied => {
+                      if (applied) { setLayoutMode(recommendedMode); replaceColumns(recommended); }
+                    }).catch(error => { void persistUiSetting(Promise.reject(error)); });
+                  }}
+                />
+              ) : null}
+              <ConnectionBadge health={apiHealth} modeLabel={connectionModeLabel} compact={isCompactHeader} themeStyle={shellStyle} themeMode={resolveTheme(deckSettings.theme)} />
               <button
                 type="button"
                 className="deck-button deck-button--secondary deck-topbar-button deck-settings-button"
@@ -11497,29 +11795,15 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             </div>
           </header>
 
-          {layoutModeReady && !firstUse.offer && !isInitialLoading && !shouldSafeStop && !focusedColumnId && (columns?.length ?? 0) >= 2 && (
+          {showPostStyleUpdate && !firstUse.offer && (
+            <PostStyleUpdateBar applied={isMattermostPostStyle} toggle={postStyleNotice.toggle} dismiss={postStyleNotice.dismiss} />
+          )}
+          {!showPostStyleUpdate && layoutModeReady && firstUse.layoutKey === STORAGE_KEY && !isInitialLoading && !shouldSafeStop && !focusedColumnId && (columns?.length ?? 0) >= 2 && (
             <TwoRowHint mode={layoutMode} onTry={() => changeLayoutMode("twoRows")} />
           )}
-          {firstUse.offer && columns && state.status === "ready" ? (
-            <section className="deck-first-use" aria-label={i18n.t("deck.firstUseTitle")}>
-              <strong>{i18n.t("deck.firstUseTitle")}</strong>
-              <p>{i18n.t("deck.firstUseDescription")}</p>
-              <button type="button" disabled={!layoutModeReady || !deckSettings.loaded} onClick={() => {
-                const recommendedMode = railWidth < 700 ? "twoRows" : "row";
-                const recommended = [
-                  createColumn("mentions", { mentionReview: true, ...(recommendedMode === "twoRows" ? { row: 0 } : {}) }),
-                  createColumn("channelWatch", { ...(state.currentChannelId && state.currentTeamId ? { teamId: state.currentTeamId, channelId: state.currentChannelId } : {}), ...(recommendedMode === "twoRows" ? { row: 1 } : {}) }),
-                ];
-                void firstUse.decide("apply", recommended, recommendedMode).then(applied => {
-                  if (applied) { setLayoutMode(recommendedMode); replaceColumns(recommended); }
-                }).catch(error => { void persistUiSetting(Promise.reject(error)); });
-              }}>{i18n.t("deck.firstUseApply")}</button>
-              <button type="button" onClick={() => { void firstUse.decide("skip").catch(error => { void persistUiSetting(Promise.reject(error)); }); }}>{i18n.t("deck.firstUseSkip")}</button>
-            </section>
-          ) : null}
           <div
             ref={scrollWrapRef}
-            className="deck-scroll-wrap"
+            className={`deck-scroll-wrap${scrollableRows ? " deck-scroll-wrap--multi" : ""}`}
             onScroll={(event) => {
               if (effectiveDrawerOpen) {
                 lastHorizontalScrollLeftRef.current = event.currentTarget.scrollLeft;
@@ -11529,7 +11813,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             <div
               {...paneReorder}
               className={`deck-columns${focusedColumnId ? " deck-columns--focus" : layoutMode === "twoRows" && !isInitialLoading && !shouldSafeStop ? " deck-columns--two-rows" : ""}`}
-              style={{ minWidth: "100%", "--deck-top-row-grow": rowSplit, "--deck-bottom-row-grow": 100 - rowSplit } as React.CSSProperties}
+              data-row-count={rowCount}
+              data-row-sizing={scrollableRows && rowHeights.length ? "fixed" : undefined}
+              style={{ minWidth: "100%", "--deck-top-row-grow": rowSplit, "--deck-bottom-row-grow": 100 - rowSplit, "--deck-multi-min-height": `${rowCount * MIN_DECK_ROW_HEIGHT + (rowCount - 1) * 12}px` } as React.CSSProperties}
             >
               {isInitialLoading ? (
                 <div className="deck-column-motion">
@@ -11579,7 +11865,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   </section>
                 </div>
               ) : <>
-              {[0, 1].map(rowIndex => <div key={rowIndex} className="deck-column-row">
+              {Array.from({ length: rowCount }, (_, index) => index).map(rowIndex => <div key={rowIndex} className="deck-column-row"
+                style={scrollableRows && rowHeights[rowIndex] != null ? { "--deck-row-height": `${rowHeights[rowIndex]}px` } as React.CSSProperties : undefined}>
                 <div className="deck-row-scroll" ref={element => { paneRows.current[rowIndex] = element; }}>
 
               {(layoutMode === "twoRows" || rowIndex === 0) && (
@@ -11589,10 +11876,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                     className="deck-column-add-button"
                     onClick={(event) => {
                       event.stopPropagation();
+                      const sameButton = railAddButtonRef.current === event.currentTarget;
                       railAddButtonRef.current = event.currentTarget;
+                      setRailAddAnchor(event.currentTarget);
                       railAddMenuRef.current = event.currentTarget.parentElement as HTMLDivElement;
                       setShowRailAddMenu((current) => {
-                        const next = !current;
+                        const next = !current || !sameButton;
                         if (next) {
                           setShowAddMenu(false);
                           setShowViewsMenu(false);
@@ -11604,16 +11893,41 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                     aria-label={text.addLabel}
                     title={text.addLabel}
                     data-add-row={rowIndex}
-                    aria-expanded={showRailAddMenu && railAddButtonRef.current?.dataset.addRow === String(rowIndex)}
+                    aria-expanded={showRailAddMenu && railAddButtonRef.current?.dataset.addNewRow !== "true" && railAddButtonRef.current?.dataset.addRow === String(rowIndex)}
                     aria-controls={RAIL_ADD_MENU_ID}
                   >
                     <PlusIcon />
                   </button>
+                  {rowIndex === (layoutMode === "row" ? 0 : lastOccupiedRow) && (
+                    <span className="deck-row-add-target" title={rowCount >= MAX_DECK_ROWS ? i18n.t("deck.addRowLimit", { count: MAX_DECK_ROWS }) : undefined}>
+                      <button type="button" className="deck-column-add-button deck-row-add-button"
+                        disabled={!layoutModeReady || rowCount >= MAX_DECK_ROWS}
+                        aria-label={rowCount >= MAX_DECK_ROWS ? i18n.t("deck.addRowLimit", { count: MAX_DECK_ROWS }) : i18n.t("deck.addRow")}
+                        title={rowCount < MAX_DECK_ROWS ? i18n.t("deck.addRow") : undefined}
+                        data-add-row={layoutMode === "row" ? 1 : lastOccupiedRow + 1} data-add-new-row="true"
+                        aria-expanded={showRailAddMenu && railAddButtonRef.current?.dataset.addNewRow === "true"}
+                        aria-controls={RAIL_ADD_MENU_ID}
+                        onClick={event => {
+                          const sameButton = railAddButtonRef.current === event.currentTarget;
+                          railAddButtonRef.current = event.currentTarget;
+                          setRailAddAnchor(event.currentTarget);
+                          railAddMenuRef.current = event.currentTarget.closest(".deck-column-tail");
+                          setShowAddMenu(false);
+                          setShowViewsMenu(false);
+                          setShowActionsMenu(false);
+                          setShowRailAddMenu(current => !current || !sameButton);
+                        }}>
+                        <AddDeckRowIcon />
+                      </button>
+                    </span>
+                  )}
                 </div>
               )}
               </div>
-                {rowIndex === 0 && layoutMode === "twoRows" && !focusedColumnId && layoutModeReady
+                {rowIndex === 0 && rowCount === 2 && layoutMode === "twoRows" && !focusedColumnId && layoutModeReady
                   ? <RowSplitter value={rowSplit} onChange={changeRowSplit} /> : null}
+                {scrollableRows && layoutModeReady &&
+                  <RowHeightHandle rowNumber={rowIndex + 1} height={rowHeights[rowIndex] ?? null} onChange={resizeIndividualRow} />}
               </div>)}
                 {(columns ?? []).map((column, index) => {
                 const allColumns = columns ?? [];
@@ -11680,11 +11994,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           onRemove={removeColumn}
                           onOpenPost={handleOpenPost}
                           postClickAction={deckSettings.postClickAction}
-                          compactMode={deckSettings.compactMode}
+                          compactMode={isCompactPostStyle}
                           columnColors={deckSettings.columnColors}
                           showImagePreviews={deckSettings.showImagePreviews}
                           language={deckSettings.language}
-                          reversedPostOrder={deckSettings.reversedPostOrder}
+                          reversedPostOrder={displayPostsNewestAtBottom}
+                          alwaysFollowNewPosts={deckSettings.alwaysFollowNewPosts}
                           highlightKeywords={deckSettings.highlightKeywords}
                           persistMentionCache={deckSettings.loaded ? deckSettings.persistMentionCache : null}
                           isFocusedPane={isFocusedPane}
@@ -11722,11 +12037,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           onRemove={removeColumn}
                           onOpenPost={handleOpenPost}
                           postClickAction={deckSettings.postClickAction}
-                          compactMode={deckSettings.compactMode}
+                          compactMode={isCompactPostStyle}
                           columnColors={deckSettings.columnColors}
                           showImagePreviews={deckSettings.showImagePreviews}
                           language={deckSettings.language}
-                          reversedPostOrder={deckSettings.reversedPostOrder}
+                          reversedPostOrder={displayPostsNewestAtBottom}
+                          alwaysFollowNewPosts={deckSettings.alwaysFollowNewPosts}
                           highlightKeywords={deckSettings.highlightKeywords}
                           isFocusedPane={isFocusedPane}
                           onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
@@ -11758,11 +12074,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           onRemove={removeColumn}
                           onOpenPost={handleOpenPost}
                           postClickAction={deckSettings.postClickAction}
-                          compactMode={deckSettings.compactMode}
+                          compactMode={isCompactPostStyle}
                           columnColors={deckSettings.columnColors}
                           showImagePreviews={deckSettings.showImagePreviews}
                           language={deckSettings.language}
-                          reversedPostOrder={deckSettings.reversedPostOrder}
+                          reversedPostOrder={displayPostsNewestAtBottom}
+                          alwaysFollowNewPosts={deckSettings.alwaysFollowNewPosts}
                           highlightKeywords={deckSettings.highlightKeywords}
                           isFocusedPane={isFocusedPane}
                           onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
@@ -11790,11 +12107,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           onRemove={removeColumn}
                           onOpenPost={handleOpenPost}
                           postClickAction={deckSettings.postClickAction}
-                          compactMode={deckSettings.compactMode}
+                          compactMode={isCompactPostStyle}
                           columnColors={deckSettings.columnColors}
                           showImagePreviews={deckSettings.showImagePreviews}
                           language={deckSettings.language}
-                          reversedPostOrder={deckSettings.reversedPostOrder}
+                          reversedPostOrder={displayPostsNewestAtBottom}
                           highlightKeywords={deckSettings.highlightKeywords}
                           isFocusedPane={isFocusedPane}
                           onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
@@ -11820,11 +12137,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           onRemove={removeColumn}
                           onOpenPost={handleOpenPost}
                           postClickAction={deckSettings.postClickAction}
-                          compactMode={deckSettings.compactMode}
+                          compactMode={isCompactPostStyle}
                           columnColors={deckSettings.columnColors}
                           showImagePreviews={deckSettings.showImagePreviews}
                           language={deckSettings.language}
-                          reversedPostOrder={deckSettings.reversedPostOrder}
+                          reversedPostOrder={displayPostsNewestAtBottom}
                           highlightKeywords={deckSettings.highlightKeywords}
                           isFocusedPane={isFocusedPane}
                           onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
@@ -11849,11 +12166,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           onRemove={removeColumn}
                           onOpenPost={handleOpenPost}
                           postClickAction={deckSettings.postClickAction}
-                          compactMode={deckSettings.compactMode}
+                          compactMode={isCompactPostStyle}
                           columnColors={deckSettings.columnColors}
                           showImagePreviews={deckSettings.showImagePreviews}
                           language={deckSettings.language}
-                          reversedPostOrder={deckSettings.reversedPostOrder}
+                          reversedPostOrder={displayPostsNewestAtBottom}
                           highlightKeywords={deckSettings.highlightKeywords}
                           isFocusedPane={isFocusedPane}
                           onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
@@ -11893,7 +12210,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               className="deck-add-menu deck-add-menu--tail"
               style={{ top: `${railAddMenuPosition.top}px`, right: `${railAddMenuPosition.right}px` }}
             >
-              <div className="deck-add-menu-title">{text.choosePane}</div>
+              <div className="deck-add-menu-title">{railAddButtonRef.current?.dataset.addNewRow === "true" ? i18n.t("deck.addRow") : text.choosePane}</div>
               <button type="button" className="deck-add-item" onClick={() => handleAddColumn("mentions")}>
                 <ColumnMenuLabel type="mentions" label={text.addMentions} />
               </button>
@@ -11926,6 +12243,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       )}
     </aside>
     </FavoritesProvider>
+    </PostStyleContext.Provider>
     </ShadowRootContext.Provider>
   );
 }

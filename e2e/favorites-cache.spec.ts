@@ -74,7 +74,7 @@ test("favorite cache uses real extension storage, tab locks and account boundari
 
     await page.evaluate(() => { (window as any).fixtureOffline = true; });
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect(page.getByRole("alert")).toContainText("Could not save or refresh");
+    await expect(page.getByRole("alert")).toContainText("Failed to load data");
     await expect(page.getByTestId("entries")).toContainText("Cached favorite");
     await page.evaluate(() => {
       (window as any).fixtureOffline = false;

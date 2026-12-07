@@ -1,12 +1,13 @@
+import { isDeckRow, type DeckRow } from "./layout";
 import { preservePaneScroll } from "./paneScroll";
 import { useEffect, useRef, type HTMLAttributes } from "react";
 
-export function usePaneReorder(enabled: boolean, onMove: (source: string, target: string | null, after: boolean, row?: 0 | 1) => void): HTMLAttributes<HTMLDivElement> {
+export function usePaneReorder(enabled: boolean, onMove: (source: string, target: string | null, after: boolean, row?: DeckRow) => void): HTMLAttributes<HTMLDivElement> {
   const drag = useRef<{
     root: HTMLDivElement; source: HTMLElement; id: number; x: number; y: number;
     placeholder: HTMLElement | null; ghost: HTMLElement | null;
     restoreScroll: () => void;
-    destination: 0 | 1 | null;
+    destination: DeckRow | null;
     rows: HTMLElement[]; panes: HTMLElement[][];
     startX: number; startY: number; active: boolean; target: HTMLElement | null; after: boolean;
   } | null>(null);
@@ -49,11 +50,19 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
     if (!current?.active) return;
     current.ghost!.style.transform = `translate3d(${current.x + 16}px, ${current.y + 16}px, 0)`;
     let inside = false;
+    const outer = current.root.closest<HTMLElement>(".deck-scroll-wrap");
+    if (outer && outer.scrollHeight > outer.clientHeight) {
+      const bounds = outer.getBoundingClientRect();
+      if (current.x >= bounds.left && current.x <= bounds.right && current.y >= bounds.top && current.y <= bounds.bottom) {
+        if (current.y < bounds.top + 24) outer.scrollTop -= 8;
+        else if (current.y > bounds.bottom - 24) outer.scrollTop += 8;
+      }
+    }
     for (const row of current.root.querySelectorAll<HTMLElement>(".deck-row-scroll")) {
       const r = row.getBoundingClientRect();
       const viewport = row.closest<HTMLElement>(".deck-scroll-wrap")!.getBoundingClientRect();
       const left = Math.max(r.left, viewport.left), right = Math.min(r.right, viewport.right);
-      if (current.y < r.top || current.y > r.bottom || current.x < left || current.x > right) continue;
+      if (current.y < Math.max(r.top, viewport.top) || current.y > Math.min(r.bottom, viewport.bottom) || current.x < left || current.x > right) continue;
       const scroller = current.root.classList.contains("deck-columns--two-rows") ? row : row.closest<HTMLElement>(".deck-scroll-wrap")!;
       if (current.x < left + 28) scroller.scrollLeft -= 10;
       else if (current.x > right - 28) scroller.scrollLeft += 10;
@@ -65,7 +74,8 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
       const target = panes.find(pane => current.x < pane.getBoundingClientRect().right) ?? panes.at(-1);
       const bounds = target?.getBoundingClientRect();
       const after = bounds ? current.x >= bounds.left + bounds.width / 2 : true;
-      const destination = current.rows.indexOf(row) as 0 | 1;
+      const destination = current.rows.indexOf(row);
+      if (!isDeckRow(destination)) continue;
       if (current.target === target && current.after === after && current.destination === destination) break;
       current.target?.removeAttribute("data-drop-side");
       current.target = target ?? null;
@@ -88,7 +98,12 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
       const source = target.closest<HTMLElement>(".deck-pane-frame");
       if (!source?.dataset.paneId) return;
       event.preventDefault(); event.stopPropagation();
-      target.closest<HTMLElement>("h2")?.focus({ preventScroll: true });
+      const heading = target.closest<HTMLElement>("h2");
+      if (heading) {
+        // Chrome can carry :focus-visible to a programmatically focused heading.
+        heading.dataset.pointerFocus = "true";
+        heading.focus({ preventScroll: true });
+      }
       const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(".deck-row-scroll")];
       drag.current = { destination: null, restoreScroll: preservePaneScroll(event.currentTarget), rows, panes: rows.map(row => [...row.querySelectorAll<HTMLElement>(".deck-pane-frame")]), root: event.currentTarget, source, id: event.pointerId, x: event.clientX, y: event.clientY,
         startX: event.clientX, startY: event.clientY, active: false, target: null, after: false, placeholder: null, ghost: null };

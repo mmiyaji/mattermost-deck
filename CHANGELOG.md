@@ -7,21 +7,28 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.5.0] - 2026-12-06
+## [1.5.0] - 2026-12-07
 
 ### Added
 
+- Stack up to four Deck rows with a separate add-row action. In three or four rows, drag each row edge to set its height without resizing its neighbors.
+- Group Standard, Compact, and Mattermost-style under one post display setting next to post order. New installs use Mattermost-style; existing profiles keep their appearance. An update bar lets users try Mattermost-style in place and undo it.
+- Follow the browser UI language with an English fallback, and keep the language setting findable in English regardless of the selected language.
 - Follow the active Mattermost theme by default or choose a fixed theme: Light, Dark, System, five Mattermost presets, and four community-inspired palettes.
 - Offer a suggested layout on fresh installations without changing existing users’ layouts. The prompt can be skipped.
 
 ### Changed
 
 - Start watching the current channel from an empty pane without adding another pane. Manual team and channel selection remain available.
+- Load new mentions automatically without moving the reading position. A floating count jumps to the latest already-loaded mentions.
 - Give connection states a more compact indicator with accessible details, and distinguish the saved dropdown selection from keyboard focus.
 
 ### Fixed
 
-- Keep pane icons centered at larger browser zoom levels and with translated labels.
+- Allow manual Deck resizing past the old 1,400 px cap while protecting the Mattermost reading area.
+- Use the full message width in Mattermost-style posts; the star overlays the post without changing its wrapping.
+- Use the same tooltip design for vertical and horizontal resizing.
+- Keep pane icons centered at larger browser zoom levels and with translated labels. Keep keyboard focus inside pane titles so it doesn't cover team names.
 - Avoid applying a stale or same-named channel after switching teams, and improve the readability of muted cards in light palettes.
 - No additional extension permissions.
 

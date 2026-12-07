@@ -38,8 +38,9 @@ export function useAppText() {
     refreshingMentions: t("deck.refreshingMentions"),
     mentionUpdatesAvailable: (count: number) =>
       t("deck.mentionUpdatesAvailable", { count }),
-    showMentionUpdates: (count: number) =>
-      t("deck.showMentionUpdates", { count }),
+    showNewMentionPosts: (count: number) =>
+      t("deck.showNewMentionPosts", { count }),
+    applyMentionChanges: t("deck.applyMentionChanges"),
     loadingMentionsProgress: (
       count: number,
       completed: number,

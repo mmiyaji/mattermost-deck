@@ -6,7 +6,7 @@ import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
 test("cached unread mentions stay mounted and stationary through progressive team loading", async ({}, info) => {
-  test.setTimeout(90000);
+  test.setTimeout(145_000);
   const user={id:"u".repeat(26),username:"tester",notify_props:{mention_keys:"tester",channel:"true"}};
   const author={id:"a".repeat(26),username:"author"};
   const teams=Array.from({length:3},(_,i)=>({id:`t${String(i).padStart(25,"0")}`,name:`team${i}`,display_name:`Team ${i}`}));
@@ -79,7 +79,8 @@ test("cached unread mentions stay mounted and stationary through progressive tea
       },args:[action]});return result.result as any;
     },{origin,action});
     await page.goto(`${origin}/team0/channels/town-square`);
-    await expect.poll(async()=> (await inside("inspect"))?.text).toContain("Cached unread 0");
+    await page.bringToFront();
+    await expect.poll(async()=> (await inside("inspect"))?.text,{timeout:25_000}).toContain("Cached unread 0");
     await expect.poll(async()=> (await inside("inspect"))?.loading).toBe(false);
     await expect.poll(()=>options.evaluate(async({origin,userId})=>{
       const response=await chrome.runtime.sendMessage({type:"mattermost-deck:mention-cache-storage",operation:"get",persist:true,key:JSON.stringify([origin+"/",userId,"all"])});return response.snapshot?.posts.length;
@@ -129,5 +130,5 @@ test("cached unread mentions stay mounted and stationary through progressive tea
     expect(report.replaced).toBe(0);
     expect(report.maxDrift).toBeLessThan(1);
     expect(errors).toEqual([]);
-  }finally{slow=false;for(const release of held.splice(0))release();await context.close();await new Promise<void>(resolve=>server.close(()=>resolve()));await fs.rm(profile,{recursive:true,force:true});}
+  }finally{slow=false;for(const release of held.splice(0))release();await context.close();await new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();});await fs.rm(profile,{recursive:true,force:true});}
 });

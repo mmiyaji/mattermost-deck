@@ -14,12 +14,23 @@ import {
   PROFILE_SETTINGS_INITIALIZED_KEY,
   PROFILES_STORAGE_KEY,
   switchDeckProfile,
+  type DeckProfileSummary,
 } from "./profiles";
-import { resolveDeckLanguage, type DeckLanguage } from "./language";
+import { normaliseDeckLanguagePreference, SYSTEM_DECK_LANGUAGE, type DeckLanguagePreference } from "./language";
 import { PERFORMANCE_DEFAULTS, normalizePerformanceSettings, type PerformanceSettings } from "../performanceSettings";
 
 export type DeckTheme = "system" | "dark" | "light" | "mattermost" | DeckThemePresetId;
-export type { DeckLanguage } from "./language";
+export type { DeckLanguage, DeckLanguagePreference } from "./language";
+export type PostDisplayStyle = "standard" | "compact" | "mattermost";
+export const POST_DISPLAY_DEFAULT_STORAGE_KEY = "mattermostDeck.postDisplayDefault.v1";
+export function resolvePostDisplayStyle(value: unknown, legacyCompact: unknown, legacyMattermost: unknown, freshDefault: unknown): PostDisplayStyle {
+  if (value === "standard" || value === "compact" || value === "mattermost") return value;
+  // The old Mattermost setting suppressed compact rendering when both were enabled.
+  if (normaliseBoolean(legacyMattermost)) return "mattermost";
+  if (normaliseBoolean(legacyCompact)) return "compact";
+  const explicitLegacy = [legacyCompact, legacyMattermost].some(v => v === "false" || v === false || v === "0" || v === 0);
+  return !explicitLegacy && freshDefault === "mattermost" ? "mattermost" : "standard";
+}
 export type PostClickAction = "navigate" | "none" | "ask";
 export type ColumnColorKey =
   | "mentions"
@@ -41,12 +52,12 @@ export interface DeckSettings extends PerformanceSettings {
   allowedRouteKinds: string;
   healthCheckPath: string;
   theme: DeckTheme;
-  language: DeckLanguage;
+  language: DeckLanguagePreference;
   fontScalePercent: number;
   preferredRailWidth: number;
   autoAdjustThreadLayout: boolean;
   preferredColumnWidth: number;
-  compactMode: boolean;
+  postDisplayStyle: PostDisplayStyle;
   columnColorEnabled: boolean;
   postClickAction: PostClickAction;
   highlightKeywords: string;
@@ -54,6 +65,7 @@ export interface DeckSettings extends PerformanceSettings {
   showImagePreviews: boolean;
   highZIndex: boolean;
   reversedPostOrder: boolean;
+  alwaysFollowNewPosts: boolean;
   persistMentionCache: boolean;
 }
 
@@ -76,6 +88,8 @@ export const SETTINGS_KEYS = {
   preferredRailWidth: "mattermostDeck.preferredRailWidth.v1",
   autoAdjustThreadLayout: "mattermostDeck.autoAdjustThreadLayout.v1",
   preferredColumnWidth: "mattermostDeck.preferredColumnWidth.v1",
+  postDisplayStyle: "mattermostDeck.postDisplayStyle.v1",
+  // Read-only legacy keys for existing profiles.
   compactMode: "mattermostDeck.compactMode.v1",
   columnColorEnabled: "mattermostDeck.columnColorEnabled.v1",
   columnIdentityMode: "mattermostDeck.columnIdentityMode.v1",
@@ -85,6 +99,8 @@ export const SETTINGS_KEYS = {
   showImagePreviews: "mattermostDeck.showImagePreviews.v1",
   highZIndex: "mattermostDeck.highZIndex.v1",
   reversedPostOrder: "mattermostDeck.reversedPostOrder.v1",
+  mattermostPostStyle: "mattermostDeck.mattermostPostStyle.v1",
+  alwaysFollowNewPosts: "mattermostDeck.alwaysFollowNewPosts.v1",
   persistMentionCache: "mattermostDeck.persistMentionCache.v1",
 } as const;
 
@@ -108,12 +124,12 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   allowedRouteKinds: "channels,messages,pl,threads",
   healthCheckPath: "/api/v4/users/me",
   theme: "mattermost",
-  language: resolveDeckLanguage(),
+  language: SYSTEM_DECK_LANGUAGE,
   fontScalePercent: 95,
   preferredRailWidth: 720,
   autoAdjustThreadLayout: true,
   preferredColumnWidth: DEFAULT_PREFERRED_COLUMN_WIDTH,
-  compactMode: false,
+  postDisplayStyle: "mattermost",
   columnColorEnabled: false,
   postClickAction: "ask",
   highlightKeywords: "",
@@ -121,6 +137,7 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   showImagePreviews: true,
   highZIndex: false,
   reversedPostOrder: false,
+  alwaysFollowNewPosts: false,
   // Reuse the bounded extension-owned display cache after browser restarts.
   // Loading settings still preserves an existing explicit opt-out.
   persistMentionCache: true,
@@ -345,8 +362,7 @@ function normaliseHighlightKeywords(value: string | null): string {
   return value?.trim() ?? "";
 }
 
-async function loadScopedStoredString(baseKey: string, area: "local" | "session" = "local", origin?: string): Promise<string | null> {
-  const profile = await loadCurrentDeckProfile(origin);
+async function loadScopedStoredString(baseKey: string, area: "local" | "session", profile: DeckProfileSummary): Promise<string | null> {
   const profileKey = getProfileStorageKey(profile.id, baseKey);
   if (await hasStoredValue(profileKey, area)) {
     return await loadStoredString(profileKey, area);
@@ -362,8 +378,7 @@ async function loadScopedStoredString(baseKey: string, area: "local" | "session"
   return await loadStoredString(baseKey, area);
 }
 
-async function loadScopedStoredEncryptedString(baseKey: string, area: "local" | "session" = "local", origin?: string): Promise<string | null> {
-  const profile = await loadCurrentDeckProfile(origin);
+async function loadScopedStoredEncryptedString(baseKey: string, area: "local" | "session", profile: DeckProfileSummary): Promise<string | null> {
   const profileKey = getProfileStorageKey(profile.id, baseKey);
   if (await hasStoredValue(profileKey, area)) {
     return await loadStoredEncryptedString(profileKey, area);
@@ -383,8 +398,7 @@ async function loadScopedStoredEncryptedString(baseKey: string, area: "local" | 
   return await loadStoredEncryptedString(baseKey, area);
 }
 
-async function loadAllowedRouteKinds(origin?: string): Promise<string> {
-  const profile = await loadCurrentDeckProfile(origin);
+async function loadAllowedRouteKinds(profile: DeckProfileSummary): Promise<string> {
   const allowedRouteKindsKey = getProfileStorageKey(profile.id, SETTINGS_KEYS.allowedRouteKinds);
   const migrationMarkerKey = getProfileStorageKey(
     profile.id,
@@ -415,6 +429,8 @@ async function loadAllowedRouteKinds(origin?: string): Promise<string> {
 }
 
 export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
+  // Resolve the active profile once so every setting comes from the same profile.
+  const profile = await loadCurrentDeckProfile(origin);
   const [
     serverUrl,
     teamSlug,
@@ -431,6 +447,8 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     autoAdjustThreadLayout,
     preferredColumnWidth,
     compactMode,
+    postDisplayStyle,
+    freshPostDisplayDefault,
     columnColorEnabled,
     columnIdentityMode,
     postClickAction,
@@ -439,34 +457,40 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     showImagePreviews,
     highZIndex,
     reversedPostOrder,
+    mattermostPostStyle,
+    alwaysFollowNewPosts,
     persistMentionCache,
     performanceSettings,
   ] = await Promise.all([
-    loadScopedStoredString(SETTINGS_KEYS.serverUrl, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.teamSlug, "local", origin),
-    loadScopedStoredEncryptedString(SETTINGS_KEYS.wsPat, "local", origin),
-    loadScopedStoredEncryptedString(SETTINGS_KEYS.wsPat, "session", origin),
-    loadScopedStoredString(SETTINGS_KEYS.persistPat, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.pollingIntervalSeconds, "local", origin),
-    loadAllowedRouteKinds(origin),
-    loadScopedStoredString(SETTINGS_KEYS.healthCheckPath, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.theme, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.language, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.fontScalePercent, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.preferredRailWidth, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.autoAdjustThreadLayout, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.preferredColumnWidth, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.compactMode, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.columnColorEnabled, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.columnIdentityMode, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.postClickAction, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.highlightKeywords, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.columnColors, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.showImagePreviews, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.highZIndex, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.reversedPostOrder, "local", origin),
-    loadScopedStoredString(SETTINGS_KEYS.persistMentionCache, "local", origin),
-    loadPerformanceSettings(origin),
+    loadScopedStoredString(SETTINGS_KEYS.serverUrl, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.teamSlug, "local", profile),
+    loadScopedStoredEncryptedString(SETTINGS_KEYS.wsPat, "local", profile),
+    loadScopedStoredEncryptedString(SETTINGS_KEYS.wsPat, "session", profile),
+    loadScopedStoredString(SETTINGS_KEYS.persistPat, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.pollingIntervalSeconds, "local", profile),
+    loadAllowedRouteKinds(profile),
+    loadScopedStoredString(SETTINGS_KEYS.healthCheckPath, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.theme, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.language, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.fontScalePercent, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.preferredRailWidth, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.autoAdjustThreadLayout, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.preferredColumnWidth, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.compactMode, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.postDisplayStyle, "local", profile),
+    loadStoredString(POST_DISPLAY_DEFAULT_STORAGE_KEY, "local"),
+    loadScopedStoredString(SETTINGS_KEYS.columnColorEnabled, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.columnIdentityMode, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.postClickAction, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.highlightKeywords, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.columnColors, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.showImagePreviews, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.highZIndex, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.reversedPostOrder, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.mattermostPostStyle, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.alwaysFollowNewPosts, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.persistMentionCache, "local", profile),
+    loadPerformanceSettings(profile),
   ]);
 
   return {
@@ -479,7 +503,7 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     allowedRouteKinds,
     healthCheckPath: normaliseHealthCheckPath(healthCheckPath),
     theme: normaliseTheme(theme),
-    language: resolveDeckLanguage(language),
+    language: normaliseDeckLanguagePreference(language),
     fontScalePercent: normaliseFontScalePercent(fontScalePercent),
     preferredRailWidth: normalisePreferredRailWidth(preferredRailWidth),
     autoAdjustThreadLayout: normaliseBoolean(
@@ -487,7 +511,7 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
       DEFAULT_SETTINGS.autoAdjustThreadLayout,
     ),
     preferredColumnWidth: normalisePreferredColumnWidth(preferredColumnWidth),
-    compactMode: normaliseBoolean(compactMode, DEFAULT_SETTINGS.compactMode),
+    postDisplayStyle: resolvePostDisplayStyle(postDisplayStyle, compactMode, mattermostPostStyle, freshPostDisplayDefault),
     columnColorEnabled: normaliseColumnColorEnabled(columnColorEnabled, columnIdentityMode),
     postClickAction: normalisePostClickAction(postClickAction),
     highlightKeywords: normaliseHighlightKeywords(highlightKeywords),
@@ -495,14 +519,15 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     showImagePreviews: normaliseBoolean(showImagePreviews, DEFAULT_SETTINGS.showImagePreviews),
     highZIndex: normaliseBoolean(highZIndex, DEFAULT_SETTINGS.highZIndex),
     reversedPostOrder: normaliseBoolean(reversedPostOrder, DEFAULT_SETTINGS.reversedPostOrder),
+    alwaysFollowNewPosts: normaliseBoolean(alwaysFollowNewPosts, DEFAULT_SETTINGS.alwaysFollowNewPosts),
     persistMentionCache: normaliseBoolean(persistMentionCache, DEFAULT_SETTINGS.persistMentionCache),
   };
 }
 
-async function loadPerformanceSettings(origin?: string): Promise<PerformanceSettings> {
+async function loadPerformanceSettings(profile: DeckProfileSummary): Promise<PerformanceSettings> {
   const entries = await Promise.all(
     (Object.keys(PERFORMANCE_DEFAULTS) as (keyof PerformanceSettings)[]).map(async (key) => {
-      const stored = await loadScopedStoredString(SETTINGS_KEYS[key], "local", origin);
+      const stored = await loadScopedStoredString(SETTINGS_KEYS[key], "local", profile);
       return [key, stored ?? PERFORMANCE_DEFAULTS[key]] as const;
     }),
   );
@@ -542,12 +567,12 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string):
       [profileKey(SETTINGS_KEYS.allowedRouteKindsThreadsMigration)]: "true",
       [profileKey(SETTINGS_KEYS.healthCheckPath)]: normaliseHealthCheckPath(settings.healthCheckPath),
       [profileKey(SETTINGS_KEYS.theme)]: settings.theme,
-      [profileKey(SETTINGS_KEYS.language)]: settings.language,
+      [profileKey(SETTINGS_KEYS.language)]: normaliseDeckLanguagePreference(settings.language),
       [profileKey(SETTINGS_KEYS.fontScalePercent)]: String(normaliseFontScalePercent(settings.fontScalePercent)),
       [profileKey(SETTINGS_KEYS.preferredRailWidth)]: String(normalisePreferredRailWidth(settings.preferredRailWidth)),
       [profileKey(SETTINGS_KEYS.autoAdjustThreadLayout)]: settings.autoAdjustThreadLayout ? "true" : "false",
       [profileKey(SETTINGS_KEYS.preferredColumnWidth)]: String(normalisePreferredColumnWidth(settings.preferredColumnWidth)),
-      [profileKey(SETTINGS_KEYS.compactMode)]: settings.compactMode ? "true" : "false",
+      [profileKey(SETTINGS_KEYS.postDisplayStyle)]: settings.postDisplayStyle,
       [profileKey(SETTINGS_KEYS.columnColorEnabled)]: settings.columnColorEnabled ? "true" : "false",
       [profileKey(SETTINGS_KEYS.columnIdentityMode)]: settings.columnColorEnabled ? "color" : "icon",
       [profileKey(SETTINGS_KEYS.postClickAction)]: normalisePostClickAction(settings.postClickAction),
@@ -556,6 +581,7 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string):
       [profileKey(SETTINGS_KEYS.showImagePreviews)]: settings.showImagePreviews ? "true" : "false",
       [profileKey(SETTINGS_KEYS.highZIndex)]: settings.highZIndex ? "true" : "false",
       [profileKey(SETTINGS_KEYS.reversedPostOrder)]: settings.reversedPostOrder ? "true" : "false",
+      [profileKey(SETTINGS_KEYS.alwaysFollowNewPosts)]: settings.alwaysFollowNewPosts ? "true" : "false",
       [profileKey(SETTINGS_KEYS.persistMentionCache)]: settings.persistMentionCache ? "true" : "false",
       [profileKey(PROFILE_SETTINGS_INITIALIZED_KEY)]: "true",
     }),
@@ -583,7 +609,7 @@ export function subscribeDeckSettings(listener: (settings: DeckSettings) => void
     }
 
     const changedKeys = Object.keys(changes);
-    if (!changedKeys.some((key) => key === PROFILES_STORAGE_KEY || isSettingsChangeKey(key))) {
+    if (!changedKeys.some((key) => key === PROFILES_STORAGE_KEY || key === POST_DISPLAY_DEFAULT_STORAGE_KEY || isSettingsChangeKey(key))) {
       return;
     }
 

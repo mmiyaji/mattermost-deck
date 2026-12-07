@@ -64,7 +64,8 @@ async function dismissFirstRunOverlays(page: Page): Promise<void> {
     );
     if (await visibleOverlays.count() > 0) {
       await visibleOverlays.last().click({
-        position: { x: 10, y: 10 },
+        // Stay below the native Mattermost preview announcement banner.
+        position: { x: 10, y: 120 },
         timeout: 5_000,
       }).catch(async (error: unknown) => {
         if (await visibleOverlays.count() > 0) {
@@ -415,49 +416,28 @@ test("applies preferred width changes until the user creates a manual override",
       overlap: 0,
     });
 
-    // A manual drag can exceed the automatic 720px preference, while the
-    // rendered Deck width must still leave the native center usable.
-    await page.setViewportSize({ width: 1_440, height: 900 });
-    await expect.poll(() => getLayoutWidths(page), { timeout: 10_000 }).toEqual({
-      viewport: 1_440,
-      mattermost: 1_440 - targetRailWidth,
-      deck: targetRailWidth,
-      overlap: 0,
-    });
-
+    // Establish a manual width above the automatic preference on a viewport
+    // where every supported Mattermost version can fit it.
     const expandedTargetRailWidth = 900;
-    const resizedDeckBox = await page.locator("#mattermost-deck-root").boundingBox();
-    expect(resizedDeckBox).not.toBeNull();
-    const expandedHandleX = (resizedDeckBox?.x ?? 0) + 7;
-    const expandedTargetX = (
-      expandedHandleX -
-      (expandedTargetRailWidth - (resizedDeckBox?.width ?? 0))
-    );
-    await page.mouse.move(expandedHandleX, 450);
+    const currentBox = await page.locator("#mattermost-deck-root").boundingBox();
+    expect(currentBox).not.toBeNull();
+    const handleX = (currentBox?.x ?? 0) + 7;
+    await page.mouse.move(handleX, 450);
     await page.mouse.down();
-    await page.mouse.move(expandedTargetX, 450, { steps: 6 });
+    await page.mouse.move(handleX - (expandedTargetRailWidth - targetRailWidth), 450, { steps: 6 });
     await page.mouse.up();
-    await expect.poll(async () => {
-      const layout = await getLayoutWidths(page);
-      return layout.viewport === 1_440 && layout.deck > 720 &&
-        layout.deck < expandedTargetRailWidth && layout.overlap <= 0.5;
-    }, { timeout: 10_000 }).toBe(true);
-    await expect.poll(async () => Number(await sw.evaluate(async (railKey) => {
-      const stored = await chrome.storage.local.get(railKey);
-      return stored[railKey];
-    }, RAIL_WIDTH_STORAGE_KEY)), { timeout: 10_000 }).toBeGreaterThan(720);
-    const storedManualWidth = await sw.evaluate(async (railKey) => {
+
+    const readManualWidth = async () => await sw.evaluate(async (railKey) => {
       const stored = await chrome.storage.local.get(railKey);
       return stored[railKey];
     }, RAIL_WIDTH_STORAGE_KEY);
-    const requestedManualWidth = Number(storedManualWidth);
-    expect(requestedManualWidth).toBeGreaterThan(720);
-    expect(requestedManualWidth).toBe(expandedTargetRailWidth);
-    const widthAtManualViewport = await getLayoutWidths(page);
-    expect(widthAtManualViewport.deck).toBeGreaterThan(720);
-    expect(widthAtManualViewport.deck).toBeLessThan(expandedTargetRailWidth);
-    expect(widthAtManualViewport.overlap).toBeLessThanOrEqual(0.5);
-    const clampedManualDeckWidth = widthAtManualViewport.deck;
+    await expect.poll(readManualWidth, { timeout: 10_000 }).toBe(expandedTargetRailWidth);
+    await expect.poll(() => getLayoutWidths(page), { timeout: 10_000 }).toEqual({
+      viewport: 1_800,
+      mattermost: 900,
+      deck: expandedTargetRailWidth,
+      overlap: 0,
+    });
 
     const assertCenterRemainsUsable = async () => {
       await expect.poll(async () => {
@@ -479,28 +459,44 @@ test("applies preferred width changes until the user creates a manual override",
     };
     await assertCenterRemainsUsable();
 
+    // Newer Mattermost versions reserve more native chrome. At constrained
+    // widths require exposure of the composer, no overlap, and no mutation of
+    // the user's stored width instead of a fixed, host-specific rail width.
+    const readClampedWidth = async () => {
+      const layout = await getLayoutWidths(page);
+      return layout.viewport === 1_440 && layout.deck > 0 &&
+        layout.deck < expandedTargetRailWidth && layout.overlap <= 0.5
+        ? layout.deck
+        : -1;
+    };
+    await page.setViewportSize({ width: 1_440, height: 900 });
+    await expect.poll(readClampedWidth, { timeout: 10_000 }).toBeGreaterThan(0);
+    await assertCenterRemainsUsable();
+    const clampedWidth = await readClampedWidth();
+    expect(await readManualWidth()).toBe(expandedTargetRailWidth);
+
     await page.setViewportSize({ width: 1_000, height: 900 });
     await expect.poll(async () => {
       const layout = await getLayoutWidths(page);
-      return layout.viewport === 1_000 && layout.overlap <= 0.5;
+      return layout.viewport === 1_000 && layout.deck > 0 &&
+        layout.deck < clampedWidth && layout.overlap <= 0.5;
     }, { timeout: 10_000 }).toBe(true);
     await assertCenterRemainsUsable();
+    expect(await readManualWidth()).toBe(expandedTargetRailWidth);
 
     await page.setViewportSize({ width: 1_440, height: 900 });
-    await expect.poll(async () => {
-      const layout = await getLayoutWidths(page);
-      return layout.viewport === 1_440 && layout.deck === clampedManualDeckWidth &&
-        layout.overlap <= 0.5;
-    }, { timeout: 10_000 }).toBe(true);
+    await expect.poll(readClampedWidth, { timeout: 10_000 }).toBe(clampedWidth);
     await assertCenterRemainsUsable();
 
     await page.setViewportSize({ width: 1_800, height: 900 });
-    await expect.poll(async () => {
-      const layout = await getLayoutWidths(page);
-      return layout.viewport === 1_800 && layout.deck === requestedManualWidth &&
-        layout.overlap <= 0.5;
-    }, { timeout: 10_000 }).toBe(true);
+    await expect.poll(() => getLayoutWidths(page), { timeout: 10_000 }).toEqual({
+      viewport: 1_800,
+      mattermost: 900,
+      deck: expandedTargetRailWidth,
+      overlap: 0,
+    });
     await assertCenterRemainsUsable();
+    expect(await readManualWidth()).toBe(expandedTargetRailWidth);
   } finally {
     await context.close();
     await fs.rm(userDataDir, { recursive: true, force: true });
