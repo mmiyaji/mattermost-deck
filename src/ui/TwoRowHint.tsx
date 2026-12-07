@@ -22,7 +22,7 @@ export function TwoRowHint({ mode, onTry }: { mode: "row" | "twoRows"; onTry: ()
   return <aside className="deck-layout-tip" aria-label={i18n.t("deck.tryTwoRows")}>
     <span className="deck-layout-tip-preview" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2" y="3" width="20" height="18" rx="3"/><path d="M2 12h20M11 3v9M15 12v9"/></svg></span>
     <span className="deck-layout-tip-copy"><strong>{i18n.t("deck.layoutTwoRows")}</strong><small>{i18n.t("deck.tryTwoRowsHelp")}</small></span>
-    <button type="button" className="deck-layout-tip-try" aria-label={i18n.t("deck.tryTwoRowsHelp")} data-deck-tooltip={i18n.t("deck.tryTwoRowsHelp")}
+    <button type="button" className="deck-layout-tip-try" aria-description={i18n.t("deck.tryTwoRowsHelp")} data-deck-tooltip={i18n.t("deck.tryTwoRowsHelp")}
       onClick={() => { dismiss(); onTry(); }}>
       <span>{i18n.t("deck.tryTwoRows")}</span><span aria-hidden="true">→</span>
     </button>

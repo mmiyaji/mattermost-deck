@@ -6,7 +6,7 @@ export const tooltipCss = `.deck-tooltip-surface {
   background: var(--deck-panel, #20252d);
   color: var(--deck-text, #fff);
   box-shadow: 0 4px 14px rgb(0 0 0 / 24%);
-  font: 12px/1.45 system-ui, sans-serif;
+  font: calc(12px * var(--deck-font-scale, 1))/1.45 system-ui, sans-serif;
   overflow-wrap: anywhere;
   white-space: pre-line;
 }

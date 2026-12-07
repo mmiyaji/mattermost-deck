@@ -38,6 +38,9 @@ export function usePointerTooltip({ root: suppliedRoot, placement = "below" }: {
   useLayoutEffect(() => {
     if (!payload || !panel.current) return;
     const rect = payload.anchor.getBoundingClientRect();
+    // This is rendered outside the rail (or inside a top-layer dialog).
+    const scale = getComputedStyle(payload.anchor).getPropertyValue("--deck-font-scale").trim();
+    panel.current.style.setProperty("--deck-font-scale", scale || "1");
     const tip = panel.current.getBoundingClientRect();
     const right = rect.right + 8;
     const beside = right + tip.width + 8 <= window.innerWidth ? right : rect.left - tip.width - 8;
