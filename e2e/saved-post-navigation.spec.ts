@@ -1,3 +1,4 @@
+import { respondToDeckPostConfirmation } from "./deck-post-confirmation";
 import { chromium, expect, test, type Page, type Worker } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -145,13 +146,8 @@ test("saved posts open in their owning team despite missing or colliding channel
       const card = await inspectSavedCard(worker, post.message, false);
       expect(card?.clickable).toBe(true);
       if (!card?.visible) throw new Error("Saved post is not visible");
-      const confirmation = page.waitForEvent("dialog").then(async dialog => {
-        const kind = dialog.type();
-        await dialog.accept();
-        return kind;
-      });
-      const [kind] = await Promise.all([confirmation, page.mouse.click(card.x, card.y)]);
-      expect(kind).toBe("confirm");
+      await page.mouse.click(card.x, card.y);
+      await respondToDeckPostConfirmation(page, worker, "open");
       // Mattermost may canonicalize a permalink to the owning channel URL,
       // removing the post ID after focusing it. Check both context and content.
       const expectedChannel = index === 1 ? sameNameChannel : distinctChannel;

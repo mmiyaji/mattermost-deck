@@ -44,7 +44,7 @@ test("cached unread mentions stay mounted and stationary through progressive tea
   try{
     const worker=context.serviceWorkers()[0]??await context.waitForEvent("serviceworker");
     const options=await waitForInstalledOptions(context,worker);
-    await worker.evaluate(async origin=>chrome.storage.local.set({"mattermostDeck.serverUrl.v1":origin,"mattermostDeck.language.v1":"en","mattermostDeck.pollingIntervalSeconds.v1":3600,"mattermostDeck.layout.v1":[{id:"unread",type:"mentions",unreadOnly:true}]}),origin);
+    await worker.evaluate(async origin=>chrome.storage.local.set({"mattermostDeck.serverUrl.v1":origin,"mattermostDeck.language.v1":"en","mattermostDeck.postDisplayStyle.v1":"standard","mattermostDeck.pollingIntervalSeconds.v1":3600,"mattermostDeck.layout.v1":[{id:"unread",type:"mentions",unreadOnly:true}]}),origin);
     const page=await context.newPage();
     await page.setViewportSize({width:1200,height:480});
     const errors:string[]=[];page.on("pageerror",error=>errors.push(error.message));

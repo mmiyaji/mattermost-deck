@@ -74,7 +74,7 @@ test("mention exclusions share author/thread rules, survive browser restart and 
     await waitForInstalledOptions(context, sw);
     if (configure) await sw.evaluate(({ origin }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light",
-      "mattermostDeck.pollingIntervalSeconds.v1": 3600, "mattermostDeck.postClickAction.v1": "navigate",
+      "mattermostDeck.pollingIntervalSeconds.v1": 3600, "mattermostDeck.postClickAction.v1": "navigate", "mattermostDeck.postDisplayStyle.v1": "standard",
       "mattermostDeck.layout.v1": [{ id: "mentions", type: "mentions" }, { id: "review", type: "mentions", mentionReview: true }],
     }), { origin });
     page = await context.newPage();
