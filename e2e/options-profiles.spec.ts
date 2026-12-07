@@ -367,9 +367,8 @@ for (const locale of [
         });
       }, locale.language);
 
-      const extensionId = new URL(sw.url()).host;
-      const page = await context.newPage();
-      await page.goto(`chrome-extension://${extensionId}/options.html`);
+      const page = await waitForInstalledOptions(context, sw);
+      await page.reload();
 
       const releaseBanner = page.locator(".options-release-banner");
       await expect(releaseBanner).toBeVisible({ timeout: 10_000 });

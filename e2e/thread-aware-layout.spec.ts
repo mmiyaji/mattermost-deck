@@ -438,7 +438,9 @@ async function stopDeckTargetWidthTrace(page: Page): Promise<DeckTargetWidthTrac
 
 async function startLayoutTransitionTrace(
   page: Page,
-  maxSamples = 96,
+  // This is a scalar max accumulator, not an array. Allow a slow host
+  // transition (or high refresh rate) without dropping geometry samples.
+  maxSamples = 2400,
 ): Promise<void> {
   await page.evaluate((sampleLimit) => {
     const targetWindow = window as typeof window & {
