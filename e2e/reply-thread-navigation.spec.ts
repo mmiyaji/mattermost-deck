@@ -199,7 +199,7 @@ async function login(page: import("@playwright/test").Page, username: string, pa
   await page.waitForURL(/channels|messages/, { timeout: 30_000 });
 }
 
-test("reply posts open in permalink thread view without getting stuck in loading", async () => {
+for (const style of ["standard", "mattermost"] as const) test("post clicks open Mattermost in " + style + " style", async () => {
   const initialState = await readState();
   const state = await ensureMm95State(initialState);
   const token = await loginApi(state.memberUser.username, state.memberUser.password);
@@ -238,37 +238,83 @@ test("reply posts open in permalink thread view without getting stuck in loading
   try {
     const [existingSw] = context.serviceWorkers();
     const sw = existingSw ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
-    await sw.evaluate((serverUrl: string) => {
-      return new Promise<void>((resolve) => {
-        chrome.storage.local.set({ "mattermostDeck.serverUrl.v1": serverUrl }, () => resolve());
-      });
-    }, baseUrl);
-
+    await sw.evaluate(({ serverUrl, style, teamId, channelId }) => chrome.storage.local.set({
+      "mattermostDeck.serverUrl.v1": serverUrl,
+      "mattermostDeck.language.v1": "en",
+      "mattermostDeck.postDisplayStyle.v1": style,
+      "mattermostDeck.postClickAction.v1": "ask",
+      "mattermostDeck.layout.v1": [
+        { id: "nav-top", type: "channelWatch", teamId, channelId, row: 0 },
+        { id: "nav-bottom", type: "channelWatch", teamId, channelId, row: 1 },
+      ],
+      "mattermostDeck.layoutMode.v1": "twoRows",
+    }), { serverUrl: baseUrl, style, teamId: team!.id, channelId: townSquare!.id });
     if (process.env.MM_DECK_VIRTUAL_LIST === "1") {
       await sw.evaluate(() => chrome.storage.local.set({ "mattermostDeck.virtualPostListExperiment.v1": true }));
     }
     const page = await context.newPage();
-    await page.addInitScript(() => {
-      window.localStorage.setItem("mattermostDeck.debugLogs", "1");
-    });
+    await page.setViewportSize({ width: 1600, height: 1080 });
     await login(page, state.memberUser.username, state.memberUser.password);
-
-    await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
-    await page.waitForTimeout(2_500);
-
-    await page.evaluate(({ teamName, postId, rootId, channelName }) => {
-      window.dispatchEvent(new CustomEvent("mattermost-deck-debug-open-thread", {
-        detail: { teamName, postId, rootId, channelName },
-      }));
-    }, {
-      teamName: state.teamName,
-      postId: reply.id,
-      rootId: parent.id,
-      channelName: "town-square",
-    });
-
-    await expect(page).toHaveURL(new RegExp(`/pl/${reply.id}$`), { timeout: 20_000 });
-    await expect(page.getByText(replyMessage, { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    await page.goto(baseUrl + "/" + state.teamName + "/channels/town-square");
+    const postPoint = (paneId: string, postId: string) => sw.evaluate(async ({ url, paneId, postId }) => {
+      const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(url));
+      if (!tab?.id) return null;
+      const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (paneId, postId) => {
+        const host = document.getElementById("mattermost-deck-root");
+        const root = host && (chrome as unknown as { dom: { openOrClosedShadowRoot(el: Element): ShadowRoot } }).dom.openOrClosedShadowRoot(host);
+        const card = root?.querySelector('[data-pane-id="' + paneId + '"] [data-deck-post-id="' + postId + '"] .deck-card--post[role="button"] p');
+        if (!card) return null;
+        const rect = card.getBoundingClientRect();
+        const x = rect.left + 12;
+        const y = rect.top + rect.height / 2;
+        const hit = root?.elementFromPoint(x, y);
+        return hit && card.contains(hit) ? { x, y, style: root?.querySelector(".deck-shell")?.getAttribute("data-post-style") } : null;
+      }, args: [paneId, postId] });
+      return result.result;
+    }, { url: baseUrl, paneId, postId });
+    const dialogPoint = () => sw.evaluate(async (url) => {
+      const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(url));
+      if (!tab?.id) return null;
+      const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+        const host = document.getElementById("mattermost-deck-root");
+        const root = host && (chrome as unknown as { dom: { openOrClosedShadowRoot(el: Element): ShadowRoot } }).dom.openOrClosedShadowRoot(host);
+        const button = root?.querySelector(".deck-post-open-dialog[open] .deck-post-open-actions button:last-child");
+        if (!button) return null;
+        const rect = button.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      } });
+      return result.result;
+    }, baseUrl);
+    for (const [paneId, id, accept, route, message] of [
+      ["nav-top", parent.id, false, "/channels/town-square", parentMessage],
+      ["nav-top", parent.id, true, "/channels/town-square/" + parent.id, parentMessage],
+      ["nav-bottom", reply.id, true, "/pl/" + reply.id, replyMessage],
+    ] as const) {
+      await expect.poll(() => postPoint(paneId, id), { timeout: 15_000 }).toMatchObject({ style, x: expect.any(Number), y: expect.any(Number) });
+      const point = (await postPoint(paneId, id))!;
+      await page.mouse.click(point.x, point.y);
+      await expect.poll(dialogPoint, { timeout: 3_000 }).toMatchObject({ x: expect.any(Number), y: expect.any(Number) });
+      const screenshot = process.env.DECK_POST_CONFIRM_SCREENSHOT;
+      if (screenshot && style === "mattermost" && accept && paneId === "nav-top") {
+        await page.screenshot({ path: screenshot });
+      }
+      if (accept) {
+        const button = (await dialogPoint())!;
+        await page.mouse.click(button.x, button.y);
+      } else {
+        await page.keyboard.press("Escape");
+      }
+      await expect.poll(dialogPoint).toBeNull();
+      await expect(page).toHaveURL(new RegExp(route + "$"), { timeout: 15_000 });
+      if (accept) await expect(page.getByText(message, { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+    }
+    await sw.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postClickAction.v1": "navigate" }));
+    await page.reload();
+    await expect.poll(() => postPoint("nav-top", parent.id), { timeout: 15_000 }).toMatchObject({ style, x: expect.any(Number), y: expect.any(Number) });
+    const directPoint = (await postPoint("nav-top", parent.id))!;
+    await page.mouse.click(directPoint.x, directPoint.y);
+    await expect(page).toHaveURL(new RegExp("/channels/town-square/" + parent.id + "$"), { timeout: 15_000 });
+    await expect.poll(dialogPoint).toBeNull();
   } finally {
     await context.close();
     await fs.rm(userDataDir, { recursive: true, force: true });

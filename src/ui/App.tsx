@@ -3176,9 +3176,6 @@ function PostListItem({
   const canOpenPost = Boolean(onOpenPost && postClickAction !== "none");
   const activatePost = () => {
     if (!onOpenPost || postClickAction === "none") return;
-    if (postClickAction === "ask" && !window.confirm(i18n.t("deck.openPostConfirm"))) {
-      return;
-    }
     onOpenPost(post);
   };
 
@@ -9812,20 +9809,48 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
 
   const connectionModeLabel = realtimeAuthError ? text.pollingRealtimeAuthFailed : effectiveRealtimeEnabled ? text.realtime : text.polling;
   const shouldSafeStop = shouldSafeStopDeckState(state);
+  const openPostDialogRef = useRef<HTMLDialogElement>(null);
+  const pendingOpenPostRef = useRef<(() => void) | null>(null);
   const handleOpenPost = useCallback(
     (post: MattermostPost, target?: OpenPostTarget) => {
       const targetTeam = target?.teamName ?? currentRoute.teamName;
-      if (!targetTeam) {
-        return;
-      }
-      openMattermostThread(
+      if (!targetTeam || deckSettings.postClickAction === "none") return;
+      const open = () => openMattermostThread(
         targetTeam,
         { postId: post.id, rootId: post.root_id },
         resolvePostChannelName(target, currentRoute.channelName),
       );
+      if (deckSettings.postClickAction === "navigate") {
+        open();
+        return;
+      }
+      // Keep confirmation in Deck so embedded/controlled browsers cannot
+      // silently dismiss a blocking window.confirm before the user sees it.
+      const dialog = openPostDialogRef.current;
+      if (!dialog || dialog.open) return;
+      pendingOpenPostRef.current = open;
+      dialog.showModal();
     },
-    [currentRoute.channelName, currentRoute.teamName],
+    [currentRoute.channelName, currentRoute.teamName, deckSettings.postClickAction],
   );
+  const closePostDialog = useCallback((accepted: boolean) => {
+    const open = pendingOpenPostRef.current;
+    pendingOpenPostRef.current = null;
+    openPostDialogRef.current?.close();
+    if (accepted) open?.();
+  }, []);
+  useEffect(() => {
+    const handleDialogEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !openPostDialogRef.current?.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePostDialog(false);
+    };
+    // Let the active Deck dialog handle Escape before Mattermost's
+    // document-level keyboard shortcuts can consume it.
+    window.addEventListener("keydown", handleDialogEscape, true);
+    return () => window.removeEventListener("keydown", handleDialogEscape, true);
+  }, [closePostDialog]);
 
   useEffect(() => {
     if (!__MATTERMOST_DECK_E2E_DEBUG__) {
@@ -11350,6 +11375,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   return (
     <ShadowRootContext.Provider value={shadowRoot}>
     <PostStyleContext.Provider value={isMattermostPostStyle}>
+    <DeckTooltipLayer root={shadowRoot} />
     <FavoritesProvider key={`${getMattermostUrl("/")}:${state.userId ?? ""}`} server={getMattermostUrl("/")} userId={state.userId} deletedPostIds={deletedPostIds}>
     <aside
       ref={shellRef}
@@ -11369,13 +11395,27 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       }
       style={shellStyle}
     >
+      <dialog
+        ref={openPostDialogRef}
+        className="deck-post-open-dialog"
+        aria-labelledby="deck-post-open-question"
+        onCancel={(event) => {
+          event.preventDefault();
+          closePostDialog(false);
+        }}
+      >
+        <p id="deck-post-open-question">{i18n.t("deck.openPostConfirm")}</p>
+        <div className="deck-post-open-actions">
+          <button type="button" className="deck-button deck-button--secondary" onClick={() => closePostDialog(false)}>{text.cancel}</button>
+          <button type="button" className="deck-button" onClick={() => closePostDialog(true)}>{i18n.t("options.openMattermost")}</button>
+        </div>
+      </dialog>
       {storageFailure ? <div className="deck-favorites-error" role="alert">
         {deckSettings.language === "ja" ? "設定の読み込み・保存に失敗しました。ページを再読み込みして再試行してください。" : "Settings could not be loaded or saved. Reload the page and try again."}
         <button type="button" className="deck-button" onClick={() => window.location.reload()}>{deckSettings.language === "ja" ? "再読み込み" : "Reload"}</button>
         <button type="button" className="deck-button" onClick={() => setStorageFailure(false)}>{text.close}</button>
       </div> : null}
       <input
-    <DeckTooltipLayer root={shadowRoot} />
         ref={importFileInputRef}
         type="file"
         accept="application/json,.json"

@@ -2130,6 +2130,24 @@ export const railCssText = `
     color: var(--deck-accent-strong);
   }
 
+  .deck-post-open-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
+    width: min(360px, calc(100% - 32px));
+    padding: 16px;
+    color: var(--deck-text);
+    background: var(--deck-panel);
+    border: 1px solid var(--deck-border);
+    border-radius: 10px;
+    box-shadow: 0 12px 36px rgb(0 0 0 / 24%);
+  }
+
+  .deck-post-open-dialog::backdrop { background: rgb(0 0 0 / 26%); }
+  .deck-post-open-dialog p { margin: 0 0 14px; }
+  .deck-post-open-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+
   .deck-card--clickable {
     cursor: pointer;
   }
