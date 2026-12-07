@@ -10794,16 +10794,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     const help = i18n.t("deck.saveCurrentSetHelp");
     return <>
       <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.savedSetsLabel}</div>
-      <div className="deck-menu-row deck-save-set-row">
-        <button type="button" className="deck-add-item deck-save-current-set" disabled={!columns?.length || !layoutModeReady}
-          onClick={handleSaveCurrentView}>
-          <ViewMenuIcon kind="save" /><span>{text.saveCurrentSet}</span>
-        </button>
-        <span className="deck-icon-button deck-icon-button--ghost deck-saved-set-info" tabIndex={0}
-          role="img" aria-label={help} data-deck-tooltip={help}>
-          <ViewMenuIcon kind="info" />
-        </span>
-      </div>
+      <button type="button" className="deck-add-item deck-save-current-set" disabled={!columns?.length || !layoutModeReady}
+        data-deck-tooltip={help} aria-description={help} onClick={handleSaveCurrentView}>
+        <ViewMenuIcon kind="save" /><span className="deck-save-set-label">{text.saveCurrentSet}</span>
+        <span className="deck-saved-set-info" aria-hidden="true"><ViewMenuIcon kind="info" /></span>
+      </button>
       {savedViews.map(view => {
         const removeLabel = text.removeSavedView(view.name);
         return <div key={view.id} className="deck-menu-row deck-saved-set-row">

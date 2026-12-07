@@ -301,30 +301,30 @@ export const railCssText = `
     justify-content: flex-start;
   }
 
-  .deck-add-menu .deck-menu-row:is(.deck-save-set-row, .deck-saved-set-row) {
+  .deck-add-menu .deck-menu-row.deck-saved-set-row {
     align-items: center;
   }
 
-  .deck-save-set-row .deck-save-current-set {
+  .deck-add-menu .deck-save-current-set {
     background: var(--deck-accent-soft);
     border-color: color-mix(in srgb, var(--deck-accent) 24%, var(--deck-border));
     font-weight: 600;
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove, .deck-saved-set-info) {
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove) {
     transition: background-color 120ms ease, border-color 120ms ease;
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove, .deck-saved-set-info):hover:not(:disabled) {
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):hover:not(:disabled) {
     background: color-mix(in srgb, var(--deck-text) 9%, var(--deck-panel));
     border-color: var(--deck-border-strong);
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove, .deck-saved-set-info):active:not(:disabled) {
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):active:not(:disabled) {
     background: color-mix(in srgb, var(--deck-text) 15%, var(--deck-panel));
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove, .deck-saved-set-info):focus-visible {
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):focus-visible {
     outline: 2px solid var(--deck-accent);
     outline-offset: -2px;
   }
@@ -845,7 +845,7 @@ export const railCssText = `
     background: color-mix(in srgb, var(--deck-text) 5%, transparent);
   }
 
-  .deck-add-menu :is(.deck-saved-set-remove, .deck-saved-set-info) {
+  .deck-add-menu .deck-saved-set-remove {
     flex: 0 0 36px;
     width: 36px;
     height: 36px;
@@ -855,8 +855,15 @@ export const railCssText = `
     background: transparent;
   }
 
-  .deck-add-menu .deck-saved-set-info {
-    cursor: help;
+  .deck-save-set-label {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+
+  .deck-saved-set-info {
+    display: inline-flex;
+    flex: none;
   }
 
   .deck-icon-button--active {

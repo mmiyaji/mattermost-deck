@@ -155,14 +155,15 @@ async function inspect(worker: Worker, page: Page) {
           const box = el.getBoundingClientRect();
           return box.top + box.height / 2;
         };
-        const info = root.querySelector(".deck-saved-set-info");
+        const save = root.querySelector(".deck-save-current-set");
         const removal = root.querySelector(".deck-delete-view-dialog[open]");
         const hoveredSet = root.querySelector(".deck-saved-set-load:hover");
         return {
           setMenu: menu ? {
             icons: menu.querySelectorAll(".deck-layout-mode .deck-view-menu-icon, .deck-fit-pane-widths .deck-view-menu-icon, .deck-save-current-set .deck-view-menu-icon").length,
             centered: savedViewRows.length > 0 && savedViewRows.every(row => Math.abs(centerY(row.children[0]) - centerY(row.children[1])) < 1),
-            helpFocused: info != null && root.activeElement === info,
+            helpFocused: save != null && root.activeElement === save,
+            inlineInfo: !!save?.querySelector(".deck-saved-set-info"),
             tooltip: root.querySelector(".deck-pointer-tooltip")?.textContent ?? null,
           } : null,
           setHover: !!hoveredSet && getComputedStyle(hoveredSet).backgroundColor !== getComputedStyle(root.querySelector(".deck-saved-set-load:not(:hover)") ?? hoveredSet).backgroundColor,
@@ -464,7 +465,7 @@ for (const compact of [false, true]) {
       const trigger = `button[aria-controls="${menu}"]`;
       const save = `#${menu} .deck-save-current-set`;
       await fixture.click(trigger);
-      await fixture.click(save);
+      await fixture.click(`${save} .deck-saved-set-info`);
       await expect.poll(async () => (await fixture.inspect())?.saveDialog).toBe(true);
       await fixture.page.keyboard.press("Escape");
       await expect.poll(async () => (await fixture.inspect())?.saveDialog).toBe(false);
@@ -510,7 +511,7 @@ for (const compact of [false, true]) {
         return typeof list === "string" ? JSON.parse(list) : list;
       };
       await fixture.click(trigger);
-      await expect.poll(fixture.inspect).toMatchObject({ setMenu: { icons: 4, centered: true } });
+      await expect.poll(fixture.inspect).toMatchObject({ setMenu: { icons: 5, centered: true, inlineInfo: true } });
       await fixture.hover(`#${menu} .deck-saved-set-info`);
       await expect.poll(fixture.inspect).toMatchObject({ setMenu: { tooltip: expect.stringContaining("Select it here to restore the layout") }, saveDialog: false });
       await fixture.page.mouse.move(20, 20);
