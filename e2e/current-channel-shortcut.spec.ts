@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 const ja = JSON.parse(await fs.readFile(new URL("../src/ui/locales/ja.json", import.meta.url), "utf8")) as { deck: { selectTeam: string; watchCurrentChannel: string } };
 
-test("empty channel panes prioritize a resolved route, and the two-row hint stays dismissed", async ({}, testInfo) => {
+test("empty channel panes prioritize a resolved route, and Views switches rows without the retired hint", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const user = { id: "u".repeat(26), username: "tester", notify_props: {} };
   const teams = [
@@ -76,7 +76,7 @@ test("empty channel panes prioritize a resolved route, and the two-row hint stay
       history.pushState({}, "", route);
       window.dispatchEvent(new PopStateEvent("popstate"));
     }, route);
-    const read = (command?: "focus" | "race" | "views" | "row" | "try") => worker.evaluate(async ({ origin, command, selectTeamLabel }) => {
+    const read = (command?: "focus" | "race" | "views" | "row" | "stack") => worker.evaluate(async ({ origin, command, selectTeamLabel }) => {
       const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin));
       if (tab?.id === undefined) return null;
       const [result] = await chrome.scripting.executeScript({
@@ -97,7 +97,7 @@ test("empty channel panes prioritize a resolved route, and the two-row hint stay
           }
           if (command === "views") root.querySelector<HTMLButtonElement>('[aria-controls="mattermost-deck-views-menu"]')?.click();
           if (command === "row") root.querySelector<HTMLButtonElement>(".deck-layout-mode button:first-child")?.click();
-          if (command === "try") root.querySelector<HTMLButtonElement>(".deck-layout-tip-try")?.click();
+          if (command === "stack") root.querySelector<HTMLButtonElement>(".deck-layout-mode button:last-child")?.click();
           const target = watch?.querySelector(".deck-watch-current-target");
           const controls = watch?.querySelector(".deck-controls");
           const buttonBox = shortcut?.getBoundingClientRect();
@@ -150,7 +150,7 @@ test("empty channel panes prioritize a resolved route, and the two-row hint stay
     await page.goto(alpha, { waitUntil: "domcontentloaded" });
     await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
     await expect.poll(async () => (await read())?.target, pollOptions).toBe("Alpha / Town Square");
-    expect(await read()).toMatchObject({ availableBeforeBrowse: true, browse: true, count: 3, hint: true, separateAction: true, shortcut: ja.deck.watchCurrentChannel });
+    expect(await read()).toMatchObject({ availableBeforeBrowse: true, browse: true, count: 3, hint: false, separateAction: true, shortcut: ja.deck.watchCurrentChannel });
     await read("race");
     await expect.poll(() => betaLookups, pollOptions).toBeGreaterThan(0);
     await expect.poll(async () => (await read())?.shortcut, pollOptions).toBeNull();
@@ -159,13 +159,12 @@ test("empty channel panes prioritize a resolved route, and the two-row hint stay
     releaseBeta();
     await expect.poll(async () => (await read())?.target, pollOptions).toBe("Beta / Town Square");
     expect(await read()).toMatchObject({ manualShortcut: null, dmShortcut: false, manualTeam: true });
-    await read("try");
-    await expect.poll(async () => (await read())?.twoRows, pollOptions).toBe(true);
-    await expect.poll(async () => (await read())?.hint, pollOptions).toBe(false);
-
-    // Return to a single row and reload the same browser profile.
     await read("views");
     await expect.poll(async () => (await read())?.layoutMenu, pollOptions).toBe(true);
+    await read("stack");
+    await expect.poll(read, pollOptions).toMatchObject({ twoRows: true, hint: false });
+
+    // Return to a single row and reload the same browser profile.
     await read("row");
     await expect.poll(async () => (await read())?.twoRows, pollOptions).toBe(false);
     await expect.poll(async () => worker.evaluate(async () =>
