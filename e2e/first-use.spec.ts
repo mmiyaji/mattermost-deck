@@ -150,9 +150,21 @@ async function inspect(worker: Worker, page: Page) {
           (Math.max(menuRect.left, overlappingPane.left) + Math.min(menuRect.right, overlappingPane.right)) / 2,
           (Math.max(menuRect.top, overlappingPane.top) + Math.min(menuRect.bottom, overlappingPane.bottom)) / 2,
         ) : null;
+        const savedViewRows = Array.from(root.querySelectorAll(".deck-saved-set-row"));
+        const centerY = (el: Element) => {
+          const box = el.getBoundingClientRect();
+          return box.top + box.height / 2;
+        };
+        const info = root.querySelector(".deck-saved-set-info");
         const removal = root.querySelector(".deck-delete-view-dialog[open]");
         const hoveredSet = root.querySelector(".deck-saved-set-load:hover");
         return {
+          setMenu: menu ? {
+            icons: menu.querySelectorAll(".deck-layout-mode .deck-view-menu-icon, .deck-fit-pane-widths .deck-view-menu-icon, .deck-save-current-set .deck-view-menu-icon").length,
+            centered: savedViewRows.length > 0 && savedViewRows.every(row => Math.abs(centerY(row.children[0]) - centerY(row.children[1])) < 1),
+            helpFocused: info != null && root.activeElement === info,
+            tooltip: root.querySelector(".deck-pointer-tooltip")?.textContent ?? null,
+          } : null,
           setHover: !!hoveredSet && getComputedStyle(hoveredSet).backgroundColor !== getComputedStyle(root.querySelector(".deck-saved-set-load:not(:hover)") ?? hoveredSet).backgroundColor,
           removal: removal ? { text: removal.textContent, cancelFocused: root.activeElement === removal.querySelector("button[type=button]") } : null,
           saveDialog: !!root.querySelector(".deck-save-view-dialog[open]"),
@@ -497,6 +509,17 @@ for (const compact of [false, true]) {
         const list = (await fixture.read())[viewsKey];
         return typeof list === "string" ? JSON.parse(list) : list;
       };
+      await fixture.click(trigger);
+      await expect.poll(fixture.inspect).toMatchObject({ setMenu: { icons: 4, centered: true } });
+      await fixture.hover(`#${menu} .deck-saved-set-info`);
+      await expect.poll(fixture.inspect).toMatchObject({ setMenu: { tooltip: expect.stringContaining("Select it here to restore the layout") }, saveDialog: false });
+      await fixture.page.mouse.move(20, 20);
+      for (let index = 0; index < 10 && !(await fixture.inspect())?.setMenu?.helpFocused; index++) {
+        await fixture.page.keyboard.press("Tab");
+      }
+      await expect.poll(fixture.inspect).toMatchObject({ setMenu: { helpFocused: true, tooltip: expect.stringContaining("Select it here to restore the layout") } });
+      await fixture.page.keyboard.press("Escape");
+      await expect.poll(fixture.inspect).toMatchObject({ setMenu: null });
       await fixture.click(trigger);
       await fixture.hover(`#${menu} .deck-saved-set-load`);
       await expect.poll(async () => (await fixture.inspect())?.setHover).toBe(true);

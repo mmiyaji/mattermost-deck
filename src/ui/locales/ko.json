@@ -73,6 +73,7 @@
     "layoutLabel": "레이아웃",
     "cancel": "취소",
     "saveCurrentSet": "현재 세트 저장",
+    "saveCurrentSetHelp": "\ud604\uc7ac \ud328\ub110 \uad6c\uc131, \uc21c\uc11c \ubc0f \ud06c\uae30\ub97c \uc774\ub984\uc744 \ubd99\uc5ec \uc800\uc7a5\ud569\ub2c8\ub2e4. \uc5ec\uae30\uc5d0\uc11c \uc138\ud2b8\ub97c \uc120\ud0dd\ud558\uba74 \ub808\uc774\uc544\uc6c3\uc744 \ubcf5\uc6d0\ud569\ub2c8\ub2e4.",
     "savedColumns_other": "패널 {{count}}개",
     "exportLayout": "레이아웃 내보내기",
     "importLayout": "레이아웃 가져오기",

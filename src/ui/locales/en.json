@@ -73,6 +73,7 @@
     "layoutLabel": "Layout",
     "cancel": "Cancel",
     "saveCurrentSet": "Save current set",
+    "saveCurrentSetHelp": "Save the current panes, order, and sizes as a named set. Select it here to restore the layout.",
     "savedColumns_one": "{{count}} column",
     "savedColumns_other": "{{count}} columns",
     "exportLayout": "Export layout",

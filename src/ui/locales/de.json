@@ -73,6 +73,7 @@
     "layoutLabel": "Layout",
     "cancel": "Abbrechen",
     "saveCurrentSet": "Aktuelles Set speichern",
+    "saveCurrentSetHelp": "Speichert die aktuellen Paneele, ihre Reihenfolge und Gr\u00f6\u00dfe als benanntes Set. W\u00e4hlen Sie es hier aus, um das Layout wiederherzustellen.",
     "savedColumns_one": "{{count}} Bereich",
     "savedColumns_other": "{{count}} Bereiche",
     "exportLayout": "Layout exportieren",

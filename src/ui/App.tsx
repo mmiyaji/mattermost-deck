@@ -4,7 +4,7 @@ import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailW
 import { useInitialLayout } from "./firstUse";
 import { type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
 import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconExternalLink, IconDownload, IconClose, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
-import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewsIcon, HamburgerIcon, RefreshIcon, PauseIcon, PlayIcon, JumpToLatestIcon, SearchIcon } from "./icons";
+import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewMenuIcon, ViewsIcon, HamburgerIcon, RefreshIcon, PauseIcon, PlayIcon, JumpToLatestIcon, SearchIcon } from "./icons";
 import { isInitialPostWindow } from "./postListWindow";
 import { isReviewContextInvalidated } from "./reviewStorageClient";
 import { persistUiSetting, STORAGE_ERROR_EVENT } from "./storageFailure";
@@ -9532,24 +9532,24 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const renderLayoutModeControls = () => <><div className="deck-layout-mode" role="group" aria-label={i18n.t("deck.layoutMode")}>
     {(["row", "twoRows"] as const).map(mode => <button key={mode} type="button"
       className="deck-add-item" disabled={!layoutModeReady} aria-pressed={layoutMode === mode}
-      onClick={() => changeLayoutMode(mode)}>{i18n.t(mode === "row" ? "deck.layoutRow" : "deck.layoutTwoRows")}</button>)}
+      onClick={() => changeLayoutMode(mode)}><ViewMenuIcon kind={mode === "row" ? "row" : "stack"} /><span>{i18n.t(mode === "row" ? "deck.layoutRow" : "deck.layoutTwoRows")}</span></button>)}
   </div>
     <button type="button" className="deck-add-item deck-fit-pane-widths" disabled={!columns?.length || !layoutModeReady || !!focusedColumnId}
       data-deck-tooltip={i18n.t("deck.fitPaneWidthsHint")} aria-description={i18n.t("deck.fitPaneWidthsHint")}
-      onClick={handleFitPaneWidths}>{i18n.t("deck.fitPaneWidths")}</button>
+      onClick={handleFitPaneWidths}><ViewMenuIcon kind="width" /><span>{i18n.t("deck.fitPaneWidths")}</span></button>
     <button type="button" className="deck-add-item deck-reset-pane-widths" disabled={!layoutModeReady || !columns?.some(column => column.width !== undefined)}
       data-deck-tooltip={i18n.t("deck.resetPaneWidthsHint")} aria-description={i18n.t("deck.resetPaneWidthsHint")}
       onClick={() => replaceColumns((columns ?? []).map(column => column.width === undefined ? column : { ...column, width: undefined }))}>
-      {i18n.t("deck.resetPaneWidths")}
+      <ViewMenuIcon kind="reset" /><span>{i18n.t("deck.resetPaneWidths")}</span>
     </button>
     {layoutMode === "twoRows" && <>
       <button type="button" className="deck-add-item deck-balance-rows" disabled={!columns?.length || !layoutModeReady}
         data-deck-tooltip={i18n.t("deck.balanceRowsHint")} aria-description={i18n.t("deck.balanceRowsHint")}
-        onClick={() => replaceColumns(balancePaneRows(columns ?? []))}>{i18n.t("deck.balanceRows")}</button>
+        onClick={() => replaceColumns(balancePaneRows(columns ?? []))}><ViewMenuIcon kind="stack" /><span>{i18n.t("deck.balanceRows")}</span></button>
       <button type="button" className="deck-add-item deck-reset-row-heights"
         data-deck-tooltip={i18n.t("deck.resetRowHeightsHint")} aria-description={i18n.t("deck.resetRowHeightsHint")}
         disabled={!layoutModeReady || (rowSplit === 50 && !rowHeights.length)}
-        onClick={() => { changeRowSplit(50); changeRowHeights([]); }}>{i18n.t("deck.resetRowHeights")}</button>
+        onClick={() => { changeRowSplit(50); changeRowHeights([]); }}><ViewMenuIcon kind="height" /><span>{i18n.t("deck.resetRowHeights")}</span></button>
     </>}
   </>;
 
@@ -10790,6 +10790,36 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     setShowRailAddMenu(false);
   };
 
+  const renderSavedViewControls = () => {
+    const help = i18n.t("deck.saveCurrentSetHelp");
+    return <>
+      <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.savedSetsLabel}</div>
+      <div className="deck-menu-row deck-save-set-row">
+        <button type="button" className="deck-add-item deck-save-current-set" disabled={!columns?.length || !layoutModeReady}
+          onClick={handleSaveCurrentView}>
+          <ViewMenuIcon kind="save" /><span>{text.saveCurrentSet}</span>
+        </button>
+        <span className="deck-icon-button deck-icon-button--ghost deck-saved-set-info" tabIndex={0}
+          role="img" aria-label={help} data-deck-tooltip={help}>
+          <ViewMenuIcon kind="info" />
+        </span>
+      </div>
+      {savedViews.map(view => {
+        const removeLabel = text.removeSavedView(view.name);
+        return <div key={view.id} className="deck-menu-row deck-saved-set-row">
+          <button type="button" className="deck-add-item deck-add-item--recent deck-saved-set-load" onClick={() => handleLoadSavedView(view.id)}>
+            <span>{view.name}</span>
+            <small>{text.savedColumns(view.columns.length)}</small>
+          </button>
+          <button type="button" className="deck-icon-button deck-icon-button--ghost deck-saved-set-remove"
+            onClick={() => requestRemoveSavedView(view)} aria-label={removeLabel} data-deck-tooltip={removeLabel}>
+            <ViewMenuIcon kind="delete" />
+          </button>
+        </div>;
+      })}
+    </>;
+  };
+
   const handleExportLayout = () => {
     const payload = JSON.stringify({ columns: columns ?? [], layoutMode, rowSplit, rowHeights }, null, 2);
     const blob = new Blob([payload], { type: "application/json" });
@@ -11540,25 +11570,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   <div id={VIEWS_MENU_ID} className="deck-add-menu deck-add-menu--views">
                     <div className="deck-add-menu-title">{text.viewsLabel}</div>
                     {renderLayoutModeControls()}
-                    <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.savedSetsLabel}</div>
-                    <button type="button" className="deck-add-item deck-save-current-set" disabled={!columns?.length || !layoutModeReady} onClick={handleSaveCurrentView}>
-                      {text.saveCurrentSet}
-                    </button>
-                    {savedViews.length > 0 ? (
-                      <>
-                        {savedViews.map((view) => (
-                          <div key={view.id} className="deck-menu-row">
-                            <button type="button" className="deck-add-item deck-add-item--recent deck-saved-set-load" onClick={() => handleLoadSavedView(view.id)}>
-                              <span>{view.name}</span>
-                              <small>{text.savedColumns(view.columns.length)}</small>
-                            </button>
-                            <button type="button" className="deck-icon-button deck-icon-button--ghost deck-saved-set-remove" onClick={() => requestRemoveSavedView(view)} aria-label={text.removeSavedView(view.name)}>
-                              <CloseIcon />
-                            </button>
-                          </div>
-                        ))}
-                      </>
-                    ) : null}
+                    {renderSavedViewControls()}
                   </div>
                 ) : null}
               </div>
@@ -11670,25 +11682,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                       <>
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.viewsLabel}</div>
                         {renderLayoutModeControls()}
-                        <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.savedSetsLabel}</div>
-                        <button type="button" className="deck-add-item deck-save-current-set" disabled={!columns?.length || !layoutModeReady} onClick={handleSaveCurrentView}>
-                          {text.saveCurrentSet}
-                        </button>
-                        {savedViews.length > 0 ? (
-                          <>
-                            {savedViews.map((view) => (
-                              <div key={view.id} className="deck-menu-row">
-                                <button type="button" className="deck-add-item deck-add-item--recent deck-saved-set-load" onClick={() => handleLoadSavedView(view.id)}>
-                                  <span>{view.name}</span>
-                                  <small>{text.savedColumns(view.columns.length)}</small>
-                                </button>
-                                <button type="button" className="deck-icon-button deck-icon-button--ghost deck-saved-set-remove" onClick={() => requestRemoveSavedView(view)} aria-label={text.removeSavedView(view.name)}>
-                                  <CloseIcon />
-                                </button>
-                              </div>
-                            ))}
-                          </>
-                        ) : null}
+                        {renderSavedViewControls()}
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.choosePane}</div>
                         {headerAddPlacementControl}
                         <button type="button" className="deck-add-item" onClick={() => handleAddColumn("mentions")}>

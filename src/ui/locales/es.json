@@ -73,6 +73,7 @@
     "layoutLabel": "Diseño",
     "cancel": "Cancelar",
     "saveCurrentSet": "Guardar el conjunto actual",
+    "saveCurrentSetHelp": "Guarda los paneles actuales, su orden y tama\u00f1o en un conjunto con nombre. Selecci\u00f3nalo aqu\u00ed para recuperar la disposici\u00f3n.",
     "savedColumns_one": "{{count}} panel",
     "savedColumns_many": "{{count}} paneles",
     "savedColumns_other": "{{count}} paneles",

@@ -289,20 +289,42 @@ export const railCssText = `
     text-align: left;
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove) {
+  .deck-view-menu-icon {
+    flex: 0 0 16px;
+  }
+
+  .deck-add-item:has(> .deck-view-menu-icon) {
+    gap: 8px;
+  }
+
+  .deck-add-item:is(.deck-fit-pane-widths, .deck-reset-pane-widths, .deck-balance-rows, .deck-reset-row-heights, .deck-save-current-set) {
+    justify-content: flex-start;
+  }
+
+  .deck-add-menu .deck-menu-row:is(.deck-save-set-row, .deck-saved-set-row) {
+    align-items: center;
+  }
+
+  .deck-save-set-row .deck-save-current-set {
+    background: var(--deck-accent-soft);
+    border-color: color-mix(in srgb, var(--deck-accent) 24%, var(--deck-border));
+    font-weight: 600;
+  }
+
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove, .deck-saved-set-info) {
     transition: background-color 120ms ease, border-color 120ms ease;
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):hover:not(:disabled) {
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove, .deck-saved-set-info):hover:not(:disabled) {
     background: color-mix(in srgb, var(--deck-text) 9%, var(--deck-panel));
     border-color: var(--deck-border-strong);
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):active:not(:disabled) {
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove, .deck-saved-set-info):active:not(:disabled) {
     background: color-mix(in srgb, var(--deck-text) 15%, var(--deck-panel));
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):focus-visible {
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove, .deck-saved-set-info):focus-visible {
     outline: 2px solid var(--deck-accent);
     outline-offset: -2px;
   }
@@ -821,6 +843,20 @@ export const railCssText = `
   .deck-add-menu .deck-icon-button--ghost {
     color: var(--deck-text);
     background: color-mix(in srgb, var(--deck-text) 5%, transparent);
+  }
+
+  .deck-add-menu :is(.deck-saved-set-remove, .deck-saved-set-info) {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .deck-add-menu .deck-saved-set-info {
+    cursor: help;
   }
 
   .deck-icon-button--active {

@@ -150,3 +150,22 @@ export function SearchIcon(): React.JSX.Element {
     </svg>
   );
 }
+
+/** Consistent, text-adjacent icons for the Deck view menu. */
+export function ViewMenuIcon({ kind }: { kind: "row" | "stack" | "width" | "height" | "reset" | "save" | "info" | "delete" }): React.JSX.Element {
+  const paths = {
+    row: "M3 4h10v8H3z M8 4v8",
+    stack: "M3 3h10v10H3z M3 8h10",
+    width: "M2.5 3.5v9 M13.5 3.5v9 M4.5 8h7 M6 6.5 4.5 8 6 9.5 M10 6.5 11.5 8 10 9.5",
+    height: "M3.5 2.5h9 M3.5 13.5h9 M8 4.5v7 M6.5 6 8 4.5 9.5 6 M6.5 10 8 11.5 9.5 10",
+    reset: "M3 7a5 5 0 1 1 1.5 4.5 M3 3.5V7h3.5",
+    save: "M4 2.5h8v11l-4-2.75L4 13.5z",
+    info: "M8 7.5v3 M8 5.25h.01",
+    delete: "M3 4.5h10 M6 4.5V2.75h4V4.5 M4.5 4.5l.55 8.75h5.9l.55-8.75 M7 7v3.75 M9 7v3.75",
+  };
+  return <svg className="deck-view-menu-icon" viewBox="0 0 16 16" width="16" height="16"
+    fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {kind === "info" && <circle cx="8" cy="8" r="5.75" />}
+    <path d={paths[kind]} />
+  </svg>;
+}

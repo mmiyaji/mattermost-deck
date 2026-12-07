@@ -73,6 +73,7 @@
     "layoutLabel": "Disposition",
     "cancel": "Annuler",
     "saveCurrentSet": "Enregistrer l'ensemble actuel",
+    "saveCurrentSetHelp": "Enregistre les panneaux actuels, leur ordre et leur taille dans un ensemble nomm\u00e9. S\u00e9lectionnez-le ici pour retrouver la disposition.",
     "savedColumns_one": "{{count}} volet",
     "savedColumns_many": "{{count}} volets",
     "savedColumns_other": "{{count}} volets",
