@@ -9578,6 +9578,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const previousThreadLayoutModeRef = useRef<ResponsiveRailMode>("normal");
   const [isResizing, setIsResizing] = useState(false);
   const [showAddMenu, setShowAddMenu] = useState(false);
+  const [headerAddPlacement, setHeaderAddPlacement] = useState<"right" | "below">("right");
   const [showViewsMenu, setShowViewsMenu] = useState(false);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
   const [showRailAddMenu, setShowRailAddMenu] = useState(false);
@@ -9602,6 +9603,20 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const lastOccupiedRow = occupiedPaneRows(columns ?? []).at(-1) ?? 0;
   const rowCount = layoutMode === "twoRows" ? Math.max(2, lastOccupiedRow + 1) : 1;
   const scrollableRows = rowCount > 2 && !focusedColumnId;
+  const canAddRowFromHeader = layoutModeReady && (columns?.length ?? 0) > 0 && rowCount < MAX_DECK_ROWS;
+  const headerAddsRow = headerAddPlacement === "below" && canAddRowFromHeader;
+  const headerAddPlacementControl = (
+    <div className="deck-layout-mode deck-add-placement" role="group" aria-label={text.addLabel}>
+      <button type="button" className="deck-add-item" aria-pressed={!headerAddsRow} onClick={() => setHeaderAddPlacement("right")}>
+        {i18n.t("deck.addPaneRight")}
+      </button>
+      <button type="button" className="deck-add-item" aria-pressed={headerAddsRow} disabled={!canAddRowFromHeader}
+        data-deck-tooltip={rowCount >= MAX_DECK_ROWS ? i18n.t("deck.addRowLimit", { count: MAX_DECK_ROWS }) : undefined}
+        onClick={() => setHeaderAddPlacement("below")}>
+        {i18n.t("deck.addRow")}
+      </button>
+    </div>
+  );
   const paneRows = useRef<Array<HTMLDivElement | null>>([]);
   const columnRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const previousColumnRectsRef = useRef<Record<string, DOMRect>>({});
@@ -10555,10 +10570,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     type: DeckColumnType,
     defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>,
   ): string => {
-    const triggerRow = showRailAddMenu ? Number(railAddButtonRef.current?.dataset.addRow) : Number.NaN;
+    const fromHeader = !showRailAddMenu && (showAddMenu || (showActionsMenu && isCompactHeader));
+    const addingRow = showRailAddMenu ? railAddButtonRef.current?.dataset.addNewRow === "true" : fromHeader && headerAddsRow;
+    if (addingRow && (!layoutModeReady || rowCount >= MAX_DECK_ROWS)) return "";
+    const triggerRow = showRailAddMenu ? Number(railAddButtonRef.current?.dataset.addRow)
+      : fromHeader ? lastOccupiedRow + (addingRow ? 1 : 0) : Number.NaN;
     const row = layoutMode === "twoRows" || columns?.some(column => column.row !== undefined)
       ? isDeckRow(triggerRow) ? triggerRow : 0 : undefined;
-    const startingRows = layoutMode === "row" && showRailAddMenu && railAddButtonRef.current?.dataset.addNewRow === "true";
+    const startingRows = layoutMode === "row" && addingRow;
     let nextId: string;
     if (startingRows) {
       const next = createColumn(type, { ...defaults, row: 1 });
@@ -11608,6 +11627,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   type="button"
                   className="deck-button deck-topbar-button"
                   onClick={() => {
+                    setHeaderAddPlacement("right");
                     setShowAddMenu((current) => {
                       const next = !current;
                       if (next) {
@@ -11627,6 +11647,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 </button>
                 {showAddMenu ? (
                   <div id={ADD_MENU_ID} className="deck-add-menu">
+                    {headerAddPlacementControl}
                     <div className="deck-add-menu-title">{text.choosePane}</div>
                     <button type="button" className="deck-add-item" onClick={() => handleAddColumn("mentions")}>
                       <ColumnMenuLabel type="mentions" label={text.addMentions} />
@@ -11684,6 +11705,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   type="button"
                   className="deck-icon-button deck-icon-button--ghost deck-actions-button"
                   onClick={() => {
+                    setHeaderAddPlacement("right");
                     setShowActionsMenu((current) => {
                       const next = !current;
                       if (next) {
@@ -11746,6 +11768,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           </>
                         ) : null}
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.choosePane}</div>
+                        {headerAddPlacementControl}
                         <button type="button" className="deck-add-item" onClick={() => handleAddColumn("mentions")}>
                           <ColumnMenuLabel type="mentions" label={text.addMentions} />
                         </button>

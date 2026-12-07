@@ -3052,6 +3052,8 @@ export const railCssText = `
     outline: 2px solid var(--deck-accent); outline-offset: -3px;
   }
   .deck-layout-mode { display: flex; gap: 6px; }
+  .deck-add-placement { margin-bottom: 5px; }
+  .deck-add-placement .deck-add-item:disabled { opacity: .5; cursor: not-allowed; }
   .deck-layout-mode .deck-add-item {
     flex: 1 1 0;
     min-width: 0;

@@ -100,6 +100,7 @@ async function firstUseFixture() {
       identity: (value: typeof user) => { currentUser = value; },
       open: (base = origin, route = fixturePage) => page.goto(base + route),
       inspect: () => inspect(worker, page),
+      click: (selector: string) => click(worker, page, selector),
     };
   } catch (error) {
     await dispose();
@@ -212,3 +213,51 @@ for (const kind of ["layout", "saved views", "removed panes", "skipped setup", "
     } finally { await fixture.dispose(); }
   });
 }
+
+async function click(worker: Worker, page: Page, selector: string) {
+  const bounds = await worker.evaluate(async ({ url, selector }) => {
+    const tab = (await chrome.tabs.query({})).find(tab => tab.url === url);
+    if (!tab?.id) return null;
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id }, args: [selector],
+      func: selector => {
+        const host = document.getElementById("mattermost-deck-root");
+        const root = host ? (chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot : null;
+        const rect = root?.querySelector(selector)?.getBoundingClientRect();
+        return rect && rect.width && rect.height ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+      },
+    });
+    return result.result;
+  }, { url: page.url(), selector });
+  expect(bounds, selector).toBeTruthy();
+  await page.mouse.click(bounds!.x, bounds!.y);
+}
+
+test("header Add can create a pane on the right or a new row below", async ({}, testInfo) => {
+  const fixture = await firstUseFixture();
+  try {
+    await fixture.page.setViewportSize({ width: 1800, height: 950 });
+    await fixture.set({ "mattermostDeck.preferredRailWidth.v1": "850" });
+    await fixture.open();
+    await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+    const trigger = 'button[aria-controls="mattermost-deck-add-menu"]';
+    const menu = "#mattermost-deck-add-menu";
+    await fixture.click(trigger);
+    await fixture.page.screenshot({ path: testInfo.outputPath("header-add-placement.png") });
+    await fixture.click(menu + " .deck-add-placement button:first-child");
+    await fixture.click(menu + " > button:nth-of-type(1)");
+    await expect.poll(async () => (await fixture.inspect())?.bounds.length).toBe(3);
+    expect((await fixture.inspect())?.twoRows).toBe(false);
+    await fixture.click(trigger);
+    await fixture.click(menu + " .deck-add-placement button:last-child");
+    await fixture.click(menu + " > button:nth-of-type(1)");
+    await expect.poll(fixture.inspect).toMatchObject({ twoRows: true });
+    const { bounds } = (await fixture.inspect())!;
+    expect(bounds).toHaveLength(4);
+    expect(bounds[1].top).toBe(bounds[0].top);
+    expect(bounds[2].top).toBe(bounds[0].top);
+    expect(bounds[3].top).toBeGreaterThan(bounds[0].top);
+    await fixture.page.reload();
+    await expect.poll(fixture.inspect).toMatchObject({ twoRows: true });
+  } finally { await fixture.dispose(); }
+});

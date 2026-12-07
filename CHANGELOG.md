@@ -11,7 +11,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Stack up to four Deck rows with a separate add-row action. In three or four rows, drag each row edge to set its height without resizing its neighbors.
+- Stack up to four Deck rows. Choose right or below in the header Add menu, or use the pane shortcuts. In three or four rows, drag each row edge to set its height without resizing its neighbors.
 - Group Standard, Compact, and Mattermost-style under one post display setting next to post order. New installs use Mattermost-style; existing profiles keep their appearance. An update bar lets users try Mattermost-style in place and undo it.
 - Follow the browser UI language with an English fallback, and keep the language setting findable in English regardless of the selected language.
 - Follow the active Mattermost theme by default or choose a fixed theme: Light, Dark, System, five Mattermost presets, and four community-inspired palettes.
