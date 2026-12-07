@@ -84,10 +84,6 @@ for (const { reversed, mode } of [
             if (!pane || !viewport) return null;
             const toggle = pane.querySelector<HTMLButtonElement>(".deck-column-actions [aria-expanded]:last-child");
             if (command === "toggleControls") toggle?.click();
-            if (command === "history") {
-              viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: reversed ? -430 : 430 }));
-              viewport.scrollTop = reversed ? viewport.scrollHeight - viewport.clientHeight - 430 : 430;
-            }
             if (command === "jump") pane.querySelector<HTMLButtonElement>(".deck-list-floating-action--notice .deck-new-posts-button")?.click();
             const v = viewport.getBoundingClientRect(), b = pane.getBoundingClientRect();
             const visible = Array.from(viewport.querySelectorAll<HTMLElement>("[data-deck-post-id]"))
@@ -98,6 +94,8 @@ for (const { reversed, mode } of [
               added: Number(notice?.querySelector("button")?.getAttribute("data-new-post-count") ?? 0),
               pos: visible ? { id: visible.dataset.deckPostId!, y: visible.getBoundingClientRect().top - v.top } : null,
               controls: toggle?.getAttribute("aria-expanded"),
+              scroll: { top: viewport.scrollTop, height: viewport.scrollHeight, client: viewport.clientHeight },
+              wheelPoint: { x: (v.left + v.right) / 2, y: (v.top + v.bottom) / 2 },
               clip: { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) },
             };
           },
@@ -106,8 +104,17 @@ for (const { reversed, mode } of [
       }, { origin, reversed, command, anchor });
       await expect.poll(async () => (await inspect())?.hasOverflow).toBe(true);
       if ((await inspect())?.controls === "false") await inspect("toggleControls");
-      await inspect("history");
-      await expect.poll(async () => (await inspect())?.near).toBe(false);
+      const scrollToHistory = async () => {
+        await expect.poll(async () => (await inspect())?.near).toBe(true);
+        const { wheelPoint } = (await inspect())!;
+        await page.mouse.move(wheelPoint.x, wheelPoint.y);
+        await page.mouse.wheel(0, reversed ? -430 : 430);
+        await expect.poll(async () => {
+          const state = await inspect();
+          return state && !state.near ? "reading" : JSON.stringify(state?.scroll);
+        }).toBe("reading");
+      };
+      await scrollToHistory();
       // Let Virtuoso measure the scroll window before recording its anchor.
       // For the channel case also outwait the former eight-second cutoff.
       await page.waitForTimeout(reversed ? 300 : 8200);
@@ -137,8 +144,7 @@ for (const { reversed, mode } of [
       await expect.poll(() => worker.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
         .some(([key, value]) => key.startsWith("mattermostDeck.alwaysFollowNewPosts.v1") && value === "true"))).toBe(true);
       await page.bringToFront();
-      await inspect("history");
-      await expect.poll(async () => (await inspect())?.near).toBe(false);
+      await scrollToHistory();
       live = [makePost(41, "A new auto-followed post"), ...live];
       await expect.poll(async () => (await inspect())?.text, { timeout: 22_000 }).toContain("A new auto-followed post");
       await expect.poll(async () => (await inspect())?.near).toBe(true);
