@@ -1,3 +1,4 @@
+import { respondToDeckPostConfirmation } from "./deck-post-confirmation";
 import {
   test,
   expect,
@@ -7,6 +8,7 @@ import {
   type Request,
   type Route,
   type Page,
+  type Worker,
 } from "@playwright/test";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -258,6 +260,7 @@ async function clickPostCardWithPointer(
 
 async function expectPointerClickConfirmation(
   page: Page,
+  worker: Worker,
   columnId: string,
   text: string,
 ): Promise<void> {
@@ -267,17 +270,8 @@ async function expectPointerClickConfirmation(
     text,
   );
   const card = await waitForStablePostCard(page, columnId, text);
-  const dialogPromise = page.waitForEvent("dialog", { timeout: 3_000 });
-  const handledDialogPromise = dialogPromise.then(async (dialog) => {
-    const type = dialog.type();
-    await dialog.dismiss();
-    return type;
-  });
-  const [, dialogType] = await Promise.all([
-    clickPostCardWithPointer(page, card),
-    handledDialogPromise,
-  ]);
-  expect(dialogType).toBe("confirm");
+  await clickPostCardWithPointer(page, card);
+  await respondToDeckPostConfirmation(page, worker, "cancel");
   // Scrolling is only a means to reach the card. Later assertions read the
   // jump-to-latest control and the viewport offset, so put the list back.
   if (
@@ -690,6 +684,8 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
           "mattermostDeck.persistPat.v1": "true",
           "mattermostDeck.pollingIntervalSeconds.v1": "120",
           "mattermostDeck.postClickAction.v1": "ask",
+          // This legacy flow asserts newest-first scroll positions.
+          "mattermostDeck.postDisplayStyle.v1": "standard",
           [layoutStorageKey]: [{
             id: "mentions",
             type: "mentions",
@@ -993,6 +989,7 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
     });
     await expectPointerClickConfirmation(
       page,
+      sw,
       mentionsColumn!.id,
       initialRealtimeMarker,
     );
@@ -1287,6 +1284,7 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
     expect(cachedCardState.present).toBe(true);
     await expectPointerClickConfirmation(
       page,
+      sw,
       mentionsColumn!.id,
       initialRealtimeMarker,
     );

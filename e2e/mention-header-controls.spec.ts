@@ -46,6 +46,7 @@ test("mention headers retain counts and controls at narrow widths", async () => 
     await sw.evaluate(({ origin }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light",
       "mattermostDeck.pollingIntervalSeconds.v1": 3600,
+      "mattermostDeck.postDisplayStyle.v1": "standard",
       "mattermostDeck.layout.v1": [
         { id: "mentions", type: "mentions", width: 280, customTitle: "A deliberately long mention pane title" },
         { id: "review", type: "mentions", mentionReview: true, width: 320, customTitle: "A deliberately long review pane title" },
