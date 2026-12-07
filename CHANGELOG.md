@@ -20,14 +20,16 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Start watching the current channel from an empty pane without adding another pane. Manual team and channel selection remain available.
-- Load new mentions automatically without moving the reading position. A floating count jumps to the latest already-loaded mentions.
+- Load new posts automatically in mentions, watched channels, and DMs. By default, keep the reading position and jump from a floating count; optionally always follow the latest.
 - Give connection states a more compact indicator with accessible details, and distinguish the saved dropdown selection from keyboard focus.
 
 ### Fixed
 
 - Allow manual Deck resizing past the old 1,400 px cap while protecting the Mattermost reading area.
 - Use the full message width in Mattermost-style posts; the star overlays the post without changing its wrapping.
-- Use one tooltip design for Deck controls, labels, and resize handles.
+- Use one tooltip design for Deck controls, labels, and resize handles, with distinct wording for adding a pane to the right or a row below.
+- Align layout and arrangement controls in the Views menu.
+- Show the optional post-opening confirmation inside Deck so it remains visible even when the browser dismisses a native prompt. Keep direct navigation and the disabled option.
 - Keep pane icons centered at larger browser zoom levels and with translated labels. Keep keyboard focus inside pane titles so it doesn't cover team names.
 - Avoid applying a stale or same-named channel after switching teams, and improve the readability of muted cards in light palettes.
 - No additional extension permissions.

@@ -38,11 +38,10 @@ Two-row layout with custom pane titles:
 
 - A one-time “Try two rows” shortcut appears above the panes. Trying or dismissing it keeps it hidden; Views always lets you switch back.
 - Give each pane a custom title: double-click or right-click its title, or focus it and press F2. Save an empty title to restore the original. Aliases are retained in saved sets and layout exports.
-- Each row keeps its own pane count and order. Only the first switch to two rows distributes panes automatically; use “Distribute evenly between rows” to rebalance explicitly.
+- In Views, switch between Single row and Stacked rows. The first switch to stacked mode distributes panes across two rows. Use **Add a row below** to expand up to four rows; **Add pane to the right** adds another pane to the current row. Use **Distribute evenly between rows** to rebalance panes.
 - Drag a pane title to change its position, including between rows. A filled, dashed placeholder shows the destination; release to save, or press Escape to cancel.
-- In two-row mode, each row scrolls horizontally independently; the height divider stays in place.
-- In two-row mode, drag the boundary to adjust the height split (20–80%). Double-click or Home restores equal heights; up/down keys adjust it. Saved sets and layout exports retain the split.
-- Resize each pane by dragging its right edge (200–800 px). Double-click or press Home on the resize handle to restore the default width; arrow keys adjust it. Views switches between a single row and two rows. Saved sets and layout exports retain the widths and arrangement.
+- Each row scrolls horizontally on its own. In a two-row layout, drag the divider to adjust the split (20–80%); in three- or four-row layouts, drag an individual row edge to change only that row's height. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
+- Resize each pane by dragging its right edge (200–800 px). Double-click or press Home on the resize handle to restore the default width; arrow keys adjust it. Saved sets and layout exports retain the widths and arrangement.
 
 - Resizable right-side deck that gives a Mattermost right pane, such as a thread, search results, or pinned posts, its full measured width by shrinking Deck by the same amount; it collapses to a 52 px rail when less than 280 px would remain, then restores the requested width and scroll position. An explicit manual resize may expand Deck while keeping at least 320 px of Mattermost visible; automatic preferred sizing reserves 720 px.
 - Pane types:
@@ -63,9 +62,9 @@ Two-row layout with custom pane titles:
 - Derive a review pane from mentions to retain posts until explicitly confirmed, with shared fetching, five-second undo, confirmation history, and durable pending posts.
 - Hide posts by author or conversation with exclusions shared by normal and review mentions and saved per server/account.
 - Optional per-server profiles for switching between multiple saved setting sets
-- Mattermost-aware theme colors, optional pane identity accents, configurable default widths, and a compact mode that switches to dense `time author: content` rows with stable per-author colors
+- Mattermost-aware colors, optional pane accents, and three post displays: Standard (cards), Compact, and Mattermost-style.
 - Inline URL detection and truncation for long tokens in post bodies
-- Jump-to-latest floating control for long panes
+- Mentions, watched channels, and DMs load new posts automatically. By default, reading older posts keeps your position; select the floating count when you want to jump to the latest.
 - Reply post indicator and reply-aware navigation that opens standalone replies in Mattermost thread view
 - Diagnostics pane with lightweight recent sync hints, plus a Performance tab with API endpoint summary, recent trace logs, and JSONL export
 - Japanese, English, German, Chinese (Simplified), French, Russian, Ukrainian, Spanish, and Korean UI
@@ -154,24 +153,20 @@ Other Mattermost patch releases and Chromium-based browsers are not part of the 
 ### Appearance
 
 - Deck theme: follow Mattermost by default, keep a fixed Light or Dark theme, match the system, or choose a preset. Includes Mattermost’s Denim, Sapphire, Quartz, Indigo and Onyx, plus Deck adaptations inspired by Dracula, One Dark Pro, Catppuccin Mocha and GitHub Light. The setting does not change Mattermost itself. Palette references: [Mattermost](https://docs.mattermost.com/end-user-guide/preferences/manage-your-display-options), [Dracula](https://draculatheme.com/), [One Dark Pro](https://github.com/Binaryify/OneDark-Pro), [Catppuccin](https://catppuccin.com/palette/), and [GitHub Light](https://github.com/primer/github-vscode-theme).
-- Language
+- Language: by default, follow the browser UI language, with English as the fallback. The **Language** shortcut stays available in English even after switching to another language.
 - Font scale
 - Preferred rail width
 - Preferred column width
-- Compact mode
-  - compact mode removes cards and uses a dense single-line layout like `time author: content`
-  - your own author name uses the theme accent color and other authors use stable per-user colors
-  - regular mode keeps the standard layout and only tightens nearby posts from the same person
+- Post display and post order: Standard uses cards, Compact uses dense `time author: content` rows, and Mattermost-style uses a conversation layout with newest posts at the bottom. Standard and Compact share a separate order setting. New installs start in Mattermost-style. Upgrades keep the existing display; the update bar offers a preview and an Undo action.
 - Image previews
 - Pane identity color accents
 
 ### Behavior
 
-- Post click action
-  - replies open via permalink/thread view so posts that exist only inside a thread can still be shown reliably in Mattermost
+- Post click action: ask in Deck, open the original in Mattermost immediately, or take no action. Replies open via their permalink so that posts inside threads can be found.
 - Highlight keywords
 - High Z-index mode
-- Reverse post order
+- Scrolling on new posts: keep the reading position (default) or always go to the latest. Both options load new posts automatically in mentions, watched channels, and DMs.
 
 ### Performance
 

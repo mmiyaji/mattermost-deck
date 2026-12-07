@@ -13,8 +13,11 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 - Follow the live Mattermost theme by default, or choose Light, Dark, System, or one of nine fixed color palettes.
 - Try a suggested layout on a fresh install. Existing layouts are left as they are.
 - Turn an empty pane into a watch for the current channel without adding a new pane.
-- New mentions load automatically while you read older posts. Select the floating count to jump to the latest.
-- Clearer connection status, dropdown selection, and keyboard focus. No additional extension permissions.
+- New posts in mentions, watched channels, and DMs load automatically. Keep your reading position and jump from the floating count, or always follow the latest.
+- Stack up to four rows and resize them. Separate controls add a pane to the right or a row below.
+- Choose Standard, Compact, or Mattermost-style in Appearance. Mattermost-style puts the newest posts at the bottom. It is the default on new installs; existing users can try it from the update bar and undo the change.
+- Follow the browser UI language with an English fallback. The Language shortcut stays findable in English.
+- Confirm opening a post in Deck before going to Mattermost, or choose to open it directly. Clearer status, tooltips, and keyboard focus. No additional extension permissions.
 
 ## v1.4.4 release notes
 
