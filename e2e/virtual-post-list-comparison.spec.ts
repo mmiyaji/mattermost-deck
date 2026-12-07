@@ -1,3 +1,4 @@
+import { waitForInstalledOptions } from "./extension-install";
 import { chromium, expect, test } from "@playwright/test";
 import { createServer } from "node:http";
 import fs from "node:fs/promises";
@@ -41,10 +42,12 @@ test("standard virtual lists preserve review feeds, anchors and scrolling withou
       const context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true, viewport: { width: 1800, height: 1000 }, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
       try {
         const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+        await waitForInstalledOptions(context, worker);
         await worker.evaluate(async ({ origin, posts, userId, legacySetting }) => {
           const prefix = `mattermostDeck.mentionReview.v1:${encodeURIComponent(origin + "/")}:${encodeURIComponent(userId)}:post:*:`;
           await chrome.storage.local.set({
             "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.pollingIntervalSeconds.v1": 3600,
+            "mattermostDeck.postDisplayStyle.v1": "standard",
             "mattermostDeck.preferredRailWidth.v1": 1500,
             ...(legacySetting === "false" ? { "mattermostDeck.virtualPostListExperiment.v1": false } : {}),
             "mattermostDeck.layout.v1": Array.from({ length: 4 }, (_, i) => ({ id: `review${i}`, type: "mentions", mentionReview: true })),
@@ -55,6 +58,7 @@ test("standard virtual lists preserve review feeds, anchors and scrolling withou
         const errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
         await page.goto(`${origin}/testteam/channels/town-square`);
+        await page.bringToFront();
         await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 30000 });
         const inside = async (action: string) => worker.evaluate(async ({ origin, action }) => {
           const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin));
@@ -125,8 +129,14 @@ test("standard virtual lists preserve review feeds, anchors and scrolling withou
           await expect.poll(async () => (await inside("inspect"))?.ids).not.toContain(id);
           await expect.poll(async () => (await inside("inspect"))?.badge).toBe("499");
           await inside("middle");
+          await expect.poll(async () => (await inside("inspect"))?.top ?? 0).toBeGreaterThan(1000);
           await page.waitForTimeout(500);
-          const anchorBefore = (await inside("inspect")).anchor;
+          // Appending at the latest edge intentionally follows new posts.
+          // Establish that we really are reading history before testing preservation.
+          const reading = await inside("inspect");
+          expect(reading.top).toBeGreaterThan(1000);
+          const anchorBefore = reading.anchor;
+          expect(anchorBefore).not.toBeNull();
           await inside("resize");
           await page.waitForTimeout(700);
           const anchorAfter = (await inside("inspect")).anchor;
@@ -142,6 +152,7 @@ test("standard virtual lists preserve review feeds, anchors and scrolling withou
           console.log("CONFIRM_ANCHOR", JSON.stringify({ anchorAfter, afterConfirm }));
           expect(afterConfirm?.id).toBe(anchorAfter?.id);
           expect(Math.abs(afterConfirm.offset - anchorAfter.offset)).toBeLessThan(2);
+          expect((await inside("inspect")).top).toBeGreaterThan(1000);
           const newPost = { ...posts[0], id: "n".repeat(26), create_at: now + 60000, message: "@tester Newly arriving mention" };
           await writeReview({ ["post:*:" + newPost.id]: newPost });
           await expect.poll(async () => (await inside("inspect"))?.badge).toBe("499");
@@ -150,12 +161,15 @@ test("standard virtual lists preserve review feeds, anchors and scrolling withou
           console.log("PREPEND_ANCHOR", JSON.stringify({ afterConfirm, afterPrepend }));
           expect(afterPrepend?.id).toBe(afterConfirm?.id);
           expect(Math.abs(afterPrepend.offset - afterConfirm.offset)).toBeLessThan(2);
+          console.log("REVERSE_PREF_WRITE");
           await worker.evaluate(async () => {
             const all = await chrome.storage.local.get(null);
             const key = "mattermostDeck.reversedPostOrder.v1";
             await chrome.storage.local.set(Object.fromEntries([key, ...Object.keys(all).filter(k => k.startsWith(key + ".profile."))].map(k => [k, "true"])));
           });
-          await page.reload();
+          console.log("REVERSE_RELOAD");
+          await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 });
+          console.log("REVERSE_AFTER_RELOAD");
           await expect.poll(async () => (await inside("inspect"))?.text, { timeout: 30000 }).toContain("Newly arriving mention");
           await expect.poll(async () => (await inside("inspect"))?.distanceToBottom).toBeLessThan(3);
 
