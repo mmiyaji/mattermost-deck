@@ -8,6 +8,7 @@
     "renamePaneCancel": "Annuler",
     "balanceRows": "Répartir également entre les rangées",
     "resetRowHeights": "Réinitialiser la hauteur des rangées",
+    "fitPaneWidths": "Ajuster automatiquement les largeurs",
     "resizeRows": "Ajuster la hauteur des rangées",
     "resizeRowsHint": "Faites glisser pour ajuster. Double-clic ou Début rétablit des hauteurs égales. Les flèches haut et bas ajustent aussi la répartition.",
     "rowHeightRatio": "Haut {{top}} %, bas {{bottom}} %",

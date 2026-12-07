@@ -150,10 +150,13 @@ async function inspect(worker: Worker, page: Page) {
           (Math.max(menuRect.top, overlappingPane.top) + Math.min(menuRect.bottom, overlappingPane.bottom)) / 2,
         ) : null;
         return {
+          paneShadow: pane ? getComputedStyle(root.querySelector(".deck-column")!).boxShadow : null,
           popup: menu ? {
+            width: menuRect?.width,
             overlaps: !!overlappingPane,
             inFront: !!hit && menu.contains(hit),
             opaque: /^rgb\(/.test(getComputedStyle(menu).backgroundColor),
+            paneLeft: topbar && pane ? Math.round(pane.left - topbar.left) : null,
             paneGap: topbar && pane ? Math.round(pane.top - topbar.bottom) : null,
             titlePadding: Number.parseFloat(getComputedStyle(root.querySelector(".deck-column")!).paddingTop),
             drawerClickable: !!drawerRect && !!drawer?.contains(root.elementFromPoint(drawerRect.x + drawerRect.width / 2, drawerRect.y + drawerRect.height / 2)),
@@ -166,8 +169,8 @@ async function inspect(worker: Worker, page: Page) {
           twoRows: !!root.querySelector(".deck-columns--two-rows"),
           addRow: root.querySelector(".deck-row-add-button")?.getAttribute("data-deck-tooltip"),
           bounds: Array.from(root.querySelectorAll(".deck-pane-frame"), frame => {
-            const { top, left } = frame.getBoundingClientRect();
-            return { top, left };
+            const { top, left, width } = frame.getBoundingClientRect();
+            return { top, left, width };
           }),
           titles: Array.from(root.querySelectorAll(".deck-column-heading > h2"), title => title.textContent),
         };
@@ -365,7 +368,7 @@ for (const compact of [false, true]) {
       const selector = compact ? "#mattermost-deck-actions-menu" : "#mattermost-deck-add-menu";
       await fixture.click(`button[aria-controls="${selector.slice(1)}"]`);
       await expect.poll(async () => (await fixture.inspect())?.popup).toMatchObject({
-        overlaps: true, inFront: true, opaque: true, paneGap: 12, titlePadding: 6, drawerClickable: true,
+        overlaps: true, inFront: true, opaque: true, paneGap: 8, paneLeft: 8, titlePadding: 6, drawerClickable: true,
       });
       const width = compact ? 430 : 850;
       await fixture.page.screenshot({ path: testInfo.outputPath("popup-over-panes.png"),
@@ -374,9 +377,52 @@ for (const compact of [false, true]) {
         await fixture.page.keyboard.press("Escape");
         await fixture.click(".deck-column-tail .deck-row-add-button");
         await expect.poll(async () => (await fixture.inspect())?.popup).toMatchObject({
-          overlaps: true, inFront: true, opaque: true, paneGap: 12,
+          overlaps: true, inFront: true, opaque: true, paneGap: 8,
         });
       }
     } finally { await fixture.dispose(); }
   });
 }
+
+test("Add and Views have matching widths and auto-fit keeps pane rows and order", async ({}, testInfo) => {
+  const fixture = await firstUseFixture();
+  try {
+    await fixture.page.setViewportSize({ width: 1800, height: 950 });
+    await fixture.set({
+      "mattermostDeck.preferredRailWidth.v1": "850",
+      "mattermostDeck.theme.v1": "light",
+      "mattermostDeck.layoutMode.v1": "twoRows",
+      [layoutKey]: [
+        { id: "first", type: "mentions", width: 270, row: 0 },
+        { id: "second", type: "channelWatch", channelId: channel.id, teamId: team.id, width: 310, row: 0 },
+        { id: "third", type: "favorites", width: 250, row: 1 },
+      ],
+    });
+    await fixture.open();
+    await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["first", "second", "third"], twoRows: true });
+    await fixture.click('button[aria-controls="mattermost-deck-add-menu"]');
+    await expect.poll(async () => (await fixture.inspect())?.popup?.width).toBe(320);
+    await fixture.page.keyboard.press("Escape");
+    await fixture.click('button[aria-controls="mattermost-deck-views-menu"]');
+    await expect.poll(async () => (await fixture.inspect())?.popup?.width).toBe(320);
+    await fixture.click(".deck-fit-pane-widths");
+    const dimensions = async () => {
+      const state = await fixture.inspect();
+      return state?.bounds.map(pane => pane.width);
+    };
+    await expect.poll(dimensions).toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
+    const widths = (await dimensions())!;
+    expect(widths[0]).toBe(widths[1]);
+    expect(widths[0]).toBeGreaterThan(350);
+    expect(widths[2]).toBeGreaterThan(700);
+    const updated = (await fixture.read())[layoutKey] as Array<{ id: string; row: number; width: number }>;
+    expect(updated.map(({ id, row }) => [id, row])).toEqual([["first", 0], ["second", 0], ["third", 1]]);
+    expect(updated.map(({ width }) => width)).toEqual(widths);
+    await fixture.page.reload();
+    await expect.poll(dimensions).toEqual(widths);
+    expect((await fixture.inspect())?.paneShadow).toBe("none");
+    await fixture.click('button[aria-controls="mattermost-deck-views-menu"]');
+    await fixture.page.screenshot({ path: testInfo.outputPath("auto-fit-views.png"),
+      clip: { x: 950, y: 0, width: 850, height: 620 }, animations: "disabled" });
+  } finally { await fixture.dispose(); }
+});

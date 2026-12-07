@@ -245,17 +245,19 @@ export const railCssText = `
     min-width: 240px;
   }
 
-  .deck-add-menu--views {
+  .deck-add-menu--views,
+  .deck-add-wrap > .deck-add-menu:not(.deck-add-menu--compact) {
+    width: 320px;
     min-width: 320px;
-    max-width: 360px;
   }
 
   .deck-add-menu--tail {
     position: absolute;
     z-index: 8;
     box-sizing: border-box;
-    min-width: min(260px, calc(100% - 24px));
-    max-width: min(320px, calc(100% - 24px));
+    width: min(320px, calc(100% - 24px));
+    min-width: 0;
+    max-width: calc(100% - 24px);
   }
 
   .deck-add-menu-title {
@@ -884,7 +886,7 @@ export const railCssText = `
     min-height: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 12px;
+    padding: 8px;
     scrollbar-color: rgba(143, 164, 193, 0.45) transparent;
   }
 
@@ -1080,7 +1082,6 @@ export const railCssText = `
     border-radius: 10px;
     background: var(--deck-panel);
     border: 1px solid var(--deck-border);
-    box-shadow: var(--deck-shadow);
     overflow: hidden;
     position: relative;
   }
@@ -2490,31 +2491,7 @@ export const railCssText = `
     z-index: 2;
   }
 
-  .deck-resizer span {
-    position: absolute;
-    top: 50%;
-    left: 5px;
-    transform: translateY(-50%);
-    width: 4px;
-    height: 84px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.14);
-  }
-
-  .deck-resizer:focus-visible {
-    outline: 2px solid var(--deck-accent);
-    outline-offset: -2px;
-  }
-
-  .deck-resizer:disabled {
-    cursor: default;
-  }
-
-  .deck-resizer--active span,
-  .deck-resizer:hover span,
-  .deck-resizer:focus-visible span {
-    background: rgba(28, 88, 217, 0.8);
-  }
+  .deck-resizer:disabled { cursor: default; }
 
   .deck-drawer-toggle {
     position: absolute;
@@ -2954,9 +2931,17 @@ export const railCssText = `
     z-index: 9; cursor: col-resize; touch-action: none;
     border-radius: 6px; background: transparent;
   }
-  .deck-column-resize:hover, .deck-column-resize:focus-visible {
-    background: color-mix(in srgb, var(--deck-accent) 35%, transparent);
-    outline: 2px solid var(--deck-accent); outline-offset: -3px;
+  .deck-resizer > span, .deck-column-resize > span {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 3px; height: 40px; border-radius: 3px;
+    background: var(--deck-border-strong); pointer-events: none;
+  }
+  .deck-resizer:focus-visible, .deck-column-resize:focus-visible { outline: none; }
+  .deck-resizer--active > span,
+  .deck-resizer:not(:disabled):is(:hover, :focus-visible) > span,
+  .deck-column-resize:is(:hover, :focus-visible, [data-resizing]) > span { background: var(--deck-accent); }
+  .deck-resizer:focus-visible > span, .deck-column-resize:focus-visible > span {
+    outline: 1px solid var(--deck-accent); outline-offset: 2px;
   }
   .deck-layout-mode { display: flex; gap: 6px; }
   .deck-add-placement { margin-bottom: 5px; }

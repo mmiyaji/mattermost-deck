@@ -42,7 +42,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   // A stable portal host keeps pane state and effects alive across row boundaries.
   return mounted ? createPortal(<>
     <PaneTitleContext.Provider value={{ customTitle, onRename }}>{children}</PaneTitleContext.Provider>
-    {!focused && <div className="deck-column-resize" role="separator" tabIndex={0}
+    {!focused && <div className="deck-column-resize" data-resizing={preview !== null || undefined} role="separator" tabIndex={0}
       aria-label={i18n.t("deck.resizeColumn")}
       aria-orientation="vertical" aria-valuemin={MIN_PREFERRED_COLUMN_WIDTH}
       aria-valuemax={MAX_PREFERRED_COLUMN_WIDTH} aria-valuenow={preview ?? width}
@@ -83,7 +83,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
         else if (event.key === "End") onResize(MAX_PREFERRED_COLUMN_WIDTH);
         else onResize(normalisePreferredColumnWidth(width + (event.key === "ArrowRight" ? 1 : -1) * (event.shiftKey ? 40 : 10)));
       }} onKeyUp={event => event.stopPropagation()} onKeyPress={event => event.stopPropagation()}
-    />}
+    ><span aria-hidden="true" /></div>}
     {!focused && tooltip.node}
   </>, host) : null;
 }

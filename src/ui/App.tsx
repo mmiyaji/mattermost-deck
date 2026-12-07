@@ -9500,11 +9500,42 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     next[index] = value;
     changeRowHeights(next);
   };
-  const layoutModeControls = <><div className="deck-layout-mode" role="group" aria-label={i18n.t("deck.layoutMode")}>
+  const handleFitPaneWidths = () => {
+    const viewport = scrollWrapRef.current;
+    if (!viewport || !columns?.length || focusedColumnId) return;
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const viewportStyle = getComputedStyle(viewport);
+    const viewportWidth = viewport.clientWidth - px(viewportStyle.paddingLeft) - px(viewportStyle.paddingRight);
+    const rowFor = (column: DeckColumn, index: number) => layoutMode === "row" ? 0 : paneRow(column, index, columns.length);
+    const counts = new Map<number, number>();
+    columns.forEach((column, index) => {
+      const row = rowFor(column, index);
+      counts.set(row, (counts.get(row) ?? 0) + 1);
+    });
+    const widths = new Map<number, number>();
+    for (const [index, count] of counts) {
+      const row = paneRows.current[index];
+      if (!row) continue;
+      const style = getComputedStyle(row);
+      const tail = row.querySelector(".deck-column-tail")?.getBoundingClientRect().width ?? 0;
+      const availableWidth = (layoutMode === "row" ? viewportWidth : row.clientWidth) - px(style.paddingLeft) - px(style.paddingRight);
+      if (availableWidth <= 0) continue;
+      const gutters = px(style.columnGap) * (tail ? count : count - 1);
+      widths.set(index, normalisePreferredColumnWidth(Math.floor((availableWidth - tail - gutters) / count)));
+    }
+    if (widths.size) replaceColumns(columns.map((column, index) => {
+      const width = widths.get(rowFor(column, index));
+      return width == null || width === column.width ? column : { ...column, width };
+    }));
+  };
+
+  const renderLayoutModeControls = () => <><div className="deck-layout-mode" role="group" aria-label={i18n.t("deck.layoutMode")}>
     {(["row", "twoRows"] as const).map(mode => <button key={mode} type="button"
       className="deck-add-item" disabled={!layoutModeReady} aria-pressed={layoutMode === mode}
       onClick={() => changeLayoutMode(mode)}>{i18n.t(mode === "row" ? "deck.layoutRow" : "deck.layoutTwoRows")}</button>)}
   </div>
+    <button type="button" className="deck-add-item deck-fit-pane-widths" disabled={!columns?.length || !layoutModeReady || !!focusedColumnId}
+      onClick={handleFitPaneWidths}>{i18n.t("deck.fitPaneWidths")}</button>
     {layoutMode === "twoRows" && <>
       <button type="button" className="deck-add-item deck-balance-rows" disabled={!columns?.length || !layoutModeReady}
         onClick={() => replaceColumns(balancePaneRows(columns ?? []))}>{i18n.t("deck.balanceRows")}</button>
@@ -10630,7 +10661,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       const belowTop = buttonRect.bottom - shellRect.top + 8;
       const aboveTop = buttonRect.top - shellRect.top - estimatedHeight - 8;
       const top = aboveTop >= margin ? aboveTop : Math.max(margin, Math.min(belowTop, shellRect.height - estimatedHeight - margin));
-      const menuWidth = Math.min(260, shellRect.width - 2 * margin);
+      const menuWidth = Math.min(320, shellRect.width - 2 * margin);
       const right = Math.max(margin, Math.min(shellRect.right - buttonRect.right, shellRect.width - menuWidth - margin));
       setRailAddMenuPosition({ top, right });
     };
@@ -11429,7 +11460,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 {showViewsMenu ? (
                   <div id={VIEWS_MENU_ID} className="deck-add-menu deck-add-menu--views">
                     <div className="deck-add-menu-title">{text.viewsLabel}</div>
-                    {layoutModeControls}
+                    {renderLayoutModeControls()}
                     <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.savedSetsLabel}</div>
                     <button type="button" className="deck-add-item" onClick={handleSaveCurrentView}>
                       {text.saveCurrentSet}
@@ -11559,7 +11590,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                     {isCompactHeader ? (
                       <>
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.viewsLabel}</div>
-                        {layoutModeControls}
+                        {renderLayoutModeControls()}
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.savedSetsLabel}</div>
                         <button type="button" className="deck-add-item" onClick={handleSaveCurrentView}>
                           {text.saveCurrentSet}

@@ -8,6 +8,7 @@
     "renamePaneCancel": "取消",
     "balanceRows": "上下均匀排列",
     "resetRowHeights": "重置行高",
+    "fitPaneWidths": "自动调整窗格宽度",
     "resizeRows": "调整上下高度",
     "resizeRowsHint": "拖动分隔线调整高度。双击或按 Home 恢复等高，也可使用上下方向键调整。",
     "rowHeightRatio": "上方 {{top}}%，下方 {{bottom}}%",

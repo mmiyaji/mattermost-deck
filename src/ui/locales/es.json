@@ -8,6 +8,7 @@
     "renamePaneCancel": "Cancelar",
     "balanceRows": "Distribuir entre filas por igual",
     "resetRowHeights": "Restablecer la altura de las filas",
+    "fitPaneWidths": "Ajustar anchos automáticamente",
     "resizeRows": "Ajustar alturas de filas",
     "resizeRowsHint": "Arrastra para ajustar. Doble clic o Inicio restaura alturas iguales. También puedes usar las flechas arriba y abajo.",
     "rowHeightRatio": "Arriba {{top}}%, abajo {{bottom}}%",
