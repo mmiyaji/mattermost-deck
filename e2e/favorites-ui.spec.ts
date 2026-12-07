@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-test("built Deck displays and operates the favorites pane with a fixture server", async ({}, testInfo) => {
+for (const postStyle of ["standard", "mattermost"] as const) test("built Deck displays and operates favorites in " + postStyle + " style", async ({}, testInfo) => {
   const user = { id: "u".repeat(26), username: "favoriteuser", first_name: "Favorite", last_name: "User", notify_props: {} };
   const team = { id: "t".repeat(26), name: "testteam", display_name: "Test team" };
   const channel = { id: "c".repeat(26), name: "town-square", display_name: "Town Square", team_id: team.id, type: "O" };
@@ -45,10 +45,11 @@ test("built Deck displays and operates the favorites pane with a fixture server"
   });
   try {
     const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
-    await sw.evaluate(({ origin, channel, team }) => chrome.storage.local.set({
+    await sw.evaluate(({ origin, channel, team, postStyle }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light", "mattermostDeck.postClickAction.v1": "navigate",
+      "mattermostDeck.postDisplayStyle.v1": postStyle,
       "mattermostDeck.layout.v1": [{ id: "watch", type: "channelWatch", channelId: channel.id, teamId: team.id }, { id: "favorites", type: "favorites" }],
-    }), { origin, channel, team });
+    }), { origin, channel, team, postStyle });
     const page = await context.newPage();
     await page.goto(`${origin}/testteam/channels/town-square`);
     const inspect = (selector: string, click: boolean | "focus" | "compose-start" | "compose-end" = false) => sw.evaluate(async ({ origin, selector, click }) => {
@@ -157,15 +158,34 @@ test("built Deck displays and operates the favorites pane with a fixture server"
     // metadata updates may change their heights between separate round trips.
     const author = favoriteCard!.author;
     const star = favoriteCard!.favorite;
-    console.log("favorite overlay geometry", { cardBottom: favoriteCard!.bottom, starBottom: star?.bottom, bottomInset: favoriteCard!.bottom - star!.bottom });
-    expect(favoriteCard!.paddingRight).toBe(favoriteCard!.paddingLeft);
-    expect(favoriteCard!.right - author!.right).toBeLessThan(20);
-    expect(favoriteCard!.bottom - star!.bottom).toBeCloseTo(6, 0);
-    expect(favoriteCard!.right - star!.right).toBeCloseTo(6, 0);
+    if (postStyle === "mattermost") {
+      // Space for the avatar is on the left, not reserved for the star.
+      expect(favoriteCard!.paddingRight).toBe("8px");
+      expect(Number.parseFloat(favoriteCard!.paddingLeft)).toBeGreaterThan(30);
+      expect(star!.top - favoriteCard!.top).toBeCloseTo(0, 0);
+      expect(favoriteCard!.right - star!.right).toBeCloseTo(3, 0);
+    } else {
+      expect(favoriteCard!.paddingRight).toBe(favoriteCard!.paddingLeft);
+      expect(favoriteCard!.right - author!.right).toBeLessThan(20);
+      expect(favoriteCard!.bottom - star!.bottom).toBeCloseTo(6, 0);
+      expect(favoriteCard!.right - star!.right).toBeCloseTo(6, 0);
+    }
     expect(star!.opacity).toBe("0");
     await page.screenshot({ path: testInfo.outputPath("favorites-pane.png"), fullPage: true });
-    await page.mouse.move(star!.left + 14, star!.top + 14);
-    await expect.poll(async () => (await inspect(`${favoritePane} .deck-favorite-button`))?.opacity).toBe("1");
+    // The edited cached post can shift as the pane settles after its screenshot.
+    // Hover the current row, then verify that its overlay can receive the pointer.
+    await expect.poll(async () => {
+      const card = await inspect(favoritePane + " .deck-card--post");
+      if (!card) return undefined;
+      await page.mouse.move(card.left + 65, (card.top + card.bottom) / 2);
+      return (await inspect(favoritePane + " .deck-favorite-button"))?.opacity;
+    }).toBe("1");
+    const activeStar = (await inspect(favoritePane + " .deck-card--post"))!.favorite!;
+    await page.mouse.move((activeStar.left + activeStar.right) / 2, (activeStar.top + activeStar.bottom) / 2);
+    await expect.poll(async () => (await inspect(favoritePane + " .deck-favorite-button"))?.opacity).toBe("1");
+    const hoveredCard = await inspect(favoritePane + " .deck-card--post");
+    expect(hoveredCard?.paddingRight).toBe(favoriteCard!.paddingRight);
+    expect(hoveredCard?.width).toBeCloseTo(favoriteCard!.width, 0);
     await page.screenshot({ path: testInfo.outputPath("favorites-hover.png"), fullPage: true });
     await page.mouse.move(0, 0);
     await expect.poll(async () => (await inspect(`${favoritePane} .deck-favorite-button`))?.opacity).toBe("0");
