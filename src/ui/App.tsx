@@ -9563,6 +9563,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [saveViewDraft, setSaveViewDraft] = useState<string | null>(null);
   const saveViewDialogRef = useRef<HTMLDialogElement>(null);
   const saveViewTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [pendingViewRemoval, setPendingViewRemoval] = useState<{ id: string; name: string } | null>(null);
+  const removeViewDialogRef = useRef<HTMLDialogElement>(null);
+  const removeViewTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const removeViewDialogOpen = pendingViewRemoval !== null;
+  useEffect(() => {
+    const dialog = removeViewDialogRef.current;
+    if (removeViewDialogOpen && dialog && !dialog.open) dialog.showModal();
+  }, [removeViewDialogOpen]);
   const saveViewDialogOpen = saveViewDraft !== null;
   useEffect(() => {
     const dialog = saveViewDialogRef.current;
@@ -10745,6 +10753,20 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     closeSaveCurrentView();
   };
 
+  const requestRemoveSavedView = (view: { id: string; name: string }) => {
+    removeViewTriggerRef.current = (showActionsMenu ? actionsMenuRef : viewsMenuRef).current?.querySelector("button[aria-expanded]") ?? null;
+    setPendingViewRemoval(view);
+    setShowViewsMenu(false);
+    setShowActionsMenu(false);
+  };
+
+  const closeRemoveSavedView = (confirmed: boolean) => {
+    if (confirmed && pendingViewRemoval) removeView(pendingViewRemoval.id);
+    removeViewDialogRef.current?.close();
+    setPendingViewRemoval(null);
+    removeViewTriggerRef.current?.focus({ preventScroll: true });
+  };
+
   const handleLoadSavedView = (id: string) => {
     const view = getView(id);
     if (!view) {
@@ -11379,6 +11401,21 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           </form>
         </dialog>
       )}
+      {pendingViewRemoval && (
+        <dialog className="deck-rename-dialog deck-delete-view-dialog" ref={removeViewDialogRef}
+          aria-labelledby="deck-delete-view-title" aria-describedby="deck-delete-view-description"
+          onCancel={event => { event.preventDefault(); closeRemoveSavedView(false); }}
+          onKeyDown={event => event.stopPropagation()}>
+          <form onSubmit={event => { event.preventDefault(); closeRemoveSavedView(true); }}>
+            <strong id="deck-delete-view-title">{i18n.t("deck.deleteSavedSetTitle")}</strong>
+            <p id="deck-delete-view-description">{i18n.t("deck.deleteSavedSetDescription", { name: pendingViewRemoval.name })}</p>
+            <div>
+              <button type="button" autoFocus onClick={() => closeRemoveSavedView(false)}>{text.cancel}</button>
+              <button type="submit">{i18n.t("deck.deleteSavedSetAction")}</button>
+            </div>
+          </form>
+        </dialog>
+      )}
       {storageFailure ? <div className="deck-favorites-error" role="alert">
         {deckSettings.language === "ja" ? "設定の読み込み・保存に失敗しました。ページを再読み込みして再試行してください。" : "Settings could not be loaded or saved. Reload the page and try again."}
         <button type="button" className="deck-button" onClick={() => window.location.reload()}>{deckSettings.language === "ja" ? "再読み込み" : "Reload"}</button>
@@ -11503,11 +11540,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                       <>
                         {savedViews.map((view) => (
                           <div key={view.id} className="deck-menu-row">
-                            <button type="button" className="deck-add-item deck-add-item--recent" onClick={() => handleLoadSavedView(view.id)}>
+                            <button type="button" className="deck-add-item deck-add-item--recent deck-saved-set-load" onClick={() => handleLoadSavedView(view.id)}>
                               <span>{view.name}</span>
                               <small>{text.savedColumns(view.columns.length)}</small>
                             </button>
-                            <button type="button" className="deck-icon-button deck-icon-button--ghost" onClick={() => removeView(view.id)} aria-label={text.removeSavedView(view.name)}>
+                            <button type="button" className="deck-icon-button deck-icon-button--ghost deck-saved-set-remove" onClick={() => requestRemoveSavedView(view)} aria-label={text.removeSavedView(view.name)}>
                               <CloseIcon />
                             </button>
                           </div>
@@ -11633,11 +11670,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           <>
                             {savedViews.map((view) => (
                               <div key={view.id} className="deck-menu-row">
-                                <button type="button" className="deck-add-item deck-add-item--recent" onClick={() => handleLoadSavedView(view.id)}>
+                                <button type="button" className="deck-add-item deck-add-item--recent deck-saved-set-load" onClick={() => handleLoadSavedView(view.id)}>
                                   <span>{view.name}</span>
                                   <small>{text.savedColumns(view.columns.length)}</small>
                                 </button>
-                                <button type="button" className="deck-icon-button deck-icon-button--ghost" onClick={() => removeView(view.id)} aria-label={text.removeSavedView(view.name)}>
+                                <button type="button" className="deck-icon-button deck-icon-button--ghost deck-saved-set-remove" onClick={() => requestRemoveSavedView(view)} aria-label={text.removeSavedView(view.name)}>
                                   <CloseIcon />
                                 </button>
                               </div>

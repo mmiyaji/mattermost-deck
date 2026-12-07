@@ -289,6 +289,24 @@ export const railCssText = `
     text-align: left;
   }
 
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove) {
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):hover:not(:disabled) {
+    background: color-mix(in srgb, var(--deck-text) 9%, var(--deck-panel));
+    border-color: var(--deck-border-strong);
+  }
+
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):active:not(:disabled) {
+    background: color-mix(in srgb, var(--deck-text) 15%, var(--deck-panel));
+  }
+
+  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):focus-visible {
+    outline: 2px solid var(--deck-accent);
+    outline-offset: -2px;
+  }
+
   .deck-add-item--secondary {
     background: var(--deck-panel);
   }
@@ -3091,6 +3109,8 @@ export const railCssText = `
 .deck-rename-dialog form > div { display: flex; justify-content: flex-end; gap: 8px; }
 .deck-rename-dialog button { padding: 6px 12px; font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--deck-border-strong); background: var(--deck-panel-2); color: var(--deck-text); }
 .deck-rename-dialog button[type="submit"] { background: var(--deck-accent); color: var(--deck-panel); }
+.deck-delete-view-dialog p { overflow-wrap: anywhere; }
+.deck-delete-view-dialog button[type="submit"] { background: var(--deck-danger); color: var(--deck-panel); }
 .deck-save-view-dialog button[type="submit"]:disabled { opacity: .55; cursor: not-allowed; }
 
 .deck-layout-tip { container-type: inline-size; display: flex; align-items: center; flex: 0 0 auto; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--deck-border); background: linear-gradient(100deg, color-mix(in srgb, var(--deck-accent) 9%, var(--deck-panel)), var(--deck-panel)); }

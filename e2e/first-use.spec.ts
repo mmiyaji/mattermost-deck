@@ -118,6 +118,7 @@ async function firstUseFixture(legacyBuild?: string) {
       open: (base = origin, route = fixturePage) => page.goto(base + route),
       inspect: () => inspect(worker, page),
       click: (selector: string) => click(worker, page, selector),
+      hover: (selector: string) => click(worker, page, selector, true),
     };
   } catch (error) {
     await dispose();
@@ -149,7 +150,11 @@ async function inspect(worker: Worker, page: Page) {
           (Math.max(menuRect.left, overlappingPane.left) + Math.min(menuRect.right, overlappingPane.right)) / 2,
           (Math.max(menuRect.top, overlappingPane.top) + Math.min(menuRect.bottom, overlappingPane.bottom)) / 2,
         ) : null;
+        const removal = root.querySelector(".deck-delete-view-dialog[open]");
+        const hoveredSet = root.querySelector(".deck-saved-set-load:hover");
         return {
+          setHover: !!hoveredSet && getComputedStyle(hoveredSet).backgroundColor !== getComputedStyle(root.querySelector(".deck-saved-set-load:not(:hover)") ?? hoveredSet).backgroundColor,
+          removal: removal ? { text: removal.textContent, cancelFocused: root.activeElement === removal.querySelector("button[type=button]") } : null,
           saveDialog: !!root.querySelector(".deck-save-view-dialog[open]"),
           paneShadow: pane ? getComputedStyle(root.querySelector(".deck-column")!).boxShadow : null,
           popup: menu ? {
@@ -260,7 +265,7 @@ for (const kind of ["layout", "saved views", "removed panes", "skipped setup", "
   });
 }
 
-async function click(worker: Worker, page: Page, selector: string) {
+async function click(worker: Worker, page: Page, selector: string, hover = false) {
   const bounds = await worker.evaluate(async ({ url, selector }) => {
     const tab = (await chrome.tabs.query({})).find(tab => tab.url === url);
     if (!tab?.id) return null;
@@ -276,7 +281,8 @@ async function click(worker: Worker, page: Page, selector: string) {
     return result.result;
   }, { url: page.url(), selector });
   expect(bounds, selector).toBeTruthy();
-  await page.mouse.click(bounds!.x, bounds!.y);
+  if (hover) await page.mouse.move(bounds!.x, bounds!.y);
+  else await page.mouse.click(bounds!.x, bounds!.y);
 }
 
 test("header Add can create a pane on the right or a new row below", async ({}, testInfo) => {
@@ -460,6 +466,49 @@ for (const compact of [false, true]) {
       await fixture.click(trigger);
       await fixture.click(`#${menu} .deck-add-item--recent`);
       await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+    } finally { await fixture.dispose(); }
+  });
+}
+
+for (const compact of [false, true]) {
+  test(`saved set deletion needs confirmation and preserves the active arrangement (${compact ? "compact" : "full"} header)`, async ({}, testInfo) => {
+    const fixture = await firstUseFixture();
+    try {
+      await fixture.page.setViewportSize({ width: 1800, height: 950 });
+      const columns = [{ id: "keep", type: "favorites" }];
+      const saved = [{ id: "a", name: "Morning layout", columns }, { id: "b", name: "Evening layout", columns }];
+      await fixture.set({
+        "mattermostDeck.theme.v1": compact ? "dark" : "light",
+        "mattermostDeck.preferredRailWidth.v1": compact ? "430" : "850",
+        [layoutKey]: columns, [viewsKey]: saved,
+      });
+      await fixture.open();
+      await expect.poll(fixture.inspect, { timeout: 15_000 }).toMatchObject({ paneIds: ["keep"] });
+      const menu = compact ? "mattermost-deck-actions-menu" : "mattermost-deck-views-menu";
+      const trigger = `button[aria-controls="${menu}"]`;
+      const remove = `#${menu} .deck-saved-set-remove`;
+      const readSets = async () => {
+        const list = (await fixture.read())[viewsKey];
+        return typeof list === "string" ? JSON.parse(list) : list;
+      };
+      await fixture.click(trigger);
+      await fixture.hover(`#${menu} .deck-saved-set-load`);
+      await expect.poll(async () => (await fixture.inspect())?.setHover).toBe(true);
+      await fixture.click(remove);
+      await expect.poll(async () => (await fixture.inspect())?.removal).toMatchObject({ text: expect.stringContaining("Morning layout"), cancelFocused: true });
+      await fixture.page.screenshot({ path: testInfo.outputPath("saved-set-delete-confirmation.png"), animations: "disabled" });
+      expect(await readSets()).toEqual(saved);
+      await fixture.page.keyboard.press("Enter");
+      await expect.poll(async () => (await fixture.inspect())?.removal).toBeNull();
+      expect(await readSets()).toEqual(saved);
+      await fixture.click(trigger);
+      await fixture.click(remove);
+      await fixture.click(".deck-delete-view-dialog button[type=submit]");
+      await expect.poll(readSets).toEqual([saved[1]]);
+      await fixture.page.reload();
+      await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["keep"] });
+      expect(await readSets()).toEqual([saved[1]]);
+      expect((await fixture.read())[layoutKey]).toEqual(columns);
     } finally { await fixture.dispose(); }
   });
 }
