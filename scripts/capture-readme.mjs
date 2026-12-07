@@ -355,7 +355,6 @@ async function configureExtension(page, extensionId, baseUrl, team, showcaseChan
         "mattermostDeck.allowedRouteKinds.v1": "channels,messages",
         "mattermostDeck.healthCheckPath.v1": "/api/v4/users/me",
         "mattermostDeck.theme.v1": "mattermost",
-        "mattermostDeck.twoRowHintDismissed.v1": true,
         "mattermostDeck.language.v1": "en",
         "mattermostDeck.pollingIntervalSeconds.v1": "45",
         "mattermostDeck.fontScalePercent.v1": "100",

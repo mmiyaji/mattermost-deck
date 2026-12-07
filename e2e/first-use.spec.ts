@@ -14,6 +14,8 @@ const viewsKey = "mattermostDeck.savedViews.v1";
 const serverKey = "mattermostDeck.serverUrl.v1";
 const fixturePage = "/testteam/channels/town-square";
 const fixtureWidth = 1100;
+const secondChannel = { ...channel, id: "d".repeat(26), name: "off-topic", display_name: "Off Topic" };
+const scopedLayout = (origin: string, id = user.id) => "mattermostDeck.firstUse.v1:" + encodeURIComponent(origin + "/") + ":" + encodeURIComponent(id) + ":layout";
 
 async function port(server: Server): Promise<number> {
   await new Promise<void>((resolve, reject) => {
@@ -48,7 +50,9 @@ async function firstUseFixture() {
     else if (p.startsWith("/config/client")) data = { CollapsedThreads: "disabled" };
     else if (p.endsWith("/teams/unread")) data = [{ team_id: team.id, msg_count: 0, mention_count: 0 }];
     else if (p.endsWith("/channels/members")) data = [{ user_id: currentUser.id, channel_id: channel.id, last_viewed_at: 0 }];
-    else if (p.endsWith("/channels")) data = [channel];
+    else if (p.endsWith("/channels")) data = [channel, secondChannel];
+    else if (p.endsWith("/not-found")) { res.writeHead(404).end(); return; }
+    else if (p.endsWith("/off-topic") || p.endsWith(secondChannel.id)) data = secondChannel;
     else if (p.includes("/channels/")) data = channel;
     else if (p.includes("/threads")) data = { total: 0, threads: [] };
     else if (p.endsWith("/posts/search")) data = { order: [], posts: {} };
@@ -94,8 +98,8 @@ async function firstUseFixture() {
     return {
       page, origin, alternateOrigin, set, read, dispose,
       identity: (value: typeof user) => { currentUser = value; },
-      open: (base = origin) => page.goto(base + fixturePage),
-      inspect: (action: "focusApply" | "focusActions" | "focusToggle" | "outside" | "skip" | "none" = "none") => inspect(worker, page, action),
+      open: (base = origin, route = fixturePage) => page.goto(base + route),
+      inspect: () => inspect(worker, page),
     };
   } catch (error) {
     await dispose();
@@ -103,183 +107,108 @@ async function firstUseFixture() {
   }
 }
 
-async function inspect(worker: Worker, page: Page, action: "focusApply" | "focusActions" | "focusToggle" | "outside" | "skip" | "none") {
-  return worker.evaluate(async ({ url, action }) => {
-    // Match only the active fixture URL, not Chrome's startup/options page or a former origin.
+async function inspect(worker: Worker, page: Page) {
+  return worker.evaluate(async url => {
     const tab = (await chrome.tabs.query({})).find(tab => tab.url === url);
     if (!tab?.id) return null;
     const [result] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id }, args: [action],
-      func: action => {
+      target: { tabId: tab.id },
+      func: () => {
         const host = document.getElementById("mattermost-deck-root");
         const root = host ? (chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot : null;
         if (!root) return null;
-        const banner = root.querySelector<HTMLElement>(".deck-first-use");
-        const apply = banner?.querySelector<HTMLButtonElement>(".deck-first-use-apply");
-        const toggle = banner?.querySelector<HTMLButtonElement>(".deck-first-use-toggle");
-        const details = banner?.querySelector<HTMLElement>(".deck-first-use-details");
-        const noteBox = banner?.getBoundingClientRect();
-        const actions = root.querySelector<HTMLButtonElement>(".deck-actions-button");
-        if (action === "focusApply") apply?.focus();
-        if (action === "focusToggle") toggle?.focus();
-        if (action === "focusActions") actions?.focus();
-        if (action === "outside") root.querySelector(".deck-scroll-wrap")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
-        if (action === "skip") banner?.querySelector<HTMLButtonElement>(".deck-first-use-skip")?.click();
-        const head = root.querySelector(".deck-topbar")?.getBoundingClientRect();
-        const popup = details?.getBoundingClientRect();
-        const postsY = root.querySelector(".deck-scroll-wrap")?.getBoundingClientRect().top;
-        const bounds = Array.from(root.querySelectorAll(".deck-pane-frame"), frame => {
-          const { top, left } = frame.getBoundingClientRect();
-          return { top, left };
-        });
         return {
-          width: Number.parseFloat(document.documentElement.style.getPropertyValue("--mattermost-deck-rail-width")),
-          offer: !!banner, applyReady: !!apply && !apply.disabled && !details?.hidden, applyFocused: root.activeElement === apply,
-          toggleFocused: root.activeElement === toggle, expanded: toggle?.getAttribute("aria-expanded"), detailsHidden: details?.hidden,
-          noteWidth: noteBox?.width, noteHeight: noteBox?.height,
-          postsY, inHeader: !!banner?.closest(".deck-topbar"),
-          popupFits: !!(head && popup && popup.width > 0 && popup.left >= head.left && popup.right <= head.right && popup.top >= head.bottom),
-          hasSecondBanner: !!root.querySelector(".deck-layout-tip"),
+          banners: root.querySelectorAll(".deck-first-use, .deck-layout-tip").length,
           review: !!root.querySelector('[data-deck-mention-review="true"]'),
           twoRows: !!root.querySelector(".deck-columns--two-rows"),
-          bounds, actionsExpanded: actions?.getAttribute("aria-expanded"), actionsFocused: root.activeElement === actions,
-          text: root.textContent ?? "",
+          addRow: root.querySelector(".deck-row-add-button")?.getAttribute("data-deck-tooltip"),
+          bounds: Array.from(root.querySelectorAll(".deck-pane-frame"), frame => {
+            const { top, left } = frame.getBoundingClientRect();
+            return { top, left };
+          }),
+          titles: Array.from(root.querySelectorAll(".deck-column-heading > h2"), title => title.textContent),
         };
       },
     });
     return result.result;
-  }, { url: page.url(), action });
+  }, page.url());
 }
 
-type Fixture = Awaited<ReturnType<typeof firstUseFixture>>;
-
-async function applyNarrow(fixture: Fixture) {
-  await expect.poll(async () => (await fixture.inspect())?.expanded, { timeout: 15_000 }).toBe("false");
-  await fixture.page.bringToFront();
-  expect((await fixture.inspect("focusToggle"))?.toggleFocused).toBe(true);
-  await fixture.page.keyboard.press("Enter");
-  await expect.poll(async () => (await fixture.inspect())?.applyReady, { timeout: 15_000 }).toBe(true);
-  // Wait for the real rail measurement; the viewport or stored preference alone is not the rendered width.
-  await expect.poll(async () => (await fixture.inspect())?.width ?? Infinity, { timeout: 15_000 }).toBeLessThan(700);
-  await fixture.page.bringToFront();
-  expect((await fixture.inspect("focusApply"))?.applyFocused).toBe(true);
-  await fixture.page.keyboard.press("Enter");
-  await expect.poll(async () => {
-    const actual = await fixture.inspect();
-    return actual ? [actual.review, actual.twoRows, actual.bounds.length] : null;
-  }, { timeout: 15_000 }).toEqual([true, true, 2]);
-}
-
-test("fresh narrow setup applies with Enter and restores the actions menu focus", async ({}, testInfo) => {
+test("new install starts with normal mentions and the open channel in one row, without banners", async ({}, testInfo) => {
   const fixture = await firstUseFixture();
   try {
     await fixture.open();
-    await expect.poll(async () => (await fixture.inspect())?.detailsHidden).toBe(true);
-    const before = (await fixture.inspect())!;
-    expect(before.inHeader).toBe(true);
-    expect(before.noteWidth).toBeLessThan(before.width);
-    await fixture.page.bringToFront();
-    expect((await fixture.inspect("focusToggle"))?.toggleFocused).toBe(true);
-    await fixture.page.keyboard.press("Enter");
-    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("true");
-    const open = (await fixture.inspect())!;
-    expect(open.popupFits).toBe(true);
-    expect(open.postsY).toEqual(before.postsY);
-    await fixture.page.keyboard.press("Tab");
-    await expect.poll(async () => (await fixture.inspect())?.applyFocused).toBe(true);
-    await fixture.page.keyboard.press("Escape");
-    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("false");
-    expect((await fixture.inspect())?.toggleFocused).toBe(true);
-    await fixture.page.keyboard.press("Enter");
-    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("true");
-    await fixture.inspect("outside");
-    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("false");
-    await applyNarrow(fixture);
-    const placed = (await fixture.inspect())!;
-    expect(placed.bounds[1].top).toBeGreaterThan(placed.bounds[0].top);
-    expect(Math.abs(placed.bounds[1].left - placed.bounds[0].left)).toBeLessThan(3);
-    await expect.poll(async () => (await fixture.inspect())?.text).toContain("Mentions will appear here.");
-    if (testInfo.repeatEachIndex === 0) await fixture.page.screenshot({ path: testInfo.outputPath("first-use-narrow.png") });
-    expect((await fixture.inspect("focusActions"))?.actionsFocused).toBe(true);
-    await fixture.page.keyboard.press("Enter");
-    await expect.poll(async () => (await fixture.inspect())?.actionsExpanded).toBe("true");
-    await fixture.page.keyboard.press("Tab");
-    await fixture.page.keyboard.press("Escape");
-    await expect.poll(async () => (await fixture.inspect())?.actionsExpanded).toBe("false");
-    await expect.poll(async () => (await fixture.inspect())?.actionsFocused).toBe(true);
-  } finally { await fixture.dispose(); }
-});
+    await expect.poll(fixture.inspect, { timeout: 15_000 }).toMatchObject({
+      banners: 0, review: false, twoRows: false, addRow: "Add a row below",
+      titles: ["@Mentions", "Town Square"],
+    });
+    const { bounds } = (await fixture.inspect())!;
+    expect(bounds).toHaveLength(2);
+    expect(Math.abs(bounds[1].top - bounds[0].top)).toBeLessThan(3);
+    expect(bounds[1].left).toBeGreaterThan(bounds[0].left);
+    const key = scopedLayout(fixture.origin);
+    const original = (await fixture.read())[key];
+    expect(original).toEqual([
+      { id: "mentions", type: "mentions" },
+      { id: "channel-watch", type: "channelWatch", channelId: channel.id, teamId: team.id },
+    ]);
+    await fixture.page.screenshot({ path: testInfo.outputPath("automatic-start.png") });
 
-test("applied layout and skipped decision persist separately by account and server", async () => {
-  const fixture = await firstUseFixture();
-  const expectOffer = (offer: boolean) => expect.poll(async () => (await fixture.inspect())?.offer, { timeout: 15_000 }).toBe(offer);
-  const expectApplied = () => expect.poll(async () => {
-    const actual = await fixture.inspect();
-    return actual ? [actual.review, actual.twoRows, actual.offer] : null;
-  }, { timeout: 15_000 }).toEqual([true, true, false]);
-  try {
-    await fixture.open();
-    await applyNarrow(fixture);
-    const initial = await fixture.read();
-    const scopedLayout = Object.keys(initial).filter(key => key.startsWith("mattermostDeck.firstUse.v1:") && key.endsWith(":layout"));
-    expect(scopedLayout).toHaveLength(1);
-    expect(initial[scopedLayout[0]]).toEqual([expect.objectContaining({ type: "mentions", mentionReview: true }), expect.objectContaining({ type: "channelWatch" })]);
-    expect(initial[`${scopedLayout[0]}:mode`]).toBe("twoRows");
-    expect(initial[layoutKey]).toBeUndefined();
-    expect(initial["mattermostDeck.layoutMode.v1"]).toBeUndefined();
+    await fixture.open(fixture.origin, "/testteam/channels/off-topic");
+    await expect.poll(fixture.inspect, { timeout: 15_000 }).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+    expect((await fixture.read())[key]).toEqual(original);
 
-    await fixture.page.reload();
-    await expectApplied();
     fixture.identity(other);
     await fixture.page.reload();
-    await expectOffer(true);
-    await fixture.page.bringToFront();
-    await fixture.inspect("focusToggle");
-    await fixture.page.keyboard.press("Enter");
-    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("true");
-    await fixture.inspect("skip");
-    await expectOffer(false);
-    expect((await fixture.inspect())?.hasSecondBanner).toBe(false);
-    const skippedKeys = Object.entries(await fixture.read()).filter(([key, value]) => key.endsWith(":decision") && value === "skip");
-    expect(skippedKeys).toHaveLength(1);
-    await fixture.page.reload();
-    await expect.poll(async () => (await fixture.inspect())?.text, { timeout: 15_000 }).toContain("Mentions");
-    await expectOffer(false);
-    fixture.identity(user);
-    await fixture.page.reload();
-    await expectApplied();
-
+    await expect.poll(fixture.inspect, { timeout: 15_000 }).toMatchObject({ titles: ["@Mentions", "Off Topic"], banners: 0 });
+    expect((await fixture.read())[scopedLayout(fixture.origin, other.id)]).toEqual([
+      { id: "mentions", type: "mentions" },
+      { id: "channel-watch", type: "channelWatch", channelId: secondChannel.id, teamId: team.id },
+    ]);
     await fixture.set({ [serverKey]: fixture.alternateOrigin });
     await fixture.open(fixture.alternateOrigin);
-    await expectOffer(true);
-    await fixture.page.bringToFront();
-    await fixture.inspect("focusToggle");
-    await fixture.page.keyboard.press("Enter");
-    await expect.poll(async () => (await fixture.inspect())?.expanded).toBe("true");
-    await fixture.inspect("skip");
-    await expectOffer(false);
-    await fixture.set({ [serverKey]: fixture.origin });
-    await fixture.open();
-    await expectApplied();
-    expect((await fixture.read())[scopedLayout[0]]).toEqual(initial[scopedLayout[0]]);
+    await expect.poll(async () => (await fixture.read())[scopedLayout(fixture.alternateOrigin, other.id)]).toBeDefined();
   } finally { await fixture.dispose(); }
 });
 
-for (const kind of ["layout", "saved views"] as const) {
-  test(`existing ${kind} is left untouched and suppresses first-use offer`, async () => {
+test("first visit outside a channel waits for an actual channel", async () => {
+  const fixture = await firstUseFixture();
+  try {
+    await fixture.open(fixture.origin, "/testteam/channels/not-found");
+    await expect.poll(fixture.inspect).toMatchObject({ titles: expect.arrayContaining(["@Mentions"]), banners: 0 });
+    const key = scopedLayout(fixture.origin);
+    expect((await fixture.read())[key]).toBeUndefined();
+    await fixture.page.evaluate(() => history.pushState(null, "", "/testteam/channels/off-topic"));
+    await expect.poll(fixture.inspect, { timeout: 15_000 }).toMatchObject({ titles: ["@Mentions", "Off Topic"] });
+    expect((await fixture.read())[key]).toEqual([
+      { id: "mentions", type: "mentions" },
+      { id: "channel-watch", type: "channelWatch", channelId: secondChannel.id, teamId: team.id },
+    ]);
+  } finally { await fixture.dispose(); }
+});
+
+for (const kind of ["layout", "saved views", "removed panes", "skipped setup", "update"] as const) {
+  test(`preserves ${kind} without showing retired banners`, async () => {
     const fixture = await firstUseFixture();
     const existing = [{ id: "existing-pane", type: "favorites" }];
-    const storage = kind === "layout" ? layoutKey : viewsKey;
-    const data = kind === "layout" ? existing : [{ id: "existing-view", name: "Existing", columns: existing }];
+    const key = scopedLayout(fixture.origin);
+    const [storage, data] = {
+      layout: [layoutKey, existing],
+      "saved views": [viewsKey, [{ id: "existing-view", name: "Existing", columns: existing }]],
+      "removed panes": [key, []],
+      "skipped setup": [key.replace(/:layout$/, ":decision"), "skip"],
+      update: ["mattermostDeck.firstUseEligible.v1", false],
+    }[kind] as [string, unknown];
     try {
       await fixture.set({ [storage]: data });
       await fixture.open();
-      await expect.poll(async () => {
-        const state = await fixture.inspect();
-        return state?.bounds.length ? state.offer : null;
-      }, { timeout: 15_000 }).toBe(false);
-      expect((await fixture.read())[storage]).toEqual(data);
-      expect(Object.keys(await fixture.read()).filter(key => key.startsWith("mattermostDeck.firstUse.v1:"))).toEqual([]);
+      await expect.poll(fixture.inspect, { timeout: 15_000 }).toMatchObject({
+        banners: 0, twoRows: false,
+        ...(kind === "removed panes" ? { bounds: [] } : { titles: expect.arrayContaining([kind === "layout" ? "Favorites" : "@Mentions"]) }),
+      });
+      const stored = await fixture.read();
+      expect(stored[storage]).toEqual(data);
+      expect(stored[key]).toEqual(kind === "removed panes" ? [] : undefined);
     } finally { await fixture.dispose(); }
   });
 }

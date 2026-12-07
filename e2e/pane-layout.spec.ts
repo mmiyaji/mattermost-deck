@@ -75,7 +75,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     const pane = '.deck-column--channel';
     const handle = '.deck-column-motion .deck-column-resize';
     await expect.poll(async () => (await inspect(pane))?.width).toBe(260);
-    await expect.poll(async () => (await inspect('.deck-layout-tip-try'))?.text).toContain('Try two rows');
+    expect(await inspect('.deck-layout-tip')).toBeNull();
     const titleFocus = () => sw.evaluate(async origin => {
       const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
       if (!tab?.id) return null;
@@ -108,8 +108,8 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await page.mouse.move(8, 8);
     await expect.poll(() => inspect(".deck-pointer-tooltip")).toBeNull();
     await page.screenshot({path: testInfo.outputPath('title-keyboard-inset.png')});
-    await page.screenshot({path:testInfo.outputPath('try-two-rows.png')});
-    await inspect('.deck-layout-tip-try', true);
+    await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
+    await inspect('Stacked rows', 'text');
     await expect.poll(async () => !!(await inspect('.deck-columns--two-rows'))).toBe(true);
     expect(await inspect('.deck-layout-tip')).toBeNull();
     await page.reload();
@@ -117,14 +117,6 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
     await inspect('Single row', 'text');
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
-    expect(await inspect('.deck-layout-tip')).toBeNull();
-    // The close button also persists without changing the layout.
-    await sw.evaluate(async () => chrome.storage.local.remove('mattermostDeck.twoRowHintDismissed.v1'));
-    await page.reload();
-    await expect.poll(async () => !!(await inspect('.deck-layout-tip-dismiss'))).toBe(true);
-    await inspect('.deck-layout-tip-dismiss', true);
-    await page.reload();
-    await expect.poll(async () => !!(await inspect('[data-pane-id="watch"]'))).toBe(true);
     expect(await inspect('.deck-layout-tip')).toBeNull();
     expect(await inspect('.deck-columns--two-rows')).toBeNull();
     // A focused title must not share its outline with the hover tools.

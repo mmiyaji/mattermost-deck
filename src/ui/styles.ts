@@ -3193,25 +3193,6 @@ export const railCssText = `
 .deck-rename-dialog button { padding: 6px 12px; font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--deck-border-strong); background: var(--deck-panel-2); color: var(--deck-text); }
 .deck-rename-dialog button[type="submit"] { background: var(--deck-accent); color: var(--deck-panel); }
 
-.deck-first-use { flex: none; }
-.deck-first-use button { min-height: 30px; max-width: 100%; padding: 4px 9px; border-radius: 6px; color: inherit; font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
-.deck-first-use .deck-first-use-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; max-width: 144px; color: var(--deck-topbar-text); font-size: calc(12px * var(--deck-font-scale)); white-space: nowrap; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); background: color-mix(in srgb, currentColor 8%, var(--deck-bg-elevated)); }
-.deck-first-use-toggle span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.deck-first-use-toggle .deck-chevron { width: 11px; height: 11px; flex: none; }
-.deck-first-use-toggle .deck-first-use-compact-icon { display: none; width: 16px; height: 16px; flex: none; }
-.deck-topbar--collapsed .deck-first-use-toggle { width: 36px; min-height: 36px; padding: 0; }
-.deck-topbar--collapsed .deck-first-use-toggle :is(span, .deck-chevron) { display: none; }
-.deck-topbar--collapsed .deck-first-use-toggle .deck-first-use-compact-icon { display: block; }
-.deck-first-use .deck-first-use-toggle:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, currentColor 15%, var(--deck-bg-elevated)); }
-.deck-first-use button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
-.deck-first-use-details { position: absolute; z-index: 24; top: calc(100% + 4px); right: 12px; width: min(304px, calc(100% - 24px)); max-height: min(260px, calc(100vh - 72px)); overflow: auto; margin: 0; padding: 10px 12px; border: 1px solid var(--deck-border-strong); border-radius: 8px; background: var(--deck-panel); color: var(--deck-text); box-shadow: 0 5px 18px rgb(0 0 0 / 22%); font-size: calc(12px * var(--deck-font-scale)); }
-.deck-first-use-details strong { font-weight: 650; overflow-wrap: anywhere; }
-.deck-first-use-details p { margin: 4px 0 8px; line-height: 1.45; color: var(--deck-text-soft); overflow-wrap: anywhere; }
-.deck-first-use-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.deck-first-use-actions button { border: 1px solid transparent; background: transparent; }
-.deck-first-use .deck-first-use-apply { border-color: var(--deck-border-strong); background: var(--deck-panel-2); }
-.deck-first-use-actions button:not(:disabled):hover { background: color-mix(in srgb, currentColor 8%, var(--deck-panel-2)); }
-.deck-first-use .deck-first-use-apply:disabled { opacity: .55; cursor: not-allowed; }
 .deck-layout-tip { container-type: inline-size; display: flex; align-items: center; flex: 0 0 auto; gap: 10px; padding: 7px 12px; margin-bottom: 12px; border-bottom: 1px solid var(--deck-border); background: linear-gradient(100deg, color-mix(in srgb, var(--deck-accent) 9%, var(--deck-panel)), var(--deck-panel)); }
 .deck-layout-tip-preview { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; color: var(--deck-accent); background: color-mix(in srgb, var(--deck-accent) 10%, var(--deck-panel)); }
 .deck-layout-tip-copy { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }

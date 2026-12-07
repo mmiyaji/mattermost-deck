@@ -11,7 +11,7 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 ## v1.5.0 release notes
 
 - Follow the live Mattermost theme by default, or choose Light, Dark, System, or one of nine fixed color palettes.
-- Try a suggested layout on a fresh install. Existing layouts are left as they are.
+- Show mentions and the open channel automatically on first use. Existing layouts stay unchanged.
 - Turn an empty pane into a watch for the current channel without adding a new pane.
 - New posts in mentions, watched channels, and DMs load automatically. Keep your reading position and jump from the floating count, or always follow the latest.
 - Stack up to four rows and resize them. Separate controls add a pane to the right or a row below.

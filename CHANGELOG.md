@@ -15,7 +15,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Group Standard, Compact, and Mattermost-style under one post display setting next to post order. New installs use Mattermost-style; existing profiles keep their appearance. An update bar lets users try Mattermost-style in place and undo it.
 - Follow the browser UI language with an English fallback, and keep the language setting findable in English regardless of the selected language.
 - Follow the active Mattermost theme by default or choose a fixed theme: Light, Dark, System, five Mattermost presets, and four community-inspired palettes.
-- Offer a suggested layout on fresh installations without changing existing users’ layouts. The prompt can be skipped.
+- Start fresh installations with mentions and the open channel in one row, without setup or row-tip banners. Existing layouts stay unchanged.
 
 ### Changed
 

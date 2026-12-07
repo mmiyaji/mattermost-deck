@@ -36,7 +36,7 @@ Two-row layout with custom pane titles:
 
 ## Features
 
-- A one-time “Try two rows” shortcut appears above the panes. Trying or dismissing it keeps it hidden; Views always lets you switch back.
+- Use the add-row button beside the panes to add a row below. Views lets you switch back to a single row.
 - Give each pane a custom title: double-click or right-click its title, or focus it and press F2. Save an empty title to restore the original. Aliases are retained in saved sets and layout exports.
 - In Views, switch between Single row and Stacked rows. The first switch to stacked mode distributes panes across two rows. Use **Add a row below** to expand up to four rows; **Add pane to the right** adds another pane to the current row. Use **Distribute evenly between rows** to rebalance panes.
 - Drag a pane title to change its position, including between rows. A filled, dashed placeholder shows the destination; release to save, or press Escape to cancel.
@@ -111,7 +111,9 @@ npm run build
 
 Load `dist/` as an unpacked extension in Chrome.
 
-On first install, Chrome opens the Options page. The recommended setup order is:
+On first install, Chrome opens the Options page. When you first open a channel in Mattermost, Deck starts with mentions and that channel in a single row. Existing layouts stay unchanged.
+
+The setup order is:
 
 1. Open `Connection`
 2. Save `Mattermost Server URL`

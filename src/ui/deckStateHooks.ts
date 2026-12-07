@@ -21,7 +21,7 @@ export interface SavedDeckView {
   columns: DeckColumn[];
 }
 
-export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked = false): [
+export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked = false, waitingForChannel = false): [
   DeckColumn[] | null,
   (type: DeckColumnType, defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>, groupRows?: boolean) => string,
   (id: string) => void,
@@ -56,7 +56,7 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
     return () => {
       cancelled = true;
     };
-  }, [storageKey, blocked]);
+  }, [storageKey, blocked, waitingForChannel]);
 
   const persist = useCallback((nextColumns: DeckColumn[]): void => {
     if (!layoutLoadedRef.current || loadedKeyRef.current !== storageKey) { void persistUiSetting(Promise.reject(new Error("Layout is not loaded"))); return; }

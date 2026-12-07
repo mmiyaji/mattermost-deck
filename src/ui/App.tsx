@@ -1,8 +1,7 @@
 import { ConnectionBadge, type ApiHealth } from "./ConnectionBadge";
 import { getDeckThemePresetStyle, isDeckThemePreset } from "./deckThemePresets";
 import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailWidth, useStoredBoolean } from "./deckStateHooks";
-import { useFirstUse } from "./firstUse";
-import { FirstUseSetup } from "./FirstUseSetup";
+import { useInitialLayout } from "./firstUse";
 import { type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
 import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconExternalLink, IconDownload, IconClose, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
 import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewsIcon, HamburgerIcon, RefreshIcon, PauseIcon, PlayIcon, JumpToLatestIcon, SearchIcon } from "./icons";
@@ -22,7 +21,6 @@ import { shouldReuseMentionTeamScan, mentionTeamUnreadSignature, canSkipEmptyMen
 import { mentionScanSignature, rememberMentionScan } from "./mentionScanCache";
 import { startVisiblePolling } from "./visiblePolling";
 import { ColumnTypeIcon } from "./ColumnTypeIcon";
-import { TwoRowHint } from "./TwoRowHint";
 import { preservePaneScroll } from "./paneScroll";
 import { usePaneReorder } from "./usePaneReorder";
 import { movePaneRelative, paneRow, initialisePaneRows, balancePaneRows, occupiedPaneRows, compactExtraPaneRows } from "./paneOrder";
@@ -7150,7 +7148,7 @@ function MentionsColumn({
           (!mentionDisplaySnapshot || column.mentionReview) ? (
             <article className="deck-card">
               <strong>{column.mentionReview ? (showConfirmed ? reviewText.history : reviewText.empty) : text.noMentions}</strong>
-              {column.mentionReview && !showConfirmed ? <p>{i18n.t("deck.firstUseEmpty")}</p> : !column.mentionReview ? <p>{column.unreadOnly ? text.noUnreadMentions : text.mentionsWillAppear}</p> : null}
+              {column.mentionReview && !showConfirmed ? <p>{i18n.t("deck.mentionReviewEmpty")}</p> : !column.mentionReview ? <p>{column.unreadOnly ? text.noUnreadMentions : text.mentionsWillAppear}</p> : null}
             </article>
           ) : visiblePosts.length > 0 || mentionDisplaySnapshot ? (
             <PostList paneSearch={paneSearch}
@@ -9456,21 +9454,21 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const postStyleNotice = usePostStyleNotice();
   const showPostStyleUpdate = postStyleNotice.offer && deckSettings.loaded && state.status === "ready"
     && (!isMattermostPostStyle || postStyleNotice.trial !== null);
-  const firstUse = useFirstUse(cacheServerScope, state.userId, state.status === "ready");
-  const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn] = useDeckLayout(firstUse.layoutKey, firstUse.failed);
+  const initialLayout = useInitialLayout(cacheServerScope, state.userId, state.status === "ready", state.currentTeamId, state.currentChannelId);
+  const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn] = useDeckLayout(initialLayout.layoutKey, initialLayout.failed, initialLayout.waitingForChannel);
   const mentionFeedOwnersRef = useRef(new Map<string, string>());
   mentionFeedOwnersRef.current = reconcileMentionFeedOwners(mentionFeedOwnersRef.current, columns ?? [], getMattermostUrl("/"), state.userId);
   const [layoutMode, setLayoutMode] = useState<"row" | "twoRows">("row");
   const [layoutModeReady, setLayoutModeReady] = useState(false);
   const [rowSplit, setRowSplit] = useState(50);
   const [rowHeights, setRowHeights] = useState<Array<number | null>>([]);
-  const layoutModeKey = firstUse.layoutKey && firstUse.layoutKey !== STORAGE_KEY ? `${firstUse.layoutKey}:mode` : "mattermostDeck.layoutMode.v1";
-  const rowSplitKey = firstUse.layoutKey && firstUse.layoutKey !== STORAGE_KEY ? `${firstUse.layoutKey}:rowSplit` : "mattermostDeck.rowSplit.v1";
-  const rowHeightKey = firstUse.layoutKey && firstUse.layoutKey !== STORAGE_KEY ? `${firstUse.layoutKey}:rowHeights` : "mattermostDeck.rowHeights.v1";
+  const layoutModeKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:mode` : "mattermostDeck.layoutMode.v1";
+  const rowSplitKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:rowSplit` : "mattermostDeck.rowSplit.v1";
+  const rowHeightKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:rowHeights` : "mattermostDeck.rowHeights.v1";
   useEffect(() => {
     let cancelled = false;
     setLayoutModeReady(false);
-    if (!firstUse.layoutKey) return () => { cancelled = true; };
+    if (!initialLayout.layoutKey) return () => { cancelled = true; };
     void persistUiSetting(Promise.all([loadStoredJson(layoutModeKey, "row"), loadStoredJson(rowSplitKey, 50), loadStoredJson<unknown>(rowHeightKey, [])]).then(([mode, split, heights]) => {
       if (!cancelled) {
         setLayoutMode(mode === "twoRows" ? "twoRows" : "row");
@@ -9480,7 +9478,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       }
     }));
     return () => { cancelled = true; };
-  }, [firstUse.layoutKey, layoutModeKey, rowSplitKey, rowHeightKey]);
+  }, [initialLayout.layoutKey, layoutModeKey, rowSplitKey, rowHeightKey]);
   useEffect(() => {
     if (layoutModeReady && layoutMode === "twoRows" && columns) {
       const initialized = columns.some(column => column.row === undefined) ? initialisePaneRows(columns) : columns;
@@ -11489,21 +11487,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               </p>
             </div>
             <div className="deck-topbar-actions">
-              {firstUse.offer && columns && state.status === "ready" ? (
-                <FirstUseSetup key={firstUse.layoutKey} ready={layoutModeReady && deckSettings.loaded} showPostStyleHint={isMattermostPostStyle}
-                  onSkip={() => { void firstUse.decide("skip").catch(error => { void persistUiSetting(Promise.reject(error)); }); }}
-                  onApply={() => {
-                    const recommendedMode = railWidth < 700 ? "twoRows" : "row";
-                    const recommended = [
-                      createColumn("mentions", { mentionReview: true, ...(recommendedMode === "twoRows" ? { row: 0 } : {}) }),
-                      createColumn("channelWatch", { ...(state.currentChannelId && state.currentTeamId ? { teamId: state.currentTeamId, channelId: state.currentChannelId } : {}), ...(recommendedMode === "twoRows" ? { row: 1 } : {}) }),
-                    ];
-                    void firstUse.decide("apply", recommended, recommendedMode).then(applied => {
-                      if (applied) { setLayoutMode(recommendedMode); replaceColumns(recommended); }
-                    }).catch(error => { void persistUiSetting(Promise.reject(error)); });
-                  }}
-                />
-              ) : null}
               <ConnectionBadge health={apiHealth} modeLabel={connectionModeLabel} compact={isCompactHeader} themeStyle={shellStyle} themeMode={resolveTheme(deckSettings.theme)} />
               <button
                 type="button"
@@ -11837,11 +11820,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             </div>
           </header>
 
-          {showPostStyleUpdate && !firstUse.offer && (
+          {showPostStyleUpdate && (
             <PostStyleUpdateBar applied={isMattermostPostStyle} toggle={postStyleNotice.toggle} dismiss={postStyleNotice.dismiss} />
-          )}
-          {!showPostStyleUpdate && layoutModeReady && firstUse.layoutKey === STORAGE_KEY && !isInitialLoading && !shouldSafeStop && !focusedColumnId && (columns?.length ?? 0) >= 2 && (
-            <TwoRowHint mode={layoutMode} onTry={() => changeLayoutMode("twoRows")} />
           )}
           <div
             ref={scrollWrapRef}
