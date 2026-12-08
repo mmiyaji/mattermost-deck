@@ -768,12 +768,17 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(sizes).toEqual(enlarged);
     await page.screenshot({path:testInfo.outputPath('four-rows-with-individual-heights.png')});
 
-    await sw.evaluate(() => chrome.storage.local.set({
-      "mattermostDeck.postDisplayStyle.v1": "compact",
-      "mattermostDeck.reversedPostOrder.v1": "false",
-      "mattermostDeck.releaseNotice.v1": { version: "1.5.0", previousVersion: "1.4.4", seen: false },
-    }));
-    const update = ".deck-post-style-update";
+    await sw.evaluate(async () => {
+      // This fixture represents an upgrade from a pre-1.5 install.
+      await chrome.storage.local.remove("mattermostDeck.postDisplayDefault.v1");
+      await chrome.storage.local.set({
+        "mattermostDeck.featureUpdateOrigin.v1": "1.4.4",
+        "mattermostDeck.postDisplayStyle.v1": "compact",
+        "mattermostDeck.reversedPostOrder.v1": "false",
+        "mattermostDeck.releaseNotice.v1": { version: "1.5.0", previousVersion: "1.4.4", seen: false },
+      });
+    });
+    const update = ".deck-feature-update";
     await expect.poll(async () => (await inspect(update))?.text).toContain("Try it");
     await expect.poll(() => inspect('.deck-shell[data-post-style="compact"]')).not.toBeNull();
     expect(await inspect(".deck-pointer-tooltip")).toBeNull();

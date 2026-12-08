@@ -1,3 +1,4 @@
+import { POST_DISPLAY_DEFAULT_STORAGE_KEY } from "../featureUpdateNotices";
 import { isDeckThemePreset, type DeckThemePresetId } from "./deckThemePresets";
 import { DEFAULT_PREFERRED_COLUMN_WIDTH, normalisePreferredColumnWidth } from "./columnWidth";
 export { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH, normalisePreferredColumnWidth } from "./columnWidth";
@@ -22,7 +23,7 @@ import { PERFORMANCE_DEFAULTS, normalizePerformanceSettings, type PerformanceSet
 export type DeckTheme = "system" | "dark" | "light" | "mattermost" | DeckThemePresetId;
 export type { DeckLanguage, DeckLanguagePreference } from "./language";
 export type PostDisplayStyle = "standard" | "compact" | "mattermost";
-export const POST_DISPLAY_DEFAULT_STORAGE_KEY = "mattermostDeck.postDisplayDefault.v1";
+export { POST_DISPLAY_DEFAULT_STORAGE_KEY } from "../featureUpdateNotices";
 export function resolvePostDisplayStyle(value: unknown, legacyCompact: unknown, legacyMattermost: unknown, freshDefault: unknown): PostDisplayStyle {
   if (value === "standard" || value === "compact" || value === "mattermost") return value;
   // The old Mattermost setting suppressed compact rendering when both were enabled.

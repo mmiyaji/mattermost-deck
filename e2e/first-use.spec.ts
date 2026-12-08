@@ -123,6 +123,7 @@ async function firstUseFixture(legacyBuild?: string) {
 
     return {
       get page() { return page; }, origin, alternateOrigin, set, read, dispose,
+      remove: (keys: string[]) => worker.evaluate(keys => chrome.storage.local.remove(keys), keys),
       version: () => worker.evaluate(() => chrome.runtime.getManifest().version),
       upgrade: async (targetBuild = currentBuild) => {
         if (!legacyBuild || !context) throw new Error("Legacy build required");
@@ -222,6 +223,7 @@ async function inspect(worker: Worker, page: Page) {
             drawerClickable: !!drawerRect && !!drawer?.contains(root.elementFromPoint(drawerRect.x + drawerRect.width / 2, drawerRect.y + drawerRect.height / 2)),
           } : null,
           firstUseBanner: !!root.querySelector(".deck-first-use"),
+          featureNotice: root.querySelector(".deck-feature-update")?.textContent ?? null,
           split: root.querySelector(".deck-row-resize")?.getAttribute("aria-valuenow"),
           paneIds: [...root.querySelectorAll<HTMLElement>(".deck-pane-frame")].map(frame => frame.dataset.paneId),
           banners: root.querySelectorAll(".deck-first-use, .deck-layout-tip").length,
@@ -635,3 +637,60 @@ for (const compact of [false, true]) {
     } finally { await fixture.dispose(); }
   });
 }
+
+test("a skipped-release feature banner respects the installed version, settings, and dismissal", async () => {
+  const futureBuild = await fs.mkdtemp(path.join(os.tmpdir(), "deck-feature-notices-"));
+  let fixture: Awaited<ReturnType<typeof firstUseFixture>> | undefined;
+  const releaseKey = "mattermostDeck.releaseNotice.v1";
+  const postStyleKey = "mattermostDeck.postDisplayStyle.v1";
+  const modernDismissal = "mattermostDeck.featureUpdateDismissed.v1:mattermost-post-style";
+  const legacyDismissal = "mattermostDeck.postStyleNoticeSeen.v1";
+  try {
+    await replaceUnpackedFiles(path.resolve("dist"), futureBuild);
+    const file = path.join(futureBuild, "manifest.json");
+    const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+    // A test-only manifest version: never release or change the project version here.
+    await fs.writeFile(file, JSON.stringify({ ...manifest, version: "1.5.2" }));
+    fixture = await firstUseFixture(futureBuild);
+    const qa = fixture;
+    const originKey = "mattermostDeck.featureUpdateOrigin.v1";
+    const installMarker = "mattermostDeck.postDisplayDefault.v1";
+    expect(await qa.version()).toBe("1.5.2");
+    expect((await qa.read())[originKey]).toBe("1.5.2");
+    await qa.set({ [postStyleKey]: "compact" });
+    await qa.open();
+    await expect.poll(qa.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"], featureNotice: null });
+
+    // Simulate the payload after rollback and re-upgrade; a fresh store install
+    // used to record the legacy marker alone. A real older install has neither.
+    const reupgrade = { version: "1.5.2", previousVersion: "1.4.4", seen: true };
+    await qa.set({ [releaseKey]: reupgrade });
+    await qa.page.reload();
+    await expect.poll(qa.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"], featureNotice: null });
+    await qa.remove([originKey]);
+    await qa.page.reload();
+    await expect.poll(qa.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"], featureNotice: null });
+    await qa.remove([installMarker]);
+    await expect.poll(async () => (await qa.inspect())?.featureNotice).toContain("Try it");
+    await qa.click(".deck-feature-update .deck-layout-tip-try");
+    await expect.poll(async () => (await qa.inspect())?.featureNotice).toContain("Undo");
+    await qa.page.reload();
+    await expect.poll(async () => (await qa.inspect())?.featureNotice).toContain("Undo");
+    await qa.click(".deck-feature-update .deck-layout-tip-try");
+    await expect.poll(async () => (await qa.inspect())?.featureNotice).toContain("Try it");
+
+    // Model a newer release-notes record replacing the earlier one; the worker
+    // preserves the first upgrade origin.
+    await qa.set({ "mattermostDeck.featureUpdateOrigin.v1": "1.4.4", [releaseKey]: { version: "1.5.2", previousVersion: "1.5.1", seen: true } });
+    await qa.page.reload();
+    await expect.poll(async () => (await qa.inspect())?.featureNotice).toContain("Try it");
+    await qa.click(".deck-feature-update .deck-layout-tip-dismiss");
+    await expect.poll(async () => (await qa.read())[modernDismissal]).toBe(true);
+    expect((await qa.read())[legacyDismissal]).toBe("1.5.0");
+    await qa.page.reload();
+    await expect.poll(qa.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"], featureNotice: null });
+  } finally {
+    try { await fixture?.dispose(); }
+    finally { await fs.rm(futureBuild, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  }
+});

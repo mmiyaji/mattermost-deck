@@ -1,4 +1,5 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import { RELEASE_NOTICE_STORAGE_KEY } from "../featureUpdateNotices";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
 import { DECK_THEME_PRESETS, DECK_THEME_PRESET_IDS } from "../ui/deckThemePresets";
@@ -65,7 +66,6 @@ const STORE_URL = "https://chromewebstore.google.com/detail/mattermost-deck/imbn
 const AUTHOR_NAME = "mmiyaji";
 const COPYRIGHT_YEAR = "2026";
 const CHANGELOG_URL = "https://github.com/mmiyaji/mattermost-deck/blob/main/CHANGELOG.md";
-const RELEASE_NOTICE_STORAGE_KEY = "mattermostDeck.releaseNotice.v1";
 
 type ActivePanel = "guide" | "conn" | "profiles" | "realtime" | "appearance" | "behavior" | "performance" | "security";
 

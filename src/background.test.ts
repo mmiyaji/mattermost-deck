@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SETTINGS_KEYS } from "./ui/settings";
+import { FEATURE_UPDATE_ORIGIN_KEY, POST_DISPLAY_DEFAULT_STORAGE_KEY, RELEASE_NOTICE_STORAGE_KEY } from "./featureUpdateNotices";
 import { getProfileStorageKey, PROFILES_STORAGE_KEY } from "./ui/profiles";
 
 function createStorageArea(values: Map<string, unknown>) {
@@ -31,6 +32,7 @@ async function loadBackground(
   localValues: Map<string, unknown>,
   uiLanguage = "en-US",
   navigatorLanguages: readonly string[] = ["fr-FR"],
+  manifestVersion = "1.0.9",
 ) {
   vi.resetModules();
   const messageListeners: Array<(
@@ -76,7 +78,7 @@ async function loadBackground(
       onChanged: { addListener },
     },
     runtime: {
-      getManifest: () => ({ version: "1.0.9" }),
+      getManifest: () => ({ version: manifestVersion }),
       openOptionsPage: vi.fn(async () => undefined),
       onInstalled: {
         addListener: vi.fn((listener: (details: chrome.runtime.InstalledDetails) => void) => {
@@ -731,4 +733,40 @@ describe("background active profile settings", () => {
     })).resolves.toEqual({ success: false, error: "storage unavailable" });
     expect(localValues.has("mattermost-deck.enc-seed.v1")).toBe(false);
   });
+});
+
+it("keeps the original forward update in storage while release notes roll forward", async () => {
+  const values = new Map<string, unknown>([
+    [RELEASE_NOTICE_STORAGE_KEY, { version: "1.5.0", previousVersion: "1.4.3", seen: true }],
+  ]);
+  const runtime = await loadBackground(values, "en-US", ["en-US"], "1.5.2");
+  runtime.installedListeners[0]?.({ reason: "update", previousVersion: "1.5.0" });
+  await vi.waitFor(() => {
+    expect(values.get(RELEASE_NOTICE_STORAGE_KEY)).toEqual({ version: "1.5.2", previousVersion: "1.5.0", seen: false });
+    expect(values.get(FEATURE_UPDATE_ORIGIN_KEY)).toBe("1.4.3");
+  });
+});
+
+it("records the exact fresh-install version, preserving it across rollback and re-upgrade", async () => {
+  const fresh = new Map<string, unknown>();
+  const install = await loadBackground(fresh, "en-US", ["en-US"], "1.5.2");
+  install.installedListeners[0]?.({ reason: "install" });
+  await vi.waitFor(() => expect(fresh.get("mattermostDeck.firstUseEligible.v1")).toBe(true));
+  expect(fresh.get(FEATURE_UPDATE_ORIGIN_KEY)).toBe("1.5.2");
+  expect(fresh.has(RELEASE_NOTICE_STORAGE_KEY)).toBe(false);
+  const rollback = await loadBackground(fresh, "en-US", ["en-US"], "1.4.4");
+  rollback.installedListeners[0]?.({ reason: "update", previousVersion: "1.5.2" });
+  await vi.waitFor(() => expect(fresh.get(RELEASE_NOTICE_STORAGE_KEY)).toMatchObject({ version: "1.4.4" }));
+  const reupgrade = await loadBackground(fresh, "en-US", ["en-US"], "1.5.2");
+  reupgrade.installedListeners[0]?.({ reason: "update", previousVersion: "1.4.4" });
+  await vi.waitFor(() => expect(fresh.get(RELEASE_NOTICE_STORAGE_KEY)).toMatchObject({ version: "1.5.2" }));
+  expect(fresh.get(FEATURE_UPDATE_ORIGIN_KEY)).toBe("1.5.2");
+});
+
+it.each([true, false])("distinguishes a legacy fresh install from a skipped upgrade (marker: %s)", async marked => {
+  const values = new Map<string, unknown>();
+  if (marked) values.set(POST_DISPLAY_DEFAULT_STORAGE_KEY, "mattermost");
+  const upgrade = await loadBackground(values, "en-US", ["en-US"], "1.5.2");
+  upgrade.installedListeners[0]?.({ reason: "update", previousVersion: "1.4.4" });
+  await vi.waitFor(() => expect(values.get(FEATURE_UPDATE_ORIGIN_KEY)).toBe(marked ? "1.5.0" : "1.4.4"));
 });

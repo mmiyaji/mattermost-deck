@@ -111,6 +111,8 @@ import {
 import { getProfileStorageKey, loadCurrentDeckProfile, PROFILES_STORAGE_KEY } from "./profiles";
 import { APP_VERSION } from "../version";
 import { usePostStyleNotice } from "./postStyleNotice";
+import { useFeatureUpdateNotice } from "./useFeatureUpdateNotice";
+import { POST_STYLE_FEATURE_NOTICE } from "../featureUpdateNotices";
 import { useResolvedLanguage } from "./useResolvedLanguage";
 import { usePointerTooltip } from "./usePointerTooltip";
 import { DeckTooltipLayer } from "./DeckTooltipLayer";
@@ -9438,8 +9440,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   }, [state.userId, state.currentUser?.collapsed_reply_threads]);
   const [mentionsLastReadAt, setMentionsLastReadAt] = useMentionsLastReadAt();
   const postStyleNotice = usePostStyleNotice();
-  const showPostStyleUpdate = postStyleNotice.offer && deckSettings.loaded && state.status === "ready"
-    && (!isMattermostPostStyle || postStyleNotice.trial !== null);
+  const featureUpdateNotice = useFeatureUpdateNotice(notice => {
+    // Readiness is shared; active trials stay eligible so their undo is available.
+    if (!deckSettings.loaded || state.status !== "ready") return false;
+    switch (notice.id) {
+      case POST_STYLE_FEATURE_NOTICE.id:
+        return !isMattermostPostStyle || postStyleNotice.trial !== null;
+    }
+  });
   const initialLayout = useInitialLayout(cacheServerScope, state.userId, state.status === "ready", state.currentTeamId, state.currentChannelId);
   const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn] = useDeckLayout(initialLayout.layoutKey, initialLayout.failed, initialLayout.waitingForChannel);
   const mentionFeedOwnersRef = useRef(new Map<string, string>());
@@ -11754,7 +11762,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             </div>
           </header>
 
-          {showPostStyleUpdate && (
+          {featureUpdateNotice?.id === POST_STYLE_FEATURE_NOTICE.id && (
             <PostStyleUpdateBar applied={isMattermostPostStyle} toggle={postStyleNotice.toggle} dismiss={postStyleNotice.dismiss} />
           )}
           <div

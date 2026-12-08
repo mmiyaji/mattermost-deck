@@ -1,5 +1,6 @@
 import { UNKNOWN_MESSAGE_TYPE_ERROR } from "./messageErrors";
-import { SETTINGS_KEYS, POST_DISPLAY_DEFAULT_STORAGE_KEY, normaliseServerUrl, originToPermissionPattern } from "./ui/settings";
+import { FEATURE_UPDATE_ORIGIN_KEY, POST_DISPLAY_DEFAULT_STORAGE_KEY, RELEASE_NOTICE_STORAGE_KEY, resolveFeatureUpdateOrigin } from "./featureUpdateNotices";
+import { SETTINGS_KEYS, normaliseServerUrl, originToPermissionPattern } from "./ui/settings";
 import { getProfileStorageKey, PROFILES_STORAGE_KEY } from "./ui/profiles";
 import { normaliseDeckLanguagePreference, resolveDeckLanguage } from "./ui/language";
 import { handleReviewStorageRequest, REVIEW_STORAGE_MESSAGE } from "./reviewStorage";
@@ -25,7 +26,6 @@ const CONTENT_SCRIPT_ID = "mattermost-deck-content";
 const INSTALL_CONFIG_SCRIPT_ID = "mattermost-deck-pwa-install-config";
 const INSTALL_SCRIPT_ID = "mattermost-deck-pwa-install";
 const INSTALL_SCRIPT_IDS = [INSTALL_CONFIG_SCRIPT_ID, INSTALL_SCRIPT_ID];
-const RELEASE_NOTICE_STORAGE_KEY = "mattermostDeck.releaseNotice.v1";
 const INSTALL_TAB_STORAGE_KEY = "mattermostDeck.pwaInstallTab.v1";
 const INSTALL_CLEANUP_ALARM = "mattermost-deck-pwa-install-cleanup";
 const ENC_SEED_KEY = "mattermost-deck.enc-seed.v1";
@@ -391,6 +391,7 @@ chrome.runtime.onInstalled.addListener((details) => {
     void chrome.storage.local.set({
       "mattermostDeck.firstUseEligible.v1": true,
       [POST_DISPLAY_DEFAULT_STORAGE_KEY]: "mattermost",
+      [FEATURE_UPDATE_ORIGIN_KEY]: chrome.runtime.getManifest().version,
     }).then(() => chrome.runtime.openOptionsPage()).catch(error => {
       console.error("[Mattermost Deck] Failed to initialize fresh installation settings", error);
     });
@@ -398,13 +399,16 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
 
   if (details.reason === "update") {
-    void chrome.storage.local.set({
-      [RELEASE_NOTICE_STORAGE_KEY]: {
-        version: chrome.runtime.getManifest().version,
-        previousVersion: details.previousVersion ?? null,
-        seen: false,
-      },
-    });
+    void (async () => {
+      const version = chrome.runtime.getManifest().version;
+      const release = { version, previousVersion: details.previousVersion ?? null, seen: false };
+      const existing = await chrome.storage.local.get([FEATURE_UPDATE_ORIGIN_KEY, RELEASE_NOTICE_STORAGE_KEY, POST_DISPLAY_DEFAULT_STORAGE_KEY]);
+      const origin = resolveFeatureUpdateOrigin(version, existing, release);
+      await chrome.storage.local.set({
+        [RELEASE_NOTICE_STORAGE_KEY]: release,
+        ...(origin !== undefined ? { [FEATURE_UPDATE_ORIGIN_KEY]: origin } : {}),
+      });
+    })().catch(error => console.error("[Mattermost Deck] Failed to record extension update", error));
   }
 });
 

@@ -1,28 +1,14 @@
 import { useEffect, useState } from "react";
-import { APP_VERSION } from "../version";
+import { POST_STYLE_FEATURE_NOTICE, featureNoticeDismissalWrites } from "../featureUpdateNotices";
 import { persistUiSetting } from "./storageFailure";
 import { loadDeckSettings, SETTINGS_KEYS } from "./settings";
 import { getProfileStorageKey, loadCurrentDeckProfile, PROFILES_STORAGE_KEY } from "./profiles";
 
 const TRIAL_KEY = "mattermostDeck.postStyleTrial.v1";
 
-export const RELEASE_NOTICE_STORAGE_KEY = "mattermostDeck.releaseNotice.v1";
-export const POST_STYLE_NOTICE_SEEN_KEY = "mattermostDeck.postStyleNoticeSeen.v1";
-export const POST_STYLE_RELEASE = "1.5.0";
-
-export function shouldOfferPostStyleNotice(release: unknown, seen: unknown, version = APP_VERSION): boolean {
-  if (version !== POST_STYLE_RELEASE || seen === version || !release || typeof release !== "object") return false;
-  const { version: target, previousVersion } = release as Record<string, unknown>;
-  if (target !== version || typeof previousVersion !== "string") return false;
-  const previous = /^(\d+)\.(\d+)\.\d+(?:\.\d+)?$/.exec(previousVersion);
-  return Boolean(previous && (Number(previous[1]) < 1 || (Number(previous[1]) === 1 && Number(previous[2]) < 5)));
-}
-
 export function usePostStyleNotice() {
-  const [offer, setOffer] = useState(false);
   const [trial, setTrial] = useState<"standard" | "compact" | null>(null);
   useEffect(() => {
-    const keys = [RELEASE_NOTICE_STORAGE_KEY, POST_STYLE_NOTICE_SEEN_KEY];
     const storage = globalThis.chrome?.storage;
     if (!storage?.local) return;
     let active = true;
@@ -31,15 +17,14 @@ export function usePostStyleNotice() {
       const token = ++generation;
       const profile = await loadCurrentDeckProfile();
       const trialKey = getProfileStorageKey(profile.id, TRIAL_KEY);
-      const values = await storage.local.get([...keys, trialKey]);
+      const values = await storage.local.get(trialKey);
       if (active && token === generation) {
         const saved = values[trialKey];
         setTrial(saved === "standard" || saved === "compact" ? saved : null);
-        setOffer(shouldOfferPostStyleNotice(values[keys[0]], values[keys[1]]));
       }
     };
     const onChange: Parameters<typeof storage.onChanged.addListener>[0] = (changes, area) => {
-      if (area === "local" && Object.keys(changes).some(key => keys.includes(key) || key === PROFILES_STORAGE_KEY || key.startsWith(TRIAL_KEY))) void persistUiSetting(refresh());
+      if (area === "local" && Object.keys(changes).some(key => key === PROFILES_STORAGE_KEY || key.startsWith(TRIAL_KEY))) void persistUiSetting(refresh());
     };
     storage.onChanged.addListener(onChange);
     void persistUiSetting(refresh());
@@ -63,8 +48,7 @@ export function usePostStyleNotice() {
   };
   const dismiss = async () => {
     const { trialKey } = await profileKeys();
-    await chrome.storage.local.set({ [POST_STYLE_NOTICE_SEEN_KEY]: APP_VERSION, [trialKey]: null });
-    setOffer(false);
+    await chrome.storage.local.set({ ...featureNoticeDismissalWrites(POST_STYLE_FEATURE_NOTICE), [trialKey]: null });
   };
-  return { offer, dismiss, toggle, trial };
+  return { dismiss, toggle, trial };
 }

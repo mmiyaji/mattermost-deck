@@ -3160,14 +3160,14 @@ export const railCssText = `
 .deck-layout-tip-preview { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; color: var(--deck-accent); background: color-mix(in srgb, var(--deck-accent) 10%, var(--deck-panel)); }
 .deck-layout-tip-copy { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .deck-layout-tip-copy strong { font-size: 12px; font-weight: 600; }
-.deck-post-style-update { column-gap: 7px; padding-block: 5px; margin-block-end: 8px; }
-.deck-post-style-update .deck-layout-tip-copy strong { white-space: normal; overflow-wrap: anywhere; }
-.deck-post-style-update .deck-layout-tip-try { flex-shrink: 0; max-width: min(42%, 180px); }
-.deck-post-style-update button:disabled { opacity: .58; cursor: wait; }
+.deck-feature-update { column-gap: 7px; padding-block: 5px; margin-block-end: 8px; }
+.deck-feature-update .deck-layout-tip-copy strong { white-space: normal; overflow-wrap: anywhere; }
+.deck-feature-update .deck-layout-tip-try { flex-shrink: 0; max-width: min(42%, 180px); }
+.deck-feature-update button:disabled { opacity: .58; cursor: wait; }
 @container (max-width: 350px) {
-  .deck-post-style-update .deck-layout-tip-preview { display: none; }
-  .deck-post-style-update .deck-layout-tip-copy { display: flex; }
-  .deck-post-style-update .deck-layout-tip-try { flex: 0 1 auto; }
+  .deck-feature-update .deck-layout-tip-preview { display: none; }
+  .deck-feature-update .deck-layout-tip-copy { display: flex; }
+  .deck-feature-update .deck-layout-tip-try { flex: 0 1 auto; }
 }
 .deck-layout-tip-copy small { color: var(--deck-text-soft); font-size: 11px; }
 .deck-layout-tip-copy strong, .deck-layout-tip-copy small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
