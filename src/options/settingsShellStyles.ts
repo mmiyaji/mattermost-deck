@@ -63,6 +63,30 @@ export const settingsShellCss = `
   body[data-theme] .options-sidebar-footer { border-color: var(--settings-border); gap: 9px; padding: 16px; }
   body[data-theme] .options-sidebar-footer a, body[data-theme] .options-sidebar-copyright { color: var(--settings-muted); }
   body[data-theme] .options-sidebar-open-btn { background: var(--settings-surface); border: 1px solid var(--settings-border); color: var(--settings-text); }
+  .options-store-review {
+    box-sizing: border-box; align-self: stretch; min-width: 0; padding: 10px;
+    display: grid; gap: 6px; border: 1px solid var(--settings-border); border-radius: 8px;
+    background: color-mix(in srgb, var(--settings-surface) 70%, var(--settings-selected));
+  }
+  .options-store-review-title { display: flex; align-items: center; gap: 6px; color: var(--settings-text); font-size: 13px; line-height: 1.45; }
+  .options-store-review-title svg { color: var(--settings-accent); }
+  .options-store-review svg { flex: none; }
+  .options-store-review strong, .options-store-review p, .options-store-review-link span { min-width: 0; overflow-wrap: anywhere; }
+  .options-store-review p { margin: 0; color: var(--settings-muted); font-size: 12px; line-height: 1.5; }
+  body[data-theme] .options-store-review .options-store-review-link {
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 4px;
+    box-sizing: border-box; width: fit-content; max-width: 100%; min-height: 32px; margin-top: 2px; padding: 4px 7px;
+    border: 1px solid var(--settings-border); border-radius: 6px; background: var(--settings-surface);
+    color: var(--settings-accent); font-size: 12px; font-weight: 600; line-height: 1.4; text-decoration: none;
+  }
+  body[data-theme] .options-store-review .options-store-review-link:hover {
+    background: var(--settings-selected); border-color: var(--settings-accent);
+  }
+  @media (max-width: 720px) {
+    .options-store-review { flex: 1 0 100%; max-width: 100%; }
+    body[data-theme] .options-store-review .options-store-review-link { min-height: 36px; }
+  }
+
   .options-content, .options-panel-scroll { min-width: 0; }
   .options-panel-scroll { scroll-padding: 28px; }
   .options-panel, .options-panel--appearance { max-width: 1120px; margin: 0; padding: 30px 40px 40px; gap: 26px; min-width: 0; }

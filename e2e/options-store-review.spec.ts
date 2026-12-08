@@ -6,11 +6,11 @@ import { waitForInstalledOptions } from "./extension-install";
 
 const reviewsUrl = "https://chromewebstore.google.com/detail/mattermost-deck/imbnblgiedelpebcfkenbhomcibomdpi/reviews";
 const cases = [
-  { language: "ja", theme: "light", width: 1280, label: "Chrome ウェブストアで評価・レビュー" },
-  { language: "en", theme: "dark", width: 420, label: "Rate or review on Chrome Web Store" },
+  { language: "ja", theme: "light", width: 1280, title: "Deckへの感想", label: "ストアのレビューを開く" },
+  { language: "en", theme: "dark", width: 420, title: "Feedback on Deck", label: "Open Store reviews" },
 ] as const;
 
-for (const { language, theme, width, label } of cases) {
+for (const { language, theme, width, title, label } of cases) {
   test(`the ${language} Store review link is optional, keyboard-accessible and opens reviews (${width}px ${theme})`, async ({}, testInfo) => {
     const extension = path.resolve("dist");
     const profile = await fs.mkdtemp(path.join(os.tmpdir(), "mattermost-deck-store-review-"));
@@ -56,9 +56,31 @@ for (const { language, theme, width, label } of cases) {
         expect(box.x + box.width).toBeLessThanOrEqual(width);
 
         const footer = page.locator(width > 720 ? ".options-sidebar-footer" : ".options-mobile-links");
+        const card = footer.locator(".options-store-review");
+        await expect(card.locator("strong")).toHaveText(title);
+        await expect(card.locator("p")).toBeVisible();
+        await expect(card.locator("svg")).toHaveCount(2);
+        const layout = await card.evaluate(element => {
+          const button = element.querySelector("a")!;
+          const within = (child: Element, parent: Element) => {
+            const c = child.getBoundingClientRect();
+            const p = parent.getBoundingClientRect();
+            return c.left >= p.left && c.right <= p.right;
+          };
+          return {
+            cardFits: within(element, element.parentElement!),
+            buttonFits: within(button, element),
+            noTextOverflow: [element, button, button.firstElementChild!].every(node => node.scrollWidth <= node.clientWidth),
+            noPageOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+          };
+        });
+        expect(layout).toEqual({ cardFits: true, buttonFits: true, noTextOverflow: true, noPageOverflow: true });
+
+        await page.screenshot({ path: testInfo.outputPath(`store-review-${language}-${theme}.png`) });
+
         const store = footer.locator(`a[href="${reviewsUrl.slice(0, -"/reviews".length)}"]`);
         await store.focus();
-        await page.keyboard.press("Tab");
+        await page.keyboard.press("Shift+Tab");
         await expect(link).toBeFocused();
         const focus = await link.evaluate(element => ({
           style: getComputedStyle(element).outlineStyle,
@@ -66,7 +88,39 @@ for (const { language, theme, width, label } of cases) {
         }));
         expect(focus.style).not.toBe("none");
         expect(focus.width).not.toBe("0px");
-        await page.screenshot({ path: testInfo.outputPath(`store-review-${language}-${theme}.png`) });
+        const contrast = await card.evaluate(element => {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          const ctx = canvas.getContext("2d")!;
+          const luminance = (color: string) => {
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+            const srgb = (channel: number) => {
+              const x = channel / 255;
+              return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4;
+            };
+            const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+            return .2126 * srgb(r) + .7152 * srgb(g) + .0722 * srgb(b);
+          };
+          const ratio = (a: string, b: string) => {
+            const l = [luminance(a), luminance(b)].sort((a, b) => b - a);
+            return (l[0] + .05) / (l[1] + .05);
+          };
+          const cardColor = getComputedStyle(element).backgroundColor;
+          const button = getComputedStyle(element.querySelector("a")!);
+          return {
+            title: ratio(getComputedStyle(element.querySelector("strong")!).color, cardColor),
+            description: ratio(getComputedStyle(element.querySelector("p")!).color, cardColor),
+            action: ratio(button.color, button.backgroundColor),
+            focus: ratio(button.outlineColor, cardColor),
+          };
+        });
+        expect(contrast.title).toBeGreaterThanOrEqual(4.5);
+        expect(contrast.description).toBeGreaterThanOrEqual(4.5);
+        expect(contrast.action).toBeGreaterThanOrEqual(4.5);
+        expect(contrast.focus).toBeGreaterThanOrEqual(3);
+        testInfo.annotations.push({ type: "measured-contrast", description: JSON.stringify(contrast) });
 
         const [reviews] = await Promise.all([context.waitForEvent("page"), page.keyboard.press("Enter")]);
         expect(reviews).not.toBe(page);

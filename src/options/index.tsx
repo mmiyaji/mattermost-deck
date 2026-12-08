@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
 import { DECK_THEME_PRESETS, DECK_THEME_PRESET_IDS } from "../ui/deckThemePresets";
 import { CustomSelect, type CustomSelectOption } from "../ui/CustomSelect";
+import { IconExternalLink } from "../ui/fileIcons";
 import i18n from "../ui/i18n";
 import {
   DEFAULT_COLUMN_COLORS,
@@ -69,6 +70,24 @@ const STORE_REVIEWS_URL = `${STORE_URL}/reviews`;
 const AUTHOR_NAME = "mmiyaji";
 const COPYRIGHT_YEAR = "2026";
 const CHANGELOG_URL = "https://github.com/mmiyaji/mattermost-deck/blob/main/CHANGELOG.md";
+
+function StoreReviewCard({ title, description, label }: { title: string; description: string; label: string }) {
+  return (
+    <div className="options-store-review">
+      <div className="options-store-review-title">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m10 2.5 2.34 4.75 5.24.76-3.79 3.69.9 5.21L10 14.45l-4.69 2.46.9-5.21-3.79-3.69 5.24-.76L10 2.5Z" />
+        </svg>
+        <strong>{title}</strong>
+      </div>
+      <p>{description}</p>
+      <a className="options-store-review-link" href={STORE_REVIEWS_URL} target="_blank" rel="noopener noreferrer">
+        <span>{label}</span>
+        <IconExternalLink />
+      </a>
+    </div>
+  );
+}
 
 type ActivePanel = "guide" | "conn" | "profiles" | "realtime" | "appearance" | "behavior" | "performance" | "security";
 
@@ -335,6 +354,8 @@ function useOptionsText() {
     websiteCta: t("options.websiteCta"),
     github: t("options.github"),
     storeLink: t("options.storeLink"),
+    storeReviewTitle: t("options.storeReviewTitle"),
+    storeReviewDescription: t("options.storeReviewDescription"),
     storeReviewLink: t("options.storeReviewLink"),
     releaseNotesOpen: t("options.releaseNotesOpen", { defaultValue: "Open changelog" }),
     releaseNotesView: t("options.releaseNotesView", { defaultValue: "What's new" }),
@@ -2971,10 +2992,10 @@ function OptionsApp(): React.JSX.Element {
             >
               {text.openMattermost}
             </button>
+            <StoreReviewCard title={text.storeReviewTitle} description={text.storeReviewDescription} label={text.storeReviewLink} />
             {STORE_URL && (
               <a href={STORE_URL} target="_blank" rel="noreferrer">{text.storeLink}</a>
             )}
-            <a href={STORE_REVIEWS_URL} target="_blank" rel="noopener noreferrer">{text.storeReviewLink}</a>
             <a href={PRODUCT_SITE_URL} target="_blank" rel="noopener noreferrer">{text.officialWebsite}</a>
             <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{text.privacyPolicy}</a>
             <a href={TERMS_URL} target="_blank" rel="noreferrer">{text.termsOfUse}</a>
@@ -4367,10 +4388,10 @@ function OptionsApp(): React.JSX.Element {
             >
               {text.openMattermost}
             </button>
+            <StoreReviewCard title={text.storeReviewTitle} description={text.storeReviewDescription} label={text.storeReviewLink} />
             {STORE_URL && (
               <a href={STORE_URL} target="_blank" rel="noreferrer">{text.storeLink}</a>
             )}
-            <a href={STORE_REVIEWS_URL} target="_blank" rel="noopener noreferrer">{text.storeReviewLink}</a>
             <a href={PRODUCT_SITE_URL} target="_blank" rel="noopener noreferrer">{text.officialWebsite}</a>
             <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{text.privacyPolicy}</a>
             <a href={TERMS_URL} target="_blank" rel="noreferrer">{text.termsOfUse}</a>
