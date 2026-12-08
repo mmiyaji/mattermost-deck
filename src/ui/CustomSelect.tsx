@@ -1,6 +1,7 @@
 import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ShadowRootContext } from "./ShadowRootContext";
+import { CloseIcon, SearchIcon } from "./icons";
 
 export interface CustomSelectOption {
   value: string;
@@ -28,6 +29,7 @@ export function CustomSelect({
   placeholder,
   disabled = false,
   allowClear = true,
+  variant = "default",
   ariaLabel,
   ariaLabelledBy,
   ariaDescribedBy,
@@ -38,16 +40,21 @@ export function CustomSelect({
   placeholder: string;
   disabled?: boolean;
   allowClear?: boolean;
+  variant?: "default" | "pane-target";
   ariaLabel?: string;
   ariaLabelledBy?: string;
   ariaDescribedBy?: string;
   onChange: (value: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const paneTarget = variant === "pane-target";
+  const canClear = allowClear && value !== "";
+  const clearInList = canClear && !paneTarget;
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const clearRef = useRef<HTMLButtonElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const optionRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -69,7 +76,7 @@ export function CustomSelect({
       ...option,
       id: `${listboxId}-option-${index}`,
     }));
-    if (allowClear && value !== "") {
+    if (clearInList) {
       items.push({
         value: "",
         label: placeholder,
@@ -77,7 +84,7 @@ export function CustomSelect({
       });
     }
     return items;
-  }, [allowClear, filteredOptions, listboxId, placeholder, value]);
+  }, [clearInList, filteredOptions, listboxId, placeholder]);
 
   const activeItem = focusedIndex >= 0 ? allItems[focusedIndex] : undefined;
 
@@ -139,8 +146,14 @@ export function CustomSelect({
     onChange(itemValue);
   }, [closeMenu, onChange]);
 
-  const handleMenuKeyDown = useCallback((e: React.KeyboardEvent | KeyboardEvent) => {
-    if (!open) return;
+  // Keep the filter focused on a mouse click, but let touch scrolling proceed
+  // natively. A tap generates a click; a swipe/pointer cancellation does not.
+  const preserveFilterOnMouseDown = (event: React.PointerEvent) => {
+    if (event.pointerType === "mouse" && event.button === 0) event.preventDefault();
+  };
+
+  const handleMenuKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (!open || e.nativeEvent.isComposing) return;
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -169,9 +182,14 @@ export function CustomSelect({
       e.preventDefault();
       closeMenu(true);
     } else if (e.key === "Tab") {
-      setOpen(false);
+      if (paneTarget && !e.shiftKey && clearRef.current) {
+        e.preventDefault();
+        clearRef.current.focus();
+      } else {
+        setOpen(false);
+      }
     }
-  }, [allItems, closeMenu, focusedIndex, open, selectItem]);
+  }, [allItems, closeMenu, focusedIndex, open, paneTarget, selectItem]);
 
   useEffect(() => {
     if (!open) {
@@ -208,6 +226,12 @@ export function CustomSelect({
       className={`mm-custom-select${open ? " mm-custom-select--open" : ""}`}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
+      onBlur={event => {
+        const next = event.relatedTarget;
+        // Clicking padding can focus the ancestor dialog, not a different control.
+        if (paneTarget && open && next instanceof Node &&
+            !event.currentTarget.contains(next) && !next.contains(event.currentTarget)) closeMenu(false);
+      }}
       onKeyDown={(event) => event.stopPropagation()}
     >
       <button
@@ -247,14 +271,17 @@ export function CustomSelect({
         </svg>
       </button>
       {open ? (
-        <div className="mm-custom-select-menu">
+        <div className={paneTarget ? "mm-custom-select-menu mm-custom-select-menu--pane-target" : "mm-custom-select-menu"}>
+          {!paneTarget ? <>
           <div className="mm-custom-select-current" aria-hidden="true">
             <span className={`mm-custom-select-current-label${selected ? "" : " mm-custom-select-current-label--placeholder"}`}>
               {selected?.label ?? placeholder}
             </span>
           </div>
           <div className="mm-custom-select-divider" aria-hidden="true" />
+          </> : null}
           <div className="mm-custom-select-search">
+            {paneTarget ? <span className="mm-custom-select-filter-icon" aria-hidden="true"><SearchIcon /></span> : null}
             <input
               ref={searchRef}
               type="text"
@@ -300,20 +327,18 @@ export function CustomSelect({
                     option.value === value ? "mm-custom-select-option--selected" : "",
                     focusedIndex === index ? "mm-custom-select-option--focused" : "",
                   ].filter(Boolean).join(" ")}
-                  onPointerMove={() => setFocusedIndex(index)}
-                  onPointerDown={(event) => {
-                    event.preventDefault();
-                    selectItem(option.value);
-                  }}
+                  onPointerMove={event => { if (event.pointerType === "mouse") setFocusedIndex(index); }}
+                  onPointerDown={preserveFilterOnMouseDown}
+                  onClick={() => selectItem(option.value)}
                 >
                   <SelectOptionCheck selected={option.value === value} />
-                  {option.label}
+                  {paneTarget ? <span className="mm-custom-select-option-caption">{option.label}</span> : option.label}
                   {!!option.swatches?.length && <ColorSwatches colors={option.swatches} />}
                 </div>
                 </React.Fragment>
               );
             })}
-            {allowClear && value !== "" ? (
+            {clearInList ? (
               <>
                 <div className="mm-custom-select-divider" role="presentation" />
                 <div
@@ -326,11 +351,9 @@ export function CustomSelect({
                     "mm-custom-select-option--placeholder",
                     focusedIndex === filteredOptions.length ? "mm-custom-select-option--focused" : "",
                   ].filter(Boolean).join(" ")}
-                  onPointerMove={() => setFocusedIndex(filteredOptions.length)}
-                  onPointerDown={(event) => {
-                    event.preventDefault();
-                    selectItem("");
-                  }}
+                  onPointerMove={event => { if (event.pointerType === "mouse") setFocusedIndex(filteredOptions.length); }}
+                  onPointerDown={preserveFilterOnMouseDown}
+                  onClick={() => selectItem("")}
                 >
                   <SelectOptionCheck selected={value === ""} />
                   {placeholder}
@@ -340,6 +363,28 @@ export function CustomSelect({
           </div>
           {filteredOptions.length === 0 ? (
             <div className="mm-custom-select-empty" role="status">{t("select.noMatch")}</div>
+          ) : null}
+          {paneTarget && canClear ? (
+            <div className="mm-custom-select-clear-footer">
+              <button
+                ref={clearRef}
+                type="button"
+                className="mm-custom-select-clear-action"
+                // WebKit does not focus buttons on tap. Keep the filter focused
+                // until click activates the action, so blur cannot unmount it first.
+                onPointerDown={event => { if (event.button === 0) event.preventDefault(); }}
+                onClick={() => selectItem("")}
+                onKeyDown={event => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    closeMenu(true);
+                  }
+                }}
+              >
+                <span aria-hidden="true"><CloseIcon /></span>
+                <span>{t("select.clearSelection")}</span>
+              </button>
+            </div>
           ) : null}
         </div>
       ) : null}

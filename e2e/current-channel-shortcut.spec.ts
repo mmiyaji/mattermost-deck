@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-const ja = JSON.parse(await fs.readFile(new URL("../src/ui/locales/ja.json", import.meta.url), "utf8")) as { deck: { selectTeam: string; watchCurrentChannel: string } };
+import { waitForInstalledOptions } from "./extension-install";
+const ja = JSON.parse(await fs.readFile(new URL("../src/ui/locales/ja.json", import.meta.url), "utf8")) as { deck: { selectTeam: string; watchCurrentChannel: string; addChannelWatch: string }; select: { clearSelection: string } };
 
 test("empty channel panes prioritize a resolved route, and Views switches rows without the retired hint", async ({}, testInfo) => {
   test.setTimeout(180_000);
@@ -14,6 +15,9 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
   ];
   const channels = teams.map((team, i) => ({
     id: String(i + 1).repeat(26), name: "town-square", display_name: "Town Square", team_id: team.id, type: "O",
+  }));
+  const extraTeams = Array.from({ length: 16 }, (_, i) => ({
+    id: ("team" + i).padEnd(26, "x"), name: "other-" + i, display_name: "Other team " + i,
   }));
   const postsRequested: string[] = [];
   let betaLookups = 0;
@@ -29,7 +33,7 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
     const pathname = url.pathname.slice("/api/v4".length);
     let data: unknown = [];
     if (pathname === "/users/me") data = user;
-    else if (pathname === "/users/me/teams") data = teams;
+    else if (pathname === "/users/me/teams") data = [...teams, ...extraTeams];
     else if (pathname === "/system/ping") data = { status: "OK" };
     else if (pathname.startsWith("/config/client")) data = { CollapsedThreads: "disabled" };
     else if (pathname === "/users/ids") data = [user];
@@ -60,6 +64,7 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
   });
   try {
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await (await waitForInstalledOptions(context, worker)).close();
     await worker.evaluate(({ origin, teamId }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "ja",
       "mattermostDeck.theme.v1": "mm-denim",
@@ -70,13 +75,17 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
         { id: "dm", type: "dmWatch" },
       ],
     }), { origin, teamId: teams[0].id });
+    const storedPane = (paneId: string) => worker.evaluate(async id => {
+      const layout = (await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"];
+      return (layout as { id: string; teamId?: string; channelId?: string }[]).find(column => column.id === id);
+    }, paneId);
     const page = await context.newPage();
     const alpha = `${origin}/alpha/channels/town-square`;
     const go = async (route: string) => page.evaluate(route => {
       history.pushState({}, "", route);
       window.dispatchEvent(new PopStateEvent("popstate"));
     }, route);
-    const read = (command?: "focus" | "race" | "views" | "row" | "stack") => worker.evaluate(async ({ origin, command, selectTeamLabel }) => {
+    const read = (command?: "focus" | "race" | "views" | "row" | "stack" | "openWatch" | "openManual" | "openDm" | "openTeamList" | "openChannelList" | "chooseBeta" | "openWatchTeam") => worker.evaluate(async ({ origin, command, selectTeamLabel }) => {
       const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin));
       if (tab?.id === undefined) return null;
       const [result] = await chrome.scripting.executeScript({
@@ -89,6 +98,31 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
           const watch = pane("watch");
           const shortcut = watch?.querySelector<HTMLButtonElement>(".deck-watch-current");
           if (command === "focus") shortcut?.focus();
+          if (command === "openWatch" || command === "openManual" || command === "openDm") {
+            const target = pane(command === "openWatch" ? "watch" : command === "openManual" ? "manual" : "dm");
+            target?.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]")?.click();
+          }
+          const manualTargets = pane("manual")?.querySelector(".deck-pane-targets");
+          const [teamButton, channelButton] = Array.from(manualTargets?.querySelectorAll<HTMLButtonElement>('button[role="combobox"]') ?? []);
+          if (command === "openTeamList") teamButton?.click();
+          if (command === "openChannelList") channelButton?.click();
+          if (command === "openWatchTeam") watch?.querySelector<HTMLButtonElement>('.deck-pane-targets [role="combobox"]')?.click();
+          if (command === "chooseBeta") {
+            Array.from(manualTargets?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])
+              .find(option => option.textContent?.trim() === "Beta")
+              ?.click();
+          }
+          const targetRect = manualTargets?.getBoundingClientRect();
+          const targetMenu = manualTargets?.querySelector(".mm-custom-select-menu");
+          const menuRect = targetMenu?.getBoundingClientRect();
+          const targetMenuFullWidth = Boolean(targetRect && menuRect && targetRect.width > 0 &&
+            Math.abs(targetRect.left - menuRect.left) < 1 && Math.abs(targetRect.right - menuRect.right) < 1 &&
+            menuRect.top >= Math.max(teamButton?.getBoundingClientRect().bottom ?? 0, channelButton?.getBoundingClientRect().bottom ?? 0));
+          const buttonPosition = (button?: HTMLButtonElement) => {
+            if (!targetRect || !button) return null;
+            const rect = button.getBoundingClientRect();
+            return [Math.round(rect.left - targetRect.left), Math.round(rect.top - targetRect.top), Math.round(rect.width)];
+          };
           if (command === "race") {
             // Click the stale button in the exact task where the host URL changes.
             history.pushState({}, "", "/beta/channels/town-square");
@@ -103,7 +137,7 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
           const buttonBox = shortcut?.getBoundingClientRect();
           const sectionBox = shortcut?.parentElement?.getBoundingClientRect();
           const buttonStyle = shortcut && getComputedStyle(shortcut);
-          const hintCard = watch?.querySelector(".deck-card--muted");
+          const hintCard = watch?.querySelector(".deck-pane-settings:popover-open");
           const hintStyle = hintCard && getComputedStyle(hintCard);
           const sample = document.createElement("canvas").getContext("2d");
           const luminance = (color: string) => {
@@ -118,7 +152,15 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
             return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
           };
           const colors = hintStyle && [luminance(hintStyle.color), luminance(hintStyle.backgroundColor)];
+          const watchList = watch?.querySelector("[role=listbox]");
+          const watchOption = [...watchList?.querySelectorAll("[role=option]") ?? []].find(option => option.textContent?.trim() === "Alpha");
+          const optionRect = watchOption?.getBoundingClientRect();
+          const menuBox = watchList?.closest(".mm-custom-select-menu")?.getBoundingClientRect();
           return {
+            watchOptionCenter: optionRect ? { x: Math.round((optionRect.left + optionRect.right) / 2), y: Math.round((optionRect.top + optionRect.bottom) / 2) } : null,
+            watchMenuPadding: menuBox ? [menuBox.left + 3, menuBox.top + 3] as const : null,
+            watchMenuScroll: Math.max(watchList?.closest(".mm-custom-select-menu")?.scrollTop ?? 0, watch?.querySelector(".deck-pane-settings")?.scrollTop ?? 0),
+            watchClearFocused: root.activeElement?.classList.contains("mm-custom-select-clear-action") ?? false,
             shortcut: shortcut?.textContent ?? null,
             target: target?.textContent ?? null,
             separateAction: Boolean(shortcut && target && buttonBox && sectionBox &&
@@ -133,10 +175,23 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
             focusedControl: root.activeElement?.getAttribute("aria-expanded"),
             manualShortcut: pane("manual")?.querySelector(".deck-watch-current")?.textContent ?? null,
             browse: controls?.textContent?.includes(selectTeamLabel) ?? false,
+            targetFieldPositions: [buttonPosition(teamButton), buttonPosition(channelButton)],
+            teamListOpen: teamButton?.getAttribute("aria-expanded") === "true",
+            channelListOpen: channelButton?.getAttribute("aria-expanded") === "true",
+            targetMenuFullWidth,
+            targetOptions: Array.from(targetMenu?.querySelectorAll("[role=option]") ?? []).map(option => option.textContent?.trim()),
+            duplicateCurrentChoice: !!targetMenu?.querySelector(".mm-custom-select-current"),
+            clearChoice: targetMenu?.querySelector("button.mm-custom-select-clear-action")?.textContent?.trim() ?? null,
+            hasFilterIcon: !!targetMenu?.querySelector(".mm-custom-select-filter-icon"),
+            selectedManualTeam: teamButton?.textContent?.trim(),
+            manualChannelEnabled: channelButton ? !channelButton.disabled : null,
             manualTeam: pane("manual")?.querySelector(".deck-controls")?.textContent?.includes("Alpha") ?? false,
             dmShortcut: Boolean(pane("dm")?.querySelector(".deck-watch-current")),
             count: root.querySelectorAll("[data-pane-id]").length,
             watchText: watch?.textContent ?? "",
+            watchHeading: watch?.querySelector("h2")?.textContent ?? null,
+            watchTeam: watch?.querySelector('.deck-pane-targets [role="combobox"]')?.textContent?.trim(),
+            watchChannelDisabled: watch?.querySelectorAll<HTMLButtonElement>('.deck-pane-targets [role="combobox"]')[1]?.disabled,
             hintContrast: colors ? (Math.max(...colors) + 0.05) / (Math.min(...colors) + 0.05) : null,
             hint: Boolean(root.querySelector(".deck-layout-tip")),
             layoutMenu: Boolean(root.querySelector(".deck-layout-mode")),
@@ -149,16 +204,30 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
     const pollOptions = { timeout: 20_000 };
     await page.goto(alpha, { waitUntil: "domcontentloaded" });
     await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
+    await expect.poll(read, pollOptions).toMatchObject({ count: 3, shortcut: null });
+    await read("openWatch");
     await expect.poll(async () => (await read())?.target, pollOptions).toBe("Alpha / Town Square");
     expect(await read()).toMatchObject({ availableBeforeBrowse: true, browse: true, count: 3, hint: false, separateAction: true, shortcut: ja.deck.watchCurrentChannel });
     await read("race");
     await expect.poll(() => betaLookups, pollOptions).toBeGreaterThan(0);
     await expect.poll(async () => (await read())?.shortcut, pollOptions).toBeNull();
-    expect(await read()).toMatchObject({ browse: true, manualTeam: true, count: 3 });
+    expect(await read()).toMatchObject({ browse: true, count: 3 });
+    expect((await storedPane("manual"))?.teamId).toBe(teams[0].id);
     expect(postsRequested).toEqual([]);
     releaseBeta();
     await expect.poll(async () => (await read())?.target, pollOptions).toBe("Beta / Town Square");
-    expect(await read()).toMatchObject({ manualShortcut: null, dmShortcut: false, manualTeam: true });
+    await read("openManual");
+    await expect.poll(read, pollOptions).toMatchObject({ shortcut: null, manualShortcut: null, manualTeam: true });
+    const beforeTeamSelection = (await read())?.targetFieldPositions;
+    expect(beforeTeamSelection?.[0]?.[1]).toBe(beforeTeamSelection?.[1]?.[1]);
+    await read("openTeamList");
+    await expect.poll(read, pollOptions).toMatchObject({ teamListOpen: true, targetMenuFullWidth: true, targetFieldPositions: beforeTeamSelection, targetOptions: ["Alpha", "Beta", ...extraTeams.map(team => team.display_name)], duplicateCurrentChoice: false, clearChoice: ja.select.clearSelection, hasFilterIcon: true });
+    await read("chooseBeta");
+    await expect.poll(read, pollOptions).toMatchObject({ teamListOpen: false, selectedManualTeam: "Beta", manualChannelEnabled: true, targetFieldPositions: beforeTeamSelection });
+    await read("openChannelList");
+    await expect.poll(read, pollOptions).toMatchObject({ channelListOpen: true, targetMenuFullWidth: true, targetFieldPositions: beforeTeamSelection });
+    await read("openDm");
+    expect(await read()).toMatchObject({ dmShortcut: false });
     await read("views");
     await expect.poll(async () => (await read())?.layoutMenu, pollOptions).toBe(true);
     await read("stack");
@@ -170,6 +239,8 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
     await expect.poll(async () => worker.evaluate(async () =>
       (await chrome.storage.local.get("mattermostDeck.layoutMode.v1"))["mattermostDeck.layoutMode.v1"]), pollOptions).toBe("row");
     await page.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(read, pollOptions).toMatchObject({ count: 3, shortcut: null });
+    await read("openWatch");
     await expect.poll(async () => (await read())?.target, pollOptions).toBe("Beta / Town Square");
     const afterReload = await read();
     expect(afterReload).toMatchObject({ twoRows: false, hint: false, availableBeforeBrowse: true, separateAction: true });
@@ -185,7 +256,51 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
     await expect.poll(async () => (await read())?.watchText, pollOptions).toContain("Beta fixture message");
     expect(postsRequested).toContain(channels[1].id);
     expect(postsRequested).not.toContain(channels[0].id);
-    expect(await read()).toMatchObject({ count: 3, shortcut: null, manualTeam: true, focusedControl: "false" });
+    expect(await read()).toMatchObject({ count: 3, shortcut: null, focusedControl: "false" });
+    expect((await storedPane("manual"))?.teamId).toBe(teams[1].id);
+
+    await read("openWatch");
+    await read("openWatchTeam");
+    await expect.poll(async () => (await read())?.watchOptionCenter).not.toBeNull();
+    // Clicking menu padding shouldn't commit or close the list.
+    await page.mouse.click(...(await read())!.watchMenuPadding!);
+    await expect.poll(async () => (await read())?.watchOptionCenter).not.toBeNull();
+    const storedWatch = () => storedPane("watch");
+    const beforeSwipe = await storedWatch();
+    const touch = await context.newCDPSession(page);
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    const { x, y } = (await read())!.watchOptionCenter!;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 8; step++) {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - step * 12 }] });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(async () => (await read())?.watchMenuScroll).toBeGreaterThan(0);
+    expect(await read()).toMatchObject({ watchTeam: "Beta", watchChannelDisabled: false });
+    expect(await storedWatch()).toEqual(beforeSwipe);
+
+    // Reopen at the first option; a deliberate touch tap is still actionable.
+    await read("openWatchTeam");
+    await read("openWatchTeam");
+    await expect.poll(async () => (await read())?.watchOptionCenter).not.toBeNull();
+    const point = (await read())!.watchOptionCenter!;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(read).toMatchObject({ watchTeam: "Alpha", watchHeading: ja.deck.addChannelWatch });
+    await expect.poll(storedWatch).toMatchObject({ teamId: teams[0].id });
+    expect((await storedWatch())?.channelId).toBeUndefined();
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await touch.detach();
+
+    // Tab from the filter to the clear control, then activate with Enter.
+    await read("openWatchTeam");
+    await expect.poll(async () => (await read())?.watchOptionCenter).not.toBeNull();
+    await page.keyboard.press("Tab");
+    await expect.poll(async () => (await read())?.watchClearFocused).toBe(true);
+    await page.keyboard.press("Enter");
+    await expect.poll(read, pollOptions).toMatchObject({ watchHeading: ja.deck.addChannelWatch, watchTeam: ja.deck.selectTeam, watchChannelDisabled: true });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(read, pollOptions).toMatchObject({ watchHeading: ja.deck.addChannelWatch });
 
     await go(`/beta/messages/@tester`);
     await expect.poll(async () => (await read())?.dmShortcut, pollOptions).toBe(false);

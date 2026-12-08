@@ -147,6 +147,17 @@
     "resizeDrag": "Ziehen um den Deck-Bereich anzupassen",
     "moreActionsLabel": "Weitere Aktionen \u00f6ffnen",
     "focusPane": "Bereich fokussieren",
+    "paneSettings": "Bereichseinstellungen",
+    "panePeriodicRefresh": "Regelmäßig aktualisieren",
+    "paneRefreshNow": "Jetzt aktualisieren",
+    "paneManagement": "Bereich verwalten",
+    "paneRemoveFromDeck": "Aus dem Deck entfernen",
+    "paneMoreActions": "Weitere Bereichsaktionen",
+    "paneRemoveUnnamed": "dieser Bereich",
+    "paneRemoveDescription": "„{{name}}“ aus Deck entfernen? Beiträge in Mattermost werden nicht gelöscht.",
+    "paneExpand": "Diesen Bereich vergrößern",
+    "paneRestore": "Layout wiederherstellen",
+    "paneSetSearch": "Suchkriterien festlegen",
     "exitFocus": "Fokus beenden",
     "collapseControls": "{{name}}-Steuerung einklappen",
     "expandControls": "{{name}}-Steuerung ausklappen",
@@ -635,6 +646,7 @@
     "releaseNote025OpenTabs": "Bereits geöffnete Mattermost-Tabs nach Erweiterungsupdates aktualisiert, damit die neue Version im Deck-Header erscheint"
   },
   "select": {
+    "clearSelection": "Auswahl aufheben",
     "filterPlaceholder": "Filtern...",
     "noMatch": "Keine \u00dcbereinstimmung"
   }

@@ -195,6 +195,17 @@
     "resizeDrag": "Потягніть, щоб змінити розмір області Deck",
     "moreActionsLabel": "Відкрити додаткові дії",
     "focusPane": "Сфокусувати панель",
+    "paneSettings": "Налаштування панелі",
+    "panePeriodicRefresh": "Періодичне оновлення",
+    "paneRefreshNow": "Оновити зараз",
+    "paneManagement": "Керування панеллю",
+    "paneRemoveFromDeck": "Прибрати з Deck",
+    "paneMoreActions": "Інші дії з панеллю",
+    "paneRemoveUnnamed": "ця панель",
+    "paneRemoveDescription": "Прибрати «{{name}}» з Deck? Дописи в Mattermost не буде видалено.",
+    "paneExpand": "Розгорнути панель",
+    "paneRestore": "Відновити розташування",
+    "paneSetSearch": "Налаштувати пошук",
     "exitFocus": "Вийти з фокуса",
     "collapseControls": "Згорнути елементи керування {{name}}",
     "expandControls": "Розгорнути елементи керування {{name}}",
@@ -647,6 +658,7 @@
     "releaseNote025OpenTabs": "Уже відкриті вкладки Mattermost оновлюються після оновлення розширення, щоб у заголовку Deck показувалася нова встановлена версія"
   },
   "select": {
+    "clearSelection": "Зняти вибір",
     "filterPlaceholder": "Фільтр...",
     "noMatch": "Немає збігів"
   }

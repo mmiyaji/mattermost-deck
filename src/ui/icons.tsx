@@ -39,12 +39,7 @@ export function ArrowIcon({ direction }: { direction: "left" | "right" }): React
 export function FocusIcon({ active }: { active: boolean }): React.JSX.Element {
   return active ? (
     <svg className="deck-focus-icon" viewBox="0 0 12 12" aria-hidden="true">
-      <path d="M1.8 4V1.8H4" />
-      <path d="M8 1.8h2.2V4" />
-      <path d="M10.2 8V10.2H8" />
-      <path d="M4 10.2H1.8V8" />
-      <path d="M4.2 4.2L7.8 7.8" />
-      <path d="M7.8 4.2L4.2 7.8" />
+      <path d="M1.8 4.5h2.7V1.8M7.5 1.8v2.7h2.7M4.5 10.2V7.5H1.8m8.4 0H7.5v2.7" />
     </svg>
   ) : (
     <svg className="deck-focus-icon" viewBox="0 0 12 12" aria-hidden="true">

@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 for (const postStyle of ["standard", "mattermost"] as const) test("built Deck displays and operates favorites in " + postStyle + " style", async ({}, testInfo) => {
   const user = { id: "u".repeat(26), username: "favoriteuser", first_name: "Favorite", last_name: "User", notify_props: {} };
@@ -45,6 +46,7 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
   });
   try {
     const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await (await waitForInstalledOptions(context, sw)).close();
     await sw.evaluate(({ origin, channel, team, postStyle }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light", "mattermostDeck.postClickAction.v1": "navigate",
       "mattermostDeck.postDisplayStyle.v1": postStyle,
@@ -139,10 +141,10 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
     expect(favoritesRequests).toBe(0);
     const controlsToggle = `${favoritePane} .deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)`;
     expect((await inspect(controlsToggle))?.expanded).toBe("false");
-    expect(await inspect(`${favoritePane} [aria-label="Refresh"]`)).toBeNull();
+    expect(await inspect(`${favoritePane} [data-pane-control="refresh"]`)).toBeNull();
     await inspect(controlsToggle, true);
     await expect.poll(async () => (await inspect(controlsToggle))?.expanded).toBe("true");
-    expect(await inspect(`${favoritePane} [aria-label="Refresh"]`)).not.toBeNull();
+    expect(await inspect(`${favoritePane} [data-pane-control="refresh"]`)).not.toBeNull();
     await inspect(controlsToggle, true);
     await expect.poll(async () => (await inspect(controlsToggle))?.expanded).toBe("false");
     expect((await inspect(`${favoritePane} .deck-card--post`))?.text).toContain(post.message);
@@ -150,9 +152,11 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
     await inspect(controlsToggle, true);
     await expect.poll(async () => (await inspect(controlsToggle))?.expanded).toBe("true");
     post = { ...post, message: "Favorite UI fixture edited" };
-    await inspect(`${favoritePane} [aria-label="Refresh"]`, true);
+    await inspect(`${favoritePane} [data-pane-control="refresh"]`, true);
     await expect.poll(async () => (await inspect(`${favoritePane} .deck-card--post`))?.text).toContain("edited");
     expect(favoritesRequests).toBe(1);
+    await inspect(controlsToggle, true);
+    await expect.poll(async () => (await inspect(controlsToggle))?.expanded).toBe("false");
     const favoriteCard = await inspect(`${favoritePane} .deck-card--post`);
     // Measure the card and its overlay in one browser task; cache and channel
     // metadata updates may change their heights between separate round trips.
@@ -197,8 +201,12 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
     await touchSession.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     await expect.poll(async () => (await inspect(`${favoritePane} .deck-favorite-button`))?.opacity).toBe("1");
     deleted = true;
-    await inspect(`${favoritePane} [aria-label="Refresh"]`, true);
+    await inspect(controlsToggle, true);
+    await expect.poll(async () => (await inspect(controlsToggle))?.expanded).toBe("true");
+    await inspect(`${favoritePane} [data-pane-control="refresh"]`, true);
     await expect.poll(async () => (await inspect(`${favoritePane} .deck-favorites-unavailable`))?.text).toContain("unavailable");
+    await inspect(controlsToggle, true);
+    await expect.poll(async () => (await inspect(controlsToggle))?.expanded).toBe("false");
     await inspect(`${favoritePane} .deck-favorites-unavailable button`, true);
     await expect.poll(async () => (await inspect(favoritePane))?.text).toContain("Use ☆");
   } finally {

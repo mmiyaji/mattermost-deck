@@ -189,6 +189,17 @@
     "resizeDrag": "Arrastra para cambiar el tamaño del área de Deck",
     "moreActionsLabel": "Abrir más acciones",
     "focusPane": "Enfocar panel",
+    "paneSettings": "Ajustes del panel",
+    "panePeriodicRefresh": "Actualización periódica",
+    "paneRefreshNow": "Actualizar ahora",
+    "paneManagement": "Administrar panel",
+    "paneRemoveFromDeck": "Quitar de Deck",
+    "paneMoreActions": "Más acciones del panel",
+    "paneRemoveUnnamed": "este panel",
+    "paneRemoveDescription": "¿Quitar «{{name}}» de Deck? No se eliminarán las publicaciones de Mattermost.",
+    "paneExpand": "Ampliar este panel",
+    "paneRestore": "Restaurar la disposición",
+    "paneSetSearch": "Configurar la búsqueda",
     "exitFocus": "Salir del enfoque",
     "collapseControls": "Contraer los controles de {{name}}",
     "expandControls": "Expandir los controles de {{name}}",
@@ -641,6 +652,7 @@
     "releaseNote025OpenTabs": "Las pestañas de Mattermost ya abiertas se actualizan tras actualizar la extensión para que la cabecera de Deck muestre la versión recién instalada"
   },
   "select": {
+    "clearSelection": "Borrar selección",
     "filterPlaceholder": "Filtrar...",
     "noMatch": "Sin coincidencias"
   }

@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 test("pane sizing and two-row layouts stay usable and persist", async ({}, testInfo) => {
   const user = { id: "u".repeat(26), username: "favoriteuser", first_name: "Favorite", last_name: "User", notify_props: {} };
@@ -48,6 +49,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
   });
   try {
     const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await (await waitForInstalledOptions(context, sw)).close();
     await sw.evaluate(({ origin, channel, team }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light", "mattermostDeck.postClickAction.v1": "navigate",
       "mattermostDeck.preferredColumnWidth.v1": "260",
@@ -167,7 +169,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
         const panes = [...root.querySelectorAll('.deck-column-motion > .deck-column')] as HTMLElement[];
         return panes.map(pane => {
           const r = pane.getBoundingClientRect();
-          const controls = [...pane.querySelectorAll('.deck-column-header button, .mm-custom-select-button, .deck-select')] as HTMLElement[];
+          const controls = [...pane.querySelectorAll('.deck-column-header button')] as HTMLElement[];
           const visible = controls.filter(c => c.getBoundingClientRect().width > 0);
           return { x: r.x, y: r.y, width: r.width, height: r.height, controls: visible.length,
             contained: visible.every(c => { const b = c.getBoundingClientRect(); return b.left >= r.left && b.right <= r.right && b.top >= r.top && b.bottom <= r.bottom; }) };
@@ -177,7 +179,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     }, origin);
     const controlsToggle = pane + ' .deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)';
     if ((await inspect(controlsToggle))?.expanded === 'false') await inspect(controlsToggle, true);
-    await expect.poll(async () => (await geometry())[0].controls).toBeGreaterThan(3);
+    await expect.poll(async () => (await geometry())[0].controls).toBe(3);
     expect((await geometry()).every(p => p.contained)).toBe(true);
 
     await expect.poll(async () => (await inspect('[data-pane-id="watch"] h2'))?.text).toContain(channel.display_name);
@@ -188,9 +190,9 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
         const pane = root.querySelector('.deck-column--channel');
         const heading = pane.querySelector('.deck-column-heading').getBoundingClientRect();
         const actions = pane.querySelector('.deck-column-actions').getBoundingClientRect();
-        const buttons = [...pane.querySelectorAll('.deck-stack--controls > .deck-inline-actions:first-child button')].map((b:any)=>b.getBoundingClientRect());
+        const buttons = [...pane.querySelectorAll('.deck-pane-settings .deck-pane-update-controls button')].map((b:any)=>b.getBoundingClientRect());
         return { headerHeight:pane.querySelector('.deck-column-header').getBoundingClientRect().height,
-          controlHeight:pane.querySelector('.deck-stack--controls > .deck-inline-actions').getBoundingClientRect().height,
+          controlHeight:pane.querySelector('.deck-pane-settings .deck-pane-update-controls').getBoundingClientRect().height,
           sameHeaderRow:Math.abs(heading.top-actions.top)<2,
           titleContained:heading.right <= pane.querySelector(".deck-column-header").getBoundingClientRect().right, titleDescription:pane.querySelector("h2").getAttribute("aria-description"), buttonRows:new Set(buttons.map((b:any)=>Math.round(b.top))).size,
           buttonCount:buttons.length, minButtonWidth:Math.min(...buttons.map((b:any)=>b.width)) };
@@ -200,7 +202,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     expect(compactHeader.sameHeaderRow).toBe(true);
     expect(compactHeader.titleContained).toBe(true);
     expect(compactHeader.titleDescription).toContain("Double-click");
-    expect(compactHeader.buttonCount).toBe(6);
+    expect(compactHeader.buttonCount).toBe(2);
     expect(compactHeader.buttonRows).toBe(1);
     expect(compactHeader.minButtonWidth).toBeGreaterThanOrEqual(28);
     await page.screenshot({path: testInfo.outputPath('minimum-width.png')});
@@ -227,10 +229,11 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     expect((await inspect(headerActions))!.opacity).toBe('1'); // keyboard focus remains on the toggle
     await page.keyboard.press('Tab');
     expect((await inspect(headerActions))!.opacity).toBe('1');
-    await page.keyboard.press('Enter'); // fold controls by keyboard
-    await expect.poll(async () => (await inspect('[data-pane-id="watch"] .deck-column-actions > button:last-child'))?.expanded).toBe('false');
-    await page.keyboard.press('Enter');
+    await inspect(controlsToggle, 'focus');
+    await page.keyboard.press('Enter'); // open the settings by keyboard
     await expect.poll(async () => (await inspect('[data-pane-id="watch"] .deck-column-actions > button:last-child'))?.expanded).toBe('true');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await inspect('[data-pane-id="watch"] .deck-column-actions > button:last-child'))?.expanded).toBe('false');
     await page.mouse.click(30, 30);
     expect((await inspect(headerActions))!.opacity).toBe('0');
     const touch = await context.newCDPSession(page);
@@ -320,10 +323,11 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(async () => (await inspect(pane + ' .deck-card--post'))?.text).toContain(post.message);
     await expect.poll(async () => (await inspect('.deck-column--saved .deck-card--post'))?.text).toContain(post.message);
     await page.screenshot({path: testInfo.outputPath('two-rows.png')});
-    // Expanding a short pane scrolls its body, never moves the toggle under the pointer.
+    // In short rows, the overlay never moves the trigger or resizes the post viewport.
     const collapseToggle = '[data-pane-id="watch2"] .deck-column-actions > button:last-child';
     const bodySelector = '[data-pane-id="watch2"] .deck-column-body';
     const closedToggle = (await inspect(collapseToggle))!;
+    const originalBody = (await inspect(bodySelector))!;
     expect(closedToggle.expanded).toBe('false');
     await page.mouse.move(closedToggle.left + 14, closedToggle.top + 14);
     for (let cycle = 0; cycle < 3; cycle++) {
@@ -332,7 +336,11 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
       expect((await inspect(collapseToggle))!.left).toBe(closedToggle.left);
       expect((await inspect(collapseToggle))!.top).toBe(closedToggle.top);
       const body = (await inspect(bodySelector))!;
-      expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+      expect(body.clientHeight).toBe(originalBody.clientHeight);
+      expect(body.scrollHeight).toBe(originalBody.scrollHeight);
+      const overlay = (await inspect('[data-pane-id="watch2"] .deck-pane-settings:popover-open'))!;
+      expect(overlay.top).toBeGreaterThanOrEqual(0);
+      expect(overlay.bottom).toBeLessThanOrEqual(900);
       await page.mouse.down(); await page.mouse.up();
       await expect.poll(async () => (await inspect(collapseToggle))?.expanded).toBe('false');
       expect((await inspect(collapseToggle))!.left).toBe(closedToggle.left);
@@ -340,10 +348,10 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     }
     await page.mouse.down(); await page.mouse.up();
     await expect.poll(async () => (await inspect(collapseToggle))?.expanded).toBe('true');
-    const scrollBody = (await inspect(bodySelector))!;
-    await page.mouse.move(scrollBody.left + 60, scrollBody.top + 60);
+    const detachedOverlay = (await inspect('[data-pane-id="watch2"] .deck-pane-settings:popover-open'))!;
+    await page.mouse.move(detachedOverlay.left + 35, detachedOverlay.top + 35);
     await page.mouse.wheel(0, 350);
-    await expect.poll(async () => (await inspect(bodySelector))?.scrollTop).toBeGreaterThan(0);
+    expect((await inspect(bodySelector))!.scrollTop).toBe(originalBody.scrollTop);
     expect((await inspect(collapseToggle))!.left).toBe(closedToggle.left);
     expect((await inspect(collapseToggle))!.top).toBe(closedToggle.top);
     expect((await inspect('[data-pane-id="watch2"] .deck-column'))!.scrollTop).toBe(0);
@@ -375,11 +383,16 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await inspect(lowerHandle, 'focus');
     await page.keyboard.press('Home');
     // Focus mode fills the rail and returns to the same two-row layout.
+    await inspect('[data-pane-id="watch2"] .deck-pane-search-toggle', true);
+    await expect.poll(async () => (await inspect('[data-pane-id="watch2"] .deck-pane-search-toggle'))?.expanded).toBe("true");
     await inspect(controlsToggle, true);
-    await inspect(pane + ' [aria-label="Focus pane"]', true);
+    await inspect(pane + ' [data-pane-control="focus"]', true);
     await expect.poll(async () => (await inspect('.deck-columns--focus'))?.width).toBeGreaterThan(800);
-    await inspect(pane + ' .deck-column-header [aria-label="Exit focus"]', true);
+    // A search left open on the hidden pane cannot intercept Escape.
+    await inspect(pane + ' .deck-column-header [data-pane-control="focus"][aria-pressed="true"]', 'focus');
+    await page.keyboard.press('Escape');
     await expect.poll(async () => (await inspect('.deck-columns--two-rows'))?.width).toBeGreaterThan(0);
+    await inspect('[data-pane-id="watch2"] .deck-pane-search-toggle', true);
 
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
     await inspect('.deck-save-current-set', true);
@@ -404,8 +417,12 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await page.mouse.move(rowEdge.right + 68, (rowEdge.top + rowEdge.bottom) / 2, {steps: 8});
     await page.mouse.up();
     await expect.poll(async () => (await inspect(pane))?.width).toBe(330);
+    await inspect(pane + ' .deck-column-header [data-pane-control="focus"]', true);
+    await expect.poll(async () => (await inspect('.deck-columns--focus'))?.width).toBeGreaterThan(800);
+    // Loading a saved arrangement exits focus even if it contains the same pane ID.
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
     await inspect('.deck-add-menu--views .deck-add-item--recent', true);
+    await expect.poll(() => inspect('.deck-columns--focus')).toBeNull();
     await expect.poll(async () => (await inspect(divider))?.value).toBe('60');
     await expect.poll(async () => (await inspect('.deck-columns--two-rows'))?.width).toBeGreaterThan(0);
 
@@ -487,14 +504,16 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
       },args:[save]});
       return result.result;
     },{origin,save});
-    if ((await inspect('[data-pane-id="watch"] .deck-column-actions > button:last-child'))?.expanded === 'false') {
-      await inspect('[data-pane-id="watch"] .deck-column-actions > button:last-child', true);
-    }
     await sw.evaluate(async origin => {
       const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
       await chrome.scripting.executeScript({target:{tabId:tab!.id!},func:() => {
         const root = (chrome as any).dom.openOrClosedShadowRoot(document.getElementById('mattermost-deck-root'));
-        root.querySelector('[data-pane-id="watch"] .deck-column-body').scrollTop = 30;
+        // This short feed doesn't need to scroll normally. Give it a real
+        // overflow viewport to verify scroll restoration during reparenting.
+        const body = root.querySelector('[data-pane-id="watch"] .deck-column-body') as HTMLElement;
+        body.style.maxHeight = "62px";
+        body.style.overflowY = "auto";
+        body.scrollTop = 30;
       }});
     },origin);
     const scrollBeforeMove = (await inspect('[data-pane-id="watch"] .deck-column-body'))!.scrollTop;
@@ -527,6 +546,15 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     expect(await rowLayout()).toEqual([['favorites'], ['watch2', 'watch', 'saved']]);
     expect(await paneIdentity(false)).toBe(true);
     expect((await inspect('[data-pane-id="watch"] .deck-column-body'))!.scrollTop).toBe(scrollBeforeMove);
+    await sw.evaluate(async origin => {
+      const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+      await chrome.scripting.executeScript({ target: { tabId: tab!.id! }, func: () => {
+        const root = (chrome as any).dom.openOrClosedShadowRoot(document.getElementById("mattermost-deck-root"));
+        const body = root.querySelector('[data-pane-id="watch"] .deck-column-body') as HTMLElement;
+        body.style.removeProperty("max-height");
+        body.style.removeProperty("overflow-y");
+      } });
+    }, origin);
     expect((await inspect('[data-pane-id="watch"] .deck-pane-search input'))!.inputValue).toBe('Favorite');
     await page.waitForTimeout(500);
     expect(postReadPaths.slice(readsBeforeMove)).toEqual([]);
@@ -720,9 +748,9 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(async () => (await rowLayout()).map(row => row.length)).toEqual([1,4]);
     await rowScroll('reset');
     await inspect('[data-pane-id="favorites"] .deck-column-actions > button:last-child', true);
-    await inspect('[data-pane-id="favorites"] [aria-label="Focus pane"]', true);
+    await inspect('[data-pane-id="favorites"] [data-pane-control="focus"]', true);
     await expect.poll(async () => (await inspect('[data-pane-id="favorites"]'))?.width).toBeGreaterThan(800);
-    await inspect('[data-pane-id="favorites"] .deck-column-header [aria-label="Exit focus"]', true);
+    await inspect('[data-pane-id="favorites"] .deck-column-header [data-pane-control="focus"][aria-pressed="true"]', true);
     await expect.poll(async () => (await rowLayout()).map(row => row.length)).toEqual([1,4]);
     await rowScroll('end');
     await inspect('.deck-column-row:first-child .deck-column-add-button', true);

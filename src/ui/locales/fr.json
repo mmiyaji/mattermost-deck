@@ -153,6 +153,17 @@
     "resizeDrag": "Faire glisser pour redimensionner la zone Deck",
     "moreActionsLabel": "Ouvrir plus d'actions",
     "focusPane": "Mettre le volet en focus",
+    "paneSettings": "Réglages du volet",
+    "panePeriodicRefresh": "Actualisation périodique",
+    "paneRefreshNow": "Actualiser maintenant",
+    "paneManagement": "Gérer le volet",
+    "paneRemoveFromDeck": "Retirer du Deck",
+    "paneMoreActions": "Autres actions du panneau",
+    "paneRemoveUnnamed": "ce panneau",
+    "paneRemoveDescription": "Retirer « {{name}} » de Deck ? Les publications Mattermost ne seront pas supprimées.",
+    "paneExpand": "Agrandir ce volet",
+    "paneRestore": "Rétablir la disposition",
+    "paneSetSearch": "Définir la recherche",
     "exitFocus": "Quitter le focus",
     "collapseControls": "R\u00e9duire les contr\u00f4les {{name}}",
     "expandControls": "D\u00e9velopper les contr\u00f4les {{name}}",
@@ -641,6 +652,7 @@
     "releaseNote025OpenTabs": "Actualisation des onglets Mattermost déjà ouverts après une mise à jour afin d’afficher la nouvelle version dans l’en-tête du Deck"
   },
   "select": {
+    "clearSelection": "Effacer la sélection",
     "filterPlaceholder": "Filtrer...",
     "noMatch": "Aucun r\u00e9sultat"
   }

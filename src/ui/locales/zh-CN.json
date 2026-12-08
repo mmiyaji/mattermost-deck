@@ -141,6 +141,17 @@
     "resizeDrag": "\u62d6\u52a8\u4ee5\u8c03\u6574 Deck \u533a\u57df\u5927\u5c0f",
     "moreActionsLabel": "\u6253\u5f00\u66f4\u591a\u64cd\u4f5c",
     "focusPane": "\u805a\u7126\u6b64\u9762\u677f",
+    "paneSettings": "窗格设置",
+    "panePeriodicRefresh": "定期刷新",
+    "paneRefreshNow": "立即刷新",
+    "paneManagement": "管理窗格",
+    "paneRemoveFromDeck": "从 Deck 移除",
+    "paneMoreActions": "更多面板操作",
+    "paneRemoveUnnamed": "此面板",
+    "paneRemoveDescription": "要从 Deck 移除「{{name}}」吗？Mattermost 中的帖子不会被删除。",
+    "paneExpand": "展开此窗格",
+    "paneRestore": "恢复原布局",
+    "paneSetSearch": "设置搜索条件",
     "exitFocus": "\u9000\u51fa\u805a\u7126",
     "collapseControls": "\u6298\u53e0 {{name}} \u63a7\u4ef6",
     "expandControls": "\u5c55\u5f00 {{name}} \u63a7\u4ef6",
@@ -629,6 +640,7 @@
     "releaseNote025OpenTabs": "扩展更新后刷新已打开的 Mattermost 标签页，使 Deck 标题栏显示新安装的版本"
   },
   "select": {
+    "clearSelection": "清除选择",
     "filterPlaceholder": "\u7b5b\u9009...",
     "noMatch": "\u65e0\u5339\u914d"
   }

@@ -177,6 +177,17 @@
     "resizeDrag": "드래그해서 Deck 영역 크기 조절",
     "moreActionsLabel": "추가 작업 열기",
     "focusPane": "패널 집중",
+    "paneSettings": "패널 설정",
+    "panePeriodicRefresh": "정기 새로고침",
+    "paneRefreshNow": "지금 새로고침",
+    "paneManagement": "패널 관리",
+    "paneRemoveFromDeck": "Deck에서 제거",
+    "paneMoreActions": "추가 패널 작업",
+    "paneRemoveUnnamed": "이 패널",
+    "paneRemoveDescription": "“{{name}}” 패널을 Deck에서 제거할까요? Mattermost 게시물은 삭제되지 않습니다.",
+    "paneExpand": "이 패널 확대",
+    "paneRestore": "원래 배치로 돌아가기",
+    "paneSetSearch": "검색 조건 설정",
     "exitFocus": "집중 해제",
     "collapseControls": "{{name}} 컨트롤 접기",
     "expandControls": "{{name}} 컨트롤 펼치기",
@@ -629,6 +640,7 @@
     "releaseNote025OpenTabs": "확장 프로그램 업데이트 후 이미 열려 있던 Mattermost 탭을 새로 고쳐 Deck 헤더에 새로 설치된 버전이 표시되도록 함"
   },
   "select": {
+    "clearSelection": "선택 해제",
     "filterPlaceholder": "필터...",
     "noMatch": "일치 항목 없음"
   }

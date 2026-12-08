@@ -1,3 +1,4 @@
+import { diagnosticsPaneBodyCss } from "./diagnosticsPaneBodyStyles";
 import { tooltipCss } from "./tooltipCss";
 
 export const railCssText = `
@@ -3187,7 +3188,173 @@ export const railCssText = `
 ${tooltipCss}
 
 /* Editing owns the header interaction until its dialog closes. */
-.deck-column:has(.deck-rename-dialog[open]) > .deck-column-header > .deck-column-actions {
+.deck-column:has(.deck-rename-dialog:not(.deck-pane-remove-dialog)[open]) > .deck-column-header > .deck-column-actions {
   visibility: hidden; opacity: 0; pointer-events: none;
 }
+
+  .deck-pane-settings:popover-open {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    box-sizing: border-box;
+    width: 290px;
+    outline: none;
+    padding: 12px;
+    gap: 10px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    color: var(--deck-text);
+    background: var(--deck-panel);
+    border: 1px solid var(--deck-border-strong);
+    border-radius: 9px;
+    box-shadow: 0 8px 24px rgba(8, 20, 40, .22);
+  }
+  .deck-pane-settings:not(:popover-open) { display: none; }
+  .deck-pane-settings::backdrop { background: transparent; pointer-events: none; }
+  .deck-pane-settings-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .deck-pane-settings-title { margin: 0; font-size: 14px; line-height: 1.4; }
+  .deck-pane-more { position: relative; flex: none; }
+  .deck-pane-more-toggle {
+    display: grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0;
+    border: 1px solid var(--deck-border); border-radius: 7px; background: var(--deck-card);
+    color: var(--deck-text); cursor: pointer;
+  }
+  .deck-pane-more-toggle:is(:hover, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--deck-text) 8%, var(--deck-panel));
+  }
+  .deck-pane-more-actions {
+    position: absolute; z-index: 1; inset-block-start: calc(100% + 4px); inset-inline-end: 0;
+    inline-size: max-content; max-inline-size: min(220px, calc(100vw - 48px)); padding: 4px;
+    border-radius: 7px; border: 1px solid var(--deck-border-strong); background: var(--deck-panel);
+    box-shadow: 0 6px 18px rgba(8, 20, 40, .20);
+  }
+  .deck-pane-more-actions .deck-pane-remove {
+    width: 100%; min-height: 34px; padding: 5px 9px; font-weight: 600;
+    overflow-wrap: anywhere; color: var(--deck-text);
+  }
+  .deck-pane-more-toggle:focus-visible, .deck-pane-remove:focus-visible, .deck-pane-remove-dialog button:focus-visible {
+    outline: 2px solid var(--deck-accent); outline-offset: 1px;
+  }
+  .deck-pane-remove-dialog p { overflow-wrap: anywhere; line-height: 1.6; }
+  .deck-pane-remove-dialog form > div { flex-wrap: wrap; }
+  .deck-pane-remove-dialog button.deck-pane-remove-confirm {
+    background: #a72e37; color: #fff; border-color: #a72e37; font-weight: 600;
+  }
+  .deck-pane-remove-dialog button.deck-pane-remove-confirm:hover { background: #89252d; }
+  @media (hover: none), (pointer: coarse) {
+    .deck-pane-more-toggle { inline-size: 40px; block-size: 40px; }
+    .deck-pane-more-actions .deck-pane-remove, .deck-pane-remove-dialog button { min-height: 44px; }
+  }
+  .deck-pane-settings :is(.deck-field, .deck-controls, .deck-card) { min-width: 0; }
+  .deck-pane-settings .deck-controls { width: 100%; }
+  .deck-shell .deck-pane-settings .deck-input {
+    display: block; width: 100%; min-width: 0; min-height: 36px; padding: 7px 9px;
+    border: 1px solid var(--deck-border); border-radius: 7px;
+    background: var(--deck-card); color: var(--deck-text);
+    font: inherit; font-size: calc(13px * var(--deck-font-scale)); line-height: 1.4;
+  }
+  .deck-shell .deck-pane-settings .deck-input::placeholder { color: var(--deck-text-soft); opacity: 1; }
+  .deck-shell .deck-pane-settings .deck-input:focus { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+  @media (hover: none), (pointer: coarse) {
+    .deck-shell .deck-pane-settings .deck-input { min-height: 44px; font-size: max(16px, calc(13px * var(--deck-font-scale))); }
+  }
+  /* Keep both fields in place; give the open list a full-width row below them.
+     The DOM stays nested so select focus, keyboard navigation, and dismissal are unchanged. */
+  .deck-pane-settings .deck-pane-targets { display: grid; grid-template-columns: minmax(0, 47fr) minmax(0, 53fr); align-items: start; gap: 6px 8px; }
+  .deck-pane-settings .deck-pane-targets > .deck-field,
+  .deck-pane-settings .deck-pane-targets > .deck-field > .mm-custom-select { display: contents; }
+  .deck-pane-settings .deck-pane-targets > .deck-field > span { grid-row: 1; }
+  .deck-pane-settings .deck-pane-targets .mm-custom-select-button { grid-row: 2; min-height: 36px; padding: 6px 7px; gap: 4px; }
+  .deck-pane-settings .deck-pane-targets > .deck-field:first-child > span,
+  .deck-pane-settings .deck-pane-targets > .deck-field:first-child .mm-custom-select-button { grid-column: 1; }
+  .deck-pane-settings .deck-pane-targets > .deck-field:nth-child(2) > span,
+  .deck-pane-settings .deck-pane-targets > .deck-field:nth-child(2) .mm-custom-select-button { grid-column: 2; }
+  .deck-pane-settings .deck-pane-targets > .deck-field:only-child > span,
+  .deck-pane-settings .deck-pane-targets > .deck-field:only-child .mm-custom-select-button,
+  .deck-pane-settings .deck-pane-targets .mm-custom-select-menu { grid-column: 1 / -1; }
+  .deck-shell .deck-pane-settings .deck-pane-targets .mm-custom-select-menu { grid-row: 3; margin-block-start: 0; }
+
+  .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-search {
+    position: relative; padding: 0; margin-block-end: 5px;
+  }
+  .mm-custom-select-menu--pane-target .mm-custom-select-filter-icon {
+    position: absolute; inset-inline-start: 10px; inset-block-start: 50%; transform: translateY(-50%);
+    display: flex; inline-size: 14px; block-size: 14px; color: var(--deck-text-soft); pointer-events: none;
+  }
+  .mm-custom-select-menu--pane-target .mm-custom-select-filter-icon svg { inline-size: 100%; block-size: 100%; }
+  .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-search-input {
+    min-height: 34px; padding-inline: 31px 9px;
+    background: var(--deck-card); color: var(--deck-text);
+  }
+  .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-search-input::placeholder {
+    color: var(--deck-text-soft); opacity: 1;
+  }
+  .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-option,
+  .deck-shell .mm-custom-select-clear-action {
+    display: flex; align-items: center; gap: 7px; min-height: 34px;
+    padding: 6px 9px; border: 1px solid transparent; border-radius: 6px;
+    font-size: calc(12px * var(--deck-font-scale)); line-height: 1.45; overflow-wrap: anywhere;
+  }
+  .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-option--selected {
+    background: color-mix(in srgb, var(--deck-accent) 11%, var(--deck-panel));
+    font-weight: 600;
+  }
+  .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-option--selected .mm-custom-select-option-check { color: var(--deck-accent); }
+  .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-option--focused,
+  .deck-shell .mm-custom-select-clear-action:focus-visible {
+    outline: 1px solid var(--deck-accent); outline-offset: -1px;
+  }
+  .mm-custom-select-clear-footer {
+    border-block-start: 1px solid var(--deck-border); margin-block-start: 4px; padding-block-start: 4px;
+  }
+  .deck-shell .mm-custom-select-clear-action {
+    inline-size: 100%; background: transparent; color: var(--deck-text-soft); font: inherit;
+    font-size: calc(12px * var(--deck-font-scale)); text-align: start; cursor: pointer;
+  }
+  .deck-shell .mm-custom-select-clear-action:hover {
+    background: var(--deck-card); color: var(--deck-text);
+  }
+  .mm-custom-select-clear-action > span:first-child {
+    inline-size: 14px; block-size: 14px; display: flex; flex: 0 0 14px;
+  }
+  .mm-custom-select-clear-action svg { inline-size: 100%; block-size: 100%; }
+  @media (hover: none), (pointer: coarse) {
+    .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-option,
+    .deck-shell .mm-custom-select-clear-action { min-height: 40px; }
+  }
+  .deck-shell .deck-pane-settings .mm-custom-select-menu { position: relative; inset: auto; margin-top: 5px; min-width: 0; width: 100%; box-shadow: none; }
+  .deck-pane-settings .deck-watch-current-section { margin: 0; padding: 0 0 8px; border-bottom: 1px solid var(--deck-border); }
+  .deck-pane-update-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .deck-pane-periodic-switch, .deck-pane-remove {
+    display: inline-flex; align-items: center; gap: 7px; min-height: 30px;
+    border: 0; border-radius: 5px; padding: 2px 3px; color: var(--deck-text);
+    background: transparent; cursor: pointer; font: inherit; font-size: 12px; text-align: start;
+  }
+  .deck-pane-periodic-switch:hover, .deck-pane-remove:hover, .deck-pane-management > summary:hover {
+    background: color-mix(in srgb, var(--deck-text) 6%, transparent);
+  }
+  .deck-pane-switch-track { display: inline-block; flex: 0 0 auto; width: 28px; height: 16px; position: relative; border-radius: 99px; background: var(--deck-text-faint); }
+  .deck-pane-switch-track::before { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+  .deck-pane-periodic-switch[aria-checked="true"] .deck-pane-switch-track { background: var(--deck-accent, #2f6fed); }
+  .deck-pane-periodic-switch[aria-checked="true"] .deck-pane-switch-track::before { inset-inline-start: 15px; }
+  .deck-pane-settings button.deck-pane-refresh, .deck-pane-move-controls > button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px;
+    padding: 4px 7px; font-size: 12px; white-space: normal;
+  }
+  .deck-pane-settings button.deck-pane-refresh svg, .deck-pane-move-controls svg, .deck-pane-remove svg {
+    width: 14px; height: 14px; flex: 0 0 14px;
+  }
+  .deck-pane-management { border-top: 1px solid var(--deck-border); padding-top: 5px; }
+  .deck-pane-management > summary { display: flex; align-items: center; justify-content: space-between; list-style: none; cursor: pointer; border-radius: 5px; gap: 6px; padding: 5px 3px; min-height: 26px; font-size: 12px; font-weight: 600; }
+  .deck-pane-management > summary::-webkit-details-marker { display: none; }
+  .deck-pane-management > summary .deck-chevron { transform: rotate(0deg); width: 12px; height: 12px; }
+  .deck-pane-management[open] > summary .deck-chevron { transform: rotate(90deg); }
+  .deck-pane-move-controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 5px; }
+  .deck-pane-settings :is(button[data-pane-control], summary):focus-visible { outline: 2px solid var(--deck-accent, #2f6fed); outline-offset: 1px; }
+  .deck-pane-setup-empty { padding: 14px 2px; }
+  .deck-column-actions > [data-pane-settings-toggle][aria-expanded="true"] {
+    color: var(--deck-accent, #2f6fed); background: color-mix(in srgb, var(--deck-accent, #2f6fed) 12%, transparent);
+  }
+  .deck-column-actions > [data-pane-control="focus"] .deck-focus-icon { width: 15px; height: 15px; }
+  ${diagnosticsPaneBodyCss}
 `;

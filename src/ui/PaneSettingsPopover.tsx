@@ -1,0 +1,283 @@
+import React, { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from "react";
+import type { DeckColumn, DeckColumnType } from "./layout";
+import { useTranslation } from "react-i18next";
+import { PaneTitleContext } from "./PaneTitle";
+
+type OpenPane = React.Dispatch<React.SetStateAction<string | null>>;
+export const PaneSettingsContext = createContext<{ id: string | null; setId: OpenPane } | null>(null);
+
+export function usePaneSettingsState(id: string) {
+  const state = useContext(PaneSettingsContext);
+  if (!state) throw new Error("Pane settings provider is missing");
+  const { id: openId, setId } = state;
+  const setOpen = useCallback((next: React.SetStateAction<boolean>) => {
+    setId(current => {
+      const open = current === id;
+      const nextOpen = typeof next === "function" ? next(open) : next;
+      return nextOpen ? id : open ? null : current;
+    });
+  }, [id, setId]);
+  return [openId === id, setOpen] as const;
+}
+
+export function needsPaneSetup(type: DeckColumnType, target?: Pick<DeckColumn, "teamId" | "channelId" | "query">): boolean {
+  if (type === "channelWatch") return !target?.teamId || !target?.channelId;
+  if (type === "dmWatch") return !target?.channelId;
+  if (type === "search" || type === "keywordWatch") return !target?.teamId || !target?.query?.trim();
+  return false;
+}
+
+export function paneSettingsDomId(id: string): string {
+  return `mattermost-deck-pane-settings-${id}`;
+}
+
+export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, maxWidth = 290, children }: React.PropsWithChildren<{
+  id: string; label: string; paneName?: string; onClose: () => void; onRemove: () => void; maxWidth?: number;
+}>): React.JSX.Element {
+  const { t } = useTranslation();
+  const { customTitle } = useContext(PaneTitleContext);
+  const menuId = useId();
+  const confirmId = useId();
+  const ref = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [confirmName, setConfirmName] = useState<string | null>(null);
+  const removingRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const maxWidthRef = useRef(maxWidth);
+  const scheduleRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    maxWidthRef.current = maxWidth;
+    scheduleRef.current?.();
+  }, [maxWidth]);
+
+  useLayoutEffect(() => {
+    if (confirmName === null) return;
+    const dialog = confirmRef.current;
+    if (!dialog) return;
+    dialog.showModal();
+    cancelRef.current?.focus({ preventScroll: true });
+  }, [confirmName]);
+
+  function requestRemove() {
+    setMoreOpen(false);
+    setConfirmName(customTitle || paneName || t("deck.paneRemoveUnnamed"));
+  }
+
+  function cancelRemove() {
+    confirmRef.current?.close();
+    resetRemoveConfirmation();
+  }
+
+  function resetRemoveConfirmation() {
+    if (removingRef.current) return;
+    setConfirmName(null);
+    moreButtonRef.current?.focus({ preventScroll: true });
+  }
+
+  function confirmRemove() {
+    if (!confirmRef.current?.open || removingRef.current) return;
+    removingRef.current = true;
+    const shell = ref.current?.closest(".deck-shell");
+    confirmRef.current.close();
+    setConfirmName(null);
+    onClose();
+    onRemove();
+    requestAnimationFrame(() => shell?.querySelector<HTMLButtonElement>(".deck-settings-button")?.focus({ preventScroll: true }));
+  }
+
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    const pane = panel?.closest(".deck-column");
+    const shell = pane?.closest(".deck-shell");
+    if (!panel || !pane || !shell) return;
+    const getTrigger = () => pane.querySelector<HTMLButtonElement>(".deck-column-actions > [data-pane-settings-toggle]");
+    const row = pane.closest(".deck-row-scroll, .deck-columns--row");
+    const doc = panel.ownerDocument;
+    const win = doc.defaultView ?? window;
+    const root = panel.getRootNode() as ShadowRoot;
+    const margin = 8;
+    const gap = 6;
+    let frame: number | undefined;
+    let initiallyPositioned = false;
+    let restoreFocus = true;
+    let closing = false;
+    const initialFocus = root.activeElement ?? doc.activeElement;
+
+    const closeWithoutRestoring = () => {
+      if (closing) return;
+      closing = true;
+      restoreFocus = false;
+      onCloseRef.current();
+    };
+    function hideUnanchored() {
+      if (!panel || confirmRef.current?.open) return;
+      panel.style.visibility = "hidden";
+      // A newly added pane can be scrolled into view on the next frame.
+      // Once open, don't leave an invisible settings panel editing in place.
+      if (initiallyPositioned) closeWithoutRestoring();
+    }
+
+    function position() {
+      if (!panel || !shell || closing) return;
+      const trigger = getTrigger();
+      if (!trigger) { hideUnanchored(); return; }
+      const shellRect = shell.getBoundingClientRect();
+      const clip = row?.getBoundingClientRect() ?? shellRect;
+      const anchor = trigger.getBoundingClientRect();
+      const left = Math.max(margin, shellRect.left + margin);
+      const right = Math.min(doc.documentElement.clientWidth - margin, shellRect.right - margin);
+      const bottom = doc.documentElement.clientHeight - margin;
+      const visible = right > left && anchor.right > Math.max(left, clip.left) &&
+        anchor.left < Math.min(right, clip.right) && anchor.bottom > Math.max(margin, clip.top) &&
+        anchor.top < Math.min(bottom, clip.bottom);
+      if (!visible) {
+        hideUnanchored();
+        return;
+      }
+      const width = Math.min(maxWidthRef.current, right - left);
+      panel.style.width = `${width}px`;
+      const below = Math.max(0, bottom - anchor.bottom - gap);
+      const above = Math.max(0, anchor.top - gap - margin);
+      const desired = panel.scrollHeight + 2;
+      const flip = desired > below && above > below;
+      const maxHeight = flip ? above : below;
+      if (maxHeight < 48) {
+        hideUnanchored();
+        return;
+      }
+      panel.style.maxHeight = `${maxHeight}px`;
+      panel.style.top = `${flip ? Math.max(margin, anchor.top - gap - panel.offsetHeight) : anchor.bottom + gap}px`;
+      panel.style.left = `${Math.max(left, Math.min(right - width, anchor.right - width))}px`;
+      panel.style.visibility = "visible";
+      if (!initiallyPositioned) {
+        initiallyPositioned = true;
+        const active = root.activeElement ?? doc.activeElement;
+        if (active === initialFocus || active === trigger) panel.focus({ preventScroll: true });
+      }
+    }
+
+    const schedule = () => {
+      if (frame !== undefined) return;
+      frame = win.requestAnimationFrame(() => {
+        frame = undefined;
+        position();
+      });
+    };
+    scheduleRef.current = schedule;
+    panel.style.visibility = "hidden";
+    panel.showPopover();
+    position();
+    const observer = new ResizeObserver(schedule);
+    for (const element of [panel, shell, pane]) observer.observe(element);
+    // Capture within the shadow tree as well: pane/row scroll events are not
+    // composed and do not reach the external window listener.
+    root.addEventListener("scroll", schedule, true);
+    win.addEventListener("scroll", schedule, true);
+    win.addEventListener("resize", schedule);
+    const outside = (event: PointerEvent) => {
+      const path = event.composedPath();
+      if (confirmRef.current?.open) return;
+      const trigger = getTrigger();
+      if (path.includes(panel) || (trigger && path.includes(trigger))) {
+        if (moreRef.current && !path.includes(moreRef.current)) setMoreOpen(false);
+        return;
+      }
+      closeWithoutRestoring();
+    };
+    const focusOutside = (event: FocusEvent) => {
+      if (!initiallyPositioned || confirmRef.current) return;
+      const path = event.composedPath();
+      const trigger = getTrigger();
+      if (!path.includes(panel) && !(trigger && path.includes(trigger))) closeWithoutRestoring();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || confirmRef.current?.open) return;
+      const path = event.composedPath();
+      const trigger = getTrigger();
+      if (!path.includes(panel) && !(trigger && path.includes(trigger))) return;
+      if (path.some(node => node instanceof Element && node.classList.contains("mm-custom-select--open"))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (moreButtonRef.current?.getAttribute("aria-expanded") === "true") {
+        setMoreOpen(false);
+        moreButtonRef.current.focus({ preventScroll: true });
+      } else {
+        onCloseRef.current();
+      }
+    };
+    const outsideDeck = (event: PointerEvent) => {
+      if (!event.composedPath().includes(root.host)) outside(event);
+    };
+    const focusOutsideDeck = (event: FocusEvent) => {
+      if (!event.composedPath().includes(root.host)) focusOutside(event);
+    };
+    doc.addEventListener("pointerdown", outsideDeck, true);
+    doc.addEventListener("focusin", focusOutsideDeck, true);
+    root.addEventListener("focusin", focusOutside as EventListener, true);
+    root.addEventListener("pointerdown", outside as EventListener, true);
+    root.addEventListener("keydown", escape as EventListener, true);
+    return () => {
+      scheduleRef.current = null;
+      observer.disconnect();
+      doc.removeEventListener("focusin", focusOutsideDeck, true);
+      root.removeEventListener("focusin", focusOutside as EventListener, true);
+      root.removeEventListener("scroll", schedule, true);
+      win.removeEventListener("scroll", schedule, true);
+      win.removeEventListener("resize", schedule);
+      doc.removeEventListener("pointerdown", outsideDeck, true);
+      root.removeEventListener("pointerdown", outside as EventListener, true);
+      root.removeEventListener("keydown", escape as EventListener, true);
+      if (frame !== undefined) win.cancelAnimationFrame(frame);
+      const returnFocus = !removingRef.current && restoreFocus && panel.contains(root.activeElement);
+      if (panel.matches(":popover-open")) panel.hidePopover();
+      if (returnFocus) getTrigger()?.focus({ preventScroll: true });
+    };
+  }, [id]);
+
+  return <>
+    <div ref={ref} id={paneSettingsDomId(id)} popover="manual" role="dialog" aria-label={label}
+      tabIndex={-1} className="deck-stack deck-stack--controls deck-pane-settings">
+      <div className="deck-pane-settings-header">
+        <strong className="deck-pane-settings-title">{label}</strong>
+        <div className="deck-pane-more" ref={moreRef}>
+          <button ref={moreButtonRef} type="button" className="deck-pane-more-toggle"
+            aria-label={t("deck.paneMoreActions")} data-deck-tooltip={t("deck.paneMoreActions")}
+            aria-expanded={moreOpen} aria-controls={moreOpen ? menuId : undefined}
+            onClick={() => setMoreOpen(open => !open)}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <circle cx="8" cy="3" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="8" cy="13" r="1.25" />
+            </svg>
+          </button>
+          {moreOpen && <div className="deck-pane-more-actions" id={menuId}>
+            <button type="button" className="deck-pane-remove" onClick={requestRemove}>
+              {t("deck.paneRemoveFromDeck")}
+            </button>
+          </div>}
+        </div>
+      </div>
+      {children}
+    </div>
+    {confirmName !== null && <dialog ref={confirmRef} className="deck-rename-dialog deck-pane-remove-dialog"
+      aria-labelledby={confirmId} aria-describedby={confirmId + "-description"}
+      onCancel={event => { event.preventDefault(); cancelRemove(); }}
+      onClose={event => { if (!event.currentTarget.open) resetRemoveConfirmation(); }}
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); cancelRemove(); }
+      }}>
+      <form onSubmit={event => event.preventDefault()}>
+        <strong id={confirmId}>{t("deck.paneRemoveFromDeck")}</strong>
+        <p id={confirmId + "-description"}>{t("deck.paneRemoveDescription", { name: confirmName })}</p>
+        <div>
+          <button ref={cancelRef} type="button" autoFocus onClick={cancelRemove}>{t("deck.cancel")}</button>
+          <button className="deck-pane-remove-confirm" type="button" onClick={confirmRemove}>{t("deck.paneRemoveFromDeck")}</button>
+        </div>
+      </form>
+    </dialog>}
+  </>;
+}

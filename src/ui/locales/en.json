@@ -183,6 +183,17 @@
     "resizeDrag": "Drag to resize deck area",
     "moreActionsLabel": "Open more actions",
     "focusPane": "Focus pane",
+    "paneSettings": "Pane settings",
+    "panePeriodicRefresh": "Periodic refresh",
+    "paneRefreshNow": "Refresh now",
+    "paneManagement": "Manage pane",
+    "paneRemoveFromDeck": "Remove from Deck",
+    "paneMoreActions": "More pane actions",
+    "paneRemoveUnnamed": "this pane",
+    "paneRemoveDescription": "Remove “{{name}}” from Deck? Mattermost posts won’t be deleted.",
+    "paneExpand": "Expand this pane",
+    "paneRestore": "Restore the layout",
+    "paneSetSearch": "Set search conditions",
     "exitFocus": "Exit focus",
     "collapseControls": "Collapse {{name}} controls",
     "expandControls": "Expand {{name}} controls",
@@ -635,6 +646,7 @@
     "releaseNote025OpenTabs": "Refreshed already-open Mattermost tabs after extension updates so the deck header shows the newly installed version"
   },
   "select": {
+    "clearSelection": "Clear selection",
     "filterPlaceholder": "Filter...",
     "noMatch": "No match"
   }

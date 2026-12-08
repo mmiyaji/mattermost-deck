@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { colorMixFallback, contrastRatio, darkenRgb, lightenRgb, parseCssColor, rgbaFromRgb } from "./mattermostTheme";
+import { describe, expect, it, vi } from "vitest";
+import { colorMixFallback, contrastRatio, darkenRgb, extractMattermostThemeStyle, lightenRgb, parseCssColor, rgbaFromRgb } from "./mattermostTheme";
 
 describe("Mattermost theme color conversion", () => {
   it("keeps the actual RGB channels when a CSS hex value contains several runs of digits", () => {
@@ -26,4 +26,24 @@ describe("Mattermost theme color conversion", () => {
     expect(colorMixFallback(hex, "#ffffff", .1)).toBe(colorMixFallback(rgb, "rgb(255, 255, 255)", .1));
     expect(contrastRatio(hex, "#ffffff")).toBeCloseTo(contrastRatio(rgb, "rgb(255, 255, 255)"), 10);
   });
+});
+
+describe("Mattermost header theme extraction", () => {
+  it.each([["", "rgba(255, 255, 255, 0.8)"], ["rgb(207, 221, 246)", "rgb(207, 221, 246)"]])(
+    "uses sidebar-based secondary text (explicit override: %s)", (softColor, expected) => {
+      vi.stubGlobal("document", { documentElement: {}, querySelector: () => null });
+      vi.stubGlobal("getComputedStyle", () => ({
+        color: "rgb(20, 24, 32)", backgroundColor: "rgba(0, 0, 0, 0)",
+        getPropertyValue: (name: string) => ({
+          "--sidebar-bg": "#163875", "--sidebar-text": "#fff", "--sidebar-text-80": softColor,
+          "--center-channel-bg": "#fff", "--center-channel-color": "#141820",
+        } as Record<string, string>)[name] ?? "",
+      }));
+      try {
+        const extracted = extractMattermostThemeStyle();
+        expect(extracted["--deck-topbar-text"]).toBe("#fff");
+        expect(extracted["--deck-topbar-text-soft"]).toBe(expected);
+      } finally { vi.unstubAllGlobals(); }
+    },
+  );
 });

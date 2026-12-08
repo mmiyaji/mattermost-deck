@@ -200,6 +200,7 @@ async function inspect(worker: Worker, page: Page) {
         const save = root.querySelector(".deck-save-current-set");
         const removal = root.querySelector(".deck-delete-view-dialog[open]");
         const hoveredSet = root.querySelector(".deck-saved-set-load:hover");
+        const paneRemoval = root.querySelector(".deck-pane-remove-dialog[open]");
         return {
           setMenu: menu ? {
             icons: menu.querySelectorAll(".deck-layout-mode .deck-view-menu-icon, .deck-fit-pane-widths .deck-view-menu-icon, .deck-save-current-set .deck-view-menu-icon").length,
@@ -210,6 +211,8 @@ async function inspect(worker: Worker, page: Page) {
           } : null,
           setHover: !!hoveredSet && getComputedStyle(hoveredSet).backgroundColor !== getComputedStyle(root.querySelector(".deck-saved-set-load:not(:hover)") ?? hoveredSet).backgroundColor,
           removal: removal ? { text: removal.textContent, cancelFocused: root.activeElement === removal.querySelector("button[type=button]") } : null,
+          paneRemoval: paneRemoval ? { text: paneRemoval.textContent, cancelFocused: root.activeElement === paneRemoval.querySelector("button") } : null,
+          paneRemovalMenuOpen: !!root.querySelector(".deck-pane-more-actions"),
           saveDialog: !!root.querySelector(".deck-save-view-dialog[open]"),
           paneShadow: pane ? getComputedStyle(root.querySelector(".deck-column")!).boxShadow : null,
           popup: menu ? {
@@ -222,6 +225,20 @@ async function inspect(worker: Worker, page: Page) {
             titlePadding: Number.parseFloat(getComputedStyle(root.querySelector(".deck-column")!).paddingTop),
             drawerClickable: !!drawerRect && !!drawer?.contains(root.elementFromPoint(drawerRect.x + drawerRect.width / 2, drawerRect.y + drawerRect.height / 2)),
           } : null,
+          paneSettings: [...root.querySelectorAll<HTMLElement>(".deck-pane-settings:popover-open")].map(settings => {
+            const bounds = settings.getBoundingClientRect();
+            const center = root.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+            return {
+              paneId: settings.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId,
+              visible: getComputedStyle(settings).visibility === "visible",
+              onTop: Boolean(center && settings.contains(center)),
+            };
+          }),
+          paneSetupActions: root.querySelectorAll(".deck-pane-setup-empty button").length,
+          postRects: [...root.querySelectorAll<HTMLElement>(".deck-list-viewport")].map(el => {
+            const rect = el.getBoundingClientRect();
+            return { x: rect.x, y: rect.y, height: rect.height, top: el.scrollTop };
+          }),
           firstUseBanner: !!root.querySelector(".deck-first-use"),
           featureNotice: root.querySelector(".deck-feature-update")?.textContent ?? null,
           split: root.querySelector(".deck-row-resize")?.getAttribute("aria-valuenow"),
@@ -367,6 +384,83 @@ test("header Add can create a pane on the right or a new row below", async ({}, 
     expect(bounds[3].top).toBeGreaterThan(bounds[0].top);
     await fixture.page.reload();
     await expect.poll(fixture.inspect).toMatchObject({ twoRows: true });
+  } finally { await fixture.dispose(); }
+});
+
+test("pane settings overlay only opens automatically after adding an unconfigured pane", async () => {
+  const fixture = await firstUseFixture();
+  try {
+    await fixture.page.setViewportSize({ width: 1800, height: 880 });
+    await fixture.set({ "mattermostDeck.preferredRailWidth.v1": "850" });
+    await fixture.open();
+    await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"], paneSettings: [], paneSetupActions: 0 });
+    const before = (await fixture.inspect())!;
+    await fixture.click(".deck-column--channel [data-pane-settings-toggle]");
+    await expect.poll(async () => (await fixture.inspect())?.paneSettings).toEqual([
+      { paneId: before.paneIds[1], visible: true, onTop: true },
+    ]);
+    expect((await fixture.inspect())?.postRects).toEqual(before.postRects);
+    await fixture.page.keyboard.press("Escape");
+    await expect.poll(async () => (await fixture.inspect())?.paneSettings).toEqual([]);
+
+    const trigger = 'button[aria-controls="mattermost-deck-add-menu"]';
+    const menu = "#mattermost-deck-add-menu";
+    await fixture.click(trigger);
+    await fixture.click(menu + " > button:nth-of-type(1)");
+    await expect.poll(async () => (await fixture.inspect())?.paneIds.length).toBe(3);
+    expect((await fixture.inspect())?.paneSettings).toEqual([]);
+
+    await fixture.click(trigger);
+    await fixture.click(menu + " > button:nth-of-type(2)");
+    await expect.poll(async () => (await fixture.inspect())?.paneSettings).toEqual([
+      { paneId: expect.any(String), visible: true, onTop: true },
+    ]);
+    const fresh = (await fixture.inspect())?.paneSettings[0].paneId;
+    expect(fresh).not.toBe(before.paneIds[1]);
+    await fixture.page.keyboard.press("Escape");
+    await expect.poll(fixture.inspect).toMatchObject({ paneSettings: [], paneSetupActions: 1 });
+    await fixture.click(".deck-pane-setup-empty button");
+    await expect.poll(async () => (await fixture.inspect())?.paneSettings[0]?.paneId).toBe(fresh);
+    await fixture.click(".deck-pane-settings .deck-watch-current");
+    await expect.poll(fixture.inspect).toMatchObject({ paneSettings: [], paneSetupActions: 0 });
+
+    await fixture.click(trigger);
+    await fixture.click(menu + " > button:nth-of-type(2)");
+    await expect.poll(async () => (await fixture.inspect())?.paneSettings).toHaveLength(1);
+    await fixture.page.reload();
+    await expect.poll(fixture.inspect).toMatchObject({ paneSettings: [], paneSetupActions: 1 });
+  } finally { await fixture.dispose(); }
+});
+
+test("removing a named pane requires confirmation and preserves other panes", async () => {
+  const fixture = await firstUseFixture();
+  const watch = '[data-pane-id="watch"]';
+  try {
+    await fixture.page.setViewportSize({ width: 1800, height: 880 });
+    await fixture.set({ [layoutKey]: [
+      { id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, customTitle: "Release watch" },
+      { id: "mentions", type: "mentions" },
+    ], "mattermostDeck.preferredRailWidth.v1": "850" });
+    await fixture.open();
+    await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", "mentions"], paneRemoval: null, paneRemovalMenuOpen: false });
+    const storedBefore = (await fixture.read())[layoutKey];
+    await fixture.click(watch + " [data-pane-settings-toggle]");
+    await fixture.click(watch + " .deck-pane-more-toggle");
+    await expect.poll(fixture.inspect).toMatchObject({ paneRemovalMenuOpen: true, paneRemoval: null });
+    await fixture.click(watch + " .deck-pane-remove");
+    await expect.poll(fixture.inspect).toMatchObject({
+      paneIds: ["watch", "mentions"], paneRemoval: { text: expect.stringContaining("Release watch"), cancelFocused: true },
+    });
+    await fixture.page.keyboard.press("Escape");
+    await expect.poll(fixture.inspect).toMatchObject({ paneRemoval: null, paneRemovalMenuOpen: false, paneIds: ["watch", "mentions"], paneSettings: [expect.objectContaining({ paneId: "watch" })] });
+    expect((await fixture.read())[layoutKey]).toEqual(storedBefore);
+    await fixture.click(watch + " .deck-pane-more-toggle");
+    await fixture.click(watch + " .deck-pane-remove");
+    await fixture.click(".deck-pane-remove-confirm");
+    await expect.poll(fixture.inspect).toMatchObject({ paneRemoval: null, paneIds: ["mentions"] });
+    await expect.poll(async () => ((await fixture.read())[layoutKey] as Array<{id: string}>).map(pane => pane.id)).toEqual(["mentions"]);
+    await fixture.page.reload();
+    await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["mentions"] });
   } finally { await fixture.dispose(); }
 });
 

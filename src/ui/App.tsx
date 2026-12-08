@@ -4,7 +4,7 @@ import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailW
 import { useInitialLayout } from "./firstUse";
 import { type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
 import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconExternalLink, IconDownload, IconClose, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
-import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewMenuIcon, ViewsIcon, HamburgerIcon, RefreshIcon, PauseIcon, PlayIcon, JumpToLatestIcon, SearchIcon } from "./icons";
+import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewMenuIcon, ViewsIcon, HamburgerIcon, RefreshIcon, JumpToLatestIcon, SearchIcon } from "./icons";
 import { isInitialPostWindow } from "./postListWindow";
 import { isReviewContextInvalidated } from "./reviewStorageClient";
 import { persistUiSetting, STORAGE_ERROR_EVENT } from "./storageFailure";
@@ -121,6 +121,8 @@ import { getDeckDiagnosticsSnapshot, recordRenderCommit, recordSpecialMentionSca
 import { addTraceEntry } from "../traceLog";
 import { CustomSelect, type CustomSelectOption } from "./CustomSelect";
 import { useAppText } from "./appText";
+import { DiagnosticsPaneBody } from "./DiagnosticsPaneBody";
+import { needsPaneSetup, PaneSettingsContext, paneSettingsDomId, PaneSettingsPopover, usePaneSettingsState } from "./PaneSettingsPopover";
 import {
   DEFAULT_COLUMN_COLORS,
   DEFAULT_SETTINGS,
@@ -358,7 +360,6 @@ interface RuntimePerformanceSnapshot {
   diagnostics: ReturnType<typeof getDeckDiagnosticsSnapshot>;
 }
 
-type ApiHealthStatus = ApiHealth["status"];
 
 function createEmptyMentionReadState(): MentionReadState {
   return {
@@ -998,10 +999,6 @@ function formatMetricNumber(value: number): string {
   return value.toFixed(1);
 }
 
-function formatLatency(value: number): string {
-  return `${Math.round(value)} ms`;
-}
-
 function formatMemoryValue(value: number | null): string {
   if (value == null) {
     return "n/a";
@@ -1013,10 +1010,6 @@ function formatMemoryUsage(value: number | null): string {
   if (value == null) {
     return "n/a";
   }
-  return `${Math.round(value * 100)}%`;
-}
-
-function formatRate(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
@@ -2658,12 +2651,16 @@ function TeamSelect({
   teamId,
   onChange,
   language = "ja",
+  paneTarget = false,
 }: {
   teams: MattermostTeam[];
   teamId?: string;
   onChange: (teamId: string) => void;
   language?: DeckLanguage;
+  paneTarget?: boolean;
 }): React.JSX.Element {
+  const labelId = React.useId();
+  const Field = paneTarget ? "div" : "label";
   const t = useAppText();
   const options = teams.map((team) => ({
     value: team.id,
@@ -2671,15 +2668,17 @@ function TeamSelect({
   })) satisfies CustomSelectOption[];
 
   return (
-    <label className="deck-field">
-      <span>{t.teamLabel}</span>
+    <Field className="deck-field">
+      <span id={paneTarget ? labelId : undefined}>{t.teamLabel}</span>
       <CustomSelect
         options={options}
         value={teamId ?? ""}
         placeholder={t.selectTeam}
+        variant={paneTarget ? "pane-target" : "default"}
+        ariaLabelledBy={paneTarget ? labelId : undefined}
         onChange={onChange}
       />
-    </label>
+    </Field>
   );
 }
 
@@ -3770,6 +3769,48 @@ function MentionModeAction({ label, explanation, kind, onClick }: {
   </div>;
 }
 
+function PaneFocusButton({ active, onClick }: { active: boolean; onClick: () => void }) {
+  const label = i18n.t(active ? "deck.paneRestore" : "deck.paneExpand");
+  return <button type="button" data-pane-control="focus"
+    className={`deck-icon-button deck-icon-button--ghost${active ? " deck-icon-button--active" : ""}`}
+    aria-label={label} aria-pressed={active}
+    data-deck-tooltip={active ? `${label} · Esc` : label}
+    onClick={onClick}><FocusIcon active={active} /></button>;
+}
+
+function PaneUpdateControls({ paused, onPause, onRefresh, refreshing, disabled }: {
+  paused: boolean; onPause: () => void; onRefresh: () => void; refreshing: boolean; disabled?: boolean;
+}) {
+  const text = useAppText();
+  return <div className="deck-pane-update-controls">
+    <button type="button" role="switch" aria-checked={!paused}
+      aria-label={i18n.t("deck.panePeriodicRefresh")}
+      data-pane-control="pause" data-deck-tooltip={paused ? text.resumePolling : text.pausePolling}
+      className="deck-pane-periodic-switch" onClick={onPause}>
+      <span>{i18n.t("deck.panePeriodicRefresh")}</span><span className="deck-pane-switch-track" aria-hidden="true" />
+    </button>
+    <button type="button" className="deck-button deck-button--secondary deck-pane-refresh" data-pane-control="refresh"
+      title={text.refresh} onClick={onRefresh} disabled={refreshing || disabled}>
+      <RefreshIcon spinning={refreshing} />{i18n.t("deck.paneRefreshNow")}
+    </button>
+  </div>;
+}
+
+function PaneManagementActions({ canMoveLeft, canMoveRight, onMove }: {
+  canMoveLeft: boolean; canMoveRight: boolean; onMove: (direction: "left" | "right") => void;
+}) {
+  const text = useAppText();
+  return <details className="deck-pane-management">
+    <summary>{i18n.t("deck.paneManagement")}<ChevronIcon expanded={false} /></summary>
+    <div className="deck-pane-move-controls">
+      <button type="button" data-pane-control="moveLeft" className="deck-button deck-button--secondary" disabled={!canMoveLeft}
+        onClick={() => onMove("left")}><ArrowIcon direction="left" />{text.moveLeft}</button>
+      <button type="button" data-pane-control="moveRight" className="deck-button deck-button--secondary" disabled={!canMoveRight}
+        onClick={() => onMove("right")}><ArrowIcon direction="right" />{text.moveRight}</button>
+    </div>
+  </details>;
+}
+
 function MentionsColumn({
   column,
   feedOwner,
@@ -3940,7 +3981,7 @@ function MentionsColumn({
   const [refreshNonce, setRefreshNonce] = useSharedMentionState(feedContext, "refreshNonce", 0);
   const { isRefreshing, startRefresh, finishRefresh } = useRefreshIndicator();
   const [hasCompletedInitialLoad, setHasCompletedInitialLoad] = useSharedMentionState(feedContext, "hasCompletedInitialLoad", false);
-  const [showControls, setShowControls] = useState(false);
+  const [showControls, setShowControls] = usePaneSettingsState(column.id);
   const [paused, setPaused] = useSharedMentionState(feedContext, "paused", false);
   useEffect(() => {
     setShowControls(false);
@@ -6872,22 +6913,15 @@ function MentionsColumn({
         </div>
         <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
-          {isFocusedPane ? (
-            <button
-              type="button"
-              className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-              data-deck-tooltip={text.exitFocus}
-              aria-label={text.exitFocus}
-              onClick={() => onToggleFocus(column.id)}
-            >
-              <FocusIcon active />
-            </button>
-          ) : null}
+          <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
           <button
             type="button"
             className="deck-icon-button deck-icon-button--ghost"
             onClick={() => setShowControls((current) => !current)}
+            data-pane-settings-toggle=""
+            aria-haspopup="dialog"
             aria-expanded={showControls}
+            aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}
             aria-label={showControls ? text.collapseControls("mentions") : text.expandControls("mentions")}
           >
             <ChevronIcon expanded={showControls} />
@@ -6983,48 +7017,7 @@ function MentionsColumn({
       {exclusions.error ? <div className="deck-exclusion-error" role="alert"><span>{language === "ja" ? "表示の除外を読み込み・保存できませんでした" : "Could not load or save display exclusions"}: {exclusions.error}</span><button type="button" className="deck-exclusion-link" onClick={() => void exclusions.retry()}>{language === "ja" ? "再試行" : "Retry"}</button></div> : null}
       {exclusionFeedback ? <div className="deck-exclusion-feedback" role="status"><span>{exclusionFeedback.text}</span><button type="button" className="deck-exclusion-link" disabled={exclusionUndoBusy} onClick={async () => { setExclusionUndoBusy(true); try { await exclusionFeedback.undo(); setExclusionFeedback(null); } catch { /* Shared store exposes the failure. */ } finally { setExclusionUndoBusy(false); } }}>{language === "ja" ? "取り消す" : "Undo"}</button></div> : null}
       {showControls ? (
-        <div className="deck-stack deck-stack--controls">
-          <div className="deck-inline-actions">
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
-              <ArrowIcon direction="left" />
-            </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
-              <ArrowIcon direction="right" />
-            </button>
-            <button
-              type="button"
-              className="deck-icon-button deck-icon-button--ghost"
-              aria-label={text.refresh} data-deck-tooltip={text.refresh}
-              onClick={() => {
-                startRefresh();
-                setRefreshNonce((current) => current + 1);
-              }}
-              disabled={isRefreshing}
-            >
-              <RefreshIcon spinning={isRefreshing} />
-            </button>
-            <button
-              type="button"
-              className={`deck-icon-button deck-icon-button--ghost${paused ? " deck-icon-button--active" : ""}`}
-              onClick={() => setPaused((v) => !v)}
-              data-deck-tooltip={paused ? text.resumePolling : text.pausePolling}
-              aria-label={paused ? text.resumePolling : text.pausePolling}
-            >
-              {paused ? <PlayIcon /> : <PauseIcon />}
-            </button>
-            <button
-              type="button"
-              className={`deck-icon-button deck-icon-button--ghost${isFocusedPane ? " deck-icon-button--active" : ""}`}
-              data-deck-tooltip={isFocusedPane ? text.exitFocus : text.focusPane}
-              aria-label={isFocusedPane ? text.exitFocus : text.focusPane}
-              onClick={() => onToggleFocus(column.id)}
-            >
-              <FocusIcon active={isFocusedPane} />
-            </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => onRemove(column.id)}>
-              <CloseIcon />
-            </button>
-          </div>
+        <PaneSettingsPopover paneName={column.mentionReview ? reviewText.title : text.addMentions} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} onClose={() => setShowControls(false)}>
           {!column.mentionReview ? <details className="deck-controls-disclosure deck-review-mode-disclosure">
             <summary>{language === "ja" ? "タブの作成・切替" : "Create or switch tabs"}</summary>
             <div className="deck-review-mode-actions">
@@ -7085,7 +7078,13 @@ function MentionsColumn({
               </article>
             ) : null}
           </details>
-        </div>
+
+          <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
+            onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} />
+
+          <PaneManagementActions canMoveLeft={canMoveLeft} canMoveRight={canMoveRight}
+            onMove={direction => onMove(column.id, direction)} />
+        </PaneSettingsPopover>
       ) : null}
 
       {postState.status === "error" &&
@@ -7266,7 +7265,6 @@ function ChannelWatchColumn({
   canMoveLeft,
   canMoveRight,
   onMove,
-  onAddColumn,
   onRememberTarget,
   onUpdate,
   onRemove,
@@ -7302,7 +7300,6 @@ function ChannelWatchColumn({
   canMoveLeft: boolean;
   canMoveRight: boolean;
   onMove: (id: string, direction: "left" | "right") => void;
-  onAddColumn: (type: DeckColumnType, defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>) => string;
   onRememberTarget: (target: RecentChannelTarget) => void;
   onUpdate: (id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>) => void;
   onRemove: (id: string) => void;
@@ -7351,8 +7348,9 @@ function ChannelWatchColumn({
     (postState.status === "idle" || postState.status === "loading") &&
     !hasCompletedInitialLoad;
   const isPaneVisible = useElementVisibility(sectionNode, { rootMargin: "600px 0px", defaultVisible: true });
-  const [showControls, setShowControls] = useState(!hasConfiguredTarget);
+  const [showControls, setShowControls] = usePaneSettingsState(column.id);
   const currentWatchTargetId = React.useId();
+  const targetChannelLabelId = React.useId();
   const controlsToggleRef = useRef<HTMLButtonElement>(null);
   const markReadFiredRef = useRef(false);
   const teamDirectory = useMemo(() => Object.fromEntries(teams.map((team) => [team.id, team])), [teams]);
@@ -7378,8 +7376,8 @@ function ChannelWatchColumn({
   }, [isFocusedPane]);
 
   useEffect(() => {
-    setShowControls(mode === "dm" ? !column.channelId : !(column.teamId && column.channelId));
-  }, [column.channelId, column.teamId, mode]);
+    if (hasConfiguredTarget) setShowControls(false);
+  }, [hasConfiguredTarget, column.channelId, setShowControls]);
 
   useEffect(() => {
     let cancelled = false;
@@ -7518,11 +7516,11 @@ function ChannelWatchColumn({
 
   const channelOptions = useMemo<CustomSelectOption[]>(
     () =>
-      channelState.channels.map((channel) => ({
+      channelState.scope === channelDirectoryScope ? channelState.channels.map((channel) => ({
         value: channel.id,
         label: getChannelLabel(channel, userDirectory, memberDirectory, currentUserId),
-      })),
-    [channelState.channels, currentUserId, memberDirectory, userDirectory],
+      })) : [],
+    [channelDirectoryScope, channelState.scope, channelState.channels, currentUserId, memberDirectory, userDirectory],
   );
 
   const selectedChannel = useMemo(
@@ -7531,9 +7529,9 @@ function ChannelWatchColumn({
   );
   const selectedChannelLabel = selectedChannel
     ? getChannelLabel(selectedChannel, userDirectory, memberDirectory, currentUserId)
-    : column.channelLabel;
+    : column.channelId ? column.channelLabel : undefined;
   const selectedChannelKindLabel = getChannelKindLabel(selectedChannel);
-  const selectedTeamLabel = selectedTeam ? selectedTeam.display_name || selectedTeam.name : column.teamLabel;
+  const selectedTeamLabel = selectedTeam ? selectedTeam.display_name || selectedTeam.name : column.teamId ? column.teamLabel : undefined;
   const highlightTerms = useMemo(() => resolveHighlightTerms(highlightKeywords, currentUsername), [currentUsername, highlightKeywords]);
   const canWatchCurrentChannel = mode === "channel" && !column.channelId &&
     Boolean(currentChannelId && currentTeamId) &&
@@ -7797,23 +7795,16 @@ function ChannelWatchColumn({
         </div>
         <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
-          {isFocusedPane ? (
-            <button
-              type="button"
-              className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-              data-deck-tooltip={text.exitFocus}
-              aria-label={text.exitFocus}
-              onClick={() => onToggleFocus(column.id)}
-            >
-              <FocusIcon active />
-            </button>
-          ) : null}
+          <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
           <button
             type="button"
             className="deck-icon-button deck-icon-button--ghost"
             ref={controlsToggleRef}
             onClick={() => setShowControls((current) => !current)}
+            data-pane-settings-toggle=""
+            aria-haspopup="dialog"
             aria-expanded={showControls}
+            aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}
             aria-label={
               showControls
                 ? text.collapseControls(selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch))
@@ -7827,6 +7818,8 @@ function ChannelWatchColumn({
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
 
+      {showControls ? (
+        <PaneSettingsPopover paneName={hasConfiguredTarget ? selectedChannelLabel ?? undefined : undefined} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} maxWidth={mode === "channel" ? 320 : undefined} onClose={() => setShowControls(false)}>
       {canWatchCurrentChannel ? (
         <div className="deck-watch-current-section">
           <small className="deck-watch-current-target" id={currentWatchTargetId}>
@@ -7855,61 +7848,33 @@ function ChannelWatchColumn({
         </div>
       ) : null}
 
-      {showControls ? (
-        <div className="deck-stack deck-stack--controls">
-          <div className="deck-inline-actions">
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
-              <ArrowIcon direction="left" />
-            </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
-              <ArrowIcon direction="right" />
-            </button>
-            <button
-              type="button"
-              className="deck-icon-button deck-icon-button--ghost"
-              aria-label={text.refresh} data-deck-tooltip={text.refresh}
-              onClick={triggerRefresh}
-              disabled={isRefreshing}
-            >
-              <RefreshIcon spinning={isRefreshing} />
-            </button>
-            <button
-              type="button"
-              className={`deck-icon-button deck-icon-button--ghost${paused ? " deck-icon-button--active" : ""}`}
-              onClick={() => setPaused((v) => !v)}
-              data-deck-tooltip={paused ? text.resumePolling : text.pausePolling}
-              aria-label={paused ? text.resumePolling : text.pausePolling}
-            >
-              {paused ? <PlayIcon /> : <PauseIcon />}
-            </button>
-            <button
-              type="button"
-              className={`deck-icon-button deck-icon-button--ghost${isFocusedPane ? " deck-icon-button--active" : ""}`}
-              data-deck-tooltip={isFocusedPane ? text.exitFocus : text.focusPane}
-              aria-label={isFocusedPane ? text.exitFocus : text.focusPane}
-              onClick={() => onToggleFocus(column.id)}
-            >
-              <FocusIcon active={isFocusedPane} />
-            </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => onRemove(column.id)}>
-              <CloseIcon />
-            </button>
-          </div>
-          <div className="deck-controls">
+          <div className="deck-controls deck-pane-targets">
             {mode === "channel" ? (
               <TeamSelect
                 teams={teams}
                 teamId={column.teamId}
-                onChange={(teamId) => onUpdate(column.id, { teamId: teamId || undefined, channelId: undefined })}
+                onChange={(teamId) => {
+                  if ((teamId || undefined) === column.teamId) return;
+                  const nextTeam = teamDirectory[teamId];
+                  onUpdate(column.id, {
+                    teamId: teamId || undefined,
+                    teamLabel: nextTeam ? nextTeam.display_name || nextTeam.name : undefined,
+                    channelId: undefined,
+                    channelLabel: undefined,
+                  });
+                }}
                 language={language}
+                paneTarget
               />
             ) : null}
-            <label className="deck-field">
-              <span>{mode === "dm" ? text.addDmWatch : text.channelLabel}</span>
+            <div className="deck-field">
+              <span id={targetChannelLabelId}>{mode === "dm" ? text.addDmWatch : text.channelLabel}</span>
               <CustomSelect
+                variant="pane-target"
+                ariaLabelledBy={targetChannelLabelId}
                 options={channelOptions}
                 value={column.channelId ?? ""}
-                disabled={(mode === "channel" && !column.teamId) || channelState.status === "loading"}
+                disabled={(mode === "channel" && (!column.teamId || channelState.scope !== channelDirectoryScope)) || channelState.status === "loading"}
                 placeholder={mode === "dm" ? text.selectDm : text.selectChannel}
                 onChange={(channelId) => {
                   const channel = channelState.channels.find((entry) => entry.id === channelId);
@@ -7920,7 +7885,7 @@ function ChannelWatchColumn({
                   });
                 }}
               />
-            </label>
+            </div>
           </div>
 
           {!column.channelId && channelState.status === "error" ? (
@@ -7932,46 +7897,22 @@ function ChannelWatchColumn({
                 setRefreshNonce((current) => current + 1);
               }}
             />
-          ) : !column.channelId ? null : mode === "dm" ? (
-            <article className="deck-card deck-card--muted">
-              <strong>{selectedChannelLabel ?? text.pinnedTarget}</strong>
-              <p>{selectedChannelKindLabel ?? text.directMessage}</p>
-            </article>
-          ) : selectedTeam ? (
-            <article className="deck-card deck-card--muted">
-              <strong>{selectedChannelLabel ?? text.pinnedTarget}</strong>
-              <p>{selectedTeamLabel}</p>
-            </article>
           ) : null}
-        </div>
+
+          <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
+            onRefresh={triggerRefresh} refreshing={isRefreshing} disabled={!hasConfiguredTarget} />
+
+          <PaneManagementActions canMoveLeft={canMoveLeft} canMoveRight={canMoveRight}
+            onMove={direction => onMove(column.id, direction)} />
+        </PaneSettingsPopover>
       ) : null}
 
-      {mode === "channel" && !column.teamId ? (
-        <article className="deck-card deck-card--muted">
-          <strong>{text.startWithChannel}</strong>
-          <p>{text.startWithChannelDesc}</p>
-          <div className="deck-stack deck-stack--empty-actions">
-            <button type="button" className="deck-add-item deck-add-item--secondary" onClick={() => onAddColumn("mentions")}>
-              <span>{text.recommendedMentions}</span>
-              <small>{text.recommendedMentionsDesc}</small>
-            </button>
-            <button type="button" className="deck-add-item deck-add-item--secondary" onClick={() => onAddColumn("saved")}>
-              <span>{text.recommendedSaved}</span>
-              <small>{text.recommendedSavedDesc}</small>
-            </button>
-          </div>
-        </article>
-      ) : !column.channelId ? (
-        <article className="deck-card deck-card--muted">
-          <strong>{mode === "dm" ? text.selectADm : text.selectAChannel}</strong>
-          <p>{mode === "dm" ? text.selectDmDesc : text.selectChannelDesc}</p>
-          <div className="deck-stack deck-stack--empty-actions">
-            <button type="button" className="deck-add-item deck-add-item--secondary" onClick={() => onAddColumn("diagnostics")}>
-              <span>{text.recommendedDiagnostics}</span>
-              <small>{text.recommendedDiagnosticsDesc}</small>
-            </button>
-          </div>
-        </article>
+      {!hasConfiguredTarget ? (
+        showControls ? null : <div className="deck-pane-setup-empty">
+          <button type="button" className="deck-button deck-button--secondary" onClick={() => setShowControls(true)}>
+            {mode === "dm" ? text.selectDm : text.selectChannel}
+          </button>
+        </div>
       ) : postState.status === "error" ? (
         <PaneErrorState
           title={text.failedToLoadPosts}
@@ -8230,7 +8171,7 @@ function SearchLikeColumn({
   const { isRefreshing, startRefresh, finishRefresh } = useRefreshIndicator();
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [showControls, setShowControls] = useState(!(column.teamId && column.query?.trim()));
+  const [showControls, setShowControls] = usePaneSettingsState(column.id);
   const [draftQuery, setDraftQuery] = useState(column.query ?? "");
   const [savedSearches, setSavedSearches] = useState<string[]>([]);
   const searchesLoadedRef = useRef(false);
@@ -8295,14 +8236,8 @@ function SearchLikeColumn({
   }, [isFocusedPane]);
 
   useEffect(() => {
-    if (isFocusedPane) {
-      setShowControls(false);
-    }
-  }, [isFocusedPane]);
-
-  useEffect(() => {
-    setShowControls(!(column.teamId && column.query?.trim()));
-  }, [column.query, column.teamId]);
+    if (ready) setShowControls(false);
+  }, [ready, column.query, setShowControls]);
 
   useEffect(() => {
     setDraftQuery(column.query ?? "");
@@ -8467,7 +8402,10 @@ function SearchLikeColumn({
   };
 
   const handleApplyQuery = () => {
-    onUpdate(column.id, { query: draftQuery.trim() || undefined });
+    const nextQuery = draftQuery.trim();
+    if (!column.teamId || !nextQuery) return;
+    onUpdate(column.id, { query: nextQuery });
+    setShowControls(false);
   };
 
   const paneSearch = usePaneSearch(postState.posts, userDirectory);
@@ -8492,22 +8430,15 @@ function SearchLikeColumn({
         </div>
         <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
-          {isFocusedPane ? (
-            <button
-              type="button"
-              className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-              data-deck-tooltip={text.exitFocus}
-              aria-label={text.exitFocus}
-              onClick={() => onToggleFocus(column.id)}
-            >
-              <FocusIcon active />
-            </button>
-          ) : null}
+          <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
           <button
             type="button"
             className="deck-icon-button deck-icon-button--ghost"
             onClick={() => setShowControls((current) => !current)}
+            data-pane-settings-toggle=""
+            aria-haspopup="dialog"
             aria-expanded={showControls}
+            aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}
             aria-label={showControls ? text.collapseControls(title) : text.expandControls(title)}
           >
             <ChevronIcon expanded={showControls} />
@@ -8518,55 +8449,17 @@ function SearchLikeColumn({
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
 
       {showControls ? (
-        <div className="deck-stack deck-stack--controls">
-          <div className="deck-inline-actions">
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
-              <ArrowIcon direction="left" />
-            </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
-              <ArrowIcon direction="right" />
-            </button>
-            <button
-              type="button"
-              className="deck-icon-button deck-icon-button--ghost"
-              aria-label={text.refresh} data-deck-tooltip={text.refresh}
-              onClick={() => {
-                startRefresh();
-                setRefreshNonce((current) => current + 1);
-              }}
-              disabled={isRefreshing || !ready}
-            >
-              <RefreshIcon spinning={isRefreshing} />
-            </button>
-            <button
-              type="button"
-              className={`deck-icon-button deck-icon-button--ghost${paused ? " deck-icon-button--active" : ""}`}
-              onClick={() => setPaused((v) => !v)}
-              data-deck-tooltip={paused ? text.resumePolling : text.pausePolling}
-              aria-label={paused ? text.resumePolling : text.pausePolling}
-            >
-              {paused ? <PlayIcon /> : <PauseIcon />}
-            </button>
-            <button
-              type="button"
-              className={`deck-icon-button deck-icon-button--ghost${isFocusedPane ? " deck-icon-button--active" : ""}`}
-              data-deck-tooltip={isFocusedPane ? text.exitFocus : text.focusPane}
-              aria-label={isFocusedPane ? text.exitFocus : text.focusPane}
-              onClick={() => onToggleFocus(column.id)}
-            >
-              <FocusIcon active={isFocusedPane} />
-            </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => onRemove(column.id)}>
-              <CloseIcon />
-            </button>
-          </div>
+        <PaneSettingsPopover paneName={ready ? title : undefined} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} onClose={() => setShowControls(false)}>
           <div className="deck-controls">
-            <TeamSelect teams={teams} teamId={column.teamId} onChange={(teamId) => onUpdate(column.id, { teamId: teamId || undefined })} language={language} />
+            <div className="deck-pane-targets">
+              <TeamSelect paneTarget teams={teams} teamId={column.teamId} onChange={(teamId) => onUpdate(column.id, { teamId: teamId || undefined })} language={language} />
+            </div>
             <label className="deck-field">
               <span>{text.queryLabel}</span>
               <input
                 className="deck-input"
                 value={draftQuery}
+                enterKeyHint="search"
                 placeholder={text.searchTerms}
                 onChange={(event) => setDraftQuery(event.target.value)}
                 onFocus={stopDeckInputPropagation}
@@ -8574,7 +8467,7 @@ function SearchLikeColumn({
                 onPointerDown={stopDeckInputPropagation}
                 onKeyDown={(event) => {
                   event.stopPropagation();
-                  if (event.key === "Enter") {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                     event.preventDefault();
                     handleApplyQuery();
                   }
@@ -8583,7 +8476,7 @@ function SearchLikeColumn({
               />
             </label>
             <div className="deck-inline-actions">
-              <button type="button" className="deck-load-more" onClick={handleApplyQuery}>
+              <button type="button" className="deck-load-more" onClick={handleApplyQuery} disabled={!column.teamId || !draftQuery.trim()}>
                 {text.applySearch}
               </button>
               <button
@@ -8630,18 +8523,25 @@ function SearchLikeColumn({
               </div>
             )}
           </div>
-          <article className="deck-card deck-card--muted">
-            <strong>{text.searchSyntax}</strong>
+          <details className="deck-controls-disclosure">
+            <summary>{text.searchSyntax}</summary>
             <p>{text.searchSyntaxDesc}</p>
-          </article>
-        </div>
+          </details>
+
+          <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
+            onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} disabled={!ready} />
+
+          <PaneManagementActions canMoveLeft={canMoveLeft} canMoveRight={canMoveRight}
+            onMove={direction => onMove(column.id, direction)} />
+        </PaneSettingsPopover>
       ) : null}
 
       {!ready ? (
-        <article className="deck-card">
-          <strong>{text.setSearch}</strong>
-          <p>{text.setSearchDesc}</p>
-        </article>
+        showControls ? null : <div className="deck-pane-setup-empty">
+          <button type="button" className="deck-button deck-button--secondary" onClick={() => setShowControls(true)}>
+            {i18n.t("deck.paneSetSearch")}
+          </button>
+        </div>
       ) : postState.status === "error" ? (
         <PaneErrorState
           title={text.failedToLoadResults}
@@ -8702,8 +8602,7 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
   const unavailable = favorites.entries.filter(f => !f.post);
   const channels = useChannelDirectory(posts, currentUserId);
   const [paused, setPaused] = useState(false);
-  const [showControls, setShowControls] = useState(false);
-  const controlsId = `mattermost-deck-favorites-controls-${column.id}`;
+  const [showControls, setShowControls] = usePaneSettingsState(column.id);
   useEffect(() => { void ensureUsers(posts.map(p => p.user_id)).catch(() => undefined); }, [ensureUsers, posts]);
 
   useEffect(() => {
@@ -8719,32 +8618,31 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
         <p>{i18n.t("deck.favoritesDescription")}</p></div>
       <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
-        {props.isFocusedPane ? <button type="button"
-          className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-          data-deck-tooltip={text.exitFocus} aria-label={text.exitFocus}
-          onClick={() => props.onToggleFocus(column.id)}><FocusIcon active /></button> : null}
+        <PaneFocusButton active={props.isFocusedPane} onClick={() => props.onToggleFocus(column.id)} />
         <button type="button" className="deck-icon-button deck-icon-button--ghost"
           onClick={() => setShowControls(current => !current)}
           data-deck-tooltip={showControls ? text.collapseControls(text.addFavorites) : text.expandControls(text.addFavorites)}
           aria-label={showControls ? text.collapseControls(text.addFavorites) : text.expandControls(text.addFavorites)}
-          aria-expanded={showControls} aria-controls={controlsId}>
+          data-pane-settings-toggle=""
+            aria-haspopup="dialog"
+            aria-expanded={showControls} aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}>
           <ChevronIcon expanded={showControls} />
         </button>
       </div>
     </header>
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
-    {showControls ? <div id={controlsId} className="deck-stack deck-stack--controls">
-    <div className="deck-inline-actions">
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} disabled={!props.canMoveLeft} onClick={() => props.onMove(column.id, "left")}><ArrowIcon direction="left" /></button>
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} disabled={!props.canMoveRight} onClick={() => props.onMove(column.id, "right")}><ArrowIcon direction="right" /></button>
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.refresh} data-deck-tooltip={text.refresh} disabled={!favorites.ready || favorites.refreshing} onClick={() => void favorites.refresh(true)}><RefreshIcon spinning={favorites.refreshing} /></button>
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={paused ? text.resumePolling : text.pausePolling} data-deck-tooltip={paused ? text.resumePolling : text.pausePolling} onClick={() => setPaused(v => !v)}>{paused ? <PlayIcon /> : <PauseIcon />}</button>
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={props.isFocusedPane ? text.exitFocus : text.focusPane} data-deck-tooltip={props.isFocusedPane ? text.exitFocus : text.focusPane} onClick={() => props.onToggleFocus(column.id)}><FocusIcon active={props.isFocusedPane} /></button>
-      <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => props.onRemove(column.id)}>×</button>
-    </div>
+    {showControls ? (
+        <PaneSettingsPopover paneName={text.addFavorites} onRemove={() => props.onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} onClose={() => setShowControls(false)}>
     <p className="deck-favorites-status" role="status">{favorites.refreshing ? text.loading : i18n.t("deck.favoritesCacheHint")}</p>
-    </div> : null}
+
+          <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
+            onRefresh={() => void favorites.refresh(true)} refreshing={favorites.refreshing} disabled={!favorites.ready} />
+
+          <PaneManagementActions canMoveLeft={props.canMoveLeft} canMoveRight={props.canMoveRight}
+            onMove={direction => props.onMove(column.id, direction)} />
+        </PaneSettingsPopover>
+      ) : null}
     {!favorites.ready ? <p>{text.loading}</p> : favorites.entries.length === 0 ? <article className="deck-card"><p>{i18n.t("deck.favoritesEmpty")}</p></article> : null}
     {unavailable.length ? <div className="deck-favorites-unavailable">{unavailable.map(f => <article className="deck-card" key={f.id}>
       <p>{i18n.t("deck.favoritesUnavailable")}</p>
@@ -8828,7 +8726,7 @@ function SavedPostsColumn({
   const { isRefreshing, startRefresh, finishRefresh } = useRefreshIndicator();
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [showControls, setShowControls] = useState(false);
+  const [showControls, setShowControls] = usePaneSettingsState(column.id);
   const highlightTerms = useMemo(() => resolveHighlightTerms(highlightKeywords, currentUsername), [currentUsername, highlightKeywords]);
   const [hasCompletedInitialLoad, setHasCompletedInitialLoad] = useState(false);
   const [sectionNode, setSectionNode] = useState<HTMLElement | null>(null);
@@ -8987,17 +8885,7 @@ function SavedPostsColumn({
         </div>
         <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
-          {isFocusedPane ? (
-            <button
-              type="button"
-              className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-              data-deck-tooltip={text.exitFocus}
-              aria-label={text.exitFocus}
-              onClick={() => onToggleFocus(column.id)}
-            >
-              <FocusIcon active />
-            </button>
-          ) : null}
+          <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
           <button
             type="button"
             className="deck-icon-button deck-icon-button--ghost"
@@ -9012,8 +8900,10 @@ function SavedPostsColumn({
                 ? text.collapseControls(text.addSaved)
                 : text.expandControls(text.addSaved)
             }
+            data-pane-settings-toggle=""
+            aria-haspopup="dialog"
             aria-expanded={showControls}
-            aria-controls={`mattermost-deck-saved-controls-${column.id}`}
+            aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}
           >
             <ChevronIcon expanded={showControls} />
           </button>
@@ -9022,52 +8912,14 @@ function SavedPostsColumn({
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
       {showControls ? (
-        <div
-          id={`mattermost-deck-saved-controls-${column.id}`}
-          className="deck-stack deck-stack--controls"
-        >
-          <div className="deck-inline-actions">
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
-              <ArrowIcon direction="left" />
-            </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
-              <ArrowIcon direction="right" />
-            </button>
-            <button
-              type="button"
-              className="deck-icon-button deck-icon-button--ghost"
-              aria-label={text.refresh} data-deck-tooltip={text.refresh}
-              onClick={() => {
-                startRefresh();
-                setRefreshNonce((current) => current + 1);
-              }}
-              disabled={isRefreshing}
-            >
-              <RefreshIcon spinning={isRefreshing} />
-            </button>
-            <button
-              type="button"
-              className={`deck-icon-button deck-icon-button--ghost${paused ? " deck-icon-button--active" : ""}`}
-              onClick={() => setPaused((v) => !v)}
-              data-deck-tooltip={paused ? text.resumePolling : text.pausePolling}
-              aria-label={paused ? text.resumePolling : text.pausePolling}
-            >
-              {paused ? <PlayIcon /> : <PauseIcon />}
-            </button>
-            <button
-              type="button"
-              className={`deck-icon-button deck-icon-button--ghost${isFocusedPane ? " deck-icon-button--active" : ""}`}
-              data-deck-tooltip={isFocusedPane ? text.exitFocus : text.focusPane}
-              aria-label={isFocusedPane ? text.exitFocus : text.focusPane}
-              onClick={() => onToggleFocus(column.id)}
-            >
-              <FocusIcon active={isFocusedPane} />
-            </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => onRemove(column.id)}>
-              <CloseIcon />
-            </button>
-          </div>
-        </div>
+        <PaneSettingsPopover paneName={text.addSaved} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} onClose={() => setShowControls(false)}>
+
+          <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
+            onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} />
+
+          <PaneManagementActions canMoveLeft={canMoveLeft} canMoveRight={canMoveRight}
+            onMove={direction => onMove(column.id, direction)} />
+        </PaneSettingsPopover>
       ) : null}
       {postState.status === "error" ? (
         <PaneErrorState
@@ -9114,19 +8966,13 @@ function SavedPostsColumn({
   );
 }
 
-const ADAPTATION_REASON_JA: Record<string, string> = {
-  configured: "設定を適用", initial: "初期値", probing: "応答を計測中",
-  "healthy-load": "応答が安定・並列数を増加", "at-ceiling": "設定上限内で実行",
-  congestion: "混雑・並列数を削減", "latency-inflation": "応答遅延・並列数を削減",
-  cooldown: "減速後の回復を確認中", "under-utilized": "処理量に余裕あり", "latency-pressure": "応答の悪化を監視",
-};
-
 function DiagnosticsColumn({
   column,
   wsStatus,
   syncLogStore,
-  apiHealthStatus,
+  apiHealth,
   realtimeEnabled,
+  realtimeAuthFailed,
   canMoveLeft,
   canMoveRight,
   onMove,
@@ -9140,8 +8986,9 @@ function DiagnosticsColumn({
   column: DeckColumn;
   wsStatus: WebSocketStatus;
   syncLogStore: SyncLogStore;
-  apiHealthStatus: ApiHealthStatus;
+  apiHealth: ApiHealth;
   realtimeEnabled: boolean;
+  realtimeAuthFailed: boolean;
   canMoveLeft: boolean;
   canMoveRight: boolean;
   onMove: (id: string, direction: "left" | "right") => void;
@@ -9154,36 +9001,12 @@ function DiagnosticsColumn({
 }): React.JSX.Element {
   const [sectionNode, setSectionNode] = useState<HTMLElement | null>(null);
   const isVisible = useElementVisibility(sectionNode, { defaultVisible: false });
-  const runtimeMetrics = useRuntimePerformanceSnapshot(isVisible);
+  const [showPerformance, setShowPerformance] = useState(false);
+  const runtimeMetrics = useRuntimePerformanceSnapshot(isVisible && showPerformance);
   const text = useAppText();
-  const [showControls, setShowControls] = useState(false);
+  const [showControls, setShowControls] = usePaneSettingsState(column.id);
   const syncLogs = useSyncLogs(syncLogStore);
   const diagnosticsLogs = useMemo(() => buildDiagnosticsLogEntries(syncLogs), [syncLogs]);
-  const healthLabel =
-    apiHealthStatus === "healthy"
-      ? text.diagnosticsStatusHealthy
-      : apiHealthStatus === "degraded"
-        ? text.diagnosticsStatusDegraded
-        : text.diagnosticsStatusError;
-  const wsStatusLabel = (() => {
-    switch (wsStatus) {
-      case "idle":
-        return text.diagnosticsWsIdle;
-      case "connecting":
-        return text.diagnosticsWsConnecting;
-      case "connected":
-        return text.diagnosticsWsConnected;
-      case "reconnecting":
-        return text.diagnosticsWsReconnecting;
-      case "offline":
-        return text.diagnosticsWsOffline;
-      case "auth_failed":
-        return text.diagnosticsWsAuthFailed;
-      default:
-        return text.diagnosticsWsError;
-    }
-  })();
-
   useEffect(() => {
     if (isFocusedPane) {
       setShowControls(false);
@@ -9198,17 +9021,7 @@ function DiagnosticsColumn({
           <p>{text.diagnosticsDesc}</p>
         </div>
         <div className="deck-column-actions">
-          {isFocusedPane ? (
-            <button
-              type="button"
-              className="deck-icon-button deck-icon-button--ghost deck-icon-button--active"
-              data-deck-tooltip={text.exitFocus}
-              aria-label={text.exitFocus}
-              onClick={() => onToggleFocus(column.id)}
-            >
-              <FocusIcon active />
-            </button>
-          ) : null}
+          <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
           <button
             type="button"
             className="deck-icon-button deck-icon-button--ghost"
@@ -9223,8 +9036,10 @@ function DiagnosticsColumn({
                 ? text.collapseControls(text.diagnosticsTitle)
                 : text.expandControls(text.diagnosticsTitle)
             }
+            data-pane-settings-toggle=""
+            aria-haspopup="dialog"
             aria-expanded={showControls}
-            aria-controls={`mattermost-deck-diagnostics-controls-${column.id}`}
+            aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}
           >
             <ChevronIcon expanded={showControls} />
           </button>
@@ -9232,102 +9047,19 @@ function DiagnosticsColumn({
       </header>
       <div className="deck-column-body">
       {showControls ? (
-        <div
-          id={`mattermost-deck-diagnostics-controls-${column.id}`}
-          className="deck-stack deck-stack--controls"
-        >
-          <div className="deck-inline-actions">
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveLeft} data-deck-tooltip={text.moveLeft} onClick={() => onMove(column.id, "left")} disabled={!canMoveLeft}>
-              <ArrowIcon direction="left" />
-            </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.moveRight} data-deck-tooltip={text.moveRight} onClick={() => onMove(column.id, "right")} disabled={!canMoveRight}>
-              <ArrowIcon direction="right" />
-            </button>
-            <button
-              type="button"
-              className={`deck-icon-button deck-icon-button--ghost${isFocusedPane ? " deck-icon-button--active" : ""}`}
-              data-deck-tooltip={isFocusedPane ? text.exitFocus : text.focusPane}
-              aria-label={isFocusedPane ? text.exitFocus : text.focusPane}
-              onClick={() => onToggleFocus(column.id)}
-            >
-              <FocusIcon active={isFocusedPane} />
-            </button>
-            <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.removeColumn} data-deck-tooltip={text.removeColumn} onClick={() => onRemove(column.id)}>
-              <CloseIcon />
-            </button>
-          </div>
-          <button type="button" className="deck-icon-button deck-icon-button--ghost" aria-label={text.settingsButton} data-deck-tooltip={text.settingsButton} onClick={onOpenSettings}>
-            <SettingsIcon />
+        <PaneSettingsPopover paneName={text.diagnosticsTitle} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} onClose={() => setShowControls(false)}>
+          <button type="button" className="deck-button deck-button--secondary deck-pane-refresh" aria-label={text.settingsButton} data-deck-tooltip={text.settingsButton} onClick={onOpenSettings}>
+            <SettingsIcon />{text.settingsButton}
           </button>
-        </div>
+
+          <PaneManagementActions canMoveLeft={canMoveLeft} canMoveRight={canMoveRight}
+            onMove={direction => onMove(column.id, direction)} />
+        </PaneSettingsPopover>
       ) : null}
-      <div className="deck-stack">
-        <div className="deck-metric-grid">
-          <article className="deck-card deck-card--metric">
-            <strong>{text.diagnosticsStatus}</strong>
-            <p>{healthLabel}</p>
-            <span>{realtimeEnabled ? wsStatusLabel : text.diagnosticsPolling}</span>
-          </article>
-          <article className="deck-card deck-card--metric">
-            <strong>{text.diagnosticsApiTps}</strong>
-            <p>{runtimeMetrics.api.recentTps.toFixed(1)}</p>
-          </article>
-          <article className="deck-card deck-card--metric">
-            <strong>{text.diagnosticsAvgLatency}</strong>
-            <p>{formatLatency(runtimeMetrics.api.averageLatencyMs)}</p>
-          </article>
-          <article className="deck-card deck-card--metric">
-            <strong>{text.diagnosticsErrorRate}</strong>
-            <p>{formatRate(runtimeMetrics.api.recentErrorRate)}</p>
-            <span>{runtimeMetrics.api.recentFailedRequestsPerMinute} / {runtimeMetrics.api.recentRequestsPerMinute} {text.diagnosticsRecentSuffix}</span>
-          </article>
-          <article className="deck-card deck-card--metric">
-            <strong>{text.diagnosticsActiveSlots}</strong>
-            <p>{runtimeMetrics.api.activeRequestSlots}</p>
-            <span>{language === "ja" ? "自動並列数 / 設定上限" : "Adaptive concurrency / ceiling"}: {runtimeMetrics.api.adaptiveConcurrency} / {runtimeMetrics.api.configuredConcurrency}</span>
-            <span>{language === "ja" ? ADAPTATION_REASON_JA[runtimeMetrics.api.adaptationReason] ?? runtimeMetrics.api.adaptationReason : runtimeMetrics.api.adaptationReason}</span>
-            <span>{runtimeMetrics.api.inFlightRequests} {text.diagnosticsInFlight.toLowerCase()}</span>
-            <span>{runtimeMetrics.api.totalGetRequests} GET / {runtimeMetrics.api.totalPostRequests} POST / {runtimeMetrics.api.totalFailedRequests} {text.diagnosticsFailedSuffix}</span>
-          </article>
-          <article className="deck-card deck-card--metric">
-            <strong>{text.diagnosticsQueuedRequests}</strong>
-            <p>{runtimeMetrics.api.queuedRequests}</p>
-            <span>{language === "ja" ? "最古の待機" : "Oldest queued"}: {formatLatency(runtimeMetrics.api.oldestQueuedMs)}</span>
-            <span>{language === "ja" ? "レート待ち / 実行枠待ち（重複あり）" : "Rate / concurrency blocked (may overlap)"}: {runtimeMetrics.api.waitingForRate} / {runtimeMetrics.api.waitingForConcurrency}</span>
-            <span>{language === "ja" ? "開始間隔待ち / サーバー指定待機" : "Start spacing / server backoff"}: {formatLatency(runtimeMetrics.api.startGapWaitMs)} / {formatLatency(runtimeMetrics.api.serverBackoffMs)}</span>
-            <span>{language === "ja" ? "重複取得を集約" : "Coalesced requests"}: {runtimeMetrics.api.coalescedRequests}</span>
-            <span>{text.diagnosticsAvgQueueWait} {formatLatency(runtimeMetrics.api.averageQueueWaitMs)}</span>
-          </article>
-          <article className="deck-card deck-card--metric">
-            <strong>{text.diagnosticsWsReconnects}</strong>
-            <p>{runtimeMetrics.diagnostics.websocket.reconnectCount.toLocaleString()}</p>
-            <span>{runtimeMetrics.diagnostics.websocket.lastReconnectAt ? formatPostTime(runtimeMetrics.diagnostics.websocket.lastReconnectAt) : text.diagnosticsNotAvailable}</span>
-          </article>
-          <article className="deck-card deck-card--metric">
-            <strong>{text.diagnosticsRender}</strong>
-            <p>{formatLatency(runtimeMetrics.diagnostics.render.p95CommitMs)}</p>
-            <span>{text.diagnosticsAverageShort} {formatLatency(runtimeMetrics.diagnostics.render.averageCommitMs)} / {text.diagnosticsLastShort} {formatLatency(runtimeMetrics.diagnostics.render.lastCommitMs)}</span>
-          </article>
-        </div>
-        <article className="deck-card">
-          <strong>{text.diagnosticsRecentSyncLog}</strong>
-          <ul className="deck-log-list">
-            {diagnosticsLogs.length > 0 ? diagnosticsLogs.map((entry) => (
-              <li key={`${entry.timestamp}-${entry.message}`} className={`deck-log-entry deck-log-entry--${entry.level}`}>
-                <span className="deck-log-time">{formatPostTime(entry.timestamp)}</span>
-                <span className="deck-log-text" data-deck-tooltip={entry.message}>{entry.summary}</span>
-                {entry.count > 1 ? <span className="deck-log-count">x{entry.count}</span> : null}
-              </li>
-            )) : (
-              <li className="deck-log-entry deck-log-entry--info">
-                <span className="deck-log-time">-</span>
-                <span className="deck-log-text" data-deck-tooltip={text.noRecentEvents}>{text.noRecentEvents}</span>
-              </li>
-            )}
-          </ul>
-          <p className="deck-card-caption">{text.diagnosticsPerformanceHint}</p>
-        </article>
-      </div>
+      <DiagnosticsPaneBody apiHealth={apiHealth} wsStatus={wsStatus}
+        realtimeEnabled={realtimeEnabled} realtimeAuthFailed={realtimeAuthFailed}
+        runtimeMetrics={runtimeMetrics} logs={diagnosticsLogs} language={language}
+        onPerformanceToggle={setShowPerformance} />
       </div>
     </section>
   );
@@ -9642,8 +9374,52 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const compactHeaderBreakpoint = COMPACT_HEADER_BREAKPOINT_PX + Math.max(0, deckSettings.fontScalePercent - 95) * 3;
   const isCompactHeader = railWidth < compactHeaderBreakpoint;
   const [focusedColumnId, setFocusedColumnId] = useState<string | null>(null);
+  const restoreAfterPaneFocusRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (focusedColumnId || !restoreAfterPaneFocusRef.current) return;
+    const restore = restoreAfterPaneFocusRef.current;
+    restoreAfterPaneFocusRef.current = null;
+    restore();
+  }, [focusedColumnId]);
+  const togglePaneFocus = (id: string) => {
+    if (focusedColumnId === id) {
+      setFocusedColumnId(null);
+      return;
+    }
+    const scrollRoot = scrollWrapRef.current;
+    if (scrollRoot && !focusedColumnId) {
+      const scrollLeft = scrollRoot.scrollLeft;
+      const scrollTop = scrollRoot.scrollTop;
+      const restoreNested = preservePaneScroll(scrollRoot);
+      restoreAfterPaneFocusRef.current = () => {
+        scrollRoot.scrollTop = scrollTop;
+        scrollRoot.scrollLeft = scrollLeft;
+        restoreNested();
+      };
+    }
+    setFocusedColumnId(id);
+  };
   const paneReorder = usePaneReorder(!focusedColumnId, reorderColumn);
   const [pendingScrollColumnId, setPendingScrollColumnId] = useState<string | null>(null);
+  const [paneSettingsId, setPaneSettingsId] = useState<string | null>(null);
+  const paneSettingsContext = useMemo(() => ({ id: paneSettingsId, setId: setPaneSettingsId }), [paneSettingsId]);
+  useEffect(() => {
+    if (!focusedColumnId || !shadowRoot || paneSettingsId) return;
+    const exitPaneFocus = (event: Event) => {
+      const key = event as KeyboardEvent;
+      if (key.key !== "Escape" || key.defaultPrevented || key.isComposing ||
+        shadowRoot.querySelector('dialog:modal, [aria-modal="true"]') ||
+        key.composedPath().some(node => node instanceof Element && node.matches(".deck-pane-search-row"))) return;
+      key.preventDefault();
+      key.stopPropagation();
+      setFocusedColumnId(null);
+    };
+    shadowRoot.addEventListener("keydown", exitPaneFocus);
+    return () => shadowRoot.removeEventListener("keydown", exitPaneFocus);
+  }, [focusedColumnId, shadowRoot, paneSettingsId]);
+  useEffect(() => {
+    if (!effectiveDrawerOpen) setPaneSettingsId(null);
+  }, [effectiveDrawerOpen]);
   const shellRef = useRef<HTMLElement | null>(null);
   const drawerToggleRef = useRef<HTMLButtonElement | null>(null);
   const deckContentRef = useRef<HTMLDivElement | null>(null);
@@ -9699,7 +9475,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const mattermostThemeStyle = mattermostThemeState.style;
   const presetThemeStyle = useMemo(() => getDeckThemePresetStyle(deckSettings.theme), [deckSettings.theme]);
   const apiHealth = useApiHealth(state.status, deckSettings.healthCheckPath, deckSettings.pollingIntervalSeconds);
-  const apiHealthStatus = apiHealth.status;
   const shellStyle = useMemo(
     () =>
       ({
@@ -10559,6 +10334,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   };
 
   const handleDrawerToggle = () => {
+    setPaneSettingsId(null);
     if (!effectiveDrawerOpen && threadLayoutMode === "collapsed") {
       setThreadLayoutOverride(true);
       if (!drawerOpen) {
@@ -10603,6 +10379,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       nextId = addColumn(type, { row, ...defaults }, layoutMode === "twoRows");
     }
     setPendingScrollColumnId(nextId);
+    setPaneSettingsId(needsPaneSetup(type, defaults) ? nextId : null);
     setShowAddMenu(false);
     setShowViewsMenu(false);
     setShowActionsMenu(false);
@@ -10789,6 +10566,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       return;
     }
 
+    setPaneSettingsId(null);
+    restoreAfterPaneFocusRef.current = null;
+    setFocusedColumnId(null);
     replaceColumns(normaliseColumns(view.columns));
     changeLayoutMode(view.layoutMode === "twoRows" ? "twoRows" : "row");
     changeRowSplit(normaliseRowSplit(view.rowSplit));
@@ -10855,6 +10635,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       if (!Array.isArray(parsed.columns)) {
         return;
       }
+      setPaneSettingsId(null);
+      restoreAfterPaneFocusRef.current = null;
+      setFocusedColumnId(null);
       replaceColumns(normaliseColumns(parsed.columns));
       changeLayoutMode(parsed.layoutMode === "twoRows" ? "twoRows" : "row");
       changeRowSplit(normaliseRowSplit(parsed.rowSplit));
@@ -11231,30 +11014,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             ".deck-new-posts-button",
           ) ?? null;
         } else {
-          if (
-            control === "focus" &&
-            columnScope instanceof Element &&
-            columnScope.classList.contains("deck-column--pane-focused")
-          ) {
-            button = columnScope.querySelector(
-              ".deck-column-actions .deck-icon-button--active",
-            );
-          } else {
-            const toolbarButtons = columnScope?.querySelectorAll(
-              ".deck-stack--controls .deck-inline-actions > button",
-            );
-            const toolbarButtonIndex: Record<string, number> = {
-              moveLeft: 0,
-              moveRight: 1,
-              refresh: 2,
-              pause: 3,
-              focus: 4,
-            };
-            const index = toolbarButtonIndex[control];
-            button =
-              index === undefined
-                ? null
-                : toolbarButtons?.[index] ?? null;
+          if (["moveLeft", "moveRight", "refresh", "pause", "focus"].includes(control)) {
+            button = columnScope?.querySelector(`[data-pane-control="${control}"]`) ?? null;
           }
         }
         if (
@@ -11387,6 +11148,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
 
   return (
     <ShadowRootContext.Provider value={shadowRoot}>
+    <PaneSettingsContext.Provider value={paneSettingsContext}>
     <PostStyleContext.Provider value={isMattermostPostStyle}>
     <DeckTooltipLayer root={shadowRoot} />
     <FavoritesProvider key={`${getMattermostUrl("/")}:${state.userId ?? ""}`} server={getMattermostUrl("/")} userId={state.userId} deletedPostIds={deletedPostIds}>
@@ -11967,7 +11729,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           highlightKeywords={deckSettings.highlightKeywords}
                           persistMentionCache={deckSettings.loaded ? deckSettings.persistMentionCache : null}
                           isFocusedPane={isFocusedPane}
-                          onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
+                          onToggleFocus={togglePaneFocus}
                         />
                       </PaneFrame>
                     );
@@ -11995,7 +11757,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           canMoveLeft={siblingIndex > 0}
                           canMoveRight={siblingIndex < siblings.length - 1}
                           onMove={moveColumn}
-                          onAddColumn={handleAddColumn}
                           onRememberTarget={rememberRecentTarget}
                           onUpdate={updateColumn}
                           onRemove={removeColumn}
@@ -12009,7 +11770,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           alwaysFollowNewPosts={deckSettings.alwaysFollowNewPosts}
                           highlightKeywords={deckSettings.highlightKeywords}
                           isFocusedPane={isFocusedPane}
-                          onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
+                          onToggleFocus={togglePaneFocus}
                         />
                       </PaneFrame>
                     );
@@ -12032,7 +11793,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           canMoveLeft={siblingIndex > 0}
                           canMoveRight={siblingIndex < siblings.length - 1}
                           onMove={moveColumn}
-                          onAddColumn={handleAddColumn}
                           onRememberTarget={rememberRecentTarget}
                           onUpdate={updateColumn}
                           onRemove={removeColumn}
@@ -12046,7 +11806,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           alwaysFollowNewPosts={deckSettings.alwaysFollowNewPosts}
                           highlightKeywords={deckSettings.highlightKeywords}
                           isFocusedPane={isFocusedPane}
-                          onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
+                          onToggleFocus={togglePaneFocus}
                         />
                       </PaneFrame>
                     );
@@ -12078,7 +11838,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           reversedPostOrder={displayPostsNewestAtBottom}
                           highlightKeywords={deckSettings.highlightKeywords}
                           isFocusedPane={isFocusedPane}
-                          onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
+                          onToggleFocus={togglePaneFocus}
                         />
                       </PaneFrame>
                     );
@@ -12108,7 +11868,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           reversedPostOrder={displayPostsNewestAtBottom}
                           highlightKeywords={deckSettings.highlightKeywords}
                           isFocusedPane={isFocusedPane}
-                          onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
+                          onToggleFocus={togglePaneFocus}
                         />
                       </PaneFrame>
                     );
@@ -12137,7 +11897,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           reversedPostOrder={displayPostsNewestAtBottom}
                           highlightKeywords={deckSettings.highlightKeywords}
                           isFocusedPane={isFocusedPane}
-                          onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
+                          onToggleFocus={togglePaneFocus}
                         />
                       </PaneFrame>
                     );
@@ -12148,7 +11908,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           column={column}
                           wsStatus={wsStatus}
                           syncLogStore={syncLogStore}
-                          apiHealthStatus={apiHealthStatus}
+                          apiHealth={apiHealth}
+                          realtimeAuthFailed={Boolean(realtimeAuthError)}
                           realtimeEnabled={effectiveRealtimeEnabled}
                           canMoveLeft={siblingIndex > 0}
                           canMoveRight={siblingIndex < siblings.length - 1}
@@ -12158,7 +11919,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           columnColors={deckSettings.columnColors}
                           language={deckSettings.language}
                           isFocusedPane={isFocusedPane}
-                          onToggleFocus={(id) => setFocusedColumnId((current) => (current === id ? null : id))}
+                          onToggleFocus={togglePaneFocus}
                         />
                       </PaneFrame>
                   );
@@ -12208,6 +11969,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     </aside>
     </FavoritesProvider>
     </PostStyleContext.Provider>
+    </PaneSettingsContext.Provider>
     </ShadowRootContext.Provider>
   );
 }

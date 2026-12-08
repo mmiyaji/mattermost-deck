@@ -274,7 +274,7 @@ export function extractMattermostThemeStyle(): MattermostThemeStyle {
     "rgb(255, 255, 255)";
   const sidebarTextSoft =
     readMattermostThemeValue(rootStyle, ["--sidebar-text-80", "--sidebar-header-text-color-80"]) ||
-    (sidebarTeamButtonStyle.color ? rgbaFromRgb(sidebarTeamButtonStyle.color, 0.8) : undefined) ||
+    // Derive from the resolved sidebar foreground, not the page's inherited body color.
     rgbaFromRgb(sidebarText, 0.8);
   // --sidebar-teambar-bg is the Global Header background (added in later 9.x).
   // Prefer it over --sidebar-header-bg so the deck topbar matches the
