@@ -208,6 +208,10 @@ test("Deck and popup follow every supported configured language", async () => {
     await configureExtension(serviceWorker, "en");
     const extensionId = new URL(serviceWorker.url()).host;
     const mattermostPage = context.pages()[0] ?? await context.newPage();
+    await mattermostPage.setViewportSize({ width: 1800, height: 900 });
+    await serviceWorker.evaluate(({ profile }) => chrome.storage.local.set({
+      [`mattermostDeck.preferredRailWidth.v1.profile.${profile}`]: "850",
+    }), { profile: profileId });
     await mattermostPage.addInitScript(() => window.localStorage.setItem("mattermostDeck.debugLogs", "1"));
     await login(mattermostPage, state.memberUser.username, state.memberUser.password);
     await expect(mattermostPage.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
@@ -216,20 +220,30 @@ test("Deck and popup follow every supported configured language", async () => {
 
     const popupPage = await context.newPage();
     const expectations = [
-      { language: "en", empty: "Start with a channel", diagnostics: "Diagnostics", popup: "Install Mattermost app" },
-      { language: "ja", empty: "チャンネルを選択して開始", diagnostics: "診断", popup: "Mattermost アプリをインストール" },
-      { language: "de", empty: "Mit einem Kanal beginnen", diagnostics: "Diagnose", popup: "Mattermost-App installieren" },
-      { language: "fr", empty: "Commencer avec un canal", diagnostics: "Diagnostic", popup: "Installer l’application Mattermost" },
-      { language: "zh-CN", empty: "从频道开始", diagnostics: "诊断", popup: "安装 Mattermost 应用" },
-      { language: "ru", empty: "Начните с канала", diagnostics: "Диагностика", popup: "Установить приложение Mattermost" },
-      { language: "uk", empty: "Почніть із каналу", diagnostics: "Діагностика", popup: "Установити застосунок Mattermost" },
-      { language: "es", empty: "Empieza con un canal", diagnostics: "Diagnóstico", popup: "Instalar la aplicación de Mattermost" },
-      { language: "ko", empty: "채널부터 시작하세요", diagnostics: "진단", popup: "Mattermost 앱 설치" },
+      { language: "en", diagnostics: "Diagnostics", popup: "Install Mattermost app" },
+      { language: "ja", diagnostics: "診断", popup: "Mattermost アプリをインストール" },
+      { language: "de", diagnostics: "Diagnose", popup: "Mattermost-App installieren" },
+      { language: "fr", diagnostics: "Diagnostic", popup: "Installer l’application Mattermost" },
+      { language: "zh-CN", diagnostics: "诊断", popup: "安装 Mattermost 应用" },
+      { language: "ru", diagnostics: "Диагностика", popup: "Установить приложение Mattermost" },
+      { language: "uk", diagnostics: "Діагностика", popup: "Установити застосунок Mattermost" },
+      { language: "es", diagnostics: "Diagnóstico", popup: "Instalar la aplicación de Mattermost" },
+      { language: "ko", diagnostics: "진단", popup: "Mattermost 앱 설치" },
     ];
 
     for (const expected of expectations) {
       await setLanguage(serviceWorker, expected.language);
-      await expect.poll(() => debugRequest<string>(mattermostPage, "getRenderedText"), { timeout: 10_000 }).toContain(expected.empty);
+      const locale = JSON.parse(await fs.readFile(new URL(`../src/ui/locales/${expected.language}.json`, import.meta.url), "utf8"));
+      await expect.poll(() => serviceWorker.evaluate(async url => {
+        const tab = (await chrome.tabs.query({})).find(item => item.url === url);
+        if (tab?.id === undefined) return null;
+        const [entry] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host);
+          return root?.querySelector('button[aria-controls="mattermost-deck-views-menu"] .deck-button-label')?.textContent;
+        } });
+        return entry.result ?? null;
+      }, mattermostPage.url()), { timeout: 10_000 }).toBe(locale.deck.viewsLabel);
       await expect.poll(() => debugRequest<string>(mattermostPage, "getRenderedText"), { timeout: 10_000 }).toContain(expected.diagnostics);
       await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
       await expect(popupPage.locator("#label-install")).toHaveText(expected.popup);
