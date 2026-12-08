@@ -99,23 +99,50 @@ async function firstUseFixture(legacyBuild?: string) {
     const read = () => worker.evaluate(() => chrome.storage.local.get(null));
     await set({ [serverKey]: origin, "mattermostDeck.language.v1": "en", "mattermostDeck.preferredRailWidth.v1": "420" });
 
+    let swaps = 0;
     return {
       get page() { return page; }, origin, alternateOrigin, set, read, dispose,
       version: () => worker.evaluate(() => chrome.runtime.getManifest().version),
-      upgrade: async () => {
+      upgrade: async (targetBuild = currentBuild) => {
         if (!legacyBuild || !context) throw new Error("Legacy build required");
         const before = new URL(worker.url()).host;
         await page.close();
         await context.close();
-        await fs.rename(extension, extension + "-previous");
-        await fs.cp(currentBuild, extension, { recursive: true });
+        const previousExtension = extension + "-previous-" + swaps++;
+        // Chromium may keep extension resources open briefly after close on Windows.
+        for (let attempt = 0; ; attempt++) {
+          try { await fs.rename(extension, previousExtension); break; }
+          catch (error) {
+            if (attempt === 12 || !["EPERM", "EBUSY", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+            await new Promise(resolve => setTimeout(resolve, 250));
+          }
+        }
+        await fs.cp(path.resolve(targetBuild), extension, { recursive: true });
         context = await launch();
         worker = await extensionWorker(context);
         page = await context.newPage();
         return { before, after: new URL(worker.url()).host };
       },
+      review: async (prefix: string, sets?: Record<string, unknown>) => {
+        const optionsPage = await context!.newPage();
+        try {
+          await optionsPage.goto(new URL("options.html", worker.url()).href);
+          return await optionsPage.evaluate(({ prefix, sets }) => chrome.runtime.sendMessage({
+            type: "mattermost-deck:review-storage", prefix, operation: sets ? "write" : "get", sets,
+          }), { prefix, sets });
+        } finally { await optionsPage.close(); }
+      },
       identity: (value: typeof user) => { currentUser = value; },
-      open: (base = origin, route = fixturePage) => page.goto(base + route),
+      open: async (base = origin, route = fixturePage) => {
+        try { return await page.goto(base + route); }
+        catch (error) {
+          const optionsUrl = new URL("options.html", worker.url()).href;
+          // An unpacked downgrade can invoke onInstalled and reuse the blank tab.
+          if (!String(error).includes(`interrupted by another navigation to "${optionsUrl}"`)) throw error;
+          await page.waitForURL(optionsUrl, { waitUntil: "load" });
+          return page.goto(base + route);
+        }
+      },
       inspect: () => inspect(worker, page),
       click: (selector: string) => click(worker, page, selector),
       hover: (selector: string) => click(worker, page, selector, true),
@@ -364,6 +391,58 @@ for (const version of ["1.4.4", "1.3.2"] as const) {
     } finally { await fixture.dispose(); }
   });
 }
+
+test("1.4.4 and 1.5.0 share old-representable state across a same-profile rollback round trip", async () => {
+  const legacy = process.env.DECK_LEGACY_1_4_4;
+  test.skip(!legacy, "Set DECK_LEGACY_1_4_4 to a build of the tagged release");
+  test.setTimeout(120_000);
+  const fixture = await firstUseFixture(legacy);
+  const scope = `${encodeURIComponent(fixture.origin)}:${user.id}`;
+  const favoriteKey = `mattermostDeck.favorites.v1:${scope}`;
+  const prefix = `mattermostDeck.mentionReview.v1:${scope}:`;
+  const postId = "m".repeat(26);
+  const favorite = { id: postId, revision: "rollback-test", addedAt: Date.now() };
+  const columns = [
+    { id: "watch", type: "channelWatch", channelId: channel.id, teamId: team.id, width: 340 },
+    { id: "mentions", type: "mentions", width: 320 },
+  ];
+  const saved = [{ id: "preset", name: "Rollback setup", columns, layoutMode: "row", rowSplit: 50 }];
+  const decision = { [`${prefix}confirmed:${postId}`]: Date.now() };
+  try {
+    await fixture.page.setViewportSize({ width: 1800, height: 950 });
+    await fixture.set({ [layoutKey]: columns, [viewsKey]: saved, [favoriteKey]: [favorite],
+      "mattermostDeck.preferredRailWidth.v1": "850", "mattermostDeck.layoutMode.v1": "row" });
+    expect(await fixture.review(prefix, decision)).toMatchObject({ success: true });
+    await fixture.open();
+    await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", "mentions"] });
+
+    const up = await fixture.upgrade();
+    await fixture.page.setViewportSize({ width: 1800, height: 950 });
+    expect(up.after).toBe(up.before);
+    expect(await fixture.version()).toBe("1.5.0");
+    await fixture.open();
+    await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", "mentions"] });
+    const views = '#mattermost-deck-views-menu';
+    await fixture.click(`button[aria-controls="${views.slice(1)}"]`);
+    await fixture.click(`${views} .deck-reset-pane-widths`);
+    await expect.poll(async () => (await fixture.read())[layoutKey]).toEqual(columns.map(({ width, ...col }) => col));
+    await fixture.page.reload();
+    await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", "mentions"] });
+
+    for (const [build, version] of [[legacy, "1.4.4"], [undefined, "1.5.0"]] as const) {
+      const next = await fixture.upgrade(build);
+      expect(next.after).toBe(up.before);
+      expect(await fixture.version()).toBe(version);
+      await fixture.open();
+      await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", "mentions"] });
+      const retained = await fixture.read();
+      expect(retained[layoutKey]).toEqual(columns.map(({ width, ...col }) => col));
+      expect(retained[viewsKey]).toEqual(saved);
+      expect(retained[favoriteKey]).toEqual([favorite]);
+      expect(await fixture.review(prefix)).toMatchObject({ success: true, values: decision });
+    }
+  } finally { await fixture.dispose(); }
+});
 
 for (const compact of [false, true]) {
   test(`add popup stays above the panes with balanced spacing (${compact ? "compact" : "full"} header)`, async ({}, testInfo) => {
