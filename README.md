@@ -36,6 +36,10 @@ Two-row layout with custom pane titles:
 
 ## Features
 
+- Use the chevron in a pane header to open its settings without moving the posts. Settings start closed on first launch and when restoring a saved view. Adding a channel, DM, or search pane without a target opens that pane’s settings automatically.
+- Use the expand button to temporarily fill Deck with one pane. Press it again or press Esc to restore the layout and scroll position.
+- To remove a pane, use **… → Remove from Deck** in its settings and confirm. This does not delete Mattermost posts.
+- The Diagnostics pane shows connection status and update mode first. Recent sync logs and performance metrics can be opened separately.
 - Give each pane a custom title: double-click or right-click its title, or focus it and press F2. Save an empty title to restore the original. Aliases are retained in saved sets and layout exports.
 - Drag a pane title to change its position, including between rows. A filled, dashed placeholder shows the destination; release to save, or press Escape to cancel.
 - Each row scrolls horizontally on its own. In a two-row layout, drag the divider to adjust the split (20–80%); in three- or four-row layouts, drag an individual row edge to change only that row's height. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
@@ -169,7 +173,7 @@ Other Mattermost patch releases and Chromium-based browsers are not part of the 
 - Font scale
 - Preferred rail width
 - Preferred column width
-- Post display and post order: Standard uses cards, Compact uses dense `time author: content` rows, and Mattermost-style uses a conversation layout with newest posts at the bottom. Standard and Compact share a separate order setting. New installs start in Mattermost-style. Upgrades keep the existing display; the update bar offers a preview and an Undo action.
+- Post display and post order: Standard uses cards, Compact uses dense `time author: content` rows, and Mattermost-style uses a conversation layout with newest posts at the bottom. Standard and Compact share a separate order setting. New installs start in Mattermost-style. Upgrades keep the existing display. If you use Standard or Compact and upgrade from below 1.5.0 to 1.5.0 or later, the update bar lets you try Mattermost style and undo it.
 - Image previews
 - Pane identity color accents
 
