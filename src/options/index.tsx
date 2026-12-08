@@ -65,6 +65,7 @@ const TERMS_URL = `${PRODUCT_SITE_URL}terms/`;
 const PAT_ENABLE_URL = "https://docs.mattermost.com/administration-guide/configure/integrations-configuration-settings.html";
 const PAT_GUIDE_URL = "https://docs.mattermost.com/agents/mcpserver/README.html";
 const STORE_URL = "https://chromewebstore.google.com/detail/mattermost-deck/imbnblgiedelpebcfkenbhomcibomdpi";
+const STORE_REVIEWS_URL = `${STORE_URL}/reviews`;
 const AUTHOR_NAME = "mmiyaji";
 const COPYRIGHT_YEAR = "2026";
 const CHANGELOG_URL = "https://github.com/mmiyaji/mattermost-deck/blob/main/CHANGELOG.md";
@@ -334,6 +335,7 @@ function useOptionsText() {
     websiteCta: t("options.websiteCta"),
     github: t("options.github"),
     storeLink: t("options.storeLink"),
+    storeReviewLink: t("options.storeReviewLink"),
     releaseNotesOpen: t("options.releaseNotesOpen", { defaultValue: "Open changelog" }),
     releaseNotesView: t("options.releaseNotesView", { defaultValue: "What's new" }),
     releaseNotesDismiss: t("options.releaseNotesDismiss", { defaultValue: "Dismiss" }),
@@ -2972,6 +2974,7 @@ function OptionsApp(): React.JSX.Element {
             {STORE_URL && (
               <a href={STORE_URL} target="_blank" rel="noreferrer">{text.storeLink}</a>
             )}
+            <a href={STORE_REVIEWS_URL} target="_blank" rel="noopener noreferrer">{text.storeReviewLink}</a>
             <a href={PRODUCT_SITE_URL} target="_blank" rel="noopener noreferrer">{text.officialWebsite}</a>
             <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{text.privacyPolicy}</a>
             <a href={TERMS_URL} target="_blank" rel="noreferrer">{text.termsOfUse}</a>
@@ -4367,6 +4370,7 @@ function OptionsApp(): React.JSX.Element {
             {STORE_URL && (
               <a href={STORE_URL} target="_blank" rel="noreferrer">{text.storeLink}</a>
             )}
+            <a href={STORE_REVIEWS_URL} target="_blank" rel="noopener noreferrer">{text.storeReviewLink}</a>
             <a href={PRODUCT_SITE_URL} target="_blank" rel="noopener noreferrer">{text.officialWebsite}</a>
             <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{text.privacyPolicy}</a>
             <a href={TERMS_URL} target="_blank" rel="noreferrer">{text.termsOfUse}</a>
