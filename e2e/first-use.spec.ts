@@ -32,6 +32,28 @@ async function close(server: Server) {
   await closed;
 }
 
+async function replaceUnpackedFiles(source: string, destination: string) {
+  const entries = await fs.readdir(source, { withFileTypes: true });
+  const byName = new Map(entries.map(entry => [entry.name, entry]));
+  // Only operate under the freshly created test extension folder.
+  for (const entry of await fs.readdir(destination, { withFileTypes: true })) {
+    const next = byName.get(entry.name);
+    if (!next || entry.isDirectory() !== next.isDirectory()) {
+      await fs.rm(path.join(destination, entry.name), { recursive: entry.isDirectory(), maxRetries: 8, retryDelay: 250 });
+    }
+  }
+  for (const entry of entries) {
+    const from = path.join(source, entry.name);
+    const to = path.join(destination, entry.name);
+    if (entry.isDirectory()) {
+      await fs.mkdir(to, { recursive: true });
+      await replaceUnpackedFiles(from, to);
+    } else {
+      await fs.copyFile(from, to);
+    }
+  }
+}
+
 async function firstUseFixture(legacyBuild?: string) {
   let currentUser = user;
   const server = createServer((req, res) => {
@@ -99,7 +121,6 @@ async function firstUseFixture(legacyBuild?: string) {
     const read = () => worker.evaluate(() => chrome.storage.local.get(null));
     await set({ [serverKey]: origin, "mattermostDeck.language.v1": "en", "mattermostDeck.preferredRailWidth.v1": "420" });
 
-    let swaps = 0;
     return {
       get page() { return page; }, origin, alternateOrigin, set, read, dispose,
       version: () => worker.evaluate(() => chrome.runtime.getManifest().version),
@@ -108,16 +129,9 @@ async function firstUseFixture(legacyBuild?: string) {
         const before = new URL(worker.url()).host;
         await page.close();
         await context.close();
-        const previousExtension = extension + "-previous-" + swaps++;
-        // Chromium may keep extension resources open briefly after close on Windows.
-        for (let attempt = 0; ; attempt++) {
-          try { await fs.rename(extension, previousExtension); break; }
-          catch (error) {
-            if (attempt === 12 || !["EPERM", "EBUSY", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-            await new Promise(resolve => setTimeout(resolve, 250));
-          }
-        }
-        await fs.cp(path.resolve(targetBuild), extension, { recursive: true });
+        // Preserve the absolute unpacked extension path (which supplies its ID).
+        // Renaming the whole directory can fail after Chromium exits on Windows.
+        await replaceUnpackedFiles(path.resolve(targetBuild), extension);
         context = await launch();
         worker = await extensionWorker(context);
         page = await context.newPage();
