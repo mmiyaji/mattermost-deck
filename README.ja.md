@@ -214,6 +214,7 @@ Server URL を保存すると、その Mattermost origin に対する Chrome 権
 - PAT 保存の既定値は `chrome.storage.session`
 - 永続保存は明示的な opt-in
 - 永続保存する PAT はクライアント側で暗号化して保存
+- PAT はポートやサブパスを含むサーバー URL ごとに扱います。新しい接続先でリアルタイム更新を使うには、そのサーバーの PAT を入力してください。
 - health-check path は設定済み Mattermost Site URL 配下の `/api/v4/...` に制限
 - REST リクエストはタブ内で直列化し、重い fan-out 取得はバッチ化してバーストを抑制
 - 一度空状態を表示した後のバックグラウンド再読込では、ローディングを点滅させず空状態表示を維持する

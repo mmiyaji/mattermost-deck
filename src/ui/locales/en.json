@@ -361,6 +361,7 @@
     "patLabel": "Personal Access Token (PAT)",
     "patPlaceholder": "Paste a personal access token",
     "patHelp": "Create it from User Settings > Security > Personal Access Tokens. Personal access tokens must also be enabled by an administrator.",
+    "patServerScopeHint": "Set the server URL first. If you change servers, use the PAT for the new server.",
     "patEnableLink": "Enable PATs",
     "patGuideLink": "Official setup guide",
     "pollingLabel": "Update interval (seconds)",

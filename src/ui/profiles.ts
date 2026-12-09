@@ -22,6 +22,20 @@ export const PROFILE_SETTINGS_INITIALIZED_KEY = "mattermostDeck.profileSettingsI
 const DEFAULT_PROFILE_NAME = "Default";
 const DEFAULT_PROFILE_ORIGIN = "default";
 const SERVER_URL_STORAGE_KEY = "mattermostDeck.serverUrl.v1";
+const LEGACY_PAT_STORAGE_KEY = "mattermostDeck.wsPat.v1";
+const LEGACY_PAT_SCOPE_KEY = "mattermostDeck.legacyPatScope.v1";
+
+/** Capture the URL that came with the unscoped credential before changing its global URL mirror. */
+export async function legacyPatScope(pin = false): Promise<string> {
+  const currentUrl = await loadStoredString(SERVER_URL_STORAGE_KEY);
+  if (!await hasStoredValue(LEGACY_PAT_STORAGE_KEY, "local") &&
+      !await hasStoredValue(LEGACY_PAT_STORAGE_KEY, "session")) return "";
+  const pinned = await loadStoredString(LEGACY_PAT_SCOPE_KEY);
+  if (pinned) return pinned;
+  const scope = currentUrl || "unbound";
+  if (pin) await saveStoredString(LEGACY_PAT_SCOPE_KEY, scope);
+  return scope;
+}
 const PROFILE_SCOPED_STORAGE_KEYS = [
   ...Object.keys(PERFORMANCE_DEFAULTS).map((key) => `mattermostDeck.${key}.v1`),
   "mattermostDeck.serverUrl.v1",
@@ -272,6 +286,7 @@ async function mirrorProfileServerUrl(profileId: string): Promise<void> {
   if (profileServerUrl) {
     // The scoped value remains authoritative. This mirror keeps extension-only
     // contexts and older installations compatible while they migrate.
+    await legacyPatScope(true);
     await saveStoredString(SERVER_URL_STORAGE_KEY, profileServerUrl);
   }
 }

@@ -22,6 +22,7 @@ import {
   normalisePreferredColumnWidth,
   normalisePreferredRailWidth,
   normaliseServerUrl,
+  changeDeckServerUrl,
   originToPermissionPattern,
   resolvePostDisplayStyle,
   saveDeckSettings,
@@ -3275,7 +3276,8 @@ function OptionsApp(): React.JSX.Element {
                     aria-invalid={Boolean(serverUrlFieldError)}
                     aria-describedby={serverUrlFieldError ? "mattermost-server-url-error" : undefined}
                     onChange={(e) => {
-                      setSettings((s) => ({ ...s, serverUrl: e.target.value }));
+                      setSettings((s) => changeDeckServerUrl(s, savedSettings, e.target.value));
+                      setShowPat(false);
                       if (saveError) {
                         setSaveError(null);
                       }
@@ -3551,8 +3553,9 @@ function OptionsApp(): React.JSX.Element {
                       placeholder={text.patPlaceholder}
                       value={settings.wsPat}
                       aria-labelledby="pat-label"
-                      aria-describedby="pat-storage-hint"
-                      onChange={(e) => setSettings((s) => ({ ...s, wsPat: e.target.value }))}
+                      aria-describedby="pat-server-scope-hint pat-storage-hint"
+                      disabled={!normaliseServerUrl(settings.serverUrl)}
+                      onChange={(e) => setSettings((s) => ({ ...s, wsPat: e.target.value, wsPatServerUrl: normaliseServerUrl(s.serverUrl) }))}
                       autoComplete="off"
                       spellCheck={false}
                     />
@@ -3584,6 +3587,7 @@ function OptionsApp(): React.JSX.Element {
                       <span>{patStoragePersistentLabel}</span>
                     </label>
                   </div>
+                  <span id="pat-server-scope-hint" className="options-hint">{t("options.patServerScopeHint")}</span>
                   <span id="pat-storage-hint" className="options-hint">{patStorageHint}</span>
                 </div>
 

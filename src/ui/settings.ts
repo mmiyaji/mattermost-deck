@@ -12,6 +12,7 @@ import {
 import {
   getProfileStorageKey,
   loadCurrentDeckProfile,
+  legacyPatScope,
   PROFILE_SETTINGS_INITIALIZED_KEY,
   PROFILES_STORAGE_KEY,
   switchDeckProfile,
@@ -48,6 +49,7 @@ export interface DeckSettings extends PerformanceSettings {
   serverUrl: string;
   teamSlug: string;
   wsPat: string;
+  wsPatServerUrl: string;
   persistPat: boolean;
   pollingIntervalSeconds: number;
   allowedRouteKinds: string;
@@ -126,6 +128,7 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   serverUrl: "",
   teamSlug: "",
   wsPat: "",
+  wsPatServerUrl: "",
   persistPat: false,
   pollingIntervalSeconds: 45,
   allowedRouteKinds: "channels,messages,pl,threads",
@@ -388,24 +391,45 @@ async function loadScopedStoredString(baseKey: string, area: "local" | "session"
   return await loadStoredString(baseKey, area);
 }
 
-async function loadScopedStoredEncryptedString(baseKey: string, area: "local" | "session", profile: DeckProfileSummary): Promise<string | null> {
-  const profileKey = getProfileStorageKey(profile.id, baseKey);
+const BOUND_PAT_PREFIX = "deck-pat:v1:";
+
+function scopedPatValue(serverUrl: string, token: string): string {
+  return serverUrl && token ? BOUND_PAT_PREFIX + JSON.stringify({ serverUrl, token }) : "";
+}
+
+function readPatValue(payload: string | null, serverUrl: string, legacyServerUrl: string): string {
+  if (!payload) return "";
+  if (!payload.startsWith(BOUND_PAT_PREFIX)) return legacyServerUrl === serverUrl ? payload : "";
+  try {
+    const value = JSON.parse(payload.slice(BOUND_PAT_PREFIX.length)) as { serverUrl?: string; token?: string } | null;
+    return value?.serverUrl === serverUrl && typeof value.token === "string" ? value.token : "";
+  } catch {
+    return "";
+  }
+}
+
+async function loadPat(area: "local" | "session", profile: DeckProfileSummary, serverUrl: string,
+  scopedServerUrl: string, legacyServerUrl: string): Promise<string> {
+  if (!serverUrl || (profile.origin !== "default" && new URL(serverUrl).origin !== profile.origin)) return "";
+  const profileKey = getProfileStorageKey(profile.id, SETTINGS_KEYS.wsPat);
   if (await hasStoredValue(profileKey, area)) {
-    return await loadStoredEncryptedString(profileKey, area);
+    return readPatValue(await loadStoredEncryptedString(profileKey, area), serverUrl, scopedServerUrl);
   }
+  if (await hasStoredValue(getProfileStorageKey(profile.id, PROFILE_SETTINGS_INITIALIZED_KEY), "local")) return "";
+  // The mutable global URL is only a mirror of the active profile, not the
+  // owner of an old unscoped credential after the first connection change.
+  if (legacyServerUrl !== serverUrl) return "";
+  return readPatValue(await loadStoredEncryptedString(SETTINGS_KEYS.wsPat, area), serverUrl, legacyServerUrl);
+}
 
-  if (await hasStoredValue(getProfileStorageKey(profile.id, PROFILE_SETTINGS_INITIALIZED_KEY), "local")) {
-    return null;
+/** Changing the connection cannot carry the current draft's credential with it. */
+export function changeDeckServerUrl(draft: DeckSettings, saved: DeckSettings, rawUrl: string): DeckSettings {
+  const next = normaliseServerUrl(rawUrl);
+  if (next && next === draft.wsPatServerUrl) return { ...draft, serverUrl: rawUrl };
+  if (next && next === saved.wsPatServerUrl) {
+    return { ...draft, serverUrl: rawUrl, wsPat: saved.wsPat, wsPatServerUrl: next, persistPat: saved.persistPat };
   }
-
-  // A legacy credential belongs to the server saved beside it. Do not offer
-  // it to a newly configured server when that legacy server is known.
-  const legacyServerUrl = normaliseServerUrl(await loadStoredString(SETTINGS_KEYS.serverUrl, "local"));
-  if (legacyServerUrl && profile.origin !== "default" && profile.origin !== new URL(legacyServerUrl).origin) {
-    return null;
-  }
-
-  return await loadStoredEncryptedString(baseKey, area);
+  return { ...draft, serverUrl: rawUrl, wsPat: "", wsPatServerUrl: "", persistPat: false };
 }
 
 async function loadAllowedRouteKinds(profile: DeckProfileSummary): Promise<string> {
@@ -441,8 +465,12 @@ async function loadAllowedRouteKinds(profile: DeckProfileSummary): Promise<strin
 export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
   // Resolve the active profile once so every setting comes from the same profile.
   const profile = await loadCurrentDeckProfile(origin);
+  const legacyServerUrl = normaliseServerUrl(await legacyPatScope());
+  const scopedServerUrl = normaliseServerUrl(await loadStoredString(getProfileStorageKey(profile.id, SETTINGS_KEYS.serverUrl)));
+  const serverUrl = scopedServerUrl || (legacyServerUrl && new URL(legacyServerUrl).origin === profile.origin
+    ? legacyServerUrl : normaliseServerUrl(await loadScopedStoredString(SETTINGS_KEYS.serverUrl, "local", profile)));
+  const wsPatServerUrl = serverUrl && (profile.origin === "default" || new URL(serverUrl).origin === profile.origin) ? serverUrl : "";
   const [
-    serverUrl,
     teamSlug,
     wsPatPersistent,
     wsPatSession,
@@ -475,10 +503,9 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     persistMentionCache,
     performanceSettings,
   ] = await Promise.all([
-    loadScopedStoredString(SETTINGS_KEYS.serverUrl, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.teamSlug, "local", profile),
-    loadScopedStoredEncryptedString(SETTINGS_KEYS.wsPat, "local", profile),
-    loadScopedStoredEncryptedString(SETTINGS_KEYS.wsPat, "session", profile),
+    loadPat("local", profile, wsPatServerUrl, scopedServerUrl, legacyServerUrl),
+    loadPat("session", profile, wsPatServerUrl, scopedServerUrl, legacyServerUrl),
     loadScopedStoredString(SETTINGS_KEYS.persistPat, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.pollingIntervalSeconds, "local", profile),
     loadAllowedRouteKinds(profile),
@@ -511,7 +538,8 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
 
   return {
     ...performanceSettings,
-    serverUrl: normaliseServerUrl(serverUrl),
+    serverUrl,
+    wsPatServerUrl,
     teamSlug: normaliseTeamSlug(teamSlug),
     wsPat: (normalisePersistPat(persistPat) ? wsPatPersistent : wsPatSession) ?? DEFAULT_SETTINGS.wsPat,
     persistPat: normalisePersistPat(persistPat),
@@ -554,19 +582,44 @@ async function loadPerformanceSettings(profile: DeckProfileSummary): Promise<Per
 }
 
 export async function saveDeckSettings(settings: DeckSettings, origin?: string): Promise<void> {
-  const profile = await loadCurrentDeckProfile(origin);
-  const profileKey = (baseKey: string) => getProfileStorageKey(profile.id, baseKey);
   const normalizedServerUrl = normaliseServerUrl(settings.serverUrl);
-  const normalizedPat = settings.wsPat.trim();
-  const persistPat = normalisePersistPat(settings.persistPat);
+  // The profile registry normalizes its argument to an origin. The credential
+  // remains bound to normalizedServerUrl, including a deployment subpath.
+  const profile = await loadCurrentDeckProfile(normalizedServerUrl || origin);
+  const profileKey = (baseKey: string) => getProfileStorageKey(profile.id, baseKey);
+  const legacyServerUrl = normaliseServerUrl(await legacyPatScope(true));
+  const scopedServerUrl = normaliseServerUrl(await loadStoredString(profileKey(SETTINGS_KEYS.serverUrl)));
+  const draftOwnsConnection = Boolean(normalizedServerUrl && normaliseServerUrl(settings.wsPatServerUrl) === normalizedServerUrl);
+  const savedPreferenceMatches = Boolean(normalizedServerUrl && (scopedServerUrl || legacyServerUrl) === normalizedServerUrl);
+  const persistPat = normalisePersistPat(draftOwnsConnection
+    ? settings.persistPat
+    : savedPreferenceMatches && await loadScopedStoredString(SETTINGS_KEYS.persistPat, "local", profile));
+  const normalizedPat = draftOwnsConnection ? settings.wsPat.trim()
+    : await loadPat(persistPat ? "local" : "session", profile, normalizedServerUrl, scopedServerUrl, legacyServerUrl);
+  const credential = scopedPatValue(normalizedServerUrl, normalizedPat);
   const performanceSettings = normalizePerformanceSettings(settings);
-  const localPat = await encodeStoredEncryptedString(persistPat ? normalizedPat : "");
-  const sessionPat = await encodeStoredEncryptedString(persistPat ? "" : normalizedPat);
+  const localPat = await encodeStoredEncryptedString(persistPat ? credential : "");
+  const sessionPat = await encodeStoredEncryptedString(persistPat ? "" : credential);
 
   // Commit the session-only credential first. If session storage is
   // unavailable, fail before any persistent setting can claim the save
   // succeeded or leave a partially updated profile behind.
   await saveStoredStrings({ [profileKey(SETTINGS_KEYS.wsPat)]: sessionPat }, "session");
+
+  if (scopedServerUrl !== normalizedServerUrl && !localPat) {
+    // Chrome stores nonempty values before removing empty keys. Bind any old
+    // scoped token to its original URL before the new URL becomes observable,
+    // or remove it if that old URL cannot be established.
+    const localKey = profileKey(SETTINGS_KEYS.wsPat);
+    if (await hasStoredValue(localKey, "local")) {
+      const previousValue = await loadStoredEncryptedString(localKey, "local");
+      if (!previousValue?.startsWith(BOUND_PAT_PREFIX)) {
+        await saveStoredStrings({
+          [localKey]: await encodeStoredEncryptedString(scopedPatValue(scopedServerUrl, previousValue ?? "")),
+        });
+      }
+    }
+  }
 
   await Promise.all([
     // Keep the active server URL available to extension-only contexts such as

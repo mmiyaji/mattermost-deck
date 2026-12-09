@@ -355,6 +355,7 @@
     "patLabel": "개인 액세스 토큰(PAT)",
     "patPlaceholder": "개인 액세스 토큰을 붙여넣으세요",
     "patHelp": "사용자 설정 > 보안 > 개인 액세스 토큰에서 생성하세요. 개인 액세스 토큰은 관리자가 먼저 활성화해야 합니다.",
+    "patServerScopeHint": "먼저 서버 URL을 설정하세요. 서버를 변경하면 새 서버의 PAT를 사용하세요.",
     "patEnableLink": "PAT 활성화",
     "patGuideLink": "공식 설정 가이드",
     "pollingLabel": "업데이트 간격 (초)",

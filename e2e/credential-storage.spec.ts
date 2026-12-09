@@ -50,6 +50,19 @@ test("a saved PAT decrypts in a new options page and remains cleared after reloa
     await freshPage.getByTestId("options-nav-realtime").click();
     const freshToken = freshPage.locator('input[aria-labelledby="pat-label"]');
     await expect(freshToken).toHaveValue("new-test-token");
+
+    // An unsaved edit to a different canonical base path clears the displayed
+    // credential. Returning to the saved URL restores that URL's own token.
+    await freshPage.getByTestId("options-nav-conn").click();
+    const serverUrl = freshPage.locator("#mattermost-server-url");
+    await serverUrl.fill(baseUrl.replace(/\/+$/, "") + "/other-deck-fixture");
+    await freshPage.getByTestId("options-nav-realtime").click();
+    await expect(freshToken).toHaveValue("");
+    await freshPage.getByTestId("options-nav-conn").click();
+    await serverUrl.fill(baseUrl);
+    await freshPage.getByTestId("options-nav-realtime").click();
+    await expect(freshToken).toHaveValue("new-test-token");
+
     await freshToken.fill("");
     await freshPage.locator('button[aria-describedby="options-save-status"]').click();
     await expect.poll(() => worker.evaluate(async () => {

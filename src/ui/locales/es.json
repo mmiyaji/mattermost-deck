@@ -367,6 +367,7 @@
     "patLabel": "Token de acceso personal (PAT)",
     "patPlaceholder": "Pega un token de acceso personal",
     "patHelp": "Créalo en Configuración de usuario > Seguridad > Tokens de acceso personal. Un administrador también debe habilitar los tokens de acceso personal.",
+    "patServerScopeHint": "Configura primero la URL del servidor. Si cambias de servidor, usa el PAT del nuevo servidor.",
     "patEnableLink": "Habilitar los PAT",
     "patGuideLink": "Guía oficial de configuración",
     "pollingLabel": "Intervalo de actualización (segundos)",

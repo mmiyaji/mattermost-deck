@@ -355,6 +355,7 @@
     "patLabel": "\u4e2a\u4eba\u8bbf\u95ee\u4ee4\u724c (PAT)",
     "patPlaceholder": "\u7c98\u8d34\u4e2a\u4eba\u8bbf\u95ee\u4ee4\u724c",
     "patHelp": "\u5728\u7528\u6237\u8bbe\u7f6e > \u5b89\u5168 > \u4e2a\u4eba\u8bbf\u95ee\u4ee4\u724c\u4e2d\u521b\u5efa\u3002\u7ba1\u7406\u5458\u4e5f\u5fc5\u987b\u542f\u7528\u4e2a\u4eba\u8bbf\u95ee\u4ee4\u724c\u3002",
+    "patServerScopeHint": "请先设置服务器 URL。更换服务器后，请使用新服务器的个人访问令牌。",
     "patEnableLink": "\u542f\u7528 PAT",
     "patGuideLink": "\u5b98\u65b9\u8bbe\u7f6e\u6307\u5357",
     "pollingLabel": "更新间隔（秒）",

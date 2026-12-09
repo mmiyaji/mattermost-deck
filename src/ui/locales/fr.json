@@ -367,6 +367,7 @@
     "patLabel": "Jeton d'acc\u00e8s personnel (PAT)",
     "patPlaceholder": "Coller un jeton d'acc\u00e8s personnel",
     "patHelp": "Cr\u00e9er depuis Param\u00e8tres utilisateur > S\u00e9curit\u00e9 > Jetons d'acc\u00e8s personnels. Les jetons d'acc\u00e8s personnels doivent \u00e9galement \u00eatre activ\u00e9s par un administrateur.",
+    "patServerScopeHint": "Définissez d’abord l’URL du serveur. Si vous changez de serveur, utilisez le jeton du nouveau serveur.",
     "patEnableLink": "Activer les PAT",
     "patGuideLink": "Guide de configuration officiel",
     "pollingLabel": "Intervalle de mise à jour (secondes)",

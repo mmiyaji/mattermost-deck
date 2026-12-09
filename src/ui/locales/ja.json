@@ -355,6 +355,7 @@
     "patLabel": "Personal Access Token (PAT)",
     "patPlaceholder": "Personal Access Token \u3092\u5165\u529b",
     "patHelp": "\u4f5c\u6210\u5834\u6240: User Settings > Security > Personal Access Tokens\u3002\u7ba1\u7406\u8005\u5074\u3067 PAT \u304c\u6709\u52b9\u306b\u306a\u3063\u3066\u3044\u308b\u5fc5\u8981\u304c\u3042\u308a\u307e\u3059\u3002",
+    "patServerScopeHint": "先にサーバー URL を設定してください。接続先が変わったら、そのサーバーの PAT を入力してください。",
     "patEnableLink": "PAT \u306e\u6709\u52b9\u5316",
     "patGuideLink": "\u53d6\u5f97\u65b9\u6cd5\u306e\u516c\u5f0f\u6848\u5185",
     "pollingLabel": "更新間隔（秒）",

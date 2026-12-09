@@ -203,6 +203,7 @@ Other Mattermost patch releases and Chromium-based browsers are not part of the 
 - PAT storage defaults to `chrome.storage.session`
 - Persistent PAT storage is opt-in
 - Persistent PAT values are encrypted client-side before storage
+- A PAT stays with its saved server URL, including its port and base path. When switching to a new server, enter that server's PAT if you want realtime updates.
 - Health-check paths are restricted to relative `/api/v4/...` paths under the configured Mattermost Site URL
 - REST requests are serialized in-tab and heavier fan-out paths are batched to avoid burst refresh behavior when many panes update together
 - After an empty state has been shown once, background refresh keeps that empty state visible instead of flashing a loading spinner

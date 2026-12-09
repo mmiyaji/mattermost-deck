@@ -5,6 +5,7 @@ import {
   SETTINGS_KEYS,
   POST_DISPLAY_DEFAULT_STORAGE_KEY,
   resolvePostDisplayStyle,
+  changeDeckServerUrl,
   loadDeckSettings,
   normaliseAllowedRouteKinds,
   normaliseServerUrl,
@@ -131,7 +132,7 @@ describe("profile-aware settings", () => {
     });
     vi.stubGlobal("chrome", {
       i18n: { getUILanguage: () => "de-DE" },
-      runtime: { id: "test-extension" },
+      runtime: { id: "test-extension", sendMessage: vi.fn(async () => ({ success: true, seed: btoa("s".repeat(32)) })) },
       storage: {
         local: createStorageArea(localValues),
         session: createStorageArea(sessionValues),
@@ -360,6 +361,7 @@ describe("profile-aware settings", () => {
     ["session-only", "session", false],
   ] as const)("keeps a cleared migrated %s PAT empty", async (_kind, area, persistPat) => {
     const origin = "https://mattermost.example.test";
+    localValues.set(SETTINGS_KEYS.serverUrl, origin);
     (area === "local" ? localValues : sessionValues).set(SETTINGS_KEYS.wsPat, "legacy-secret-token");
     localValues.set(SETTINGS_KEYS.persistPat, persistPat ? "true" : "false");
 
@@ -397,6 +399,116 @@ describe("profile-aware settings", () => {
     localValues.set(SETTINGS_KEYS.persistPat, "true");
 
     await expect(loadDeckSettings("https://new.example.test")).resolves.toMatchObject({ wsPat: "" });
+  });
+
+  it.each([false, true])("does not carry a PAT to another host or port, and restores the original (persistent=%s)", async persistPat => {
+    const first = "https://a.example.test/mm";
+    const second = "https://b.example.test:8443/mm";
+    const third = "https://a.example.test:8443/mm";
+    await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl: first, wsPatServerUrl: first, wsPat: "fixture-first", persistPat }, first);
+    const a = await loadDeckSettings(first);
+    expect(a).toMatchObject({ wsPat: "fixture-first", wsPatServerUrl: first, persistPat });
+    for (const url of [second, third]) {
+      await saveDeckSettings({ ...a, serverUrl: url }, url);
+      await expect(loadDeckSettings(url)).resolves.toMatchObject({ serverUrl: url, wsPat: "" });
+    }
+    await saveDeckSettings(a, first);
+    await expect(loadDeckSettings(first)).resolves.toMatchObject({ wsPat: "fixture-first", persistPat });
+  });
+
+  it("binds tokens to the canonical base path, even under the same origin", async () => {
+    const first = "https://mm.example.test/tenant-a";
+    const second = "https://mm.example.test/tenant-b";
+    await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl: first + "/", wsPatServerUrl: first, wsPat: "fixture-a" }, first);
+    const a = await loadDeckSettings(first);
+    expect(a.wsPat).toBe("fixture-a");
+    const switched = changeDeckServerUrl(a, a, second);
+    expect(switched).toMatchObject({ wsPat: "", wsPatServerUrl: "" });
+    expect(changeDeckServerUrl(switched, a, first + "/")).toMatchObject({ wsPat: "fixture-a", wsPatServerUrl: first });
+    // Even a caller with a stale draft cannot move an A credential to B.
+    await saveDeckSettings({ ...a, serverUrl: second }, first);
+    await expect(loadDeckSettings(second)).resolves.toMatchObject({ serverUrl: second, wsPat: "" });
+  });
+
+  it("keeps an old persistent credential scoped during publication of a new base path", async () => {
+    const first = "https://mm.example.test/tenant-a";
+    const second = "https://mm.example.test/tenant-b";
+    await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl: first }, first);
+    const { activeProfileId } = await loadDeckProfiles(first);
+    const scopedUrl = getProfileStorageKey(activeProfileId, SETTINGS_KEYS.serverUrl);
+    const localPat = getProfileStorageKey(activeProfileId, SETTINGS_KEYS.wsPat);
+    localValues.set(localPat, "fixture-old-format");
+    localValues.set(getProfileStorageKey(activeProfileId, SETTINGS_KEYS.persistPat), "true");
+    const before = await loadDeckSettings(first);
+    expect(before.wsPat).toBe("fixture-old-format");
+
+    const set = vi.mocked(chrome.storage.local.set);
+    const originalSet = set.getMockImplementation() as (values: Record<string, unknown>) => Promise<void>;
+    let observed = false;
+    set.mockImplementation(async values => {
+      await originalSet(values);
+      if ((values as Record<string, unknown>)[scopedUrl] !== second) return;
+      observed = true;
+      await expect(loadDeckSettings(second)).resolves.toMatchObject({ serverUrl: second, wsPat: "" });
+    });
+    await saveDeckSettings(changeDeckServerUrl(before, before, second), second);
+    expect(observed).toBe(true);
+    expect(localValues.has(localPat)).toBe(false);
+  });
+
+  it("preserves the destination's session-only token when switching without new credentials", async () => {
+    const aUrl = "https://a.example.test";
+    const bUrl = "https://b.example.test";
+    await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl: aUrl, wsPatServerUrl: aUrl, wsPat: "fixture-a", persistPat: true }, aUrl);
+    await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl: bUrl, wsPatServerUrl: bUrl, wsPat: "fixture-b" }, bUrl);
+    const a = await loadDeckSettings(aUrl);
+    await saveDeckSettings(changeDeckServerUrl(a, a, bUrl), bUrl);
+    await expect(loadDeckSettings(bUrl)).resolves.toMatchObject({ wsPat: "fixture-b", persistPat: false });
+    const { activeProfileId } = await loadDeckProfiles(bUrl);
+    expect(localValues.has(getProfileStorageKey(activeProfileId, SETTINGS_KEYS.wsPat))).toBe(false);
+  });
+
+  it("does not associate an unscoped legacy PAT with a URL merely mirrored later", async () => {
+    const aUrl = "https://legacy.example.test/a";
+    const bUrl = "https://next.example.test/b";
+    localValues.set(SETTINGS_KEYS.serverUrl, aUrl);
+    localValues.set(SETTINGS_KEYS.wsPat, "legacy-fixture");
+    localValues.set(SETTINGS_KEYS.persistPat, "true");
+    const a = await loadDeckSettings(aUrl);
+    expect(a.wsPat).toBe("legacy-fixture");
+    await saveDeckSettings({ ...a, serverUrl: bUrl }, bUrl);
+    const fresh = await createDeckProfile("Independent", bUrl);
+    await switchDeckProfile(fresh.id);
+    await expect(loadDeckSettings(bUrl)).resolves.toMatchObject({ wsPat: "" });
+    await expect(loadDeckSettings(aUrl)).resolves.toMatchObject({ wsPat: "legacy-fixture", wsPatServerUrl: aUrl });
+  });
+
+  it("does not require a storage write to load valid legacy credentials", async () => {
+    const aUrl = "https://legacy.example.test/a";
+    const bUrl = "https://next.example.test/b";
+    await loadDeckProfiles(aUrl);
+    localValues.set(SETTINGS_KEYS.serverUrl, aUrl);
+    localValues.set(SETTINGS_KEYS.wsPat, "fixture-legacy-a");
+    localValues.set(SETTINGS_KEYS.persistPat, "true");
+    const set = vi.mocked(chrome.storage.local.set);
+    const originalSet = set.getMockImplementation() as (values: Record<string, unknown>) => Promise<void>;
+    set.mockImplementation(async values => {
+      if ("mattermostDeck.legacyPatScope.v1" in values) throw new Error("could not bind legacy credential");
+      await originalSet(values);
+    });
+    const a = await loadDeckSettings(aUrl);
+    expect(a.wsPat).toBe("fixture-legacy-a");
+    await expect(saveDeckSettings(changeDeckServerUrl(a, a, bUrl), bUrl)).rejects.toThrow("could not bind legacy credential");
+    expect(localValues.get(SETTINGS_KEYS.serverUrl)).toBe(aUrl);
+  });
+
+  it("rejects unscoped credentials without a saved server", async () => {
+    const url = "https://first.example.test";
+    localValues.set(SETTINGS_KEYS.wsPat, "unbound-fixture");
+    localValues.set(SETTINGS_KEYS.persistPat, "true");
+    await expect(loadDeckSettings(url)).resolves.toMatchObject({ wsPat: "" });
+    await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl: url }, url);
+    await expect(loadDeckSettings(url)).resolves.toMatchObject({ wsPat: "" });
   });
 
   it("does not write profile settings when session credential storage fails", async () => {
