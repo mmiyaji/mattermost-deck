@@ -475,7 +475,7 @@
     "guideDiagramMattermost": "Mattermost",
     "guideDiagramDeck": "Superposición de Deck",
     "highZIndexLabel": "Usar el orden Z máximo para la extensión",
-    "highZIndexHint": "Desactivado: orden Z 999 (los menús desplegables y los popovers de Mattermost aparecen encima). Activado: valor máximo, la extensión se muestra por encima de todo.",
+    "highZIndexHint": "Normalmente no hace falta cambiar este ajuste (desactivado de forma predeterminada). Si está desactivado, los menús de Mattermost aparecen en primer plano. Si está activado, Deck aparece en primer plano.",
     "newPostScrollLabel": "Desplazamiento al recibir publicaciones",
     "newPostScrollPreserve": "Mantener la posición de lectura (predeterminado)",
     "newPostScrollFollow": "Ir siempre a lo más reciente",

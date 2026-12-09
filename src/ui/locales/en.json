@@ -469,7 +469,7 @@
     "guideDiagramMattermost": "Mattermost",
     "guideDiagramDeck": "Deck overlay",
     "highZIndexLabel": "Use maximum Z-order for the extension",
-    "highZIndexHint": "Off: Z-order 999 (Mattermost dropdowns and popovers appear on top). On: maximum value, the extension renders above everything.",
+    "highZIndexHint": "Normally, no change is needed (default: Off). When off, Mattermost menus appear in front. When on, Deck appears in front.",
     "newPostScrollLabel": "Scrolling on new posts",
     "newPostScrollPreserve": "Keep reading position (default)",
     "newPostScrollFollow": "Always go to the latest",

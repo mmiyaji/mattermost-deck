@@ -475,7 +475,7 @@
     "guideDiagramDeck": "Superposition Deck",
     "postClickAsk": "Choisir une action",
     "highZIndexLabel": "Utiliser l'ordre Z maximum pour l'extension",
-    "highZIndexHint": "D\u00e9sactiv\u00e9 : ordre Z 999 (les menus d\u00e9roulants et popups Mattermost apparaissent au premier plan). Activ\u00e9 : valeur maximale, l'extension s'affiche au-dessus de tout.",
+    "highZIndexHint": "En g\u00e9n\u00e9ral, il n\u2019est pas n\u00e9cessaire de modifier ce r\u00e9glage (d\u00e9sactiv\u00e9 par d\u00e9faut). Lorsqu\u2019il est d\u00e9sactiv\u00e9, les menus de Mattermost s\u2019affichent au premier plan. Lorsqu\u2019il est activ\u00e9, Deck s\u2019affiche au premier plan.",
     "newPostScrollLabel": "Défilement à l’arrivée de nouveaux messages",
     "newPostScrollPreserve": "Garder la position de lecture (par défaut)",
     "newPostScrollFollow": "Aller toujours au plus récent",

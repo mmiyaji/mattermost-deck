@@ -463,7 +463,7 @@
     "guideDiagramMattermost": "Mattermost",
     "guideDiagramDeck": "Deck 오버레이",
     "highZIndexLabel": "확장 프로그램에 최대 Z 순서 사용",
-    "highZIndexHint": "끔: Z 순서 999(Mattermost 드롭다운과 팝오버가 위에 표시됨). 켬: 최댓값으로, 확장 프로그램이 모든 요소 위에 표시됩니다.",
+    "highZIndexHint": "일반적으로 변경할 필요가 없습니다(기본값: 끔). 끄면 Mattermost 메뉴가, 켜면 Deck이 앞에 표시됩니다.",
     "newPostScrollLabel": "새 게시물 수신 시 스크롤",
     "newPostScrollPreserve": "읽는 위치 유지 (기본값)",
     "newPostScrollFollow": "항상 최신 게시물로 이동",
