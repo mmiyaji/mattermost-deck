@@ -137,6 +137,8 @@
     "latestEdge": "Последняя запись",
     "postReadMore": "Читать далее",
     "postShowLess": "Свернуть",
+    "postReactions": "Реакции",
+    "postReactionsEmpty": "Нет реакций",
     "postOpenInMattermost": "Открыть сообщение в Mattermost",
     "newPosts": "{{count}} новых",
     "today": "Сегодня",

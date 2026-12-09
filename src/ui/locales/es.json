@@ -131,6 +131,8 @@
     "latestEdge": "Última publicación",
     "postReadMore": "Leer más",
     "postShowLess": "Ver menos",
+    "postReactions": "Reacciones",
+    "postReactionsEmpty": "Sin reacciones",
     "postOpenInMattermost": "Abrir publicación en Mattermost",
     "newPosts": "{{count}} nuevas",
     "today": "Hoy",

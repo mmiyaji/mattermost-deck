@@ -2958,8 +2958,8 @@ export const railCssText = `
     position: absolute;
     z-index: 1;
     inset-block-start: 2px;
-    inset-inline-start: var(--deck-native-gutter);
-    max-inline-size: calc(100% - var(--deck-native-gutter) - 6px);
+    inset-inline-start: var(--deck-native-gutter, 8px);
+    max-inline-size: calc(100% - var(--deck-native-gutter, 8px) - 6px);
     padding: 2px 4px;
     border: 1px solid currentColor;
     border-radius: 4px;
@@ -2977,6 +2977,102 @@ export const railCssText = `
     clip-path: inset(50%);
     pointer-events: none;
   }
+  .deck-post-reactions {
+    container: deck-post-reactions / inline-size;
+    min-inline-size: 0;
+    margin-block-start: 3px;
+    font-size: calc(11px * var(--deck-font-scale));
+    line-height: 1.3;
+  }
+  .deck-card--post:has(.deck-post-keyboard-open) { position: relative; }
+  .deck-reaction-summary {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    max-inline-size: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--deck-text-soft);
+    font: inherit;
+    cursor: pointer;
+  }
+  .deck-reaction-chip, .deck-reaction-overflow {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-inline-size: 0;
+    min-block-size: 18px;
+    padding: 1px 4px;
+    border: 1px solid var(--deck-border);
+    border-radius: 6px;
+    background: var(--deck-bg-soft);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .deck-reaction-chip[data-mine], .deck-reaction-popover li[data-mine] {
+    background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-panel));
+  }
+  .deck-reaction-summary:hover :is(.deck-reaction-chip, .deck-reaction-overflow) { border-color: var(--deck-accent); }
+  .deck-reaction-summary:focus-visible { outline: 1px solid var(--deck-accent); outline-offset: 2px; border-radius: 5px; }
+  .deck-reaction-glyph {
+    display: inline-block;
+    max-inline-size: 1.6em;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+  }
+  img.deck-reaction-glyph { width: 1.3em; height: 1.3em; object-fit: contain; }
+  .deck-reaction-chip--2, .deck-reaction-chip--3, .deck-reaction-chip--4,
+  .deck-reaction-overflow--2, .deck-reaction-overflow--3, .deck-reaction-overflow--4 { display: none; }
+  @container deck-post-reactions (min-width: 7.5em) {
+    .deck-reaction-chip--2, .deck-reaction-overflow--2 { display: inline-flex; }
+    .deck-reaction-overflow--1 { display: none; }
+  }
+  @container deck-post-reactions (min-width: 11.7em) {
+    .deck-reaction-chip--3, .deck-reaction-overflow--3 { display: inline-flex; }
+    .deck-reaction-overflow--2 { display: none; }
+  }
+  @container deck-post-reactions (min-width: 15.8em) {
+    .deck-reaction-chip--4, .deck-reaction-overflow--4 { display: inline-flex; }
+    .deck-reaction-overflow--3 { display: none; }
+  }
+  .deck-reaction-popover {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 8px;
+    box-sizing: border-box;
+    overflow: auto;
+    overscroll-behavior: contain;
+    color: var(--deck-text);
+    background: var(--deck-panel);
+    border: 1px solid var(--deck-border-strong);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+    font-size: calc(12px * var(--deck-font-scale));
+  }
+  .deck-reaction-popover header, .deck-reaction-popover li { display: flex; align-items: center; gap: 8px; }
+  .deck-reaction-popover header { justify-content: space-between; margin-block-end: 4px; }
+  .deck-reaction-popover header button {
+    font: inherit;
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    color: inherit;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .deck-reaction-popover header button:hover, .deck-reaction-popover header button:focus-visible {
+    border-color: var(--deck-border-strong);
+  }
+  .deck-reaction-popover ul { list-style: none; margin: 0; padding: 0; }
+  .deck-reaction-popover li { min-height: 25px; padding: 2px 6px; border-radius: 4px; }
+  .deck-reaction-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .deck-shell[data-post-style="mattermost"] .deck-card--post .deck-card-meta { margin-top: 2px; }
   .deck-shell[data-post-style="mattermost"] .deck-card--reply::after { left: calc(var(--deck-native-gutter) - 7px); top: 8px; bottom: 4px; }
   .deck-shell[data-post-style="mattermost"] .deck-virtual-list .deck-list-separator { margin: 7px 6px; }

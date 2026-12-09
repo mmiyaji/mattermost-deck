@@ -69,6 +69,17 @@ export interface MattermostChannelMember {
   urgent_mention_count?: number;
 }
 
+export interface MattermostReaction {
+  post_id?: string;
+  user_id: string;
+  emoji_name: string;
+}
+
+export interface MattermostCustomEmoji {
+  id: string;
+  name: string;
+}
+
 export interface MattermostPost {
   id: string;
   user_id: string;
@@ -82,6 +93,12 @@ export interface MattermostPost {
   type?: string;
   props?: Record<string, unknown>;
   file_ids?: string[];
+  has_reactions?: boolean;
+  metadata?: {
+    reactions?: MattermostReaction[] | null;
+    emojis?: MattermostCustomEmoji[] | null;
+    [key: string]: unknown;
+  };
 }
 
 export interface MattermostFileInfo {
@@ -1979,6 +1996,14 @@ export async function getMyChannelMember(
 export async function viewChannel(channelId: string): Promise<void> {
   await apiPost<unknown>("/channels/members/me/view", { channel_id: channelId }, { priority: "interactive", reason: "user-view-channel" });
   recentGetResponses.delete(getGenerationCacheKey(`/channels/${encodeURIComponent(channelId)}/members/me`));
+}
+
+export async function getPostReactions(postId: string, interactive = false): Promise<MattermostReaction[]> {
+  const payload = await apiGet<MattermostReaction[]>(
+    "/posts/" + encodeURIComponent(postId) + "/reactions",
+    { fresh: interactive, priority: interactive ? "interactive" : "background", reason: interactive ? "post-reactions-details" : "post-reactions-fallback" },
+  );
+  return Array.isArray(payload) ? payload : [];
 }
 
 export async function fetchPostFileInfos(postId: string): Promise<MattermostFileInfo[]> {

@@ -131,6 +131,8 @@
     "latestEdge": "Dernier message",
     "postReadMore": "Lire la suite",
     "postShowLess": "Réduire",
+    "postReactions": "Réactions",
+    "postReactionsEmpty": "Aucune réaction",
     "postOpenInMattermost": "Ouvrir le message dans Mattermost",
     "newPosts": "{{count}} nouveaux",
     "today": "Aujourd'hui",

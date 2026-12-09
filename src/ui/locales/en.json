@@ -125,6 +125,8 @@
     "latestEdge": "Latest post",
     "postReadMore": "Read more",
     "postShowLess": "Show less",
+    "postReactions": "Reactions",
+    "postReactionsEmpty": "No reactions",
     "postOpenInMattermost": "Open post in Mattermost",
     "newPosts": "{{count}} new",
     "today": "Today",

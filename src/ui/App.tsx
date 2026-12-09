@@ -159,6 +159,7 @@ import {
 import { shouldGroupAdjacentPosts } from "./postGrouping";
 import { shouldSuppressPostActivation } from "./postActivation";
 import { PostDisclosure } from "./PostDisclosure";
+import { PostReactions } from "./PostReactions";
 import {
   focusMattermostPost,
   getDeckRoutePath,
@@ -3157,6 +3158,9 @@ function PostListItem({
   const hasFiles = (post.file_ids?.length ?? 0) > 0;
   const mattermostPostStyle = useContext(PostStyleContext);
   const readableBody = mattermostPostStyle && !compactMode && !renderBody && Boolean(post.message.trim());
+  const hasReactionData = (post.metadata?.reactions?.length ?? 0) > 0 ||
+    (post.has_reactions === true && post.metadata?.reactions == null);
+  const separateKeyboardOpen = readableBody || hasReactionData;
   const defaultBody = useMemo(
     () => !renderDetails || renderBody || readableBody ? null : renderPostSnippet(post.message, highlightTerms),
     [renderBody, renderDetails, readableBody, post.message, highlightTerms],
@@ -3177,8 +3181,8 @@ function PostListItem({
     <div
       ref={setNode}
       key={entry.key}
-      role={canOpenPost && !readableBody ? "button" : undefined}
-      tabIndex={canOpenPost && !readableBody ? 0 : undefined}
+      role={canOpenPost && !separateKeyboardOpen ? "button" : undefined}
+      tabIndex={canOpenPost && !separateKeyboardOpen ? 0 : undefined}
       aria-label={!renderDetails ? `${getUserLabel(userDirectory[post.user_id], post.user_id)}: ${summarisePost(post.message)}` : undefined}
       style={!renderDetails ? { height: measuredHeightRef.current ?? (compactMode ? 34 : 120), boxSizing: "border-box" } : undefined}
       data-deck-post-excluded={isPostExcluded?.(post) ? "true" : undefined}
@@ -3236,7 +3240,7 @@ function PostListItem({
           : undefined
       }
       onKeyDown={
-        canOpenPost && !readableBody
+        canOpenPost && !separateKeyboardOpen
           ? (event) => {
               if (event.target !== event.currentTarget) return;
               if (event.key !== "Enter" && event.key !== " ") return;
@@ -3247,7 +3251,7 @@ function PostListItem({
       }
     >
       {renderDetails ? <>
-      {readableBody && canOpenPost ? (
+      {separateKeyboardOpen && canOpenPost ? (
         // Keep the keyboard opener separate from the post's links and disclosure.
         <button type="button" className="deck-post-keyboard-open" onClick={event => {
           event.stopPropagation();
@@ -3300,6 +3304,10 @@ function PostListItem({
       ) : null}
       {!deferRemoteContent && post.file_ids && post.file_ids.length > 0 ? (
         <PostFileAttachments fileIds={post.file_ids} postId={post.id} showImagePreviews={showImagePreviews} viewport={viewport} />
+      ) : null}
+      {hasReactionData ? (
+        <PostReactions key={post.id + ":" + (currentUserId ?? "")}
+          post={post} currentUserId={currentUserId} allowFetch={!deferRemoteContent} />
       ) : null}
       {combinePostActions ? (
         <div className="deck-mention-actions deck-mention-actions--with-favorite">

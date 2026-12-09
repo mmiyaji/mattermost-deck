@@ -119,6 +119,8 @@
     "latestEdge": "最新帖子",
     "postReadMore": "继续阅读",
     "postShowLess": "收起",
+    "postReactions": "表情回应",
+    "postReactionsEmpty": "暂无表情回应",
     "postOpenInMattermost": "在 Mattermost 中打开消息",
     "newPosts": "\u65b0\u589e {{count}} \u6761",
     "today": "\u4eca\u5929",

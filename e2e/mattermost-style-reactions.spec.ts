@@ -1,0 +1,162 @@
+import { chromium, expect, test } from "@playwright/test";
+import { createServer } from "node:http";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
+
+for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, theme: "light" }]) {
+  test("reads Mattermost reactions without modifying a post, " + width + "px " + theme, async ({}, info) => {
+    const user = { id: "u".repeat(26), username: "tester", first_name: "試用中" };
+    const author = { id: "a".repeat(26), username: "author", first_name: "青井" };
+    const team = { id: "t".repeat(26), name: "testteam", display_name: "Deck test" };
+    const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "リリース相談", type: "O" };
+    const custom = { id: "e".repeat(26), name: "ship_it" };
+    const makePost = (i: number, message: string) => ({
+      id: "p" + String(i).padStart(25, "0"), channel_id: channel.id, user_id: i === 2 ? user.id : author.id,
+      create_at: Date.now() - 50_000 + i * 1000, message,
+    });
+    const plain = makePost(1, "他の投稿には余計な行を足しません。");
+    const fallback = { ...makePost(2, "一覧に情報がない投稿。"), has_reactions: true };
+    const featured = makePost(3, "更新の動作確認をお願いします。");
+    const toReaction = (emoji_name: string, user_id = author.id, post_id = featured.id) => ({ emoji_name, user_id, post_id });
+    const posts = [
+      { ...featured, has_reactions: true, metadata: { emojis: [custom], reactions: [
+        toReaction("+1"), toReaction("+1", user.id), toReaction("+1", user.id),
+        toReaction(custom.name), toReaction("heart"), toReaction("tada"), toReaction("eyes"),
+      ] } },
+      fallback,
+      plain,
+    ];
+    let latest = posts.flatMap(post => "metadata" in post ? post.metadata.reactions : []);
+    const reads: string[] = [];
+    const writes: string[] = [];
+    let imageReads = 0;
+    const server = createServer((req, res) => {
+      const p = new URL(req.url ?? "/", "http://localhost").pathname;
+      if (!p.startsWith("/api/v4/")) {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end('<!doctype html><html lang="ja"><body class="app__body"><main id="root" class="app__content"><h1>Deck synthetic workspace</h1></main></body></html>');
+        return;
+      }
+      if (p.endsWith("/image")) {
+        imageReads += Number(p.includes("/emoji/"));
+        res.setHeader("Content-Type", "image/svg+xml");
+        res.end('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="#0f8b69"/><path d="M8 17l6 6L25 11" fill="none" stroke="white" stroke-width="3"/></svg>');
+        return;
+      }
+      let result: unknown = [];
+      if (p === "/api/v4/users/me") result = user;
+      else if (p === "/api/v4/users/ids") result = [user, author];
+      else if (p === "/api/v4/users/me/teams") result = [team];
+      else if (p === "/api/v4/system/ping") result = { status: "OK" };
+      else if (p === "/api/v4/channels/" + channel.id + "/posts") {
+        result = { order: posts.map(post => post.id), posts: Object.fromEntries(posts.map(post => [post.id, post])) };
+      } else if (p.endsWith("/channels/name/town-square") || p.endsWith("/channels/" + channel.id)) result = channel;
+      else if (p.endsWith("/channels") || p.endsWith("/channels/ids")) result = [channel];
+      else if (p.includes("/reactions")) {
+        if (req.method === "GET") {
+          reads.push(p);
+          result = p.includes(fallback.id) ? [toReaction("white_check_mark", user.id, fallback.id)] : latest;
+        } else writes.push(p);
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(result));
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const origin = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+    const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-reactions-"));
+    const extension = path.resolve("dist");
+    let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
+    try {
+      context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true,
+        viewport: { width: 1460, height: 880 }, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
+      const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+      const options = await waitForInstalledOptions(context, worker);
+      await worker.evaluate(({ origin, team, channel, theme, width }) => chrome.storage.local.set({
+        "mattermostDeck.serverUrl.v1": origin,
+        "mattermostDeck.language.v1": "ja",
+        "mattermostDeck.theme.v1": theme,
+        "mattermostDeck.postDisplayStyle.v1": "mattermost",
+        "mattermostDeck.layout.v1": [{ id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width }],
+      }), { origin, team, channel, theme, width });
+      const page = await context.newPage();
+      await page.goto(origin + "/testteam/channels/town-square");
+      await options.close();
+      await page.bringToFront();
+      const read = () => worker.evaluate(async ({ origin, featured, plain, fallback }) => {
+        const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+        if (tab?.id == null) return null;
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id }, args: [featured, plain, fallback], func: (featured, plain, fallback) => {
+            const host = document.getElementById("mattermost-deck-root");
+            const root = host && chrome.dom.openOrClosedShadowRoot(host);
+            const lookup = (id: string) => root?.querySelector('[data-pane-id="watch"] [data-deck-post-id="' + id + '"]');
+            const post = lookup(featured);
+            const button = post?.querySelector<HTMLButtonElement>(".deck-reaction-summary");
+            const panel = post?.querySelector<HTMLElement>(".deck-reaction-popover:popover-open");
+            const viewport = root?.querySelector('[data-pane-id="watch"] .deck-list-viewport');
+            if (!button || !viewport) return null;
+            const box = button.getBoundingClientRect();
+            const rows = [...(panel?.querySelectorAll("li") ?? [])].map(li => ({
+              name: li.querySelector(".deck-reaction-name")?.textContent, count: li.querySelector("strong")?.textContent,
+            }));
+            const popBounds = panel?.getBoundingClientRect();
+            return {
+              point: { x: box.left + box.width / 2, y: box.top + box.height / 2 },
+              active: root?.activeElement === button, hasFocusInPanel: panel?.contains(root?.activeElement ?? null),
+              open: Boolean(panel), expanded: button.getAttribute("aria-expanded"), rows,
+              empty: panel?.querySelector(".deck-reaction-empty")?.textContent,
+              summary: [...button.children].filter(node => getComputedStyle(node).display !== "none").map(node => node.textContent),
+              summaryTooltip: button.getAttribute("aria-label"),
+              fallback: lookup(fallback)?.querySelector(".deck-reaction-summary")?.textContent,
+              plainHasReactions: Boolean(lookup(plain)?.querySelector(".deck-post-reactions")),
+              overflow: viewport.scrollWidth - viewport.clientWidth,
+              openPostDialog: Boolean(root?.querySelector(".deck-post-open-dialog[open]")),
+              fits: popBounds ? popBounds.top >= 0 && popBounds.bottom <= innerHeight && popBounds.right <= innerWidth : null,
+              customReady: Boolean(panel?.querySelector<HTMLImageElement>("img")?.naturalWidth),
+            };
+          },
+        });
+        return result;
+      }, { origin, featured: featured.id, plain: plain.id, fallback: fallback.id });
+      await expect.poll(async () => (await read())?.fallback).toContain("1");
+      const before = (await read())!;
+      expect(before.summaryTooltip).toBe("リアクション (6)");
+      expect(before.summary.at(-1)).toBe(width === 200 ? "+3" : "+1");
+      expect(before.plainHasReactions).toBe(false);
+      expect(before.overflow).toBe(0);
+      expect(reads).toEqual(["/api/v4/posts/" + fallback.id + "/reactions"]);
+      await page.mouse.click(before.point.x, before.point.y);
+      await expect.poll(async () => (await read())?.customReady).toBe(true);
+      const expanded = (await read())!;
+      expect(expanded.rows).toEqual([
+        { name: "+1", count: "2" }, { name: custom.name, count: "1" },
+        { name: "heart", count: "1" }, { name: "tada", count: "1" }, { name: "eyes", count: "1" },
+      ]);
+      expect(expanded.hasFocusInPanel).toBe(true);
+      expect(expanded.fits).toBe(true);
+      expect(expanded.openPostDialog).toBe(false);
+      expect(imageReads).toBeGreaterThan(0);
+      await page.screenshot({ path: info.outputPath("reactions-details.png") });
+      await page.keyboard.press("Escape");
+      await expect.poll(async () => (await read())?.expanded).toBe("false");
+      expect((await read())?.active).toBe(true);
+      const featuredPath = "/api/v4/posts/" + featured.id + "/reactions";
+      expect(reads.filter(value => value === featuredPath)).toHaveLength(1);
+      // The cached post still carries its original stamps, but the detail
+      // request must confirm the server's now-empty reaction list.
+      latest = [];
+      await page.mouse.click(before.point.x, before.point.y);
+      await expect.poll(async () => (await read())?.empty).toBe("リアクションはありません");
+      await page.keyboard.press("Escape");
+      await expect.poll(async () => await read()).toBeNull();
+      expect(reads.filter(value => value === featuredPath)).toHaveLength(2);
+      expect(writes).toEqual([]);
+    } finally {
+      await context?.close();
+      await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+      await fs.rm(profile, { recursive: true, force: true });
+    }
+  });
+}

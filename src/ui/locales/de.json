@@ -125,6 +125,8 @@
     "latestEdge": "Neuester Beitrag",
     "postReadMore": "Weiterlesen",
     "postShowLess": "Weniger anzeigen",
+    "postReactions": "Reaktionen",
+    "postReactionsEmpty": "Keine Reaktionen",
     "postOpenInMattermost": "Beitrag in Mattermost öffnen",
     "newPosts": "{{count}} neu",
     "today": "Heute",

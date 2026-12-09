@@ -119,6 +119,8 @@
     "latestEdge": "ここが最新",
     "postReadMore": "続きを読む",
     "postShowLess": "折りたたむ",
+    "postReactions": "リアクション",
+    "postReactionsEmpty": "リアクションはありません",
     "postOpenInMattermost": "Mattermostで投稿を開く",
     "newPosts": "\u65b0\u7740 {{count}} \u4ef6",
     "today": "\u4eca\u65e5",

@@ -119,6 +119,8 @@
     "latestEdge": "최신 게시물",
     "postReadMore": "더 읽기",
     "postShowLess": "접기",
+    "postReactions": "반응",
+    "postReactionsEmpty": "반응이 없습니다",
     "postOpenInMattermost": "Mattermost에서 게시물 열기",
     "newPosts": "새 글 {{count}}건",
     "today": "오늘",

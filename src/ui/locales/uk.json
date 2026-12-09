@@ -137,6 +137,8 @@
     "latestEdge": "Останній допис",
     "postReadMore": "Читати далі",
     "postShowLess": "Згорнути",
+    "postReactions": "Реакції",
+    "postReactionsEmpty": "Немає реакцій",
     "postOpenInMattermost": "Відкрити повідомлення в Mattermost",
     "newPosts": "{{count}} нових",
     "today": "Сьогодні",
