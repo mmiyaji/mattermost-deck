@@ -205,16 +205,22 @@ for (const { reversed, mode } of [
           const [{result}] = await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{
             const host=document.getElementById("mattermost-deck-root"), root=host&&chrome.dom.openOrClosedShadowRoot(host);
             const lists=Array.from(root?.querySelectorAll<HTMLElement>(".deck-columns--two-rows .deck-list-viewport")??[]);
-            if(lists.length!==2 || lists.some(v=>v.querySelectorAll("[data-deck-post-id]").length===0)) return null;
-            return Promise.resolve(lists.map(v=>Math.round(v.scrollHeight-v.clientHeight-v.scrollTop)));
+            if(lists.length!==2) return null;
+            return lists.map(v=>{
+              const row=v.querySelector("[data-item-index]:last-child");
+              if(!row?.querySelector("[data-deck-post-id]"))return null;
+              return {scrollGap:Math.round(v.scrollHeight-v.clientHeight-v.scrollTop),
+                postGap:Math.round(v.getBoundingClientRect().bottom-row.getBoundingClientRect().bottom)};
+            });
           }});
           return result;
         },origin);
         for(const height of [1040,760,960,660,840]){
           await page.setViewportSize({width:1560,height});
-          await expect.poll(twoRowsAtLatest,{timeout:10_000}).toEqual([0,0]);
+          const expected=[{scrollGap:0,postGap:0},{scrollGap:0,postGap:0}];
+          await expect.poll(twoRowsAtLatest,{timeout:10_000}).toEqual(expected);
           await page.waitForTimeout(350);
-          expect(await twoRowsAtLatest()).toEqual([0,0]);
+          expect(await twoRowsAtLatest()).toEqual(expected);
         }
         await worker.evaluate(() => chrome.storage.local.set({"mattermostDeck.layoutMode.v1":"row"}));
         await page.reload();

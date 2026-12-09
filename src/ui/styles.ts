@@ -2975,6 +2975,10 @@ export const railCssText = `
     block-size: 1px;
     padding: 0;
     clip-path: inset(50%);
+    /* Clip the label's layout overflow as well as its paint. Otherwise it
+       wraps at 1px and extends the scroll range below the final visible post. */
+    overflow: hidden;
+    white-space: nowrap;
     pointer-events: none;
   }
   .deck-post-reactions {

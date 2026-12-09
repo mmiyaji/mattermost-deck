@@ -219,6 +219,7 @@ for (const scenario of scenarios) {
             ids: rows.map(row => row.dataset.deckPostId),
             lastHeight: last?.getBoundingClientRect().height,
             lastClip: last ? Math.max(0, last.getBoundingClientRect().bottom - box.bottom) : null,
+            lastEndDistance: last ? Math.abs(box.bottom - last.getBoundingClientRect().bottom) : null,
             anchor: anchor ? { id: anchor.dataset.deckPostId!, y: anchor.getBoundingClientRect().top - box.top } : null,
             pdf: newest?.querySelector(".deck-file-name")?.textContent,
             loadedPreviews: thumbs.filter(thumb => thumb.complete && thumb.naturalWidth && thumb.currentSrc.includes("/api/v4/files/")).map(thumb => thumb.alt),
@@ -326,6 +327,9 @@ for (const scenario of scenarios) {
 
       await expect.poll(async () => (await read())?.ids?.at(-1), { timeout: 23_000 }).toBe(latest.id);
       await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
+      // scrollHeight alone also reported "bottom" when a visually hidden
+      // keyboard action left blank space after the last rendered post.
+      await expect.poll(async () => (await read())?.lastEndDistance ?? Infinity).toBeLessThan(2);
       await assertMarker();
       const withoutFiles = (await read())!;
       expect(withoutFiles.ids.filter(id => received.some(post => post.id === id))).toEqual(received.map(post => post.id));
@@ -361,6 +365,7 @@ for (const scenario of scenarios) {
       await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
       const final = (await read())!;
       expect(final.lastClip ?? Infinity).toBeLessThan(1.1);
+      expect(final.lastEndDistance ?? Infinity).toBeLessThan(2);
       expect(final.count).toBe(0);
       expect(newPollResponse).toBe(via === "poll");
       if (imageCount > 1) {
