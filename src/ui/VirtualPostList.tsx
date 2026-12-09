@@ -59,6 +59,14 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     this.cancelResize();
     this.cancel();
   };
+  private onPotentialScroll = () => {
+    this.onUserScroll();
+    const { viewport, alignShortHistoryToBottom } = this.props;
+    // A click or Tab may just operate a control. Don't drop an actual bottom
+    // anchor unless the viewer moves; a later scroll event handles real movement.
+    this.restoreBottomOnResize = Boolean(alignShortHistoryToBottom &&
+      viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 2);
+  };
   private onPostDisclosure = () => {
     this.onUserScroll();
     // Intermediate heights while opening a post can briefly look like the
@@ -118,13 +126,15 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     if (this.content) this.resizeObserver.observe(this.content);
   }
   componentDidMount() {
-    for (const event of ["wheel", "pointerdown", "keydown"]) this.props.viewport.addEventListener(event, this.onUserScroll, { passive: true });
+    this.props.viewport.addEventListener("wheel", this.onUserScroll, { passive: true });
+    for (const event of ["pointerdown", "keydown"]) this.props.viewport.addEventListener(event, this.onPotentialScroll, { passive: true });
     this.props.viewport.addEventListener("deck:post-disclosure", this.onPostDisclosure);
     this.observeNativeViewport();
   }
   componentWillUnmount() {
     this.cancel();
-    for (const event of ["wheel", "pointerdown", "keydown"]) this.props.viewport.removeEventListener(event, this.onUserScroll);
+    this.props.viewport.removeEventListener("wheel", this.onUserScroll);
+    for (const event of ["pointerdown", "keydown"]) this.props.viewport.removeEventListener(event, this.onPotentialScroll);
     this.props.viewport.removeEventListener("deck:post-disclosure", this.onPostDisclosure);
     this.props.viewport.removeEventListener("scroll", this.rememberBottom);
     this.resizeObserver?.disconnect();
@@ -171,7 +181,11 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
         if (entries.length === 0) return;
         if (reversed) {
           // Virtuoso retries scrollToIndex as heights change, even after the
-          // reader wheels away. Keep this command native and cancellable.
+          // reader wheels away. Use a native, cancellable scroll only where
+          // the Mattermost list observes subsequent changes to its extent.
+          if (!this.props.alignShortHistoryToBottom) {
+            this.handle.current?.scrollToIndex({ index: entries.length - 1, align: "end", behavior: "auto" });
+          }
           viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight;
         } else {
           viewport.scrollTop = 0;

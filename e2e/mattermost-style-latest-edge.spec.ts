@@ -5,8 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-for (const action of ["wheel", "latest", "latest-then-read", "read"] as const) {
-  test(`Mattermost-style handles a late attachment after ${action}`, async ({}, info) => {
+for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite", "standard"] as const) {
+  test(action === "standard" ? "Standard newest-at-bottom can jump from a deep reading position"
+    : `Mattermost-style handles a late attachment after ${action}`, async ({}, info) => {
     const user = { id: "u".repeat(26), username: "tester" };
     const author = { id: "a".repeat(26), username: "author" };
     const team = { id: "t".repeat(26), name: "testteam", display_name: "Test workspace" };
@@ -61,15 +62,17 @@ for (const action of ["wheel", "latest", "latest-then-read", "read"] as const) {
         viewport: { width: 1500, height: 800 }, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
       const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
       const options = await waitForInstalledOptions(context, worker);
-      await worker.evaluate(({origin, team, channel}) => chrome.storage.local.set({
+      await worker.evaluate(({origin, team, channel, style}) => chrome.storage.local.set({
         "mattermostDeck.serverUrl.v1": origin,
         "mattermostDeck.language.v1": "en",
-        "mattermostDeck.postDisplayStyle.v1": "mattermost",
+        "mattermostDeck.postDisplayStyle.v1": style,
+        "mattermostDeck.reversedPostOrder.v1": "true",
         "mattermostDeck.layout.v1": [{ id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 400 }],
-      }), {origin, team, channel});
+      }), {origin, team, channel, style: action === "standard" ? "standard" : "mattermost"});
       const page = await context.newPage();
       await page.goto(origin + "/testteam/channels/town-square");
       await options.close();
+      await page.bringToFront();
       const read = () => worker.evaluate(async origin => {
         const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
         if (tab?.id === undefined) return null;
@@ -83,12 +86,16 @@ for (const action of ["wheel", "latest", "latest-then-read", "read"] as const) {
           const posts = Array.from(list.querySelectorAll<HTMLElement>("[data-deck-post-id]"));
           const newest = posts.at(-1);
           const jump = list.parentElement?.querySelector(".deck-new-posts-button")?.getBoundingClientRect();
+          const star = newest?.querySelector(".deck-favorite-button");
+          const starRect = star?.getBoundingClientRect();
           return {
             gap: Math.abs(list.scrollHeight - list.clientHeight - list.scrollTop),
             last: newest?.dataset.deckPostId, lastHeight: newest?.getBoundingClientRect().height,
             clipped: newest ? Math.max(0, newest.getBoundingClientRect().bottom - box.bottom) : null,
             loaded: Boolean(thumb?.complete && thumb.naturalWidth),
             jump: jump && { x: jump.left + jump.width / 2, y: jump.top + jump.height / 2 },
+            star: starRect && { x: starRect.left + starRect.width / 2, y: starRect.top + starRect.height / 2 },
+            favorite: star?.getAttribute("aria-pressed") === "true",
             x: box.left + box.width / 2, y: box.top + box.height / 2,
           };
         }});
@@ -99,17 +106,29 @@ for (const action of ["wheel", "latest", "latest-then-read", "read"] as const) {
       await expect.poll(async () => (await read())?.last).toBe(posts[0].id);
       const point = (await read())!;
       await page.mouse.move(point.x, point.y);
-      await page.mouse.wheel(0, -160);
-      await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(90);
-      if (action === "wheel") {
+      await page.mouse.wheel(0, action === "standard" ? -2300 : -160);
+      await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(action === "standard" ? 1500 : 90);
+      if (action === "wheel" || action === "favorite") {
         await page.mouse.wheel(0, 5000);
-      } else if (action === "latest" || action === "latest-then-read") {
+      } else if (action === "latest" || action === "latest-then-read" || action === "standard") {
         await expect.poll(async () => (await read())?.jump).toBeTruthy();
         const { x, y } = (await read())!.jump!;
         await page.mouse.click(x, y);
       }
       if (action !== "read") {
         await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
+      }
+      if (action === "standard") {
+        await expect.poll(async () => (await read())?.last).toBe(posts[0].id);
+        expect((await read())?.clipped ?? Infinity).toBeLessThan(1.1);
+        return;
+      }
+      if (action === "favorite") {
+        const star = (await read())!.star!;
+        await page.mouse.move(star.x, star.y);
+        await page.mouse.click(star.x, star.y);
+        await expect.poll(async () => (await read())?.favorite).toBe(true);
+        expect((await read())?.gap ?? Infinity).toBeLessThan(1.1);
       }
       if (action === "latest-then-read") {
         await page.mouse.move(point.x, point.y);
