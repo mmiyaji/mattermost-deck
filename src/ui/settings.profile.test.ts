@@ -166,6 +166,20 @@ describe("profile-aware settings", () => {
     expect((await loadDeckSettings(origin)).theme).toBe("mattermost");
   });
 
+  it("defaults reaction visibility to on and retains the explicit choice per profile", async () => {
+    const origin = "https://mattermost.example.test";
+    const initial = await loadDeckSettings(origin);
+    expect(initial.showPostReactions).toBe(true);
+    await saveDeckSettings({ ...initial, serverUrl: origin, showPostReactions: false }, origin);
+    const { activeProfileId: firstProfile } = await loadDeckProfiles(origin);
+    expect((await loadDeckSettings(origin)).showPostReactions).toBe(false);
+    const second = await createDeckProfile("Second", origin);
+    await switchDeckProfile(second.id);
+    expect((await loadDeckSettings(origin)).showPostReactions).toBe(true);
+    await switchDeckProfile(firstProfile);
+    expect((await loadDeckSettings(origin)).showPostReactions).toBe(false);
+  });
+
   it("enables persistent mention caching by default while preserving an explicit opt-out", async () => {
     const origin = "https://mattermost.example.test";
     expect(DEFAULT_SETTINGS.persistMentionCache).toBe(true);

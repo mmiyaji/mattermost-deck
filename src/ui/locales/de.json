@@ -371,6 +371,8 @@
     "columnWidthHint": "Einstellbar von {{min}}px bis {{max}}px.",
     "compactModeLabel": "Kompaktmodus",
     "compactModeHint": "Der Kompaktmodus verwendet ein dichtes, zeilenbasiertes Layout ohne Karten. Beitr\u00e4ge erscheinen wie \"Zeit Autor: Inhalt\"; der eigene Name nutzt die Akzentfarbe des Themes, andere Autoren erhalten stabile Farben pro Benutzer. Der normale Modus beh\u00e4lt das Standardlayout und zieht nur nahe Beitr\u00e4ge derselben Person leicht zusammen.",
+    "showPostReactionsLabel": "Reaktionen anzeigen",
+    "showPostReactionsHint": "Emoji-Reaktionen und ihre Anzahl unter Beiträgen anzeigen.",
     "showImagePreviewsLabel": "Bildvorschauen anzeigen",
     "showImagePreviewsHint": "Bildanh\u00e4nge als Vorschaubilder anzeigen. Wenn deaktiviert, werden Bilder als Dateikarten angezeigt.",
     "themeSystem": "System",

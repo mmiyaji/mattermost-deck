@@ -371,6 +371,8 @@
     "columnWidthHint": "Configurable from {{min}}px to {{max}}px.",
     "compactModeLabel": "Compact Mode",
     "compactModeHint": "Switch compact mode to a dense line-based layout without cards. Posts are shown like \"time author: content\"; your own name uses the theme accent color and other authors use stable per-user colors. Regular mode keeps the standard layout and slightly tightens nearby posts from the same person.",
+    "showPostReactionsLabel": "Show reactions",
+    "showPostReactionsHint": "Show emoji reactions and their counts below posts.",
     "showImagePreviewsLabel": "Show image thumbnails",
     "showImagePreviewsHint": "Show image attachments as thumbnails. When off, images appear as file cards.",
     "themeSystem": "System",

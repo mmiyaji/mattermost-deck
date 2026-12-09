@@ -94,6 +94,10 @@ export const settingsExperienceCss = `
   .options-preview-post-meta > strong { flex: none; }
   .options-preview-post-meta > span { min-width: 0; text-align: right; overflow-wrap: anywhere; }
   .options-preview-post p { margin: 8px 0 0; }
+  .options-preview-reactions { display: flex; gap: 3px; margin-block-start: 4px; }
+  .options-preview-reactions span { border: 1px solid currentColor; border-radius: 5px; padding: 1px 4px; font-size: .75em; white-space: nowrap; }
+  .options-preview-post--compact .options-preview-reactions { flex: none; margin: 0; }
+  .options-preview-post--compact .options-preview-reactions span + span { display: none; }
   .options-preview-post img { margin-top: 8px; object-fit: contain; }
   .options-preview-file { display: block; border: 1px solid #496583; border-radius: 4px; padding: 8px; margin-top: 8px; font-size: .85em; }
   .options-preview-deck .options-preview-post--mattermost { position: relative; border: 0; border-radius: 0; background: transparent; padding: 5px 5px 5px 29px; }

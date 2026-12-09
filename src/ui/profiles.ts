@@ -46,6 +46,7 @@ const PROFILE_SCOPED_STORAGE_KEYS = [
   "mattermostDeck.mentionsLastReadAt.v1",
   "mattermostDeck.columnColors.v1",
   "mattermostDeck.showImagePreviews.v1",
+  "mattermostDeck.showPostReactions.v1",
   "mattermostDeck.highZIndex.v1",
   "mattermostDeck.reversedPostOrder.v1",
   "mattermostDeck.mattermostPostStyle.v1",

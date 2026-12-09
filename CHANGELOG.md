@@ -9,7 +9,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- See emoji reactions and their counts on posts in Deck, including custom Mattermost emoji. Open the reaction summary for the full breakdown without leaving the pane.
+- See emoji reactions and their counts on posts in Deck, including custom Mattermost emoji. Open the reaction summary for the full breakdown without leaving the pane. The display is on by default and can be turned off in Appearance.
 
 - Mattermost-style timelines show a subtle latest-position marker in the existing pane spacing without taking a row away from posts.
 - Expand long posts in place with Read more in Mattermost-style panes. The preview uses three lines at most and expanding restores the author's line breaks.

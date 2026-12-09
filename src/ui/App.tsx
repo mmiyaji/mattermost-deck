@@ -1627,6 +1627,7 @@ function useDeckSettingsState(): {
   highlightKeywords: string;
   columnColors: ColumnColorSettings;
   showImagePreviews: boolean;
+  showPostReactions: boolean;
   reversedPostOrder: boolean;
   alwaysFollowNewPosts: boolean;
   persistMentionCache: boolean;
@@ -1648,6 +1649,7 @@ function useDeckSettingsState(): {
     highlightKeywords: string;
     columnColors: ColumnColorSettings;
     showImagePreviews: boolean;
+    showPostReactions: boolean;
     reversedPostOrder: boolean;
     alwaysFollowNewPosts: boolean;
     persistMentionCache: boolean;
@@ -1668,6 +1670,7 @@ function useDeckSettingsState(): {
     highlightKeywords: DEFAULT_SETTINGS.highlightKeywords,
     columnColors: DEFAULT_COLUMN_COLORS,
     showImagePreviews: DEFAULT_SETTINGS.showImagePreviews,
+    showPostReactions: DEFAULT_SETTINGS.showPostReactions,
     reversedPostOrder: DEFAULT_SETTINGS.reversedPostOrder,
     alwaysFollowNewPosts: DEFAULT_SETTINGS.alwaysFollowNewPosts,
     persistMentionCache: DEFAULT_SETTINGS.persistMentionCache,
@@ -3091,6 +3094,7 @@ function PostFileAttachments({
 }
 
 const PostStyleContext = React.createContext(false);
+const ShowPostReactionsContext = React.createContext(DEFAULT_SETTINGS.showPostReactions);
 const NO_HIGHLIGHT_TERMS: string[] = [];
 
 function PostListItem({
@@ -3158,8 +3162,9 @@ function PostListItem({
   const hasFiles = (post.file_ids?.length ?? 0) > 0;
   const mattermostPostStyle = useContext(PostStyleContext);
   const readableBody = mattermostPostStyle && !compactMode && !renderBody && Boolean(post.message.trim());
-  const hasReactionData = (post.metadata?.reactions?.length ?? 0) > 0 ||
-    (post.has_reactions === true && post.metadata?.reactions == null);
+  const showPostReactions = useContext(ShowPostReactionsContext);
+  const hasReactionData = showPostReactions && ((post.metadata?.reactions?.length ?? 0) > 0 ||
+    (post.has_reactions === true && post.metadata?.reactions == null));
   const separateKeyboardOpen = readableBody || hasReactionData;
   const defaultBody = useMemo(
     () => !renderDetails || renderBody || readableBody ? null : renderPostSnippet(post.message, highlightTerms),
@@ -11197,6 +11202,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <ShadowRootContext.Provider value={shadowRoot}>
     <PaneSettingsContext.Provider value={paneSettingsContext}>
     <PostStyleContext.Provider value={isMattermostPostStyle}>
+    <ShowPostReactionsContext.Provider value={deckSettings.loaded && deckSettings.showPostReactions}>
     <DeckTooltipLayer root={shadowRoot} />
     <FavoritesProvider key={`${getMattermostUrl("/")}:${state.userId ?? ""}`} server={getMattermostUrl("/")} userId={state.userId} deletedPostIds={deletedPostIds}>
     <aside
@@ -12015,6 +12021,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       )}
     </aside>
     </FavoritesProvider>
+    </ShowPostReactionsContext.Provider>
     </PostStyleContext.Provider>
     </PaneSettingsContext.Provider>
     </ShadowRootContext.Provider>

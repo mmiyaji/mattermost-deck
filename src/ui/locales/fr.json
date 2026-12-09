@@ -377,6 +377,8 @@
     "columnWidthHint": "Configurable de {{min}}px \u00e0 {{max}}px.",
     "compactModeLabel": "Mode compact",
     "compactModeHint": "Le mode compact utilise une mise en page dense en lignes, sans cartes. Les messages s'affichent comme \"heure auteur : contenu\" ; votre propre nom utilise la couleur d'accent du th\u00e8me et les autres auteurs re\u00e7oivent une couleur stable par utilisateur. Le mode normal conserve la pr\u00e9sentation standard et resserre seulement les messages proches d'une m\u00eame personne.",
+    "showPostReactionsLabel": "Afficher les réactions",
+    "showPostReactionsHint": "Afficher les réactions emoji et leur nombre sous les messages.",
     "showImagePreviewsLabel": "Afficher les aper\u00e7us d'images",
     "showImagePreviewsHint": "Afficher les pi\u00e8ces jointes d'images en miniatures. D\u00e9sactiv\u00e9, les images apparaissent comme des cartes de fichiers.",
     "themeSystem": "Syst\u00e8me",

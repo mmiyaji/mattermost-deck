@@ -377,6 +377,8 @@
     "columnWidthHint": "Configurable de {{min}}px a {{max}}px.",
     "compactModeLabel": "Modo compacto",
     "compactModeHint": "Cambia el modo compacto a un diseño denso por líneas sin tarjetas. Las publicaciones se muestran como «hora autor: contenido»; tu propio nombre usa el color de acento del tema y los demás autores usan colores estables por usuario. El modo normal conserva el diseño estándar y solo junta un poco las publicaciones cercanas de la misma persona.",
+    "showPostReactionsLabel": "Mostrar reacciones",
+    "showPostReactionsHint": "Muestra las reacciones con emojis y su número debajo de las publicaciones.",
     "showImagePreviewsLabel": "Mostrar miniaturas de imagen",
     "showImagePreviewsHint": "Muestra las imágenes adjuntas como miniaturas. Si se desactiva, las imágenes aparecen como tarjetas de archivo.",
     "themeSystem": "Sistema",

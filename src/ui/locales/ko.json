@@ -365,6 +365,8 @@
     "columnWidthHint": "{{min}}px에서 {{max}}px까지 설정할 수 있습니다.",
     "compactModeLabel": "컴팩트 모드",
     "compactModeHint": "컴팩트 모드를 카드 없이 줄 단위로 촘촘하게 표시하는 레이아웃으로 전환합니다. 게시물은 「시간 작성자: 내용」 형태로 표시되며, 본인 이름은 테마 강조색을, 다른 작성자는 사용자별 고정 색상을 사용합니다. 일반 모드는 표준 레이아웃을 유지하고 같은 사람의 인접 게시물 간격만 약간 좁힙니다.",
+    "showPostReactionsLabel": "반응 표시",
+    "showPostReactionsHint": "게시물 아래에 이모지 반응과 개수를 표시합니다.",
     "showImagePreviewsLabel": "이미지 썸네일 표시",
     "showImagePreviewsHint": "첨부 이미지를 썸네일로 표시합니다. 끄면 이미지가 파일 카드로 표시됩니다.",
     "themeSystem": "시스템",

@@ -64,6 +64,7 @@ export interface DeckSettings extends PerformanceSettings {
   highlightKeywords: string;
   columnColors: ColumnColorSettings;
   showImagePreviews: boolean;
+  showPostReactions: boolean;
   highZIndex: boolean;
   reversedPostOrder: boolean;
   alwaysFollowNewPosts: boolean;
@@ -98,6 +99,7 @@ export const SETTINGS_KEYS = {
   highlightKeywords: "mattermostDeck.highlightKeywords.v1",
   columnColors: "mattermostDeck.columnColors.v1",
   showImagePreviews: "mattermostDeck.showImagePreviews.v1",
+  showPostReactions: "mattermostDeck.showPostReactions.v1",
   highZIndex: "mattermostDeck.highZIndex.v1",
   reversedPostOrder: "mattermostDeck.reversedPostOrder.v1",
   mattermostPostStyle: "mattermostDeck.mattermostPostStyle.v1",
@@ -136,6 +138,7 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   highlightKeywords: "",
   columnColors: DEFAULT_COLUMN_COLORS,
   showImagePreviews: true,
+  showPostReactions: true,
   highZIndex: false,
   reversedPostOrder: false,
   alwaysFollowNewPosts: false,
@@ -456,6 +459,7 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     highlightKeywords,
     columnColors,
     showImagePreviews,
+    showPostReactions,
     highZIndex,
     reversedPostOrder,
     mattermostPostStyle,
@@ -486,6 +490,7 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     loadScopedStoredString(SETTINGS_KEYS.highlightKeywords, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.columnColors, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.showImagePreviews, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.showPostReactions, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.highZIndex, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.reversedPostOrder, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.mattermostPostStyle, "local", profile),
@@ -518,6 +523,7 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     highlightKeywords: normaliseHighlightKeywords(highlightKeywords),
     columnColors: normaliseColumnColors(parseJsonObject(columnColors)),
     showImagePreviews: normaliseBoolean(showImagePreviews, DEFAULT_SETTINGS.showImagePreviews),
+    showPostReactions: normaliseBoolean(showPostReactions, DEFAULT_SETTINGS.showPostReactions),
     highZIndex: normaliseBoolean(highZIndex, DEFAULT_SETTINGS.highZIndex),
     reversedPostOrder: normaliseBoolean(reversedPostOrder, DEFAULT_SETTINGS.reversedPostOrder),
     alwaysFollowNewPosts: normaliseBoolean(alwaysFollowNewPosts, DEFAULT_SETTINGS.alwaysFollowNewPosts),
@@ -580,6 +586,7 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string):
       [profileKey(SETTINGS_KEYS.highlightKeywords)]: normaliseHighlightKeywords(settings.highlightKeywords),
       [profileKey(SETTINGS_KEYS.columnColors)]: JSON.stringify(normaliseColumnColors(settings.columnColors)),
       [profileKey(SETTINGS_KEYS.showImagePreviews)]: settings.showImagePreviews ? "true" : "false",
+      [profileKey(SETTINGS_KEYS.showPostReactions)]: settings.showPostReactions ? "true" : "false",
       [profileKey(SETTINGS_KEYS.highZIndex)]: settings.highZIndex ? "true" : "false",
       [profileKey(SETTINGS_KEYS.reversedPostOrder)]: settings.reversedPostOrder ? "true" : "false",
       [profileKey(SETTINGS_KEYS.alwaysFollowNewPosts)]: settings.alwaysFollowNewPosts ? "true" : "false",

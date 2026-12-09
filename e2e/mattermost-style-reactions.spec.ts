@@ -127,7 +127,52 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       expect(before.plainHasReactions).toBe(false);
       expect(before.overflow).toBe(0);
       expect(reads).toEqual(["/api/v4/posts/" + fallback.id + "/reactions"]);
-      await page.mouse.click(before.point.x, before.point.y);
+      if (width === 380) {
+        const settings = await context.newPage();
+        await settings.goto("chrome-extension://" + new URL(worker.url()).host + "/options.html");
+        await expect(settings.locator(".options-app")).toHaveAttribute("data-loaded", "true");
+        await settings.getByTestId("options-nav-appearance").click();
+        const checkbox = settings.getByRole("checkbox", { name: "スタンプを表示", exact: true });
+        await expect(checkbox).toBeChecked();
+        await expect(settings.getByTestId("appearance-preview-reactions")).toHaveCount(2);
+        await expect.poll(() => imageReads).toBeGreaterThan(0);
+        const goOff = reads.length;
+        const imageCount = imageReads;
+        const settledWithoutReactions = () => worker.evaluate(async origin => {
+          const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+          if (tab?.id == null) return null;
+          const [{ result }] = await chrome.scripting.executeScript({ target: {tabId: tab.id}, func: () => {
+            const host = document.getElementById("mattermost-deck-root");
+            const root = host && chrome.dom.openOrClosedShadowRoot(host);
+            return { rows: root?.querySelectorAll('[data-pane-id="watch"] [data-deck-post-id]').length ?? 0,
+              reactions: root?.querySelectorAll(".deck-post-reactions").length ?? 0 };
+          } });
+          return result;
+        }, origin);
+        const saved = (value: string) => worker.evaluate(async value => Object.entries(await chrome.storage.local.get(null))
+          .some(([key, actual]) => key.startsWith("mattermostDeck.showPostReactions.v1") && actual === value), value);
+        await checkbox.uncheck();
+        await expect(settings.getByTestId("appearance-preview-reactions")).toHaveCount(0);
+        await settings.getByTestId("options-save").click();
+        await expect.poll(() => saved("false")).toBe(true);
+        await expect.poll(settledWithoutReactions).toEqual({ rows: 3, reactions: 0 });
+        await page.bringToFront();
+        await page.reload();
+        await expect.poll(settledWithoutReactions).toEqual({ rows: 3, reactions: 0 });
+        expect(reads).toHaveLength(goOff);
+        expect(imageReads).toBe(imageCount);
+        await settings.reload();
+        await settings.getByTestId("options-nav-appearance").click();
+        await expect(checkbox).not.toBeChecked();
+        await checkbox.check();
+        await settings.getByTestId("options-save").click();
+        await expect.poll(() => saved("true")).toBe(true);
+        await expect.poll(async () => (await read())?.summaryTooltip).toBe("リアクション (6)");
+        await settings.close();
+        await page.bringToFront();
+      }
+      const testPoint = (await read())!.point;
+      await page.mouse.click(testPoint.x, testPoint.y);
       await expect.poll(async () => (await read())?.customReady).toBe(true);
       const expanded = (await read())!;
       expect(expanded.rows).toEqual([

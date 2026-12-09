@@ -3698,6 +3698,19 @@ function OptionsApp(): React.JSX.Element {
                 </div>
 
                 <div className="options-field">
+                  <span id="post-reactions-label" className="options-label">{t("options.showPostReactionsLabel")}</span>
+                  <label className="options-choice">
+                    <input
+                      type="checkbox"
+                      checked={settings.showPostReactions}
+                      aria-labelledby="post-reactions-label"
+                      aria-describedby="post-reactions-hint"
+                      onChange={(e) => setSettings((s) => ({ ...s, showPostReactions: e.target.checked }))}
+                    />
+                    <span id="post-reactions-hint">{t("options.showPostReactionsHint")}</span>
+                  </label>
+                </div>
+                <div className="options-field">
                   <span id="image-previews-label" className="options-label">{text.showImagePreviewsLabel}</span>
                   <label className="options-choice">
                     <input

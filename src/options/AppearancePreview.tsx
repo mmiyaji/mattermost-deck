@@ -66,6 +66,11 @@ export function AppearancePreview({ settings, columnType }: { settings: DeckSett
               {!compact && post === 0 && (settings.showImagePreviews
                 ? <img src="assets/icons/icon-48.png" width="48" height="48" alt="Mattermost Deck" />
                 : <span className="options-preview-file">icon-48.png</span>)}
+              {post === 0 && settings.showPostReactions && (
+                <div className="options-preview-reactions" aria-hidden="true" data-testid="appearance-preview-reactions">
+                  <span>👍 2</span><span>🎉 1</span>
+                </div>
+              )}
             </div>)}
           </article>
         ))}
