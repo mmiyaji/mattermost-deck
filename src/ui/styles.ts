@@ -2265,6 +2265,8 @@ export const railCssText = `
 
   .deck-file-thumb-wrap {
     display: inline-block;
+    min-width: 0;
+    max-width: 100%;
     cursor: zoom-in;
     background: none;
     border: none;
@@ -2280,6 +2282,7 @@ export const railCssText = `
   .deck-file-thumb {
     display: block;
     width: 80px;
+    max-width: 100%;
     height: 60px;
     object-fit: cover;
     border-radius: 6px;
@@ -2430,7 +2433,8 @@ export const railCssText = `
     border-radius: 6px;
     text-decoration: none;
     color: var(--deck-text);
-    max-width: 180px;
+    min-width: 0;
+    max-width: min(180px, 100%);
     font-size: calc(12px * var(--deck-font-scale));
     font-family: inherit;
     cursor: pointer;

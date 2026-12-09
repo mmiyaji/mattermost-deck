@@ -13,10 +13,12 @@ const scenarios = [
   { pane: "dmWatch", via: "websocket", behavior: "read-history", width: 400 },
   { pane: "dmWatch", via: "poll", behavior: "always-follow", width: 320 },
   { pane: "mentions", via: "websocket", behavior: "at-bottom", width: 400 },
+  { pane: "channelWatch", via: "websocket", behavior: "at-bottom", width: 200 },
+  { pane: "dmWatch", via: "websocket", behavior: "at-bottom", width: 240 },
 ] as const;
 
 for (const { pane, via, behavior, width } of scenarios) {
-  test([pane, via, behavior, "new text, link and attachments in Mattermost-style"].join(" / "), async ({}, info) => {
+  test([pane, via, behavior, width + " px", "new text, link and attachments in Mattermost-style"].join(" / "), async ({}, info) => {
     const user = { id: "u".repeat(26), username: "tester", notify_props: { mention_keys: "tester", channel: "true" } };
     const author = { id: "a".repeat(26), username: "author" };
     const team = { id: "t".repeat(26), name: "testteam", display_name: "Test workspace" };
@@ -24,7 +26,9 @@ for (const { pane, via, behavior, width } of scenarios) {
     const target = pane === "dmWatch" ? { ...channel, id: "d".repeat(26), team_id: "",
       name: [author.id, user.id].sort().join("__"), display_name: "", type: "D" } : channel;
     const image = { id: "f".repeat(26), name: "new-picture.svg", mime_type: "image/svg+xml", extension: "svg", size: 120, has_preview_image: true };
-    const documentFile = { id: "g".repeat(26), name: "new-notes.pdf", mime_type: "application/pdf", extension: "pdf", size: 456 };
+    const narrow = width <= 240;
+    const documentFile = { id: "g".repeat(26), name: narrow ? "project-notes-and-attachment-".repeat(5) + ".pdf" : "new-notes.pdf",
+      mime_type: "application/pdf", extension: "pdf", size: 456 };
     const longUrl = "https://example.invalid/docs/" + "a".repeat(130);
     const namedUrl = "https://example.invalid/reference";
     const now = Date.now() - 60_000;
@@ -38,7 +42,8 @@ for (const { pane, via, behavior, width } of scenarios) {
     const received = [
       makePost(42, "New plain text"),
       makePost(43, "New link: [Reference](" + namedUrl + ")\n" + longUrl),
-      makePost(44, "New link and attachments: " + namedUrl, [image.id, documentFile.id]),
+      makePost(44, "New link and attachments: " + namedUrl +
+        (narrow ? " A long message about the current project.".repeat(24) + " UNABRIDGED_TAIL" : ""), [image.id, documentFile.id]),
     ];
     const latest = received.at(-1)!;
     let posts = history;
@@ -112,19 +117,22 @@ for (const { pane, via, behavior, width } of scenarios) {
     let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
     try {
       context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true,
+        // Exercise actual scrollbar layout for the narrow-pane regressions.
+        ignoreDefaultArgs: narrow ? ["--hide-scrollbars"] : undefined,
         viewport: { width: 1500, height: 800 }, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
       const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
       const options = await waitForInstalledOptions(context, worker);
-      await worker.evaluate(({origin, team, target, via, pane, behavior, width}) => chrome.storage.local.set({
+      await worker.evaluate(({origin, team, target, via, pane, behavior, width, narrow}) => chrome.storage.local.set({
         "mattermostDeck.serverUrl.v1": origin,
         "mattermostDeck.language.v1": "en",
         "mattermostDeck.postDisplayStyle.v1": "mattermost",
         "mattermostDeck.pollingIntervalSeconds.v1": via === "poll" ? "15" : "300",
+        ...(narrow ? { "mattermostDeck.fontScalePercent.v1": width === 200 ? "140" : "120" } : {}),
         ...(via === "websocket" ? { "mattermostDeck.wsPat.v1": "fixture-pat", "mattermostDeck.persistPat.v1": "true" } : {}),
         ...(behavior === "always-follow" ? { "mattermostDeck.alwaysFollowNewPosts.v1": "true" } : {}),
         "mattermostDeck.layout.v1": [pane === "mentions" ? { id: "watch", type: pane, width } :
           { id: "watch", type: pane, teamId: team.id, channelId: target.id, width }],
-      }), {origin, team, target, via, pane, behavior, width});
+      }), {origin, team, target, via, pane, behavior, width, narrow});
       const page = await context.newPage();
       await page.goto(origin + "/testteam/channels/town-square");
       await options.close();
@@ -146,10 +154,22 @@ for (const { pane, via, behavior, width } of scenarios) {
           const last = rows.at(-1);
           const newest = last?.dataset.deckPostId === latestId ? last : undefined;
           const thumb = newest?.querySelector<HTMLImageElement>(".deck-file-thumb");
+          const files = newest?.querySelector(".deck-post-files");
+          const filesRect = files?.getBoundingClientRect();
+          const fileCard = files?.querySelector(".deck-file-card")?.getBoundingClientRect();
+          const imageCard = files?.querySelector(".deck-file-thumb-wrap")?.getBoundingClientRect();
+          const fileName = files?.querySelector<HTMLElement>(".deck-file-name");
+          const paneRect = list.closest<HTMLElement>(".deck-column")?.getBoundingClientRect();
           const jump = list.parentElement?.querySelector<HTMLButtonElement>(".deck-new-posts-button");
           const jumpRect = jump?.getBoundingClientRect();
           return {
             gap: Math.abs(list.scrollHeight - list.clientHeight - list.scrollTop),
+            horizontalOverflow: list.scrollWidth - list.clientWidth,
+            scrollbarWidth: list.offsetWidth - list.clientWidth,
+            paneRect: paneRect && { x: paneRect.x, y: paneRect.y, width: paneRect.width, height: paneRect.height },
+            attachmentsOverflow: fileCard && imageCard && filesRect ? Math.max(fileCard.right, imageCard.right) - filesRect.right : null,
+            fileNameShortened: !!fileName && fileName.scrollWidth > fileName.clientWidth,
+            excerpt: newest?.querySelector("p")?.textContent,
             ids: rows.map(row => row.dataset.deckPostId),
             lastHeight: last?.getBoundingClientRect().height,
             lastClip: last ? Math.max(0, last.getBoundingClientRect().bottom - box.bottom) : null,
@@ -200,6 +220,12 @@ for (const { pane, via, behavior, width } of scenarios) {
       expect(withoutFiles.links).toEqual(expect.arrayContaining([namedUrl, longUrl]));
       expect(withoutFiles.count).toBe(0);
       expect(withoutFiles.loaded).toBe(false);
+      if (narrow) {
+        expect(withoutFiles.paneRect?.width).toBeCloseTo(width, 0);
+        expect(withoutFiles.horizontalOverflow).toBe(0);
+        expect(withoutFiles.excerpt).toMatch(/\.\.\.$/);
+        expect(withoutFiles.excerpt).not.toContain("UNABRIDGED_TAIL");
+      }
       await expect.poll(() => attachmentRequested).toBe(true);
       releaseFiles();
       await expect.poll(async () => (await read())?.pdf).toBe(documentFile.name);
@@ -213,7 +239,20 @@ for (const { pane, via, behavior, width } of scenarios) {
       expect(final.lastClip ?? Infinity).toBeLessThan(1.1);
       expect(final.count).toBe(0);
       expect(newPollResponse).toBe(via === "poll");
-      await page.screenshot({ path: info.outputPath("new-post-with-links-and-attachments.png") });
+      await page.screenshot({ path: info.outputPath("new-post-with-links-and-attachments.png"), clip: narrow ? final.paneRect : undefined });
+      if (narrow) {
+        console.log(JSON.stringify({ width, verticalBottomGap: final.gap, scrollbarWidth: final.scrollbarWidth,
+          horizontalOverflow: final.horizontalOverflow, attachmentsOverflow: final.attachmentsOverflow }));
+        expect(final.attachmentsOverflow ?? Infinity).toBeLessThan(1);
+        expect(final.horizontalOverflow).toBe(0);
+        expect(final.fileNameShortened).toBe(true);
+        // The native scrollbar can show a down-arrow below its thumb even at
+        // the real bottom. A further real wheel movement must have no room.
+        await page.mouse.move(final.x, final.y);
+        await page.mouse.wheel(0, 600);
+        await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
+        expect((await read())?.lastClip ?? Infinity).toBeLessThan(1.1);
+      }
     } finally {
       releaseFiles();
       releaseImage();
