@@ -32,8 +32,15 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
     const reads: string[] = [];
     const writes: string[] = [];
     let imageReads = 0;
+    let flagReads = 0;
     const server = createServer((req, res) => {
       const p = new URL(req.url ?? "/", "http://localhost").pathname;
+      if (p === "/static/emoji/1f1e6-1f1eb.png") {
+        flagReads += 1;
+        res.setHeader("Content-Type", "image/png");
+        res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7J0AAAAASUVORK5CYII=", "base64"));
+        return;
+      }
       if (!p.startsWith("/api/v4/")) {
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.end('<!doctype html><html lang="ja"><body class="app__body"><main id="root" class="app__content"><h1>Deck synthetic workspace</h1></main></body></html>');
@@ -57,7 +64,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       else if (p.includes("/reactions")) {
         if (req.method === "GET") {
           reads.push(p);
-          result = p.includes(fallback.id) ? [toReaction("white_check_mark", user.id, fallback.id)] : latest;
+          result = p.includes(fallback.id) ? [toReaction("flag-af", user.id, fallback.id)] : latest;
         } else writes.push(p);
       }
       res.setHeader("Content-Type", "application/json");
@@ -109,7 +116,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
               empty: panel?.querySelector(".deck-reaction-empty")?.textContent,
               summary: [...button.children].filter(node => getComputedStyle(node).display !== "none").map(node => node.textContent),
               summaryTooltip: button.getAttribute("aria-label"),
-              fallback: lookup(fallback)?.querySelector(".deck-reaction-summary")?.textContent,
+              flagReady: Boolean(lookup(fallback)?.querySelector<HTMLImageElement>(".deck-reaction-chip img")?.naturalWidth),
               plainHasReactions: Boolean(lookup(plain)?.querySelector(".deck-post-reactions")),
               overflow: viewport.scrollWidth - viewport.clientWidth,
               openPostDialog: Boolean(root?.querySelector(".deck-post-open-dialog[open]")),
@@ -120,7 +127,8 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         });
         return result;
       }, { origin, featured: featured.id, plain: plain.id, fallback: fallback.id });
-      await expect.poll(async () => (await read())?.fallback).toContain("1");
+      await expect.poll(async () => (await read())?.flagReady).toBe(true);
+      expect(flagReads).toBeGreaterThan(0);
       const before = (await read())!;
       expect(before.summaryTooltip).toBe("リアクション (6)");
       expect(before.summary.at(-1)).toBe(width === 200 ? "+3" : "+1");
@@ -138,6 +146,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         await expect.poll(() => imageReads).toBeGreaterThan(0);
         const goOff = reads.length;
         const imageCount = imageReads;
+        const flagCount = flagReads;
         const settledWithoutReactions = () => worker.evaluate(async origin => {
           const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
           if (tab?.id == null) return null;
@@ -161,6 +170,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         await expect.poll(settledWithoutReactions).toEqual({ rows: 3, reactions: 0 });
         expect(reads).toHaveLength(goOff);
         expect(imageReads).toBe(imageCount);
+        expect(flagReads).toBe(flagCount);
         await settings.reload();
         await settings.getByTestId("options-nav-appearance").click();
         await expect(checkbox).not.toBeChecked();

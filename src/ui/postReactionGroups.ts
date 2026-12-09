@@ -1,9 +1,10 @@
 import type { MattermostPost, MattermostReaction } from "../mattermost/api";
-import { replaceEmojiShortcodes } from "./emoji";
+import { getReactionEmoji } from "./emoji";
 
 export interface ReactionGroup {
   name: string;
   unicode?: string;
+  flagAsset?: string;
   customEmojiId?: string;
   count: number;
   mine: boolean;
@@ -36,11 +37,9 @@ export function groupPostReactions(
     const name = reaction.emoji_name;
     let entry = groups.get(name);
     if (!entry) {
-      const shortcode = ":" + name + ":";
       const customEmojiId = customEmojis.get(name);
-      const unicode = customEmojiId ? undefined : replaceEmojiShortcodes(shortcode);
       entry = {
-        group: { name, ...(unicode && unicode !== shortcode ? { unicode } : {}), customEmojiId, count: 0, mine: false },
+        group: { name, ...(customEmojiId ? undefined : getReactionEmoji(name)), customEmojiId, count: 0, mine: false },
         users: new Set(),
       };
       groups.set(name, entry);

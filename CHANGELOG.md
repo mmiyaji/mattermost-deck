@@ -22,6 +22,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Flag reactions render with Mattermost's flag images, including on Windows.
 - The favorite star and mention actions no longer overlap in Mattermost-style posts.
 - Mattermost-style panes stay at the bottom when an attachment appears after scrolling to the newest post.
 - File attachments fit narrow panes without adding a horizontal scrollbar; long filenames are shortened visually.

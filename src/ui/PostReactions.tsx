@@ -5,11 +5,13 @@ import { getMattermostUrl, getPostReactions, type MattermostPost, type Mattermos
 import { groupPostReactions, type ReactionGroup } from "./postReactionGroups";
 
 function ReactionGlyph({ group }: { group: ReactionGroup }) {
-  const [failedImage, setFailedImage] = useState(false);
-  return group.customEmojiId && !failedImage
+  const [failedImage, setFailedImage] = useState<string>();
+  const imagePath = group.customEmojiId ? "/api/v4/emoji/" + group.customEmojiId + "/image"
+    : group.flagAsset ? "/static/emoji/" + group.flagAsset + ".png" : undefined;
+  return imagePath && imagePath !== failedImage
     ? <img className="deck-reaction-glyph" alt="" decoding="async" loading="lazy"
-        referrerPolicy="no-referrer" src={getMattermostUrl("/api/v4/emoji/" + group.customEmojiId + "/image")}
-        onError={() => setFailedImage(true)} />
+        referrerPolicy="no-referrer" src={getMattermostUrl(imagePath)}
+        onError={() => setFailedImage(imagePath)} />
     : <span className="deck-reaction-glyph">{group.unicode ?? ":" + group.name + ":"}</span>;
 }
 
