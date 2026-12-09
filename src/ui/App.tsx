@@ -133,6 +133,7 @@ import {
   MIN_PREFERRED_RAIL_WIDTH,
   normalisePreferredColumnWidth,
   normalisePreferredRailWidth,
+  normaliseServerUrl,
   resolveTheme,
   subscribeDeckSettings,
   type ColumnColorKey,
@@ -1540,6 +1541,7 @@ function buildDiagnosticsLogEntries(logs: SyncLogEntry[], limit = 5): Diagnostic
 function useDeckSettingsState(): {
   loaded: boolean;
   wsPat: string;
+  wsPatServerUrl: string;
   theme: DeckTheme;
   language: DeckLanguagePreference;
   pollingIntervalSeconds: number;
@@ -1564,6 +1566,7 @@ function useDeckSettingsState(): {
   const [settings, setSettings] = useState<{
     loaded: boolean;
     wsPat: string;
+    wsPatServerUrl: string;
     theme: DeckTheme;
     language: DeckLanguagePreference;
     pollingIntervalSeconds: number;
@@ -1587,6 +1590,7 @@ function useDeckSettingsState(): {
   }>({
     loaded: false,
     wsPat: "",
+    wsPatServerUrl: "",
     theme: "mattermost",
     language: DEFAULT_SETTINGS.language,
     pollingIntervalSeconds: 45,
@@ -9105,7 +9109,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const initialDeckLanguageRef = useRef(deckSettings.language);
   const text = useAppText();
   useEffect(() => { void i18n.changeLanguage(deckSettings.language); }, [deckSettings.language]);
-  const effectiveRealtimeEnabled = deckSettings.wsPat.trim().length > 0 && !realtimeAuthError;
+  const activeWebSocketScope = normaliseServerUrl(getMattermostUrl("/"));
+  const effectiveRealtimeEnabled = Boolean(deckSettings.wsPat.trim() &&
+    deckSettings.wsPatServerUrl === activeWebSocketScope && !realtimeAuthError);
   const state = useDeckState(currentRouteKey, stateRefreshNonce, effectiveRealtimeEnabled, deckSettings.pollingIntervalSeconds);
   const { highlightKeywords, highlightOwnMentions, highlightBroadcastMentions } = deckSettings;
   const displayHighlightTerms = useMemo(
@@ -9566,7 +9572,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
 
   useEffect(() => {
     setRealtimeAuthError(null);
-  }, [deckSettings.wsPat]);
+  }, [deckSettings.wsPat, deckSettings.wsPatServerUrl, state.userId]);
   useEffect(() => {
     setPostedEvents([]);
     setDeletedPostIds([]);
@@ -9996,7 +10002,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     const disconnect = connectMattermostWebSocket({
       userId: state.userId,
       username: state.username,
-      enabled: effectiveRealtimeEnabled && !state.sessionExpired,
+      enabled: effectiveRealtimeEnabled && !state.sessionExpired &&
+        deckSettings.wsPatServerUrl === normaliseServerUrl(getMattermostUrl("/")),
       token: deckSettings.wsPat,
       onReconnect: () => {
         debugLog("app.ws.reconnect-refresh", { reason: "websocket-reconnect" });
@@ -10202,6 +10209,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     };
   }, [
     deckSettings.wsPat,
+    deckSettings.wsPatServerUrl,
+    activeWebSocketScope,
     effectiveRealtimeEnabled,
     realtimeMentionKeys,
     scheduleMentionReconcile,

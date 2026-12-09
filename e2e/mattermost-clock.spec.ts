@@ -49,7 +49,7 @@ test("Deck follows Mattermost clock and date boundaries without per-post prefere
       const message = JSON.parse(String(raw));
       ws.send(JSON.stringify({ status: "OK", seq_reply: message.seq }));
       if (message.action === "authentication_challenge") {
-        ws.send(JSON.stringify({ event: "hello", broadcast: {} }));
+        ws.send(JSON.stringify({ event: "hello", broadcast: { user_id: user.id } }));
         emit = (event, data) => ws.send(JSON.stringify({ event, data, broadcast: { user_id: user.id } }));
       }
     });

@@ -96,6 +96,8 @@ describe("WebSocket online lifecycle", () => {
     const second = TestSocket.instances[1];
     second.open();
     second.message({ status: "OK", seq_reply: 2 });
+    expect(onReconnect).not.toHaveBeenCalled();
+    second.message({ event: "hello", broadcast: { user_id: "user-id" } });
 
     expect(TestSocket.instances).toHaveLength(2);
     expect(onReconnect).toHaveBeenCalledTimes(1);

@@ -2146,6 +2146,11 @@ export async function fetchPostFileInfos(postId: string): Promise<MattermostFile
   return Array.isArray(payload) ? payload : [];
 }
 
+/** Changes when REST is reconfigured for a different server or signed-in user. */
+export function getMattermostConnectionGeneration(): number {
+  return apiServerConfigurationGeneration;
+}
+
 export function getWebSocketUrl(): string {
   const url = new URL(`${configuredMattermostBasePath}/api/v4/websocket`, window.location.origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";

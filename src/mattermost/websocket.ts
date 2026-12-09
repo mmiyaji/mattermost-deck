@@ -1,4 +1,4 @@
-import { getWebSocketUrl, type MattermostPost, type MattermostUser } from "./api";
+import { getMattermostConnectionGeneration, getWebSocketUrl, type MattermostPost, type MattermostUser } from "./api";
 import { recordWebSocketReconnectAttempt } from "../diagnostics";
 import { addTraceEntry } from "../traceLog";
 import { hasMattermostMention } from "./mentions";
@@ -406,6 +406,11 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
     return () => undefined;
   }
 
+  // Pin the endpoint to the configuration that supplied this credential.
+  // A reconnect must not use a new base path with an old token.
+  const socketUrl = getWebSocketUrl();
+  const connectionGeneration = getMattermostConnectionGeneration();
+  const connectionChanged = () => connectionGeneration !== getMattermostConnectionGeneration();
   let socket: WebSocket | null = null;
   let socketEvents: AbortController | null = null;
   let disposed = false;
@@ -417,6 +422,7 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
   let reconnectAttempt = 0;
   let authenticated = false;
   let hasAuthenticatedOnce = false;
+  let identityTimeouts = 0;
   let pendingAuthSeq: number | null = null;
   let pendingPingSeq: number | null = null;
 
@@ -490,6 +496,10 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
     clearHeartbeat();
     heartbeatTimer = window.setInterval(() => {
       if (disposed || socket !== currentSocket || currentSocket.readyState !== WebSocket.OPEN) return;
+      if (connectionChanged()) {
+        retireSocket(currentSocket, "WS connection configuration changed");
+        return;
+      }
       const pingSeq = seq++;
       pendingPingSeq = pingSeq;
       try {
@@ -526,7 +536,8 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
   };
 
   const open = async () => {
-    if (disposed || !navigator.onLine) {
+    if (disposed || connectionChanged()) return;
+    if (!navigator.onLine) {
       scheduleReconnect();
       return;
     }
@@ -543,12 +554,44 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
 
     try {
       clearSocketEvents();
-      const currentSocket = new WebSocket(getWebSocketUrl());
+      const currentSocket = new WebSocket(socketUrl);
       socket = currentSocket;
       socketEvents = new AbortController();
       const socketEventOptions = { signal: socketEvents.signal };
       authenticated = false;
       pendingAuthSeq = null;
+      let awaitingIdentity = false;
+      const rejectAuthentication = (reason: string, message: string) => {
+        if (disposed || socket !== currentSocket) return;
+        disposed = true;
+        socket = null;
+        authenticated = false;
+        pendingAuthSeq = null;
+        clearReconnectTimer();
+        clearConnectionTimeout();
+        clearHeartbeat();
+        clearSocketEvents();
+        updateStatus("auth_failed");
+        log("error", reason);
+        try { currentSocket.close(); } catch { /* Transport already closed. */ }
+        options.onAuthFailure(message);
+      };
+
+      const waitForIdentity = () => {
+        if (awaitingIdentity) return;
+        awaitingIdentity = true;
+        clearConnectionTimeout();
+        // Acknowledgement and matching hello may arrive separately. Give the
+        // hello its own deadline and retry once if this was a transient delay.
+        connectionTimeout = window.setTimeout(() => {
+          if (++identityTimeouts === 1) {
+            retireSocket(currentSocket, "WS account confirmation timed out");
+          } else {
+            rejectAuthentication("WS account identity was not confirmed",
+              "Realtime account could not be verified. Falling back to polling.");
+          }
+        }, CONNECTION_TIMEOUT_MS);
+      };
       clearConnectionTimeout();
       connectionTimeout = window.setTimeout(() => {
         retireSocket(currentSocket, "Connection/authentication timeout");
@@ -561,6 +604,7 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
         const wasReconnecting = reconnectAttempt > 0 || hasAuthenticatedOnce;
         authenticated = true;
         hasAuthenticatedOnce = true;
+        identityTimeouts = 0;
         reconnectAttempt = 0;
         clearConnectionTimeout();
         clearReconnectTimer();
@@ -575,6 +619,10 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
       currentSocket.addEventListener("open", () => {
         if (disposed || socket !== currentSocket) {
           currentSocket.close();
+          return;
+        }
+        if (connectionChanged()) {
+          retireSocket(currentSocket, "WS connection configuration changed");
           return;
         }
         log("info", "WS socket open");
@@ -598,6 +646,10 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
 
       currentSocket.addEventListener("message", (event) => {
         if (disposed || socket !== currentSocket) return;
+        if (connectionChanged()) {
+          retireSocket(currentSocket, "WS connection configuration changed");
+          return;
+        }
         let payload: MattermostEventEnvelope;
         try {
           payload = JSON.parse(String(event.data)) as MattermostEventEnvelope;
@@ -617,66 +669,63 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
           return;
         }
 
-        if (
-          payload.event === "hello" &&
-          payload.broadcast?.user_id === options.userId
-        ) {
-          // A Mattermost browser session may authenticate the socket from its
-          // cookie before the PAT challenge arrives. In that case the server
-          // sends an authenticated hello and intentionally does not answer a
-          // second challenge.
-          pendingAuthSeq = null;
-          markAuthenticated();
+        if (payload.event === "hello") {
+          const recipient = payload.broadcast?.user_id;
+          if (typeof recipient === "string" && recipient.trim()) {
+            if (recipient !== options.userId) {
+              rejectAuthentication("WS account differs from the active Mattermost account",
+                "Realtime account does not match the signed-in user. Falling back to polling.");
+              return;
+            }
+            // Cookie-authenticated sockets can send hello without replying to
+            // the PAT challenge. The recipient is the identity proof in either mode.
+            pendingAuthSeq = null;
+            markAuthenticated();
+          } else {
+            waitForIdentity();
+          }
           return;
         }
 
         if (pendingAuthSeq !== null && payload.seq_reply === pendingAuthSeq) {
           pendingAuthSeq = null;
           if (payload.status === "OK") {
-            markAuthenticated();
-            return;
+            // Challenge accepted, but it does not identify the user.
+            waitForIdentity();
+          } else {
+            rejectAuthentication("WS authentication challenge rejected",
+              "Realtime authentication failed. Falling back to polling.");
           }
-
-          clearReconnectTimer();
-          clearConnectionTimeout();
-          clearHeartbeat();
-          clearSocketEvents();
-          disposed = true;
-          updateStatus("auth_failed");
-          log("error", `WS authentication failed${payload.status ? ` status=${payload.status}` : ""}`);
-          currentSocket.close();
-          if (socket === currentSocket) socket = null;
-          options.onAuthFailure("Realtime authentication failed. Falling back to polling.");
           return;
         }
 
-        if (authenticated && payload.event === "user_updated") {
+        if (!authenticated) return;
+
+        if (payload.event === "user_updated") {
           const user = parseUpdatedUser(payload.data);
           if (user) options.onUserUpdated?.(user);
         }
-        if (authenticated && isClockPreferenceEvent(payload.event, payload.data, options.userId, payload.broadcast?.user_id)) {
+        if (isClockPreferenceEvent(payload.event, payload.data, options.userId, payload.broadcast?.user_id)) {
           options.onClockPreferenceChanged?.();
         }
         const posted = parsePostedEvent(payload, options.username, options.userId);
-        const deletedPostId = authenticated
-          ? getDeletedPostId(
-              payload.event,
-              payload.data?.post,
-              payload.data?.post_id,
-            )
-          : null;
+        const deletedPostId = getDeletedPostId(
+          payload.event,
+          payload.data?.post,
+          payload.data?.post_id,
+        );
         if (posted) {
           options.onPosted(posted);
         } else if (deletedPostId) {
           options.onPostDeleted?.(deletedPostId);
-        } else if (authenticated && isMentionMetadataEvent(
+        } else if (isMentionMetadataEvent(
           payload.event,
           payload.data,
           options.userId,
           payload.broadcast?.user_id,
         )) {
           options.onMentionMetadataChanged?.();
-        } else if (authenticated && isUnreadStateEvent(payload.event)) {
+        } else if (isUnreadStateEvent(payload.event)) {
           options.onUnreadChanged?.(
             parseUnreadStateChange(
               payload.event,

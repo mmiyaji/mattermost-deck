@@ -11,7 +11,7 @@ class Socket extends EventTarget {
   readyState = Socket.CONNECTING;
   send = vi.fn();
   close = vi.fn(() => { this.readyState = Socket.CLOSING; });
-  constructor(_url: string) { super(); Socket.instances.push(this); }
+  constructor(readonly url: string) { super(); Socket.instances.push(this); }
   open() { this.readyState = Socket.OPEN; this.dispatchEvent(new Event("open")); }
   message(payload: unknown) {
     this.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(payload) }));
@@ -143,6 +143,119 @@ describe("WebSocket long-running recovery", () => {
     doc.dispatchEvent(new Event("visibilitychange"));
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
     expect(Socket.instances).toHaveLength(count);
+  });
+
+  const fixtureEvent = (event: "posted" | "post_edited" = "posted") => ({
+    event,
+    data: { post: JSON.stringify({ id: "fixture-post", channel_id: "fixture-channel", message: "test" }) },
+  });
+
+  it("does not emit post events before a matching hello, including after a bare OK", async () => {
+    const callbacks = await connect();
+    const socket = Socket.instances[0];
+    socket.open();
+    socket.message(fixtureEvent());
+    socket.message({ seq_reply: JSON.parse(socket.send.mock.calls[0][0]).seq, status: "OK" });
+    socket.message(fixtureEvent("post_edited"));
+    expect(callbacks.onPosted).not.toHaveBeenCalled();
+    socket.message({ event: "hello", broadcast: { user_id: "user" } });
+    socket.message(fixtureEvent());
+    expect(callbacks.onPosted).toHaveBeenCalledOnce();
+  });
+
+  it("accepts a cookie-authenticated matching hello even with no challenge reply", async () => {
+    const callbacks = await connect();
+    const socket = Socket.instances[0];
+    socket.authenticate();
+    socket.message(fixtureEvent("post_edited"));
+    expect(callbacks.onPosted).toHaveBeenCalledOnce();
+    expect(callbacks.onAuthFailure).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("stops realtime after a hello for a different account (already verified=%s)", async alreadyVerified => {
+    const callbacks = await connect();
+    const socket = Socket.instances[0];
+    if (alreadyVerified) socket.authenticate(); else socket.open();
+    socket.message({ event: "hello", broadcast: { user_id: "different-account" } });
+    socket.message(fixtureEvent());
+    expect(callbacks.onPosted).not.toHaveBeenCalled();
+    expect(callbacks.onAuthFailure).toHaveBeenCalledOnce();
+    expect(socket.close).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(Socket.instances).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("falls back to polling after one retry if no account is identified", async () => {
+    const callbacks = await connect();
+    const replyWithoutRecipient = (socket: Socket) => {
+      socket.open();
+      socket.message({ seq_reply: JSON.parse(socket.send.mock.calls[0][0]).seq, status: "OK" });
+      socket.message({ event: "hello", broadcast: {} });
+    };
+    replyWithoutRecipient(Socket.instances[0]);
+    await vi.advanceTimersByTimeAsync(32_000);
+    expect(Socket.instances[0].close).toHaveBeenCalled();
+    expect(callbacks.onAuthFailure).not.toHaveBeenCalled();
+    expect(Socket.instances).toHaveLength(2);
+    replyWithoutRecipient(Socket.instances[1]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(Socket.instances[1].close).toHaveBeenCalled();
+    expect(callbacks.onAuthFailure).toHaveBeenCalledOnce();
+    expect(callbacks.onPosted).not.toHaveBeenCalled();
+    expect(Socket.instances).toHaveLength(2);
+  });
+
+  it("allows a slow hello to arrive after a challenge response near the connection deadline", async () => {
+    const callbacks = await connect();
+    const socket = Socket.instances[0];
+    socket.open();
+    await vi.advanceTimersByTimeAsync(29_000);
+    socket.message({ seq_reply: JSON.parse(socket.send.mock.calls[0][0]).seq, status: "OK" });
+    await vi.advanceTimersByTimeAsync(5_000);
+    socket.message({ event: "hello", broadcast: { user_id: "user" } });
+    socket.message(fixtureEvent());
+    expect(callbacks.onAuthFailure).not.toHaveBeenCalled();
+    expect(socket.close).not.toHaveBeenCalled();
+    expect(callbacks.onPosted).toHaveBeenCalledOnce();
+  });
+
+  it("does not retarget the current socket's credential when configuring another base path", async () => {
+    const { configureMattermostBaseUrl } = await import("./api");
+    try {
+      configureMattermostBaseUrl("https://example.test/alpha");
+      const callbacks = await connect();
+      const initial = Socket.instances[0];
+      initial.authenticate();
+      configureMattermostBaseUrl("https://example.test/beta");
+      initial.message(fixtureEvent());
+      expect(callbacks.onPosted).not.toHaveBeenCalled();
+      expect(initial.close).toHaveBeenCalled();
+      target.dispatchEvent(new Event("offline"));
+      target.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(32_000);
+      expect(Socket.instances).toHaveLength(1);
+      expect(initial.url).toBe("wss://example.test/alpha/api/v4/websocket");
+    } finally {
+      configureMattermostBaseUrl("https://example.test");
+    }
+  });
+
+  it("discards events on the previous socket after the signed-in REST account changes", async () => {
+    const api = await import("./api");
+    api.configureMattermostBaseUrl("https://example.test/session");
+    api.configureMattermostAccount("user");
+    try {
+      const callbacks = await connect();
+      const initial = Socket.instances[0];
+      initial.authenticate();
+      api.configureMattermostAccount("next-user");
+      initial.message(fixtureEvent());
+      expect(initial.close).toHaveBeenCalled();
+      expect(callbacks.onPosted).not.toHaveBeenCalled();
+    } finally {
+      api.configureMattermostBaseUrl("https://example.test");
+    }
   });
 
   it("stops all timers on authentication rejection and disposal during connection", async () => {
