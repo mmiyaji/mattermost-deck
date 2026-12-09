@@ -117,8 +117,11 @@ for (const { lang, theme, width, zoom } of [
             const paragraph = list.querySelector('[data-deck-post-id="' + paragraphId + '"] .deck-post-disclosure-toggle');
             const rect = pos(list);
             const linkRect = link?.getClientRects()[0];
+            const toggleStyle = toggle && getComputedStyle(toggle);
             return {
               toggle: toggle && pos(toggle), label: toggle?.getAttribute("aria-label"), expanded: toggle?.getAttribute("aria-expanded"),
+              toggleBackground: toggleStyle?.backgroundColor, toggleCursor: toggleStyle?.cursor,
+              toggleOutline: toggleStyle?.outlineStyle, toggleHovered: toggle?.matches(":hover"),
               body: body && pos(body), text: full?.textContent, lineHeight: body && parseFloat(getComputedStyle(body).lineHeight),
               font: body && parseFloat(getComputedStyle(body).fontSize), controlFont: toggle && parseFloat(getComputedStyle(toggle).fontSize),
               hasHighlight: Boolean(full?.querySelector("mark")), link: link?.getAttribute("href"),
@@ -187,15 +190,26 @@ for (const { lang, theme, width, zoom } of [
       expect(before.shortHeight).toBeLessThanOrEqual(before.lineHeight! + 1);
       // The first authored line of this separate post is complete, not cut short.
       expect(before.paragraphLabel).toBe(before.label);
+      const target = before.toggle!;
+      const edge = { x: target.x + 2, y: target.y + target.height / 2 };
+      expect(before.toggleBackground).toBe("rgba(0, 0, 0, 0)");
+      await page.mouse.move(edge.x, edge.y);
+      await expect.poll(async () => (await inDeck())?.toggleHovered).toBe(true);
+      const hovered = (await inDeck())!;
+      expect(hovered.toggleBackground).not.toBe(before.toggleBackground);
+      expect(hovered.toggleCursor).toBe("pointer");
+      expect(hovered.toggle).toEqual(target);
+      expect(hovered.body).toEqual(before.body);
+      await page.mouse.move(before.body!.x + 8, before.body!.y + 8);
+      await expect.poll(async () => (await inDeck())?.toggleBackground).toBe(before.toggleBackground);
       if (zoom === 1) {
         const { x, y, width, height } = before.card;
         await page.screenshot({ path: info.outputPath("closed.png"), clip: { x, y, width, height } });
-      }
-      if (zoom === 1) {
-        const { x, y, width, height } = before.toggle!;
-        await page.mouse.click(x + width / 2, y + height / 2);
+        await page.mouse.click(edge.x, edge.y);
       } else {
+        await page.keyboard.press("Tab");
         await expect.poll(async () => (await inDeck("focusToggle"))?.active).toBe(true);
+        expect((await inDeck())?.toggleOutline).toBe("solid");
         await page.keyboard.press("Enter");
       }
       await expect.poll(async () => (await inDeck())?.expanded).toBe("true");
@@ -216,6 +230,10 @@ for (const { lang, theme, width, zoom } of [
         await page.mouse.wheel(0, 1000);
         await expect.poll(async () => (await inDeck())?.gap ?? Infinity).toBeLessThanOrEqual(1);
         const latest = (await inDeck())!;
+        const collapse = latest.toggle!;
+        await page.mouse.move(collapse.x + 2, collapse.y + collapse.height / 2);
+        await expect.poll(async () => (await inDeck())?.toggleHovered).toBe(true);
+        expect((await inDeck())?.toggleBackground).toBe(hovered.toggleBackground);
         const { x, y, width, height } = latest.card;
         await page.screenshot({ path: info.outputPath("open.png"), clip: { x, y, width, height } });
         await context.route(url, route => route.fulfill({ body: "Synthetic release notes" }));

@@ -2900,11 +2900,13 @@ export const railCssText = `
   }
   .deck-post-disclosure-toggle {
     display: inline-block;
+    box-sizing: border-box;
     max-inline-size: calc(100% - .2em);
     margin-inline-start: .2em;
-    padding: 0;
+    padding: 1px .35em;
     border: 0;
-    background: transparent;
+    border-radius: 4px;
+    background-color: transparent;
     color: var(--deck-accent);
     font: inherit;
     font-size: .85em;
@@ -2918,8 +2920,16 @@ export const railCssText = `
     text-decoration: underline;
     text-underline-offset: 2px;
   }
-  .deck-post-disclosure-toggle:hover { color: var(--deck-accent-strong); }
-  .deck-post-disclosure-toggle:focus-visible { outline: 1px solid currentColor; outline-offset: 1px; border-radius: 2px; }
+  @media (hover: hover) and (pointer: fine) {
+    .deck-post-disclosure-toggle:hover {
+      background-color: color-mix(in srgb, var(--deck-accent) 18%, transparent);
+      color: var(--deck-accent-strong);
+    }
+    @media (forced-colors: active) {
+      .deck-post-disclosure-toggle:hover { outline: 1px solid Highlight; outline-offset: -1px; }
+    }
+  }
+  .deck-post-disclosure-toggle:focus-visible { outline: 1px solid currentColor; outline-offset: 1px; }
   .deck-post-keyboard-open {
     position: absolute;
     z-index: 1;
