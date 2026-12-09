@@ -30,7 +30,7 @@ Dark theme:
 
 ![Mattermost Deck overview dark](./docs/assets/readme-overview-dark.png)
 
-Two-row layout with custom pane titles:
+Example: a two-row layout with custom pane titles:
 
 ![Two-row pane layout](./docs/assets/layout-two-rows.png)
 
@@ -42,7 +42,7 @@ Two-row layout with custom pane titles:
 - The Diagnostics pane shows connection status and update mode first. Recent sync logs and performance metrics can be opened separately.
 - Give each pane a custom title: double-click or right-click its title, or focus it and press F2. Save an empty title to restore the original. Aliases are retained in saved sets and layout exports.
 - Drag a pane title to change its position, including between rows. A filled, dashed placeholder shows the destination; release to save, or press Escape to cancel.
-- Each row scrolls horizontally on its own. In a two-row layout, drag the divider to adjust the split (20–80%); in three- or four-row layouts, drag an individual row edge to change only that row's height. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
+- Each row scrolls horizontally on its own. Drag the divider to adjust the split in two rows. With three or four rows, drag a row’s bottom edge to adjust only that row. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
 - Resize each pane by dragging its right edge (200–800 px). Double-click or press Home on the resize handle to restore the default width; arrow keys adjust it. Saved sets and layout exports retain the widths and arrangement.
 
 - Resizable right-side deck that gives a Mattermost right pane, such as a thread, search results, or pinned posts, its full measured width by shrinking Deck by the same amount; it collapses to a 52 px rail when less than 280 px would remain, then restores the requested width and scroll position. An explicit manual resize may expand Deck while keeping at least 320 px of Mattermost visible; automatic preferred sizing reserves 720 px.
@@ -126,7 +126,7 @@ npm run build
 
 Load `dist/` as an unpacked extension in Chrome.
 
-On first install, Chrome opens the Options page. When you first open a channel in Mattermost, Deck starts with mentions and that channel in a single row. Existing layouts stay unchanged.
+On first install, Chrome opens the Options page. When you first open a channel in Mattermost, Deck starts with mentions and that channel in a single row. Existing layouts stay unchanged on upgrade.
 
 The setup order is:
 
