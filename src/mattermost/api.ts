@@ -3,6 +3,7 @@ import { bodyCacheIdentity, clearBodyCaches, expireBodyCacheSession, isBodyAcces
 import { AdaptiveConcurrencyController } from "./adaptiveConcurrency";
 import { addTraceEntry } from "../traceLog";
 import { createPostReactionFallbackBatcher } from "./postReactionFallback";
+import { createPostReactionWriteStore, type PostReactionWriteState } from "./postReactionWrites";
 import { ApiRequestTimeoutError, MattermostApiError, MattermostTransportError } from "./errors";
 import { PERFORMANCE_DEFAULTS, normalizePerformanceSettings, type PerformanceSettings } from "../performanceSettings";
 
@@ -246,6 +247,7 @@ let apiServerConfigurationGeneration = 0;
 let configuredMattermostAccount: string | null | undefined;
 const ABANDONED_REACTION_READ = new Error("Post reaction fallback is no longer visible");
 const postReactionFallback = createPostReactionFallbackBatcher(getPostReactionsBatch);
+const postReactionWriteStore = createPostReactionWriteStore();
 
 
 export function configureMattermostBaseUrl(serverUrl: string): void {
@@ -311,12 +313,14 @@ export function getMattermostUrl(pathname: string): string {
   return new URL(getConfiguredPath(pathname), window.location.origin).toString();
 }
 
-function describeApiPath(pathname: string, method: "GET" | "POST"): string {
+function describeApiPath(pathname: string, method: "GET" | "POST" | "DELETE"): string {
   const normalized = pathname.replace(/\?.*$/, "");
 
   if (normalized === "/users/me") {
     return "Current user profile";
   }
+  if (normalized === "/reactions" && method === "POST") return "Add own post reaction";
+  if (method === "DELETE" && /^\/users\/[^/]+\/posts\/[^/]+\/reactions\/[^/]+$/.test(normalized)) return "Remove own post reaction";
   if (normalized === "/posts/ids/reactions" && method === "POST") {
     return "Batch post reaction lookup";
   }
@@ -572,6 +576,7 @@ function clearMattermostResponseCaches(includePostLookups = true): void {
 }
 
 function clearMattermostApiCaches(): void {
+  postReactionWriteStore.clear();
   postReactionFallback.clear();
   for (const controller of activeRequestControllers) {
     controller.abort();
@@ -596,6 +601,7 @@ export function invalidateMentionMetadataCaches(): void {
 export function invalidateBodyResponseCaches(): void {
   apiServerGeneration++;
   clearMattermostResponseCaches();
+  postReactionWriteStore.clear();
   postReactionFallback.clear(true);
 }
 
@@ -792,6 +798,7 @@ async function performMeasuredFetch<T>(
   priority: ApiRequestPriority = "normal",
   reason: string = describeApiPath(pathname, method),
   requestKey?: string,
+  httpMethod: "GET" | "POST" | "DELETE" = method,
 ): Promise<ConsumedResponse<T>> {
   totalRequests += 1;
   if (method === "GET") {
@@ -857,13 +864,13 @@ async function performMeasuredFetch<T>(
     if (failed) {
       totalFailedRequests += 1;
     }
-    const purpose = describeApiPath(pathname, method);
+    const purpose = describeApiPath(pathname, httpMethod);
     addTraceEntry({
       source: "api",
       level: response.ok ? "info" : response.status >= 500 ? "error" : "warn",
       event: "request.complete",
       payload: {
-        method,
+        method: httpMethod,
         path: pathname.replace(/\?.*$/, ""),
         fullPath: pathname,
         purpose,
@@ -881,7 +888,7 @@ async function performMeasuredFetch<T>(
     });
     emitApiLog(
       response.ok ? "info" : response.status >= 500 ? "error" : "warn",
-      `${purpose} | ${method} ${response.status} ${durationMs}ms ${pathname}`,
+      `${purpose} | ${httpMethod} ${response.status} ${durationMs}ms ${pathname}`,
     );
     return result;
   } catch (error) {
@@ -895,13 +902,13 @@ async function performMeasuredFetch<T>(
     const durationMs = finishedAt - startedAt;
     failed = true;
     totalFailedRequests += 1;
-    const purpose = describeApiPath(pathname, method);
+    const purpose = describeApiPath(pathname, httpMethod);
     addTraceEntry({
       source: "api",
       level: "error",
       event: "request.error",
       payload: {
-        method,
+        method: httpMethod,
         path: pathname.replace(/\?.*$/, ""),
         fullPath: pathname,
         purpose,
@@ -913,7 +920,7 @@ async function performMeasuredFetch<T>(
         error: error instanceof Error ? error.message : String(error),
       },
     });
-    emitApiLog("error", `${purpose} | ${method} failed ${durationMs}ms ${pathname}`);
+    emitApiLog("error", `${purpose} | ${httpMethod} failed ${durationMs}ms ${pathname}`);
     throw error;
   } finally {
     inFlightRequests = Math.max(0, inFlightRequests - 1);
@@ -2054,11 +2061,84 @@ export function getFallbackPostReactions(postId: string, revision: number, userI
 }
 
 export async function getPostReactions(postId: string): Promise<MattermostReaction[]> {
+  const generation = postReactionWriteStore.epoch();
   const payload = await apiGet<MattermostReaction[]>(
     "/posts/" + encodeURIComponent(postId) + "/reactions",
     { fresh: true, priority: "interactive", reason: "post-reactions-details" },
   );
-  return Array.isArray(payload) ? payload : [];
+  if (generation !== postReactionWriteStore.epoch()) throw new ApiServerChangedError();
+  if (!Array.isArray(payload)) throw new Error("mattermost_reaction_invalid_response");
+  return payload;
+}
+
+const MAX_REACTION_TARGET_NAME = /^[a-z0-9_+-]{1,128}$/i;
+const REACTION_TARGET_ID = /^[a-z0-9]{26}$/i;
+
+function mayWritePostReaction(userId: string | null | undefined): userId is string {
+  return Boolean(userId && REACTION_TARGET_ID.test(userId) && userId === configuredMattermostAccount &&
+    configuredMattermostServerUrl === window.location.origin + configuredMattermostBasePath);
+}
+
+export function getPostReactionWriteState(postId: string, userId: string | null | undefined): PostReactionWriteState | undefined {
+  return mayWritePostReaction(userId) ? postReactionWriteStore.get(postId) : undefined;
+}
+
+export function getPostReactionWriteSnapshot(postId: string, userId: string | null | undefined): PostReactionWriteState | number | undefined {
+  return mayWritePostReaction(userId) ? postReactionWriteStore.snapshot(postId) : undefined;
+}
+
+export function subscribePostReactionWriteState(postId: string, userId: string | null | undefined, listener: () => void): () => void {
+  return mayWritePostReaction(userId) ? postReactionWriteStore.subscribe(postId, listener) : () => {};
+}
+
+/** An explicit click in the details popup. A failed/ambiguous write is never retried. */
+export async function setExistingPostReaction(post: MattermostPost, userId: string, name: string,
+  add: boolean, confirmedRows: MattermostReaction[]): Promise<void> {
+  if (!mayWritePostReaction(userId) || !REACTION_TARGET_ID.test(post.id) || !MAX_REACTION_TARGET_NAME.test(name)) {
+    throw new Error("mattermost_reaction_invalid_target");
+  }
+  const rows = confirmedRows.filter(row => row && typeof row.user_id === "string" && REACTION_TARGET_ID.test(row.user_id) &&
+    typeof row.emoji_name === "string" && (row.post_id == null || row.post_id === post.id));
+  const group = rows.filter(row => row.emoji_name === name);
+  if (!group.length || group.some(row => row.user_id === userId) === add) {
+    throw new Error("mattermost_reaction_not_an_existing_change");
+  }
+  const serverGeneration = apiServerConfigurationGeneration;
+  const method = add ? "POST" : "DELETE";
+  const endpoint = add ? "/reactions"
+    : "/users/" + encodeURIComponent(userId) + "/posts/" + encodeURIComponent(post.id) + "/reactions/" + encodeURIComponent(name);
+  const requestPath = getApiPath(endpoint);
+  const csrfToken = document.cookie.split("; ").find(entry => entry.startsWith("MMCSRF="))?.slice("MMCSRF=".length);
+  const body: MattermostReaction = { post_id: post.id, user_id: userId, emoji_name: name };
+  const lease = postReactionWriteStore.begin(post.id, post.update_at ?? post.create_at, rows);
+  if (!lease) throw new Error("mattermost_reaction_pending");
+
+  try {
+    // DELETE uses the same scheduler lane and quotas as other non-GET requests.
+    const { response } = await performMeasuredFetch("POST", endpoint, async () => {
+      assertApiServerConfiguration(serverGeneration);
+      if (!mayWritePostReaction(userId) || postReactionWriteStore.get(post.id) !== lease) throw new ApiServerChangedError();
+      return await fetchWithTimeout(requestPath, {
+        method, credentials: "include", redirect: "error",
+        headers: {
+          Accept: "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+          ...(add ? { "Content-Type": "application/json" } : {}),
+          ...(csrfToken ? { "X-CSRF-Token": decodeURIComponent(csrfToken) } : {}),
+        },
+        ...(add ? { body: JSON.stringify(body) } : {}),
+      }, async () => undefined);
+    }, serverGeneration, "interactive", add ? "user-add-existing-reaction" : "user-remove-own-reaction", undefined, method);
+    if (!response.ok) throw new MattermostApiError(method, endpoint, response.status);
+    assertApiServerConfiguration(serverGeneration);
+    if (postReactionWriteStore.get(post.id) !== lease) throw new ApiServerChangedError();
+    const nextRows = add ? [...rows, body] : rows.filter(row => row.emoji_name !== name || row.user_id !== userId);
+    postReactionWriteStore.finish(post.id, lease, "success", nextRows);
+    invalidatePostByIdCache(post.id);
+  } catch (error) {
+    postReactionWriteStore.finish(post.id, lease, "failed", rows);
+    throw error;
+  }
 }
 
 export async function fetchPostFileInfos(postId: string): Promise<MattermostFileInfo[]> {

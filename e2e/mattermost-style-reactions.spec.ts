@@ -33,11 +33,13 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
     let latest = posts.flatMap(post => "metadata" in post ? post.metadata.reactions : []);
     const reads: string[] = [];
     const fallbackReads: string[][] = [];
-    const writes: string[] = [];
+    const writes: Array<{ path: string; method?: string; body?: unknown }> = [];
+    let rejectWrite = false;
     const reactorLookups: string[][] = [];
     let imageReads = 0;
     let flagReads = 0;
     const server = createServer(async (req, res) => {
+      res.setHeader("Content-Type", "application/json");
       const p = new URL(req.url ?? "/", "http://localhost").pathname;
       if (p === "/static/emoji/1f1e6-1f1eb.png") {
         flagReads += 1;
@@ -86,7 +88,30 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         if (req.method === "GET") {
           reads.push(p);
           result = p.includes(featured.id) ? latest : [];
-        } else writes.push(p);
+        } else if (p === "/api/v4/reactions" && req.method === "POST") {
+          let body = "";
+          for await (const chunk of req) body += chunk;
+          const reaction = JSON.parse(body);
+          writes.push({ path: p, method: req.method, body: reaction });
+          if (rejectWrite) {
+            res.statusCode = 403;
+            result = { message: "Fixture denies this write" };
+          } else {
+            res.statusCode = 201;
+            latest = [...latest, reaction];
+            result = reaction;
+          }
+        } else if (req.method === "DELETE" && p.startsWith("/api/v4/users/" + user.id + "/posts/" + featured.id + "/reactions/")) {
+          writes.push({ path: p, method: req.method });
+          if (rejectWrite) {
+            res.statusCode = 403;
+            result = { message: "Fixture denies this write" };
+          } else {
+            const name = decodeURIComponent(p.split("/").at(-1)!);
+            latest = latest.filter(row => row.user_id !== user.id || row.emoji_name !== name);
+            result = { status: "OK" };
+          }
+        } else writes.push({ path: p, method: req.method });
       }
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(result));
@@ -98,7 +123,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
     let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
     try {
       context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true,
-        viewport: { width: 1460, height: 880 }, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
+        viewport: { width: 1460, height: 880 }, hasTouch: width === 200, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
       const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
       const options = await waitForInstalledOptions(context, worker);
       await worker.evaluate(({ origin, team, channel, theme, width }) => chrome.storage.local.set({
@@ -132,8 +157,24 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
             const reactionGlyphs = [...(panel?.querySelectorAll("li .deck-reaction-glyph") ?? [])].map(glyph => glyph.textContent);
             const users = [...(panel?.querySelectorAll("li .deck-reaction-users") ?? [])].map(row => [...row.children].map(name => name.textContent));
             const popBounds = panel?.getBoundingClientRect();
+            const cardBounds = post?.querySelector(".deck-card")?.getBoundingClientRect();
+            const clip = popBounds && cardBounds ? (() => {
+              const x = Math.max(0, Math.floor(Math.min(popBounds.left, cardBounds.left) - 12));
+              const y = Math.max(0, Math.floor(Math.min(popBounds.top, cardBounds.top) - 12));
+              return {
+                x, y,
+                width: Math.min(innerWidth, Math.ceil(Math.max(popBounds.right, cardBounds.right) + 12)) - x,
+                height: Math.min(innerHeight, Math.ceil(Math.max(popBounds.bottom, cardBounds.bottom) + 12)) - y,
+              };
+            })() : undefined;
             return {
               point: { x: box.left + box.width / 2, y: box.top + box.height / 2 },
+              clip, writeError: panel?.querySelector("[role=alert]")?.textContent,
+              chips: [...(panel?.querySelectorAll<HTMLButtonElement>("button.deck-reaction-detail-chip") ?? [])].map(chip => {
+                const { width, height } = chip.getBoundingClientRect();
+                return { label: chip.getAttribute("aria-label"), pressed: chip.getAttribute("aria-pressed"),
+                  tip: chip.title, width, height };
+              }),
               active: root?.activeElement === button, hasFocusInPanel: panel?.contains(root?.activeElement ?? null),
               open: Boolean(panel), expanded: button.getAttribute("aria-expanded"), rows, users, reactionGlyphs,
               empty: panel?.querySelector(".deck-reaction-empty")?.textContent,
@@ -215,7 +256,8 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       }
       expect(reactorLookups).toEqual([]);
       const testPoint = (await read())!.point;
-      await page.mouse.click(testPoint.x, testPoint.y);
+      if (width === 200) await page.touchscreen.tap(testPoint.x, testPoint.y);
+      else await page.mouse.click(testPoint.x, testPoint.y);
       await expect.poll(async () => (await read())?.customReady).toBe(true);
       await expect.poll(async () => (await read())?.users).toEqual([
         ["@author", "@tester"], ["@author"], ["@observer"], ["名前を確認できない人：1人"], ["@author"],
@@ -230,8 +272,68 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       expect(expanded.reactionGlyphs.slice(-2)).toEqual(["🤫", "🤨"]);
       expect(expanded.hasFocusInPanel).toBe(true);
       expect(expanded.fits).toBe(true);
+      const chipSizes = new Set(expanded.chips.map(({ width, height }) => width + "×" + height));
+      expect(chipSizes.size).toBe(1);
+      expect(expanded.chips).toHaveLength(5);
+      expect(expanded.chips.every(chip => chip.height >= (width === 200 ? 36 : 28))).toBe(true);
       expect(expanded.openPostDialog).toBe(false);
       expect(imageReads).toBeGreaterThan(0);
+      // Opening the popover never writes. Exercise custom-emoji add, remove and denial
+      // on the controlled loopback fixture only, leaving the ordinary feed untouched.
+      expect(writes).toEqual([]);
+      if (width === 380) {
+        const toggleChip = async (label: string, keyboard = false) => {
+          const point = await worker.evaluate(async ({ origin, label, keyboard }) => {
+            const tab = (await chrome.tabs.query({})).find(entry => entry.url?.startsWith(origin));
+            if (tab?.id == null) return null;
+            const [{ result }] = await chrome.scripting.executeScript({
+              target: { tabId: tab.id }, args: [label, keyboard], func: (label, keyboard) => {
+                const host = document.getElementById("mattermost-deck-root");
+                const root = host && chrome.dom.openOrClosedShadowRoot(host);
+                const popup = root?.querySelector(".deck-reaction-popover:popover-open");
+                const action = [...(popup?.querySelectorAll<HTMLButtonElement>("button.deck-reaction-detail-chip") ?? [])]
+                  .find(node => node.getAttribute("aria-label") === label);
+                if (!action || action.getAttribute("aria-disabled") === "true") return null;
+                action.scrollIntoView({ block: "nearest" });
+                if (keyboard) action.focus({ preventScroll: true });
+                const box = action.getBoundingClientRect();
+                return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+              },
+            });
+            return result;
+          }, { origin, label, keyboard });
+          if (!point) throw new Error("Missing enabled reaction chip: " + label);
+          if (keyboard) await page.keyboard.press("Space");
+          else await page.mouse.click(point.x, point.y);
+        };
+        const clip = (await read())?.clip;
+        if (!clip) throw new Error("Expected the post and open reaction details to be in view");
+        const capture = (filename: string) => page.screenshot({ path: info.outputPath(filename), clip, scale: "css", animations: "disabled" });
+        const label = ":ship_it: のリアクション";
+        const readChip = async () => (await read())?.chips.find(chip => chip.label === label);
+        const startChip = await readChip();
+        expect(startChip).toMatchObject({ pressed: "false", tip: ":ship_it: を自分も押す" });
+        await capture("01-chip-before.png");
+        await toggleChip(label);
+        await expect.poll(async () => (await read())?.rows?.find(row => row.name === custom.name)?.count).toBe("2");
+        expect(await readChip()).toEqual({ ...startChip, pressed: "true", tip: "自分の :ship_it: を取り消す" });
+        await capture("02-chip-pressed.png");
+        expect(writes[0]).toEqual({ path: "/api/v4/reactions", method: "POST", body: toReaction(custom.name, user.id) });
+        expect(latest.filter(row => row.emoji_name === custom.name)).toHaveLength(2);
+        await toggleChip(label, true);
+        await expect.poll(async () => (await read())?.rows?.find(row => row.name === custom.name)?.count).toBe("1");
+        expect(await readChip()).toEqual(startChip);
+        await capture("03-chip-removed.png");
+        expect(writes[1]).toEqual({
+          path: "/api/v4/users/" + user.id + "/posts/" + featured.id + "/reactions/ship_it", method: "DELETE",
+        });
+        expect(latest.filter(row => row.emoji_name === custom.name)).toEqual([toReaction(custom.name)]);
+        rejectWrite = true;
+        await toggleChip(label);
+        await expect.poll(async () => (await read())?.writeError).toContain("変更を確認できませんでした");
+        expect((await read())?.rows?.find(row => row.name === custom.name)?.count).toBe("1");
+        expect(writes).toHaveLength(3);
+      }
       await page.screenshot({ path: info.outputPath("reactions-details.png") });
       await page.keyboard.press("Escape");
       await expect.poll(async () => (await read())?.expanded).toBe("false");
@@ -247,7 +349,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       await expect.poll(async () => await read()).toBeNull();
       expect(reads.filter(value => value === featuredPath)).toHaveLength(2);
       expect(reactorLookups).toHaveLength(1);
-      expect(writes).toEqual([]);
+      expect(writes).toHaveLength(width === 380 ? 3 : 0);
     } finally {
       await context?.close();
       await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });

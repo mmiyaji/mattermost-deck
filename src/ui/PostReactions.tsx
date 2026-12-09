@@ -3,9 +3,11 @@ import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   getFallbackPostReactions, getMattermostUrl, getPostReactions, getUsersByIds, subscribeFallbackPostReactions,
-  type MattermostPost, type MattermostReaction,
+  getPostReactionWriteSnapshot, setExistingPostReaction, subscribePostReactionWriteState,
+  type MattermostPost,
 } from "../mattermost/api";
 import { groupPostReactions, type ReactionGroup } from "./postReactionGroups";
+import { reactionDetailView, type CheckedReactionDetails, type ReactionDetailSource } from "./postReactionDetailView";
 
 function ReactionGlyph({ group }: { group: ReactionGroup }) {
   const [failedImage, setFailedImage] = useState<string>();
@@ -49,7 +51,9 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
-  const [checked, setChecked] = useState<{ source: MattermostPost; rows: MattermostReaction[] } | null>(null);
+  const [checked, setChecked] = useState<CheckedReactionDetails | null>(null);
+  const [failedRead, setFailedRead] = useState<ReactionDetailSource | null>(null);
+  const [localWriteFailed, setLocalWriteFailed] = useState(false);
   const [refreshingDetails, setRefreshingDetails] = useState(false);
   const [reactors, setReactors] = useState<{ lookupKey: string; users: ReadonlyMap<string, string> } | null>(null);
   const refreshSequence = useRef(0);
@@ -62,13 +66,21 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
     ? getFallbackPostReactions(post.id, revision, currentUserId)
     : undefined, [shouldFetch, post.id, revision, currentUserId]);
   const rows = useSyncExternalStore(subscribe, getSnapshot);
+  const subscribeWrite = useCallback((listener: () => void) =>
+    subscribePostReactionWriteState(post.id, currentUserId, listener), [post.id, currentUserId]);
+  const getWrite = useCallback(() => getPostReactionWriteSnapshot(post.id, currentUserId), [post.id, currentUserId]);
+  const writeSnapshot = useSyncExternalStore(subscribeWrite, getWrite);
+  const { writePending, writeFailed, visibleRows, confirmedRows, canWrite, readStatus } = reactionDetailView({
+    postId: post.id, revision, checked, writeSnapshot, allowFetch,
+    refreshingDetails, failedRead, localWriteFailed,
+  });
   useLayoutEffect(() => () => { refreshSequence.current++; }, [post.id, currentUserId]);
   const groups = useMemo(() => {
-    if (checked?.source === post) {
-      return groupPostReactions({ ...post, metadata: { ...post.metadata, reactions: checked.rows } }, undefined, currentUserId);
+    if (visibleRows) {
+      return groupPostReactions({ ...post, metadata: { ...post.metadata, reactions: visibleRows } }, undefined, currentUserId);
     }
     return groupPostReactions(post, rows, currentUserId);
-  }, [post, currentUserId, rows, checked]);
+  }, [post, currentUserId, rows, visibleRows]);
 
   // Resolve names only after opening; wait for the latest reaction list to
   // avoid looking up users who removed their reaction since the post loaded.
@@ -93,7 +105,7 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
     const panel = panelRef.current;
     const trigger = triggerRef.current;
     if (open && panel?.matches(":popover-open") && trigger) placeReactionPopover(panel, trigger);
-  }, [open, groups, namesLoading]);
+  }, [open, groups, namesLoading, writePending, writeFailed, readStatus]);
 
   useEffect(() => {
     if (!open) return;
@@ -139,6 +151,8 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
     // The top-layer height and initial focus need the contents in this click.
     flushSync(() => {
       setRefreshingDetails(true);
+      setFailedRead(null);
+      setLocalWriteFailed(false);
       setOpen(true);
     });
     panel.showPopover();
@@ -150,10 +164,27 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
     // on deliberate open updates the details without fetching every post's
     // reactions or modifying Mattermost. A newer post payload wins.
     const sequence = ++refreshSequence.current;
+    const startingWrite = getWrite();
     void getPostReactions(post.id).then(rows => {
-      if (sequence === refreshSequence.current) setChecked({ source: post, rows });
-    }).catch(() => { /* Keep the last known counts if the refresh fails. */ }).finally(() => {
+      if (sequence === refreshSequence.current && startingWrite === getWrite() &&
+          (typeof startingWrite !== "object" || startingWrite.status !== "pending")) {
+        setChecked({ postId: post.id, revision, rows, snapshot: startingWrite });
+      }
+    }).catch(() => {
+      if (sequence === refreshSequence.current) setFailedRead({ postId: post.id, revision, snapshot: startingWrite });
+    }).finally(() => {
       if (sequence === refreshSequence.current) setRefreshingDetails(false);
+    });
+  };
+  const changeReaction = (group: ReactionGroup, button: HTMLButtonElement) => {
+    if (!canWrite || !currentUserId || !confirmedRows || getWrite() !== writeSnapshot) return;
+    const sequence = refreshSequence.current;
+    const moveFocus = group.mine && group.count === 1 &&
+      (button.getRootNode() as ShadowRoot).activeElement === button;
+    void setExistingPostReaction(post, currentUserId, group.name, !group.mine, confirmedRows).then(() => {
+      if (moveFocus && sequence === refreshSequence.current) closeRef.current?.focus({ preventScroll: true });
+    }).catch(() => {
+      if (sequence === refreshSequence.current && getWrite() === writeSnapshot) setLocalWriteFailed(true);
     });
   };
   return <div className="deck-post-reactions">
@@ -182,6 +213,9 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
       }}>
       {open && <>
         <header><strong>{title}</strong><button ref={closeRef} type="button" aria-label={t("deck.close")} onClick={close}>×</button></header>
+        {writePending && <div className="deck-reaction-user-status" role="status">{t("deck.postReactionWriting")}</div>}
+        {writeFailed && <div className="deck-reaction-user-status" role="alert">{t("deck.postReactionWriteFailed")}</div>}
+        {readStatus && !writeFailed && currentUserId && <div className="deck-reaction-user-status" role="status">{t(readStatus === "failed" ? "deck.postReactionReadFailed" : "deck.postReactionReopen")}</div>}
         {groups.length > 0 && namesLoading && <div className="deck-reaction-user-status" role="status">{t("deck.postReactionUsersLoading")}</div>}
         {groups.length ? <ul>
           {groups.map(group => {
@@ -191,11 +225,24 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
               return name ? [name] : [];
             });
             const unavailable = group.count - names.length;
-            return <li key={group.name} data-mine={group.mine || undefined}>
+            const countId = id + "-count-" + group.name;
+            const chip = <>
+              <span className="deck-reaction-detail-glyph" aria-hidden="true">
+                <ReactionGlyph key={group.customEmojiId ?? group.name} group={group} />
+              </span>
+              <strong className="deck-reaction-detail-count" id={countId}>{group.count}</strong>
+            </>;
+            return <li key={group.name}>
               <div className="deck-reaction-detail-row">
-                <span aria-hidden="true"><ReactionGlyph key={group.customEmojiId ?? group.name} group={group} /></span>
+                {currentUserId && allowFetch ? <button
+                  type="button" className="deck-reaction-chip deck-reaction-detail-chip"
+                  data-mine={group.mine || undefined} aria-pressed={group.mine} aria-disabled={!canWrite}
+                  aria-label={t("deck.postReactionToggleLabel", { name: group.name })} aria-describedby={countId}
+                  title={t(group.mine ? "deck.postReactionRemoveLabel" : "deck.postReactionAddLabel", { name: group.name })}
+                  onClick={event => changeReaction(group, event.currentTarget)}
+                >{chip}</button> : <span className="deck-reaction-chip deck-reaction-detail-chip"
+                  data-mine={group.mine || undefined}>{chip}</span>}
                 <span className="deck-reaction-name">{group.name}</span>
-                <strong>{group.count}</strong>
               </div>
               {!namesLoading && <div className="deck-reaction-users">
                 {names.map(name => <bdi key={name}>{name}</bdi>)}
