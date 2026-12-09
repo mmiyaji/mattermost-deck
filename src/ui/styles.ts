@@ -1733,7 +1733,17 @@ export const railCssText = `
     pointer-events: none;
     user-select: none;
   }
-  .deck-latest-edge span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .deck-latest-edge-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .deck-latest-edge-probe {
+    position: absolute;
+    inline-size: max-content;
+    line-height: normal;
+    white-space: nowrap;
+    visibility: hidden;
+  }
+  .deck-latest-edge-icon { display: inline-flex; flex: none; pointer-events: auto; }
+  .deck-latest-edge-icon:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; border-radius: 2px; }
+  .deck-latest-edge-icon svg { width: 12px; height: 12px; pointer-events: none; }
   .deck-latest-edge::before, .deck-latest-edge::after {
     content: "";
     flex: 0 1 26px;

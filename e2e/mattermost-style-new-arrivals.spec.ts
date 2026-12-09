@@ -66,6 +66,9 @@ for (const scenario of scenarios) {
     let posts = history;
     let published = false;
     let newPollResponse = false;
+    let failTailRefresh = false;
+    let failedRefreshes = 0;
+    let lastTailResponseAt = 0;
     let attachmentRequested = false;
     let releaseFiles = () => {};
     const filesReady = new Promise<void>(resolve => { releaseFiles = resolve; });
@@ -104,6 +107,13 @@ for (const scenario of scenarios) {
         res.end(preview.svg);
         return;
       } else if (p === "/channels/" + target.id + "/posts" || p.endsWith("/posts/search")) {
+        if (failTailRefresh) {
+          failedRefreshes++;
+          res.writeHead(503, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ id: "test.refresh_unavailable", message: "Synthetic transient refresh failure" }));
+          return;
+        }
+        lastTailResponseAt = Date.now();
         const rows = Number(url.searchParams.get("page") ?? 0) > 0 ? [] : posts;
         newPollResponse ||= published && rows.some(post => post.id === latest.id);
         data = { order: rows.map(post => post.id), posts: Object.fromEntries(rows.map(post => [post.id, post])) };
@@ -214,11 +224,16 @@ for (const scenario of scenarios) {
             jump: jumpRect && { x: jumpRect.left + jumpRect.width / 2, y: jumpRect.top + jumpRect.height / 2 },
             count: Number(jump?.dataset.newPostCount ?? 0),
             marker: markerRect && {
-              text: marker?.textContent, height: markerRect.height,
+              text: marker?.querySelector(".deck-latest-edge-label")?.textContent, height: markerRect.height,
               clearOfViewport: markerRect.top >= box.bottom - 0.5,
               insidePane: Boolean(paneRect && markerRect.bottom <= paneRect.bottom),
             },
             stableMarkerLayout,
+            fallbackLabel: marker?.querySelector(".deck-latest-edge-icon")?.getAttribute("aria-label"),
+            tooltip: Array.from(root?.querySelectorAll<HTMLElement>(".deck-pointer-tooltip") ?? [])
+              .find(node => getComputedStyle(node).visibility === "visible")?.textContent,
+            refreshing: column?.querySelector('[data-pane-control="refresh"]')?.hasAttribute("disabled"),
+            periodic: column?.querySelector('[data-pane-control="pause"]')?.getAttribute("aria-checked"),
             splitLayout: Boolean(column?.closest(".deck-columns--two-rows")),
             style: list.closest(".deck-shell")?.getAttribute("data-post-style"),
             search: search && { x: search.left + search.width / 2, y: search.top + search.height / 2 },
@@ -239,6 +254,29 @@ for (const scenario of scenarios) {
       };
       await assertMarker();
       if (checkMarkerTransitions) {
+        const changeMarker = (size: string | null, focusFallback = false) => worker.evaluate(async ({ origin, size, focusFallback }) => {
+          const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+          await chrome.scripting.executeScript({
+            target: { tabId: tab!.id! }, args: [{ size, focusFallback }], func: ({ size, focusFallback }) => {
+              const host = document.getElementById("mattermost-deck-root");
+              const root = host && chrome.dom.openOrClosedShadowRoot(host);
+              const marker = root?.querySelector<HTMLElement>('[data-pane-id="watch"] .deck-latest-edge');
+              if (!marker) return;
+              if (size !== null) marker.style.fontSize = size;
+              if (focusFallback) marker.querySelector<HTMLElement>(".deck-latest-edge-icon")?.focus();
+            },
+          });
+        }, { origin, size, focusFallback });
+        // A browser minimum font can outgrow the gutter without changing the
+        // latest post or the usable height of the list.
+        await changeMarker("20px");
+        await expect.poll(async () => (await read())?.fallbackLabel).toBe(markerLabel);
+        expect((await read("", true))?.stableMarkerLayout).toBe(true);
+        await changeMarker(null, true);
+        await expect.poll(async () => (await read())?.tooltip).toBe(markerLabel);
+        await changeMarker("");
+        await assertMarker();
+
         const atBottom = (await read("", true))!;
         expect(atBottom.stableMarkerLayout).toBe(true);
         await page.mouse.move(atBottom.x, atBottom.y);
@@ -345,23 +383,84 @@ for (const scenario of scenarios) {
         await page.keyboard.press("Escape");
         await assertMarker();
 
-        const clickControl = async (selector: string) => {
-          const spot = await worker.evaluate(async ({ origin, selector }) => {
+        const clickControl = async (selector: string, activateInShadow = false) => {
+          const spot = await worker.evaluate(async ({ origin, selector, activateInShadow }) => {
             const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
             if (tab?.id === undefined) return null;
             const [{ result }] = await chrome.scripting.executeScript({
-              target: { tabId: tab.id }, args: [selector], func: selector => {
+              target: { tabId: tab.id }, args: [{ selector, activateInShadow }], func: ({ selector, activateInShadow }) => {
                 const host = document.getElementById("mattermost-deck-root");
                 const root = host && chrome.dom.openOrClosedShadowRoot(host);
-                const box = root?.querySelector(selector)?.getBoundingClientRect();
-                return box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+                const button = root?.querySelector<HTMLButtonElement>(selector);
+                if (activateInShadow && button && !button.disabled) {
+                  button.click();
+                  return { activated: true, x: 0, y: 0 };
+                }
+                const box = button?.getBoundingClientRect();
+                return box && { activated: false, x: box.x + box.width / 2, y: box.y + box.height / 2 };
               },
             });
             return result;
-          }, { origin, selector });
+          }, { origin, selector, activateInShadow });
           expect(spot).toBeTruthy();
-          await page.mouse.click(spot!.x, spot!.y);
+          if (activateInShadow) expect(spot?.activated).toBe(true);
+          else await page.mouse.click(spot!.x, spot!.y);
         };
+        const settings = '[data-pane-id="watch"] .deck-column-header button[aria-haspopup="dialog"]';
+        const refresh = '[data-pane-id="watch"] [data-pane-control="refresh"]';
+        const pause = '[data-pane-id="watch"] [data-pane-control="pause"]';
+        const settleRefresh = () => expect.poll(async () => (await read())?.refreshing).toBe(false);
+        // A manual refresh within the one-second GET burst guard can reuse a
+        // successful response without contacting the fixture server.
+        const waitForFreshRequest = () => expect.poll(() => Date.now() - lastTailResponseAt).toBeGreaterThan(1100);
+        await clickControl(settings);
+        failTailRefresh = true;
+        await waitForFreshRequest();
+        await clickControl(refresh, true);
+        await expect.poll(() => failedRefreshes).toBeGreaterThan(0);
+        await settleRefresh();
+        const cached = (await read())!;
+        expect(cached.ids.at(-1)).toBe(latest.id);
+        expect(cached.gap).toBeLessThan(1.1);
+        expect(cached.marker).toBeUndefined();
+        await clickControl(pause, true);
+        await expect.poll(async () => (await read())?.periodic).toBe("false");
+        expect((await read())?.marker).toBeUndefined();
+        failTailRefresh = false;
+        const recoveredPost = makePost(45, "Newly received after reconnect");
+        posts = [recoveredPost, ...posts];
+        await clickControl(pause, true);
+        await expect.poll(async () => (await read())?.ids.at(-1)).toBe(recoveredPost.id);
+        await assertMarker();
+
+        await clickControl(settings);
+        const recovered = (await read())!;
+        await page.mouse.move(recovered.x, recovered.y);
+        await page.mouse.wheel(0, -550);
+        await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(150);
+        const prior = (await read())!;
+        await clickControl(settings);
+        const beforeFailures = failedRefreshes;
+        failTailRefresh = true;
+        await waitForFreshRequest();
+        await clickControl(refresh, true);
+        await expect.poll(() => failedRefreshes).toBeGreaterThan(beforeFailures);
+        await settleRefresh();
+        failTailRefresh = false;
+        const nextPost = makePost(46, "New to the historical reader");
+        posts = [nextPost, ...posts];
+        await clickControl(refresh, true);
+        await expect.poll(async () => (await read())?.count).toBe(1);
+        const historical = (await read(prior.anchor!.id))!;
+        expect(historical.gap).toBeGreaterThan(150);
+        expect(historical.marker).toBeUndefined();
+        expect(Math.abs(historical.anchor!.y - prior.anchor!.y)).toBeLessThan(5);
+        await clickControl(settings);
+        const jump = (await read())!.jump!;
+        await page.mouse.click(jump.x, jump.y);
+        await expect.poll(async () => (await read())?.ids.at(-1)).toBe(nextPost.id);
+        await assertMarker();
+
         await clickControl('button[aria-controls="mattermost-deck-views-menu"]');
         await clickControl(".deck-layout-mode button:nth-child(2)");
         await expect.poll(async () => (await read())?.splitLayout).toBe(true);

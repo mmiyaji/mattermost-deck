@@ -12,6 +12,7 @@ import { useChannelDirectory } from "./useChannelDirectory";
 import { useUserDirectory } from "./useUserDirectory";
 import { MEMORY_METADATA_TTL_MS } from "./memoryDirectory";
 import { VirtualPostList } from "./VirtualPostList";
+import { LatestEdgeMarker } from "./LatestEdgeMarker";
 import { useSharedMentionState } from "./sharedMentionState";
 import { mentionFeedOwnerKey, reconcileMentionFeedOwners } from "./mentionFeedOwners";
 import { useMentionExclusions, isMentionExcluded } from "./mentionExclusions";
@@ -3734,7 +3735,7 @@ function PostList({
         {!reversedPostOrder && footerNode}
       </div>
     </div>
-    {showLatestEdgeMarker ? <div className="deck-latest-edge"><span>{text.latestEdge}</span></div> : null}
+    {showLatestEdgeMarker ? <LatestEdgeMarker label={text.latestEdge} /> : null}
   </>);
 }
 
@@ -7347,6 +7348,9 @@ function ChannelWatchColumn({
   });
   const postStateRef = useRef(postState);
   postStateRef.current = postState;
+  // A transient refresh failure keeps the cached posts but must not present
+  // their end as the latest live position until the next successful fetch.
+  const [hasFreshWatchTail, setHasFreshWatchTail] = useState(false);
   const loadMoreRequestRef = useRef<object | null>(null);
   const loadMoreContext = `${mode}|${column.teamId ?? ""}|${column.channelId ?? ""}`;
   const loadMoreContextRef = useRef(loadMoreContext);
@@ -7376,6 +7380,7 @@ function ChannelWatchColumn({
   useEffect(() => {
     loadMoreRequestRef.current = null;
     setHasCompletedInitialLoad(false);
+    setHasFreshWatchTail(false);
     setPostState({
       status: "idle",
       posts: [],
@@ -7612,11 +7617,13 @@ function ChannelWatchColumn({
           });
         });
         setHasCompletedInitialLoad(true);
+        setHasFreshWatchTail(true);
         finishRefresh();
       } catch (error) {
         if (isCancelled()) {
           return;
         }
+        setHasFreshWatchTail(false);
         setPostState((current) => isTransientMattermostFailure(error) && current.posts.length > 0
           ? { ...current, status: "ready", error: null, loadingMore: false }
           : {
@@ -7916,8 +7923,10 @@ function ChannelWatchColumn({
             />
           ) : null}
 
-          <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
-            onRefresh={triggerRefresh} refreshing={isRefreshing} disabled={!hasConfiguredTarget} />
+          <PaneUpdateControls paused={paused} onPause={() => {
+            setHasFreshWatchTail(false);
+            setPaused(current => !current);
+          }} onRefresh={triggerRefresh} refreshing={isRefreshing} disabled={!hasConfiguredTarget} />
 
           <PaneManagementActions canMoveLeft={canMoveLeft} canMoveRight={canMoveRight}
             onMove={direction => onMove(column.id, direction)} />
@@ -7972,7 +7981,7 @@ function ChannelWatchColumn({
           jumpToLatestLabel={text.jumpToLatest}
           newPostsLabel={text.newPosts}
           listId={`mattermost-deck-watch-${column.id}`}
-          showLatestEdge={!paused && postState.status === "ready"}
+          showLatestEdge={!paused && hasFreshWatchTail && postState.status === "ready"}
           floatingNewPosts
           alwaysFollowNewPosts={alwaysFollowNewPosts}
         />
