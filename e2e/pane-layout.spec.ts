@@ -69,13 +69,17 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
         if (click === "focus") el?.focus();
         else if (click === "compose-start" || click === "compose-end") el?.dispatchEvent(new CompositionEvent(click === "compose-start" ? "compositionstart" : "compositionend", { bubbles: true }));
         else if (click) el?.click();
-        return el ? { inputValue: (el as HTMLInputElement).value, scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, text: el.textContent, pressed: el.getAttribute("aria-pressed"), value: el.getAttribute("aria-valuenow"), expanded: el.getAttribute("aria-expanded"), borderStyle: getComputedStyle(el).borderTopStyle, background: getComputedStyle(el).backgroundColor, outline: getComputedStyle(el).outlineStyle, hoverBand: getComputedStyle(el, "::before").width, opacity: getComputedStyle(el).opacity, visibility: getComputedStyle(el).visibility, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, height: el.getBoundingClientRect().height, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
+        return el ? { inputValue: (el as HTMLInputElement).value, scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, text: el.textContent, pressed: el.getAttribute("aria-pressed"), value: el.getAttribute("aria-valuenow"), expanded: el.getAttribute("aria-expanded"), borderStyle: getComputedStyle(el).borderTopStyle, background: getComputedStyle(el).backgroundColor, outline: getComputedStyle(el).outlineStyle, hoverBand: getComputedStyle(el, "::before").width, opacity: getComputedStyle(el).opacity, visibility: getComputedStyle(el).visibility, pointerEvents: getComputedStyle(el).pointerEvents, focused: el.getRootNode() instanceof ShadowRoot && (el.getRootNode() as ShadowRoot).activeElement === el, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, height: el.getBoundingClientRect().height, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
       }, args: [selector, click] });
       return result.result;
     }, { origin, selector, click });
 
     const pane = '.deck-column--channel';
     const handle = '.deck-column-motion .deck-column-resize';
+    const watch = '[data-pane-id="watch"]';
+    const searchButton = `${watch} .deck-pane-search-toggle`;
+    const focusButton = `${watch} [data-pane-control="focus"]`;
+    const settingsButton = `${watch} [data-pane-settings-toggle]`;
     await expect.poll(async () => (await inspect(pane))?.width).toBe(260);
     expect(await inspect('.deck-layout-tip')).toBeNull();
     const titleFocus = () => sw.evaluate(async origin => {
@@ -123,10 +127,10 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     expect(await inspect('.deck-columns--two-rows')).toBeNull();
     // A focused title must not share its outline with the hover tools.
     await inspect('[data-pane-id="watch"] h2', 'focus');
-    await expect.poll(async () => (await inspect('[data-pane-id="watch"] .deck-column-actions'))?.opacity).toBe('0');
+    await expect.poll(async () => (await inspect(searchButton))?.opacity).toBe('0');
     await page.screenshot({path:testInfo.outputPath('title-focus-without-tools.png')});
     await page.keyboard.press('Tab');
-    await expect.poll(async () => (await inspect('[data-pane-id="watch"] .deck-column-actions'))?.opacity).toBe('1');
+    await expect.poll(async () => (await inspect(searchButton))?.opacity).toBe('1');
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await inspect('[data-pane-id="watch"] .deck-pane-search-toggle'))?.expanded).toBe('true');
     await page.keyboard.press('Escape');
@@ -206,40 +210,82 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     expect(compactHeader.buttonRows).toBe(1);
     expect(compactHeader.minButtonWidth).toBeGreaterThanOrEqual(28);
     await page.screenshot({path: testInfo.outputPath('minimum-width.png')});
-    const headerActions = '[data-pane-id="watch"] .deck-column-actions';
     const headerHeading = '[data-pane-id="watch"] .deck-column-heading';
     await page.mouse.click(30, 30);
-    await expect.poll(async () => (await inspect(headerActions))?.opacity).toBe('0');
+    await expect.poll(async () => (await inspect(searchButton))?.opacity).toBe('0');
     const quietHeading = (await inspect(headerHeading))!;
     const headerBounds = (await inspect('[data-pane-id="watch"] .deck-column-header'))!;
     expect(quietHeading.right).toBeLessThanOrEqual(headerBounds.right); // actions keep their own slot, so the heading never overlaps them
     await page.screenshot({path: testInfo.outputPath('header-quiet.png')});
     await page.mouse.move(quietHeading.left + 40, quietHeading.top + 100);
-    await expect.poll(async () => (await inspect(headerActions))?.opacity).toBe('1');
+    await expect.poll(async () => (await inspect(searchButton))?.opacity).toBe('1');
     expect((await inspect(headerHeading))!.width).toBe(quietHeading.width);
     await page.screenshot({path: testInfo.outputPath('header-hover.png')});
     const searchToggle = (await inspect('[data-pane-id="watch"] .deck-pane-search-toggle'))!;
     await page.mouse.click(searchToggle.left + 14, searchToggle.top + 14);
     await expect.poll(async () => (await inspect('[data-pane-id="watch"] .deck-pane-search input'))?.width).toBeGreaterThan(0);
+    const searchInput = `${watch} .deck-pane-search input`;
+    await page.keyboard.type("Favorite");
+    const expectQuietSearch = async () => {
+      for (const selector of [searchButton, focusButton, settingsButton]) {
+        await expect.poll(() => inspect(selector)).toMatchObject({ opacity: '0', pointerEvents: 'none' });
+      }
+      expect(await inspect(searchInput)).toMatchObject({ inputValue: 'Favorite' });
+    };
+    await page.mouse.move(30, 30);
+    await expectQuietSearch();
+    expect((await inspect(searchInput))?.focused).toBe(true);
     await page.mouse.click(30, 30);
-    expect((await inspect(headerActions))!.opacity).toBe('1');
-    await inspect('[data-pane-id="watch"] .deck-pane-search input', 'focus');
+    await expectQuietSearch();
+    await inspect(searchInput, 'focus');
     await page.keyboard.press('Escape');
     await page.mouse.move(30, 30);
-    expect((await inspect(headerActions))!.opacity).toBe('1'); // keyboard focus remains on the toggle
+    expect(await inspect(searchButton)).toMatchObject({ opacity: '1', focused: true }); // Escape returns keyboard focus
+    expect(await inspect(searchInput)).toBeNull();
     await page.keyboard.press('Tab');
-    expect((await inspect(headerActions))!.opacity).toBe('1');
+    expect((await inspect(searchButton))!.opacity).toBe('1');
     await inspect(controlsToggle, 'focus');
     await page.keyboard.press('Enter'); // open the settings by keyboard
     await expect.poll(async () => (await inspect('[data-pane-id="watch"] .deck-column-actions > button:last-child'))?.expanded).toBe('true');
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await inspect('[data-pane-id="watch"] .deck-column-actions > button:last-child'))?.expanded).toBe('false');
     await page.mouse.click(30, 30);
-    expect((await inspect(headerActions))!.opacity).toBe('0');
+    expect((await inspect(searchButton))!.opacity).toBe('0');
+    const clickHeader = async (selector: string) => {
+      const bounds = (await inspect(selector))!;
+      await page.mouse.move(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+      await page.mouse.click(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+    };
+    await clickHeader(settingsButton);
+    await page.mouse.move(30, 30);
+    await expect.poll(() => inspect(settingsButton)).toMatchObject({ expanded: 'true', opacity: '1' });
+    expect(await inspect(searchButton)).toMatchObject({ opacity: '0', pointerEvents: 'none' });
+    await clickHeader(settingsButton);
+    await page.mouse.move(30, 30);
+    await expect.poll(() => inspect(settingsButton)).toMatchObject({ expanded: 'false', opacity: '0' });
+
+    const clearSearch = `${watch} .deck-pane-search-row button`;
+    await clickHeader(searchButton);
+    await page.keyboard.type("Favorite");
+    await clickHeader(clearSearch);
+    await expect.poll(() => inspect(searchInput)).toMatchObject({ inputValue: '', focused: true });
+    await clickHeader(clearSearch);
+    await page.mouse.move(30, 30);
+    await expect.poll(() => inspect(searchInput)).toBeNull();
+    await expect.poll(() => inspect(searchButton)).toMatchObject({ opacity: '0', pointerEvents: 'none' });
+
+    await clickHeader(focusButton);
+    await page.mouse.move(30, 30);
+    await expect.poll(() => inspect(focusButton)).toMatchObject({ pressed: 'true', opacity: '1' });
+    expect(await inspect(searchButton)).toMatchObject({ opacity: '0', pointerEvents: 'none' });
+    await clickHeader(focusButton);
+    await page.mouse.move(30, 30);
+    await expect.poll(() => inspect(focusButton)).toMatchObject({ pressed: 'false', opacity: '0' });
+
     const touch = await context.newCDPSession(page);
     await touch.send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 1});
     expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
-    expect((await inspect(headerActions))!.opacity).toBe('1');
+    expect((await inspect(searchButton))!.opacity).toBe('1');
     await touch.send('Emulation.setTouchEmulationEnabled', {enabled: false});
     await touch.detach();
     const railGrip = (await inspect(".deck-resizer"))!;

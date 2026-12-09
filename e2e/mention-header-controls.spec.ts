@@ -92,7 +92,7 @@ test("mention headers retain counts and controls at narrow widths", async () => 
     const postBefore = await inspect(`${pane} .deck-card--post`);
     const authorBefore = await inspect(`${pane} .deck-card-author`);
     await page.mouse.move(header!.left + 8, header!.top + 8);
-    await expect.poll(async () => (await inspect(`${pane} .deck-column-actions`))?.style).toBe("1");
+    await expect.poll(async () => (await inspect(`${pane} .deck-column-actions button`))?.style).toBe("1");
     const postAfter = await inspect(`${pane} .deck-card--post`);
     expect(postAfter!.top).toBe(postBefore!.top);
     expect(postAfter!.height).toBe(postBefore!.height);
@@ -101,7 +101,7 @@ test("mention headers retain counts and controls at narrow widths", async () => 
     expect(authorAfter!.right).toBe(authorBefore!.right);
     expect(await inspect(`${pane} .deck-column-actions button`)).not.toBeNull();
     await inspect(`${pane} .deck-column-actions button`, "focus");
-    await expect.poll(async () => (await inspect(`${pane} .deck-column-actions`))?.style).toBe("1");
+    await expect.poll(async () => (await inspect(`${pane} .deck-column-actions button`))?.style).toBe("1");
     await expect.poll(async () => (await inspect(`${pane} .deck-badge`))?.aria).toContain("unread mention");
 
     const controls = `${pane} .deck-column-header .deck-column-actions button[aria-expanded]:not(.deck-pane-search-toggle)`;

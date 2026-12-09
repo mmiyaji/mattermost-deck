@@ -1285,7 +1285,7 @@ export const railCssText = `
   @media (hover: hover) and (pointer: fine) {
     .deck-mention-actions { opacity: 0; pointer-events: none; }
     .deck-card--mention-actions:hover .deck-mention-actions,
-    .deck-mention-actions:focus-within,
+    .deck-mention-actions:has(button:focus-visible),
     .deck-card--mention-actions:has(.deck-mention-post-menu-items) .deck-mention-actions { opacity: 1; pointer-events: auto; }
   }
   .deck-mention-post-menu { position: relative; }
@@ -3145,7 +3145,7 @@ export const railCssText = `
     }
   }
   .deck-post-item:hover .deck-favorite-button,
-  .deck-post-item .deck-favorite-button:focus {
+  .deck-post-item .deck-favorite-button:focus-visible {
     opacity: 1;
     pointer-events: auto;
   }
@@ -3355,15 +3355,14 @@ export const railCssText = `
     .deck-column-heading .deck-title-with-icon > span:last-child:not(:first-child) {
       min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .deck-column-actions {
-      flex-wrap: nowrap; width: auto; max-width: none;
-      opacity: 0; pointer-events: none;
-    }
-    .deck-column:hover > .deck-column-header > .deck-column-actions,
-    /* Restoring focus to content (e.g. an image thumbnail) must not reveal unrelated tools. */
-    .deck-column-actions:focus-within,
-    .deck-column-actions:has(.deck-pane-search-toggle[aria-expanded="true"]),
-    .deck-column-actions:has(.deck-icon-button--active) {
+    .deck-column-actions { flex-wrap: nowrap; width: auto; max-width: none; }
+    /* Opacity keeps the controls reachable by Tab without changing the title's width. */
+    .deck-column-actions > button { opacity: 0; pointer-events: none; }
+    .deck-column:hover > .deck-column-header:not(:has(.deck-column-heading h2:focus-visible:not([data-pointer-focus]))) > .deck-column-actions > button,
+    .deck-column-actions:has(> button:focus-visible) > button,
+    /* Keep only the active popover trigger or the way back from a focused pane.
+       The search field has its own close button; typing must not pin the header. */
+    .deck-column-actions > :is([data-pane-settings-toggle][aria-expanded="true"], [data-pane-control="focus"][aria-pressed="true"]) {
       opacity: 1; pointer-events: auto;
     }
     .deck-column-header > .deck-badge { flex: none; }
@@ -3414,10 +3413,6 @@ export const railCssText = `
 @container (max-width: 500px) { .deck-layout-tip-copy small { display: none; } }
 @container (max-width: 350px) { .deck-layout-tip-copy { display: none; } .deck-layout-tip .deck-layout-tip-try { flex: 1; } }
 
-/* Keep the title focus outline clear; opacity preserves Tab access to tools. */
-.deck-column-header:has(.deck-column-heading h2:focus-visible:not([data-pointer-focus])) > .deck-column-actions {
-  opacity: 0; pointer-events: none;
-}
 ${tooltipCss}
 
 /* Editing owns the header interaction until its dialog closes. */

@@ -107,7 +107,7 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
             thumb: thumbRect && { x: thumbRect.left + thumbRect.width / 2, y: thumbRect.top + thumbRect.height / 2 },
             dialog: Boolean(dialog), dialogFocused: Boolean(dialog?.contains(root.activeElement)),
             thumbFocused: root.activeElement === thumbButton,
-            headerOpacity: header && getComputedStyle(header).opacity,
+            headerOpacity: headerButton && getComputedStyle(headerButton).opacity,
             starOpacity: star && getComputedStyle(star).opacity,
             x: box.left + box.width / 2, y: box.top + box.height / 2,
           };
@@ -135,6 +135,7 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
         await expect.poll(read).toMatchObject({dialog:true, dialogFocused:true});
         await page.keyboard.press("Escape");
         await expect.poll(read).toMatchObject({dialog:false, thumbFocused:true, headerOpacity:"0", starOpacity:"0"});
+        await page.keyboard.press("Tab");
         expect(await read("header")).toMatchObject({headerOpacity:"1"});
         expect(await read("star")).toMatchObject({starOpacity:"1"});
         await page.mouse.move(thumb.x, thumb.y);
@@ -165,6 +166,8 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
         await page.mouse.move(star.x, star.y);
         await page.mouse.click(star.x, star.y);
         await expect.poll(async () => (await read())?.favorite).toBe(true);
+        await page.mouse.move(24, 350);
+        await expect.poll(read).toMatchObject({ favorite: true, headerOpacity: "0", starOpacity: "0" });
         expect((await read())?.gap ?? Infinity).toBeLessThan(1.1);
       }
       if (action === "latest-then-read") {

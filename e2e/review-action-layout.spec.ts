@@ -147,6 +147,9 @@ test("review actions overlay the card without moving content when stale renderer
     await page.mouse.click(firstRow.star.x, firstRow.star.y);
     await expect.poll(async () => (await inspect()).commands[0]).toMatchObject({ menuOpen: false, favorite: true });
     expect((await inspect()).cards).toEqual(initial.cards);
+    await page.mouse.move(10, 10);
+    await expect.poll(async () => (await inspect()).commands[0].star.hittable).toBe(false);
+    await page.mouse.move(firstRow.star.x, firstRow.star.y);
     await page.screenshot({ path: testInfo.outputPath("mention-actions-mouse.png"), clip: {
       x: Math.floor(firstRow.menu.right - 280), y: Math.floor(firstRow.menu.top - 48), width: 290, height: 190,
     } });
