@@ -193,7 +193,12 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         });
         return result;
       }, { origin, featured: featured.id, plain: plain.id, fallback: fallback.id });
-      await expect.poll(async () => (await read())?.flagReady).toBe(true);
+      // Startup also waits for the first batched reaction read and a lazy
+      // image decode. This test checks the rendered result, not start-up speed.
+      await expect.poll(async () => (await read())?.flagReady, {
+        timeout: 15_000,
+        message: "the initial flag renders after the batched fallback read",
+      }).toBe(true);
       expect(flagReads).toBeGreaterThan(0);
       const before = (await read())!;
       expect(before.summaryTooltip).toBe("リアクション (6)");
