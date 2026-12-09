@@ -12,6 +12,7 @@ export interface MattermostUser {
   nickname?: string;
   first_name?: string;
   last_name?: string;
+  timezone?: MattermostUserTimezone;
   // Client-enriched list of group mention handles. Mattermost's user payload
   // does not contain these; loadAppState fills them from /users/:id/groups.
   mention_group_names?: string[];
@@ -22,6 +23,12 @@ export interface MattermostUser {
     channel?: string;
     comments?: string;
   };
+}
+
+export interface MattermostUserTimezone {
+  useAutomaticTimezone?: boolean | string;
+  automaticTimezone?: string;
+  manualTimezone?: string;
 }
 
 export interface MattermostGroup {
@@ -1298,9 +1305,10 @@ export async function getMentionGroupsForUser(userId: string): Promise<Mattermos
   return mentionableGroups;
 }
 
-export async function getUserPreferences(userId: string): Promise<MattermostPreference[]> {
+export async function getUserPreferences(userId: string, { fresh = false } = {}): Promise<MattermostPreference[]> {
   return await apiGet<MattermostPreference[]>(
     `/users/${encodeURIComponent(userId)}/preferences`,
+    { fresh },
   );
 }
 

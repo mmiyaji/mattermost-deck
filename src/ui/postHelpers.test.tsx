@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MattermostPost } from "../mattermost/api.js";
 import { buildPostListEntries, buildSearchSnippet, mergePosts } from "./postHelpers.js";
+import { createPostClock } from "./postClock";
 
 function makePost(id: string, createAt: number, overrides: Partial<MattermostPost> = {}): MattermostPost {
   return {
@@ -43,9 +44,26 @@ describe("buildPostListEntries", () => {
       makePost("older", 300),
     ];
 
-    const entries = buildPostListEntries(posts, 350);
+    const clock = createPostClock("en-US", false, "UTC");
+    const entries = buildPostListEntries(posts, 350, clock, clock.dayKey(500), "Today");
 
     expect(entries.map((entry) => entry.type)).toEqual(["post", "post", "unread-separator", "post"]);
+  });
+
+  it("inserts and labels midnight in the selected timezone, not the browser timezone", () => {
+    const before = Date.parse("2026-12-09T14:59:00Z");
+    const after = Date.parse("2026-12-09T15:00:00Z");
+    const posts = [makePost("new", after), makePost("old", before)];
+    const tokyo = createPostClock("en-US", false, "Asia/Tokyo");
+    const utc = createPostClock("en-US", false, "UTC");
+    expect(buildPostListEntries(posts, undefined, tokyo, tokyo.dayKey(after), "Today")).toEqual([
+      expect.objectContaining({ type: "post", key: "new" }),
+      { type: "separator", key: "separator:old", label: "Today" },
+      expect.objectContaining({ type: "post", key: "old" }),
+    ]);
+    expect(buildPostListEntries(posts, undefined, utc, utc.dayKey(after), "Today")).toHaveLength(2);
+    expect(buildPostListEntries(posts, undefined, tokyo, tokyo.dayKey(after + 86_400_000), "Today")[1])
+      .toEqual({ type: "separator", key: "separator:old", label: "12/10" });
   });
 });
 

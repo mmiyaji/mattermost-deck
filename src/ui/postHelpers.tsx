@@ -1,7 +1,7 @@
 import { replaceEmojiShortcodes } from "./emoji";
 import React from "react";
 import { getMattermostUrl, type MattermostPost, type MattermostUser } from "../mattermost/api";
-import i18n from "./i18n";
+import type { createPostClock } from "./postClock";
 import { extractHighlightKeywords, tokenizePostText, truncateDisplayToken, type PostTextToken } from "./postText";
 
 const COMPACT_AUTHOR_COLORS = [
@@ -26,60 +26,24 @@ function hashString(value: string): number {
   return Math.abs(hash);
 }
 
-function getCurrentDateLocale(): string {
-  return i18n.resolvedLanguage || i18n.language || "en";
-}
-
-export function formatPostTime(timestamp: number): string {
-  const date = new Date(timestamp);
-  const now = new Date();
-  const isToday =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-
-  return new Intl.DateTimeFormat(
-    getCurrentDateLocale(),
-    isToday ? { hour: "2-digit", minute: "2-digit" } : { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" },
-  ).format(date);
-}
-
-function isSameCalendarDay(left: number, right: number): boolean {
-  const leftDate = new Date(left);
-  const rightDate = new Date(right);
-  return (
-    leftDate.getFullYear() === rightDate.getFullYear() &&
-    leftDate.getMonth() === rightDate.getMonth() &&
-    leftDate.getDate() === rightDate.getDate()
-  );
-}
-
-function getPostDayLabel(timestamp: number): string {
-  const date = new Date(timestamp);
-  const now = new Date();
-  const isToday =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-  if (isToday) {
-    return i18n.t("deck.today", { defaultValue: "Today" });
-  }
-  return new Intl.DateTimeFormat(getCurrentDateLocale(), { month: "2-digit", day: "2-digit" }).format(date);
-}
-
 export type PostListEntry =
   | { type: "separator"; key: string; label: string }
   | { type: "unread-separator"; key: string }
   | { type: "post"; key: string; post: MattermostPost };
 
-export function buildPostListEntries(posts: MattermostPost[], lastViewedAt?: number | null): PostListEntry[] {
+export function buildPostListEntries(posts: MattermostPost[], lastViewedAt: number | null | undefined,
+  clock: ReturnType<typeof createPostClock>, today: string, todayLabel: string): PostListEntry[] {
   const entries: PostListEntry[] = [];
   let unreadInserted = false;
+  let previousDay: string | undefined;
   posts.forEach((post, index) => {
     const previous = posts[index - 1];
-    if (previous && !isSameCalendarDay(previous.create_at, post.create_at)) {
-      entries.push({ type: "separator", key: `separator:${post.id}`, label: getPostDayLabel(previous.create_at) });
+    const day = clock.dayKey(post.create_at);
+    if (previous && previousDay !== day) {
+      entries.push({ type: "separator", key: `separator:${post.id}`, label: previousDay === today ? todayLabel : clock.date(previous.create_at) });
     }
+    previousDay = day;
+    // Newest-first: an unread marker is unnecessary if all posts are already read.
     if (!unreadInserted && lastViewedAt != null && lastViewedAt > 0 && post.create_at <= lastViewedAt) {
       unreadInserted = true;
       if (index > 0) {

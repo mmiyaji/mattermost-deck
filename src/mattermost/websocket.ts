@@ -2,6 +2,7 @@ import { getWebSocketUrl, type MattermostPost, type MattermostUser } from "./api
 import { recordWebSocketReconnectAttempt } from "../diagnostics";
 import { addTraceEntry } from "../traceLog";
 import { hasMattermostMention } from "./mentions";
+import { isMattermostClockPreference } from "./clockPreferences";
 
 export interface PostedEvent {
   eventType: "posted" | "post_edited";
@@ -48,6 +49,7 @@ interface HookOptions {
   onPosted: (event: PostedEvent) => void;
   onPostDeleted?: (postId: string) => void;
   onMentionMetadataChanged?: () => void;
+  onClockPreferenceChanged?: () => void;
   onUserUpdated?: (user: MattermostUser) => void;
   onUnreadChanged?: (change: UnreadStateChange) => void;
   onAuthFailure: (message: string) => void;
@@ -251,6 +253,14 @@ export function parseUpdatedUser(data?: Record<string, unknown>): MattermostUser
   const user = asEventRecord(data?.user);
   return typeof user?.id === "string" && user.id.length > 0 && typeof user.username === "string"
     ? user as unknown as MattermostUser : null;
+}
+
+export function isClockPreferenceEvent(event: string | undefined, data: Record<string, unknown> | undefined,
+  userId: string | null, broadcastUserId?: string): boolean {
+  if (!userId || (broadcastUserId && broadcastUserId !== userId) ||
+    (event !== "preference_changed" && event !== "preferences_changed" && event !== "preferences_deleted")) return false;
+  const value = parseEventValue(data?.preferences ?? data?.preference);
+  return (Array.isArray(value) ? value : [value]).some(row => isMattermostClockPreference(row, userId, broadcastUserId));
 }
 
 export function isMentionMetadataEvent(
@@ -643,6 +653,9 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
         if (authenticated && payload.event === "user_updated") {
           const user = parseUpdatedUser(payload.data);
           if (user) options.onUserUpdated?.(user);
+        }
+        if (authenticated && isClockPreferenceEvent(payload.event, payload.data, options.userId, payload.broadcast?.user_id)) {
+          options.onClockPreferenceChanged?.();
         }
         const posted = parsePostedEvent(payload, options.username, options.userId);
         const deletedPostId = authenticated

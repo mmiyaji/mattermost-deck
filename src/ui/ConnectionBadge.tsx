@@ -1,6 +1,7 @@
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { readHealthyIconColor } from "./connectionContrast";
+import { usePostClock } from "./postClock";
 
 export type ApiHealthStatus = "healthy" | "degraded" | "error";
 export type ApiHealth = { status: ApiHealthStatus; checkedAt: number | null };
@@ -27,7 +28,8 @@ function HealthIcon({ status }: { status: BadgeStatus }) {
 export function ConnectionBadge({
   health, modeLabel, compact, themeStyle, themeMode,
 }: { health: ApiHealth; modeLabel: string; compact: boolean; themeStyle?: object; themeMode?: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const { clock } = usePostClock();
   const detailId = useId();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -44,9 +46,7 @@ export function ConnectionBadge({
   }, [status, themeStyle, themeMode]);
   const label = t(labels[status]);
   const visible = !dismissed && (hovered || focused || pinned);
-  const time = health.checkedAt === null ? null : new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language, {
-    hour: "2-digit", minute: "2-digit",
-  }).format(health.checkedAt);
+  const time = health.checkedAt === null ? null : clock.time(health.checkedAt);
   return <div className="deck-connection"
     onPointerEnter={event => { if (event.pointerType !== "touch") { setHovered(true); setDismissed(false); } }}
     onPointerLeave={() => setHovered(false)}>

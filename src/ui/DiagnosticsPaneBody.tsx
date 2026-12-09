@@ -5,7 +5,7 @@ import type { getApiPerformanceSnapshot } from "../mattermost/api";
 import type { WebSocketStatus } from "../mattermost/websocket";
 import { useAppText } from "./appText";
 import type { ApiHealth } from "./ConnectionBadge";
-import { formatPostTime } from "./postHelpers";
+import { usePostClock } from "./postClock";
 import type { DeckLanguage } from "./settings";
 
 interface DiagnosticsPaneBodyProps {
@@ -94,6 +94,7 @@ export function DiagnosticsPaneBody({
   apiHealth, wsStatus, realtimeEnabled, realtimeAuthFailed, runtimeMetrics, logs, language, onPerformanceToggle,
 }: DiagnosticsPaneBodyProps): React.JSX.Element {
   const { t } = useTranslation();
+  const { clock, today } = usePostClock();
   const text = useAppText();
   const { api, diagnostics } = runtimeMetrics;
   const state = connectionState(apiHealth, wsStatus, realtimeEnabled, realtimeAuthFailed);
@@ -121,7 +122,7 @@ export function DiagnosticsPaneBody({
             <ul className="deck-log-list">
               {logs.map((entry, index) => (
                 <li key={`${entry.timestamp}-${entry.message}-${index}`} className={`deck-log-entry deck-log-entry--${entry.level}`}>
-                  <span className="deck-log-time">{formatPostTime(entry.timestamp)}</span>
+                  <span className="deck-log-time">{clock.relative(entry.timestamp, today)}</span>
                   <span className="deck-log-text" data-deck-tooltip={entry.message} tabIndex={0}>{entry.summary}</span>
                   {entry.count > 1 && <span className="deck-log-count">×{entry.count}</span>}
                 </li>
@@ -154,7 +155,7 @@ export function DiagnosticsPaneBody({
               <span>{text.diagnosticsAvgQueueWait}: {latency(api.averageQueueWaitMs)}</span>
             </Metric>
             <Metric title={text.diagnosticsWsReconnects} value={diagnostics.websocket.reconnectCount.toLocaleString()}>
-              <span>{diagnostics.websocket.lastReconnectAt ? formatPostTime(diagnostics.websocket.lastReconnectAt) : text.diagnosticsNotAvailable}</span>
+              <span>{diagnostics.websocket.lastReconnectAt ? clock.relative(diagnostics.websocket.lastReconnectAt, today) : text.diagnosticsNotAvailable}</span>
             </Metric>
             <Metric title={text.diagnosticsRender} value={latency(diagnostics.render.p95CommitMs)}>
               <span>{text.diagnosticsAverageShort} {latency(diagnostics.render.averageCommitMs)} / {text.diagnosticsLastShort} {latency(diagnostics.render.lastCommitMs)}</span>

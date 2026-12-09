@@ -83,6 +83,8 @@ import {
   type MattermostUserThread,
   type TeamUnread,
 } from "../mattermost/api";
+import { readMattermostHour12, readMattermostTimeZone } from "../mattermost/clockPreferences";
+import { PostClockContext, usePostClock, usePostClockValue } from "./postClock";
 import {
   appendPostedEvent,
   connectMattermostWebSocket,
@@ -142,10 +144,10 @@ import {
   type PostDisplayStyle,
 } from "./settings";
 import {
+  buildPostListEntries,
   buildSearchSnippet,
   expandSearchQueryForApi,
   extractSearchTerms,
-  formatPostTime,
   getCompactAuthorColor,
   getUserAvatarUrl,
   getUserLabel,
@@ -154,6 +156,7 @@ import {
   resolveHighlightTerms,
   summarisePost,
   uniqueTerms,
+  type PostListEntry,
 } from "./postHelpers";
 import { shouldGroupAdjacentPosts } from "./postGrouping";
 import { shouldSuppressPostActivation } from "./postActivation";
@@ -248,6 +251,8 @@ interface AppState {
   userId: string | null;
   username: string | null;
   currentUser: MattermostUser | null;
+  postClockHour12: boolean;
+  postClockTimeZone?: string;
   teams: MattermostTeam[];
   unreads: TeamUnread[];
   currentTeamId: string | undefined;
@@ -477,10 +482,6 @@ const CHANNEL_FANOUT_BATCH_SIZE = 3;
 const CHANNEL_FANOUT_GAP_MS = 150;
 const MENTION_PROGRESS_FLUSH_MS = 150;
 const ROUTE_EVENT = "mattermost-deck-route-change";
-
-function getCurrentDateLocale(): string {
-  return i18n.resolvedLanguage || i18n.language || "en";
-}
 
 function getPreferredScrollBehavior(): ScrollBehavior {
   return typeof window.matchMedia === "function" &&
@@ -729,87 +730,6 @@ interface OpenPostTarget {
 interface OpenThreadTarget {
   postId: string;
   rootId?: string;
-}
-
-type PostListEntry =
-  | {
-      type: "separator";
-      key: string;
-      label: string;
-    }
-  | {
-      type: "unread-separator";
-      key: string;
-    }
-  | {
-      type: "post";
-      key: string;
-      post: MattermostPost;
-    };
-
-function isSameCalendarDay(left: number, right: number): boolean {
-  const leftDate = new Date(left);
-  const rightDate = new Date(right);
-  return (
-    leftDate.getFullYear() === rightDate.getFullYear() &&
-    leftDate.getMonth() === rightDate.getMonth() &&
-    leftDate.getDate() === rightDate.getDate()
-  );
-}
-
-function getPostDayLabel(timestamp: number): string {
-  const date = new Date(timestamp);
-  const now = new Date();
-  const isToday =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-
-  if (isToday) {
-    return i18n.t("deck.today", { defaultValue: "Today" });
-  }
-
-  return new Intl.DateTimeFormat(getCurrentDateLocale(), {
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-
-function buildPostListEntries(posts: MattermostPost[], lastViewedAt?: number | null): PostListEntry[] {
-  const entries: PostListEntry[] = [];
-  let unreadInserted = false;
-
-  posts.forEach((post, index) => {
-    const previous = posts[index - 1];
-    if (previous && !isSameCalendarDay(previous.create_at, post.create_at)) {
-      entries.push({
-        type: "separator",
-        key: `separator:${post.id}`,
-        label: getPostDayLabel(previous.create_at),
-      });
-    }
-
-    // Posts are sorted newest-first. Insert the unread separator before the
-    // first post older than lastViewedAt. If the very first post is already
-    // older than lastViewedAt, there are no unread posts left to separate.
-    if (!unreadInserted && lastViewedAt != null && lastViewedAt > 0 && post.create_at <= lastViewedAt) {
-      unreadInserted = true;
-      if (index > 0) {
-        entries.push({
-          type: "unread-separator",
-          key: "unread-separator",
-        });
-      }
-    }
-
-    entries.push({
-      type: "post",
-      key: post.id,
-      post,
-    });
-  });
-
-  return entries;
 }
 
 function isSelectableChannel(channel: MattermostChannel): boolean {
@@ -1138,19 +1058,19 @@ interface LoadedAppState {
   routeIdentity: string;
 }
 
-async function loadAppState(): Promise<LoadedAppState> {
+async function loadAppState(freshPreferences: boolean): Promise<LoadedAppState> {
   const baseUser = await getCurrentUser();
 
   const [teams, unreads, mentionGroups, preferences, clientConfig] = await Promise.all([
     getTeamsForCurrentUser(),
     getTeamUnread(baseUser.id),
     getMentionGroupsForUser(baseUser.id).catch(() => []),
-    getUserPreferences(baseUser.id).catch(() => []),
+    getUserPreferences(baseUser.id, { fresh: freshPreferences }).catch(() => []),
     getMattermostClientConfig().catch(() => ({ CollapsedThreads: undefined })),
   ]);
-  const collapsedThreadsPreference = preferences.find(
+  const collapsedThreadsPreference = (Array.isArray(preferences) ? preferences : []).find(
     (preference) =>
-      preference.category === "display_settings" &&
+      preference?.category === "display_settings" &&
       preference.name === "collapsed_reply_threads",
   )?.value;
   const user: MattermostUser = {
@@ -1172,6 +1092,8 @@ async function loadAppState(): Promise<LoadedAppState> {
       userId: user.id,
       username: user.username,
       currentUser: user,
+      postClockHour12: readMattermostHour12(preferences, user.id),
+      postClockTimeZone: readMattermostTimeZone(user.timezone),
       teams,
       unreads,
       ...routeContext,
@@ -1226,6 +1148,8 @@ function useDeckState(
     userId: null,
     username: null,
     currentUser: null,
+    postClockHour12: false,
+    postClockTimeZone: undefined,
     teams: [],
     unreads: [],
     currentTeamId: undefined,
@@ -1264,7 +1188,7 @@ function useDeckState(
       }
 
       try {
-        const loaded = await loadAppState();
+        const loaded = await loadAppState(showLoading);
         if (!cancelled) {
           const routeChangedWhileLoading =
             loaded.routeIdentity !== getCurrentRouteIdentity();
@@ -1307,6 +1231,8 @@ function useDeckState(
                 userId: null,
                 username: null,
                 currentUser: null,
+                postClockHour12: false,
+                postClockTimeZone: undefined,
                 teams: [],
                 unreads: [],
                 currentTeamId: undefined,
@@ -3157,6 +3083,7 @@ function PostListItem({
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const dragDetectedRef = useRef(false);
   const { post } = entry;
+  const { clock, today } = usePostClock();
   const previousEntry = displayEntries[entryIndex - 1];
   const groupedWithPrevious = !compactMode && previousEntry?.type === "post" && shouldGroupAdjacentPosts(previousEntry.post, post);
   const isReplyPost = Boolean(post.root_id?.trim());
@@ -3267,7 +3194,7 @@ function PostListItem({
       {renderActions && !combinePostActions ? <div className="deck-mention-actions">{renderActions(post)}</div> : null}
       {!compactMode && !groupedWithPrevious ? (
         <div className="deck-card-header">
-          <strong>{formatPostTime(post.create_at)}</strong>
+          <strong>{clock.relative(post.create_at, today)}</strong>
           <span className="deck-card-author">
             {deferRemoteContent ? (
               <span
@@ -3296,7 +3223,7 @@ function PostListItem({
       {(!isEmpty || !hasFiles) ? (
         compactMode ? (
           <p className="deck-post-compact-line">
-            <span className="deck-post-compact-time">{formatPostTime(post.create_at)}</span>
+            <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>
             <span className="deck-post-compact-author" style={{ color: getCompactAuthorColor(post.user_id, currentUserId) }}>
               {getUserLabel(userDirectory[post.user_id], post.user_id)}:
             </span>
@@ -3439,7 +3366,10 @@ function PostList({
     unseenNewPosts.current.clear();
     setNewPostCount(0);
   }, []);
-  const entries = useMemo(() => buildPostListEntries(posts, lastViewedAt), [posts, lastViewedAt]);
+  const { clock, today } = usePostClock();
+  const todayLabel = i18n.t("deck.today", { defaultValue: "Today" });
+  const entries = useMemo(() => buildPostListEntries(posts, lastViewedAt, clock, today, todayLabel),
+    [posts, lastViewedAt, clock, today, todayLabel]);
   const displayEntries = useMemo(
     () => reversedPostOrder ? [...entries].reverse() : entries,
     [entries, reversedPostOrder],
@@ -9183,6 +9113,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   useEffect(() => { void i18n.changeLanguage(deckSettings.language); }, [deckSettings.language]);
   const effectiveRealtimeEnabled = deckSettings.wsPat.trim().length > 0 && !realtimeAuthError;
   const state = useDeckState(currentRouteKey, stateRefreshNonce, effectiveRealtimeEnabled, deckSettings.pollingIntervalSeconds);
+  const postClockValue = usePostClockValue(deckSettings.language, state.postClockHour12, state.postClockTimeZone);
   const { directory: userDirectory, ensureUsers, updateUsers } = useUserDirectory(getMattermostUrl("/"), state.currentUser, mentionMetadataNonce);
   const updateUsersRef = useRef(updateUsers);
   useLayoutEffect(() => { updateUsersRef.current = updateUsers; }, [updateUsers]);
@@ -10101,6 +10032,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         setDeletedPostIds(nextDeletedPostIds);
       },
       onUserUpdated: (user) => { updateUsersRef.current([user]); },
+      onClockPreferenceChanged: () => setStateRefreshNonce((current) => current + 1),
       onMentionMetadataChanged: () => {
         debugLog("app.ws.mention-metadata-refresh", {
           reason: "mention-definition-changed",
@@ -11196,6 +11128,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <ShadowRootContext.Provider value={shadowRoot}>
     <PaneSettingsContext.Provider value={paneSettingsContext}>
     <PostStyleContext.Provider value={isMattermostPostStyle}>
+    <PostClockContext.Provider value={postClockValue}>
     <ShowPostReactionsContext.Provider value={deckSettings.loaded && deckSettings.showPostReactions}>
     <DeckTooltipLayer root={shadowRoot} />
     <FavoritesProvider key={`${getMattermostUrl("/")}:${state.userId ?? ""}`} server={getMattermostUrl("/")} userId={state.userId} deletedPostIds={deletedPostIds}>
@@ -12016,6 +11949,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     </aside>
     </FavoritesProvider>
     </ShowPostReactionsContext.Provider>
+    </PostClockContext.Provider>
     </PostStyleContext.Provider>
     </PaneSettingsContext.Provider>
     </ShadowRootContext.Provider>
