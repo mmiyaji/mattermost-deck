@@ -23,14 +23,17 @@ for (const { lang, theme, width, zoom } of [
     const message = first + " 👩🏽‍💻 ぴ".normalize("NFD") + " :slightly_smiling_face: " + tail + "\r\n\r\n" + second + "\n" + url;
     const expected = message.replaceAll("\r\n", "\n").replace(":slightly_smiling_face:", "🙂");
     const now = Date.now() - 60_000;
-    const makePost = (i: number, message: string) => ({
+    const makePost = (i: number, message: string, createdAt = now + i * 1000) => ({
       id: "p" + String(i).padStart(25, "0"), channel_id: channel.id, user_id: i === 35 ? user.id : author.id,
-      create_at: now + i * 1000, update_at: now + i * 1000, message,
+      create_at: createdAt, update_at: createdAt, message,
     });
     const short = makePost(35, lang === "ja" ? "了解です。" : "Okay.");
     const paragraph = makePost(34, "A\nB\nC\n" + "A lengthy second paragraph is provided for context. ".repeat(4));
     const featured = makePost(36, message);
-    const posts = [featured, short, paragraph, ...Array.from({ length: 34 }, (_, i) => makePost(i, "Synthetic history " + i)).reverse()];
+    // Enough rows to scroll beyond Virtuoso's overscan and prove that the
+    // disclosure actually unmounts, rather than just moving off the screen.
+    const posts = [featured, short, paragraph, ...Array.from({ length: zoom === 1 ? 82 : 34 }, (_, i) =>
+      makePost(i + 37, "Synthetic history " + i, now - i * 1000))];
     const server = createServer((req, res) => {
       const path = new URL(req.url ?? "/", "http://localhost").pathname;
       if (!path.startsWith("/api/v4/")) {
@@ -131,6 +134,38 @@ for (const { lang, theme, width, zoom } of [
         });
         return result;
       }, { origin, id: featured.id, shortId: short.id, paragraphId: paragraph.id, action });
+      const viewportState = (focus = false) => worker.evaluate(async ({ origin, id, focus }) => {
+        const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+        if (tab?.id === undefined) return null;
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id }, args: [id, focus], func: (id, focus) => {
+            const host = document.getElementById("mattermost-deck-root");
+            const root = host && chrome.dom.openOrClosedShadowRoot(host);
+            const list = root?.querySelector<HTMLElement>('[data-pane-id="watch"] .deck-list-viewport');
+            if (!list) return null;
+            if (focus) list.focus({ preventScroll: true });
+            return {
+              mounted: Boolean(list.querySelector('[data-deck-post-id="' + id + '"]')),
+              focused: root?.activeElement === list,
+              top: list.scrollTop,
+              gap: list.scrollHeight - list.clientHeight - list.scrollTop,
+            };
+          },
+        });
+        return result;
+      }, { origin, id: featured.id, focus });
+      const recycleFeaturedPost = async (expanded: "true" | "false") => {
+        const list = (await inDeck())!.list;
+        await expect.poll(async () => (await viewportState(true))?.focused).toBe(true);
+        await page.mouse.move(list.x + list.width / 2, list.y + list.height / 2);
+        await page.mouse.wheel(0, -20_000);
+        await expect.poll(async () => (await viewportState())?.mounted).toBe(false);
+        await expect.poll(async () => (await viewportState())?.top ?? Infinity).toBeLessThanOrEqual(1);
+        await page.mouse.wheel(0, 20_000);
+        await expect.poll(async () => (await inDeck())?.expanded).toBe(expanded);
+        await expect.poll(async () => (await viewportState())?.gap ?? Infinity).toBeLessThanOrEqual(1);
+        expect((await viewportState())?.focused).toBe(true);
+      };
 
       await expect.poll(async () => (await inDeck())?.expanded).toBe("false");
       await expect.poll(async () => (await inDeck())?.gap ?? Infinity).toBeLessThanOrEqual(1);
@@ -190,6 +225,8 @@ for (const { lang, theme, width, zoom } of [
         await expect(linked).toHaveURL(url);
         await linked.close();
         await page.bringToFront();
+        await recycleFeaturedPost("true");
+        expect((await inDeck())?.text).toBe(expected);
       }
       await inDeck("focusToggle");
       await page.keyboard.press("Space");
@@ -198,6 +235,8 @@ for (const { lang, theme, width, zoom } of [
       expect((await inDeck())?.openDialog).toBe(false);
       expect((await inDeck())?.text).toBe(before.text);
       if (zoom === 1) {
+        await recycleFeaturedPost("false");
+        expect((await inDeck())?.text).toBe(before.text);
         const { x, y } = (await inDeck())!.body!;
         await page.mouse.click(x + 8, y + 8);
         await expect.poll(async () => (await inDeck())?.openDialog).toBe(true);

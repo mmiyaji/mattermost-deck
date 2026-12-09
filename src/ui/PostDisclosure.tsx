@@ -3,8 +3,31 @@ import { useTranslation } from "react-i18next";
 import { formatReadablePost, shouldShowPostEllipsis, type ReadablePostPart } from "./postDisclosureText";
 
 const PREVIEW_LINES = 3;
+const MAX_REMEMBERED_EXPANSIONS = 64;
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const TOGGLE_CLASS = "deck-post-disclosure-toggle";
+
+export function createPostDisclosureMemory(scope: string) {
+  // Only explicitly expanded rows need an entry. A collapse goes back to
+  // the default, and old expansions cannot retain an entire feed in memory.
+  const expanded = new Map<string, { message: string; editedAt: number }>();
+  return {
+    scope,
+    has(postId: string, message: string, editedAt: number) {
+      const previous = expanded.get(postId);
+      return previous?.message === message && previous.editedAt === editedAt;
+    },
+    set(postId: string, message: string, editedAt: number, isExpanded: boolean) {
+      expanded.delete(postId);
+      if (!isExpanded) return;
+      expanded.set(postId, { message, editedAt });
+      if (expanded.size > MAX_REMEMBERED_EXPANSIONS) {
+        const oldest = expanded.keys().next();
+        if (!oldest.done) expanded.delete(oldest.value);
+      }
+    },
+  };
+}
 
 function getPreviewEnd(
   probe: HTMLParagraphElement,
@@ -96,17 +119,20 @@ function renderParts(parts: ReadablePostPart[], end: number) {
   return nodes;
 }
 
-export function PostDisclosure({ message, terms, viewport }: {
+export function PostDisclosure({ postId, message, editedAt, terms, viewport, memory }: {
+  postId: string;
   message: string;
+  editedAt: number;
   terms: string[];
   viewport: HTMLDivElement | null;
+  memory: ReturnType<typeof createPostDisclosureMemory>;
 }) {
   const { t } = useTranslation();
   const more = t("deck.postReadMore");
   const less = t("deck.postShowLess");
   const contentId = useId();
   const formatted = useMemo(() => formatReadablePost(message, terms), [message, terms]);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(() => memory.has(postId, message, editedAt));
   const [previewEnd, setPreviewEnd] = useState<number | null>(null);
   const bodyRef = useRef<HTMLParagraphElement>(null);
   const probeRef = useRef<HTMLParagraphElement>(null);
@@ -197,7 +223,8 @@ export function PostDisclosure({ message, terms, viewport }: {
               bodyOffset: bodyRef.current.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
             };
           }
-          setExpanded(value => !value);
+          memory.set(postId, message, editedAt, !expanded);
+          setExpanded(!expanded);
         }}>
         {showEllipsis && <span aria-hidden="true">… </span>}{expanded ? less : more}
       </button>}

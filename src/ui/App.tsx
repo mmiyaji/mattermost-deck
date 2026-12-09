@@ -157,7 +157,7 @@ import {
 } from "./postHelpers";
 import { shouldGroupAdjacentPosts } from "./postGrouping";
 import { shouldSuppressPostActivation } from "./postActivation";
-import { PostDisclosure } from "./PostDisclosure";
+import { createPostDisclosureMemory, PostDisclosure } from "./PostDisclosure";
 import { PostReactions } from "./PostReactions";
 import {
   focusMattermostPost,
@@ -3113,6 +3113,7 @@ function PostListItem({
   currentUserId,
   deferRemoteContent,
   viewport,
+  disclosureMemory,
   virtualized = false,
   initiallyVisible = false,
 }: {
@@ -3132,6 +3133,7 @@ function PostListItem({
   currentUserId?: string | null;
   deferRemoteContent: boolean;
   viewport: HTMLDivElement | null;
+  disclosureMemory: ReturnType<typeof createPostDisclosureMemory>;
   virtualized?: boolean;
   initiallyVisible?: boolean;
 }): React.JSX.Element {
@@ -3301,7 +3303,9 @@ function PostListItem({
             <span className="deck-post-compact-body">{body}</span>
           </p>
         ) : readableBody ? (
-          <PostDisclosure key={post.message} message={post.message} terms={highlightTerms} viewport={viewport} />
+          <PostDisclosure key={`${disclosureMemory.scope}:${post.edit_at ?? 0}:${post.message}`}
+            postId={post.id} message={post.message} editedAt={post.edit_at ?? 0} terms={highlightTerms}
+            viewport={viewport} memory={disclosureMemory} />
         ) : (
           <p>{body}</p>
         )
@@ -3345,6 +3349,7 @@ function PostList({
   reversedPostOrder = false,
   highlightTerms = NO_HIGHLIGHT_TERMS,
   currentUserId,
+  disclosureTarget,
   lastViewedAt,
   onMarkRead,
   unreadSeparatorLabel,
@@ -3378,6 +3383,7 @@ function PostList({
   reversedPostOrder?: boolean;
   highlightTerms?: string[];
   currentUserId?: string | null;
+  disclosureTarget?: string;
   lastViewedAt?: number | null;
   onMarkRead?: () => void;
   unreadSeparatorLabel?: string;
@@ -3394,6 +3400,8 @@ function PostList({
   alwaysFollowNewPosts?: boolean;
 }): React.JSX.Element {
   const text = useAppText();
+  const disclosureScope = JSON.stringify([getMattermostUrl("/"), currentUserId, disclosureTarget]);
+  const disclosureMemory = useMemo(() => createPostDisclosureMemory(disclosureScope), [disclosureScope]);
   const [virtualViewport, setVirtualViewport] = useState<HTMLDivElement | null>(null);
   const setViewport = useCallback((node: HTMLDivElement | null) => { viewportRef.current = node; setVirtualViewport(node); }, []);
   const posts = paneSearch?.posts ?? originalPosts;
@@ -3672,6 +3680,7 @@ function PostList({
         currentUserId={currentUserId}
         deferRemoteContent={deferRemoteContent}
         viewport={viewportRef.current}
+        disclosureMemory={disclosureMemory}
         virtualized={true}
         initiallyVisible={isInitialPostWindow(entryIndex, displayEntries.length, compactMode, viewportHeight, reversedPostOrder)}
       />
@@ -7199,6 +7208,7 @@ function MentionsColumn({
               reversedPostOrder={reversedPostOrder}
               highlightTerms={highlightTerms}
               currentUserId={currentUserId}
+              disclosureTarget={JSON.stringify([column.teamId, Boolean(column.mentionReview)])}
               lastViewedAt={column.mentionReview ? null : mentionsLastReadAt}
               onMarkRead={column.mentionReview ? undefined : handleMarkRead}
               unreadSeparatorLabel={text.unreadSeparatorLabel}
@@ -7983,6 +7993,7 @@ function ChannelWatchColumn({
           reversedPostOrder={reversedPostOrder}
           highlightTerms={highlightTerms}
           currentUserId={currentUserId}
+          disclosureTarget={loadMoreContext}
           lastViewedAt={lastViewedAt}
           onMarkRead={handleMarkRead}
           unreadSeparatorLabel={text.unreadSeparatorLabel}
