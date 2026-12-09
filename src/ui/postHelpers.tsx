@@ -131,31 +131,41 @@ export function uniqueTerms(terms: string[]): string[] {
   return result;
 }
 
-export function buildDefaultHighlightTerms(defaultTerm?: string | null): string[] {
-  const fallback = defaultTerm?.trim();
-  if (!fallback) {
-    return [];
-  }
+export const BROADCAST_MENTION_TERMS = ["@all", "@here", "@channel"] as const;
 
-  return uniqueTerms([`@${fallback}`, "@all", "@here", "@channel"]);
+export function resolveHighlightTerms(
+  highlightKeywords: string,
+  username?: string | null,
+  { highlightOwnMentions = true, highlightBroadcastMentions = true } = {},
+): string[] {
+  const name = username?.trim();
+  return uniqueTerms([
+    ...(highlightOwnMentions && name ? [`@${name}`] : []),
+    ...(highlightBroadcastMentions ? BROADCAST_MENTION_TERMS : []),
+    ...extractHighlightKeywords(highlightKeywords),
+  ]);
 }
 
-export function resolveHighlightTerms(highlightKeywords: string, defaultTerm?: string | null): string[] {
-  const configured = extractHighlightKeywords(highlightKeywords);
-  if (configured.length > 0) {
-    return configured;
-  }
-  return buildDefaultHighlightTerms(defaultTerm);
+function buildHighlightPattern(terms: string[]): RegExp | null {
+  if (!terms.length) return null;
+  const alternatives = [...terms].sort((a, b) => b.length - a.length).map(term => {
+    const literal = escapeRegExp(term);
+    // @all must not match @allister, @all-hands, or an e-mail address.
+    // A trailing sentence period is fine, but not a dotted username.
+    return /^@[a-z0-9][a-z0-9._-]*$/i.test(term)
+      ? `(?<![a-z0-9._@-])${literal}(?![a-z0-9_-]|\\.[a-z0-9._-])`
+      : literal;
+  });
+  return new RegExp(`(${alternatives.join("|")})`, "gi");
 }
 
-function renderTextHighlights(text: string, terms: string[]): React.ReactNode {
-  if (terms.length === 0) {
-    return text;
-  }
-  const pattern = new RegExp(`(${terms.map((term) => escapeRegExp(term)).join("|")})`, "gi");
+function renderTextHighlights(text: string, pattern: RegExp | null): React.ReactNode {
+  if (!pattern) return text;
   const segments = text.split(pattern);
+  if (segments.length === 1) return text;
+  // String.split includes the single captured match between plain segments.
   return segments.map((segment, index) =>
-    terms.some((term) => segment.toLowerCase() === term.toLowerCase()) ? (
+    index % 2 === 1 ? (
       <mark key={`${segment}-${index}`} className="search-highlight">{segment}</mark>
     ) : (
       <React.Fragment key={`${segment}-${index}`}>{segment}</React.Fragment>
@@ -201,7 +211,7 @@ export function renderPostSnippet(message: string, terms: string[], query?: stri
 
 function renderHighlightedTokens(tokens: PostTextToken[], terms: string[]): React.ReactNode {
   const nodes: React.ReactNode[] = [];
-  const emojiTerms = terms.map(replaceEmojiShortcodes);
+  const highlightPattern = buildHighlightPattern(terms.map(replaceEmojiShortcodes));
   let index = 0;
   for (const token of tokens) {
     if (token.type === "url" && token.href) {
@@ -223,7 +233,7 @@ function renderHighlightedTokens(tokens: PostTextToken[], terms: string[]): Reac
     } else if (token.display !== token.raw) {
       nodes.push(<span key={`token-${index}`} className="deck-inline-ellipsis" data-deck-tooltip={replaceEmojiShortcodes(token.raw)}>{replaceEmojiShortcodes(token.display)}</span>);
     } else {
-      nodes.push(<React.Fragment key={`token-${index}`}>{renderTextHighlights(replaceEmojiShortcodes(token.raw), emojiTerms)}</React.Fragment>);
+      nodes.push(<React.Fragment key={`token-${index}`}>{renderTextHighlights(replaceEmojiShortcodes(token.raw), highlightPattern)}</React.Fragment>);
     }
     index += 1;
   }

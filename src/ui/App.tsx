@@ -1550,6 +1550,8 @@ function useDeckSettingsState(): {
   columnColorEnabled: boolean;
   postClickAction: PostClickAction;
   highlightKeywords: string;
+  highlightOwnMentions: boolean;
+  highlightBroadcastMentions: boolean;
   columnColors: ColumnColorSettings;
   showImagePreviews: boolean;
   showPostReactions: boolean;
@@ -1572,6 +1574,8 @@ function useDeckSettingsState(): {
     columnColorEnabled: boolean;
     postClickAction: PostClickAction;
     highlightKeywords: string;
+    highlightOwnMentions: boolean;
+    highlightBroadcastMentions: boolean;
     columnColors: ColumnColorSettings;
     showImagePreviews: boolean;
     showPostReactions: boolean;
@@ -1593,6 +1597,8 @@ function useDeckSettingsState(): {
     columnColorEnabled: DEFAULT_SETTINGS.columnColorEnabled,
     postClickAction: DEFAULT_SETTINGS.postClickAction,
     highlightKeywords: DEFAULT_SETTINGS.highlightKeywords,
+    highlightOwnMentions: DEFAULT_SETTINGS.highlightOwnMentions,
+    highlightBroadcastMentions: DEFAULT_SETTINGS.highlightBroadcastMentions,
     columnColors: DEFAULT_COLUMN_COLORS,
     showImagePreviews: DEFAULT_SETTINGS.showImagePreviews,
     showPostReactions: DEFAULT_SETTINGS.showPostReactions,
@@ -3823,7 +3829,7 @@ function MentionsColumn({
   language,
   reversedPostOrder,
   alwaysFollowNewPosts,
-  highlightKeywords,
+  highlightTerms,
   persistMentionCache,
   isFocusedPane,
   onToggleFocus,
@@ -3866,7 +3872,7 @@ function MentionsColumn({
   language: DeckLanguage;
   reversedPostOrder: boolean;
   alwaysFollowNewPosts: boolean;
-  highlightKeywords: string;
+  highlightTerms: string[];
   /** null until the saved settings load, so no fetch picks the wrong area. */
   persistMentionCache: boolean | null;
   isFocusedPane: boolean;
@@ -3939,7 +3945,6 @@ function MentionsColumn({
     [availableTeamIdsSignature, column.teamId],
   );
   const text = useAppText();
-  const highlightTerms = useMemo(() => resolveHighlightTerms(highlightKeywords, username), [highlightKeywords, username]);
   const teamDirectory = useMemo(() => Object.fromEntries(teams.map((team) => [team.id, team])), [teams]);
   const [postState, setPostState] = useSharedMentionState<PostState>(feedContext, "postState", {
     status: "idle",
@@ -7221,7 +7226,6 @@ function useRuntimePerformanceSnapshot(
 function ChannelWatchColumn({
   column,
   mode,
-  currentUsername,
   currentUserId,
   currentTeamId,
   currentChannelId,
@@ -7250,13 +7254,12 @@ function ChannelWatchColumn({
   language,
   reversedPostOrder,
   alwaysFollowNewPosts,
-  highlightKeywords,
+  highlightTerms,
   isFocusedPane,
   onToggleFocus,
 }: {
   column: DeckColumn;
   mode: "channel" | "dm";
-  currentUsername: string | null;
   currentUserId: string | null;
   currentTeamId?: string;
   currentChannelId?: string;
@@ -7285,7 +7288,7 @@ function ChannelWatchColumn({
   language: DeckLanguage;
   reversedPostOrder: boolean;
   alwaysFollowNewPosts: boolean;
-  highlightKeywords: string;
+  highlightTerms: string[];
   isFocusedPane: boolean;
   onToggleFocus: (id: string) => void;
 }): React.JSX.Element {
@@ -7506,7 +7509,6 @@ function ChannelWatchColumn({
     : column.channelId ? column.channelLabel : undefined;
   const selectedChannelKindLabel = getChannelKindLabel(selectedChannel);
   const selectedTeamLabel = selectedTeam ? selectedTeam.display_name || selectedTeam.name : column.teamId ? column.teamLabel : undefined;
-  const highlightTerms = useMemo(() => resolveHighlightTerms(highlightKeywords, currentUsername), [currentUsername, highlightKeywords]);
   const canWatchCurrentChannel = mode === "channel" && !column.channelId &&
     Boolean(currentChannelId && currentTeamId) &&
     (!column.teamId || column.teamId === currentTeamId) &&
@@ -8081,7 +8083,6 @@ function ColumnLoadingProgress({
 
 function SearchLikeColumn({
   column,
-  currentUsername,
   currentUserId,
   teams,
   userDirectory,
@@ -8101,12 +8102,11 @@ function SearchLikeColumn({
   showImagePreviews,
   language,
   reversedPostOrder,
-  highlightKeywords,
+  highlightTerms: baseHighlightTerms,
   isFocusedPane,
   onToggleFocus,
 }: {
   column: DeckColumn;
-  currentUsername: string | null;
   currentUserId?: string | null;
   teams: MattermostTeam[];
   userDirectory: Record<string, MattermostUser>;
@@ -8126,7 +8126,7 @@ function SearchLikeColumn({
   showImagePreviews: boolean;
   language: DeckLanguage;
   reversedPostOrder: boolean;
-  highlightKeywords: string;
+  highlightTerms: string[];
   isFocusedPane: boolean;
   onToggleFocus: (id: string) => void;
 }): React.JSX.Element {
@@ -8176,8 +8176,8 @@ function SearchLikeColumn({
   const selectedTeam = teams.find((team) => team.id === column.teamId);
   const query = column.query?.trim() ?? "";
   const highlightTerms = useMemo(
-    () => uniqueTerms([...extractSearchTerms(query), ...resolveHighlightTerms(highlightKeywords, currentUsername)]),
-    [currentUsername, highlightKeywords, query],
+    () => uniqueTerms([...extractSearchTerms(query), ...baseHighlightTerms]),
+    [baseHighlightTerms, query],
   );
   const apiQuery = useMemo(() => expandSearchQueryForApi(query), [query]);
   const loadMoreContext = `${column.teamId ?? ""}|${apiQuery}`;
@@ -8633,14 +8633,13 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
       })} postClickAction={postClickAction} showImagePreviews={showImagePreviews}
       renderMeta={post => channels[post.channel_id]?.display_name ?? null}
       language={language} currentUserId={currentUserId} reversedPostOrder={props.reversedPostOrder}
-      highlightTerms={resolveHighlightTerms(props.highlightKeywords, props.currentUsername)} suppressNewPostNotifications /> : null}
+      highlightTerms={props.highlightTerms} suppressNewPostNotifications /> : null}
     </div>
   </section>;
 }
 
 function SavedPostsColumn({
   column,
-  currentUsername,
   currentUserId,
   userDirectory,
   ensureUsers,
@@ -8658,12 +8657,11 @@ function SavedPostsColumn({
   showImagePreviews,
   language,
   reversedPostOrder,
-  highlightKeywords,
+  highlightTerms,
   isFocusedPane,
   onToggleFocus,
 }: {
   column: DeckColumn;
-  currentUsername: string | null;
   currentUserId?: string | null;
   userDirectory: Record<string, MattermostUser>;
   ensureUsers: (userIds: string[]) => Promise<void>;
@@ -8681,7 +8679,7 @@ function SavedPostsColumn({
   showImagePreviews: boolean;
   language: DeckLanguage;
   reversedPostOrder: boolean;
-  highlightKeywords: string;
+  highlightTerms: string[];
   isFocusedPane: boolean;
   onToggleFocus: (id: string) => void;
 }): React.JSX.Element {
@@ -8703,7 +8701,6 @@ function SavedPostsColumn({
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [paused, setPaused] = useState(false);
   const [showControls, setShowControls] = usePaneSettingsState(column.id);
-  const highlightTerms = useMemo(() => resolveHighlightTerms(highlightKeywords, currentUsername), [currentUsername, highlightKeywords]);
   const [hasCompletedInitialLoad, setHasCompletedInitialLoad] = useState(false);
   const [sectionNode, setSectionNode] = useState<HTMLElement | null>(null);
   const shouldShowLoadingState =
@@ -9113,6 +9110,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   useEffect(() => { void i18n.changeLanguage(deckSettings.language); }, [deckSettings.language]);
   const effectiveRealtimeEnabled = deckSettings.wsPat.trim().length > 0 && !realtimeAuthError;
   const state = useDeckState(currentRouteKey, stateRefreshNonce, effectiveRealtimeEnabled, deckSettings.pollingIntervalSeconds);
+  const { highlightKeywords, highlightOwnMentions, highlightBroadcastMentions } = deckSettings;
+  const displayHighlightTerms = useMemo(
+    () => resolveHighlightTerms(highlightKeywords, state.username, { highlightOwnMentions, highlightBroadcastMentions }),
+    [highlightKeywords, state.username, highlightOwnMentions, highlightBroadcastMentions],
+  );
   const postClockValue = usePostClockValue(deckSettings.language, state.postClockHour12, state.postClockTimeZone);
   const { directory: userDirectory, ensureUsers, updateUsers } = useUserDirectory(getMattermostUrl("/"), state.currentUser, mentionMetadataNonce);
   const updateUsersRef = useRef(updateUsers);
@@ -11706,7 +11708,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           language={deckSettings.language}
                           reversedPostOrder={displayPostsNewestAtBottom}
                           alwaysFollowNewPosts={deckSettings.alwaysFollowNewPosts}
-                          highlightKeywords={deckSettings.highlightKeywords}
+                          highlightTerms={displayHighlightTerms}
                           persistMentionCache={deckSettings.loaded ? deckSettings.persistMentionCache : null}
                           isFocusedPane={isFocusedPane}
                           onToggleFocus={togglePaneFocus}
@@ -11719,7 +11721,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                         <ChannelWatchColumn
                           column={column}
                           mode="channel"
-                          currentUsername={state.username}
                           currentUserId={state.userId}
                           currentTeamId={state.currentTeamId}
                           currentChannelId={state.currentChannelId}
@@ -11748,7 +11749,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           language={deckSettings.language}
                           reversedPostOrder={displayPostsNewestAtBottom}
                           alwaysFollowNewPosts={deckSettings.alwaysFollowNewPosts}
-                          highlightKeywords={deckSettings.highlightKeywords}
+                          highlightTerms={displayHighlightTerms}
                           isFocusedPane={isFocusedPane}
                           onToggleFocus={togglePaneFocus}
                         />
@@ -11760,7 +11761,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                         <ChannelWatchColumn
                           column={column}
                           mode="dm"
-                          currentUsername={state.username}
                           currentUserId={state.userId}
                           realtimeEnabled={effectiveRealtimeEnabled}
                           teams={state.teams}
@@ -11784,7 +11784,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           language={deckSettings.language}
                           reversedPostOrder={displayPostsNewestAtBottom}
                           alwaysFollowNewPosts={deckSettings.alwaysFollowNewPosts}
-                          highlightKeywords={deckSettings.highlightKeywords}
+                          highlightTerms={displayHighlightTerms}
                           isFocusedPane={isFocusedPane}
                           onToggleFocus={togglePaneFocus}
                         />
@@ -11796,7 +11796,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                       <PaneFrame key={column.id} {...frameProps}>
                         <SearchLikeColumn
                           column={column}
-                          currentUsername={state.username}
                           currentUserId={state.userId}
                           teams={state.teams}
                           userDirectory={userDirectory}
@@ -11816,7 +11815,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           showImagePreviews={deckSettings.showImagePreviews}
                           language={deckSettings.language}
                           reversedPostOrder={displayPostsNewestAtBottom}
-                          highlightKeywords={deckSettings.highlightKeywords}
+                          highlightTerms={displayHighlightTerms}
                           isFocusedPane={isFocusedPane}
                           onToggleFocus={togglePaneFocus}
                         />
@@ -11828,7 +11827,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                         <FavoritesColumn
                           teams={state.teams}
                           column={column}
-                          currentUsername={state.username}
                           currentUserId={state.userId}
                           userDirectory={userDirectory}
                           ensureUsers={ensureUsers}
@@ -11846,7 +11844,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           showImagePreviews={deckSettings.showImagePreviews}
                           language={deckSettings.language}
                           reversedPostOrder={displayPostsNewestAtBottom}
-                          highlightKeywords={deckSettings.highlightKeywords}
+                          highlightTerms={displayHighlightTerms}
                           isFocusedPane={isFocusedPane}
                           onToggleFocus={togglePaneFocus}
                         />
@@ -11857,7 +11855,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                       <PaneFrame key={column.id} {...frameProps}>
                         <SavedPostsColumn
                           column={column}
-                          currentUsername={state.username}
                           currentUserId={state.userId}
                           userDirectory={userDirectory}
                           ensureUsers={ensureUsers}
@@ -11875,7 +11872,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           showImagePreviews={deckSettings.showImagePreviews}
                           language={deckSettings.language}
                           reversedPostOrder={displayPostsNewestAtBottom}
-                          highlightKeywords={deckSettings.highlightKeywords}
+                          highlightTerms={displayHighlightTerms}
                           isFocusedPane={isFocusedPane}
                           onToggleFocus={togglePaneFocus}
                         />

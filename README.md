@@ -181,7 +181,7 @@ Other Mattermost patch releases and Chromium-based browsers are not part of the 
 ### Behavior
 
 - Post click action: ask in Deck, open the original in Mattermost immediately, or take no action. Replies open via their permalink so that posts inside threads can be found.
-- Highlight keywords
+- Post highlights: independently show or hide mentions of you and broadcast mentions (`@all`, `@here`, `@channel`). Both are on by default and can be used alongside your additional keywords. This changes the appearance, not notifications.
 - High Z-index mode
 - Scrolling on new posts: keep the reading position (default) or always go to the latest. Both options load new posts automatically in mentions, watched channels, and DMs.
 

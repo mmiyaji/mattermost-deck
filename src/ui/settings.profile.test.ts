@@ -378,10 +378,17 @@ describe("profile-aware settings", () => {
     localValues.set(SETTINGS_KEYS.highlightKeywords, "old keyword");
 
     const migrated = await loadDeckSettings(origin);
-    expect(migrated).toMatchObject({ teamSlug: "old-team", highlightKeywords: "old keyword" });
-    await saveDeckSettings({ ...migrated, serverUrl: origin, teamSlug: "", highlightKeywords: "" }, origin);
+    expect(migrated).toMatchObject({
+      teamSlug: "old-team", highlightKeywords: "old keyword", highlightOwnMentions: true, highlightBroadcastMentions: true,
+    });
+    await saveDeckSettings({ ...migrated, serverUrl: origin, teamSlug: "", highlightKeywords: "", highlightBroadcastMentions: false }, origin);
 
-    await expect(loadDeckSettings(origin)).resolves.toMatchObject({ teamSlug: "", highlightKeywords: "" });
+    await expect(loadDeckSettings(origin)).resolves.toMatchObject({
+      teamSlug: "", highlightKeywords: "", highlightOwnMentions: true, highlightBroadcastMentions: false,
+    });
+    await expect(loadDeckSettings("https://other.example.test")).resolves.toMatchObject({
+      highlightOwnMentions: true, highlightBroadcastMentions: true,
+    });
   });
 
   it("does not fall back to a known legacy PAT on another server", async () => {

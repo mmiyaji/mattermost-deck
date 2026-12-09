@@ -1,4 +1,4 @@
-﻿import { RELEASE_NOTICE_STORAGE_KEY } from "../featureUpdateNotices";
+import { RELEASE_NOTICE_STORAGE_KEY } from "../featureUpdateNotices";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
@@ -53,6 +53,7 @@ import { PerformanceOverview } from "./PerformanceOverview";
 import { settingsExperienceCss } from "./settingsExperienceStyles";
 import { settingsShellCss } from "./settingsShellStyles";
 import { SettingsThemeControl } from "./SettingsThemeControl";
+import { PostHighlightSettings } from "./PostHighlightSettings";
 import { performanceDrilldownCss } from "./performanceDrilldownStyles";
 import { PERFORMANCE_DEFAULTS, PERFORMANCE_LIMITS, PERFORMANCE_PRESETS, matchPerformancePreset, normalizePerformanceSettings, type PerformancePresetId, type PerformanceSettings } from "../performanceSettings";
 
@@ -296,9 +297,6 @@ function useOptionsText() {
     performanceSortBy: t("options.performanceSortBy", { defaultValue: "Sort by" }),
     postClickActionLabel: t("options.postClickActionLabel"),
     postClickActionHint: t("options.postClickActionHint"),
-    highlightKeywordsLabel: t("options.highlightKeywordsLabel", { defaultValue: "Highlight Keywords" }),
-    highlightKeywordsHint: t("options.highlightKeywordsHint", { defaultValue: "Comma-separated words or phrases to highlight in posts. Leave empty to highlight @yourname, @all, @here, and @channel by default." }),
-    highlightKeywordsPlaceholder: t("options.highlightKeywordsPlaceholder", { defaultValue: "deploy,error,customer" }),
     patStorageLabel: t("options.patStorageLabel", { defaultValue: "PAT storage" }),
     guideDiagramTitle: t("options.guideDiagramTitle", { defaultValue: "Mattermost Deck" }),
     guideDiagramMentions: t("options.guideDiagramMentions", { defaultValue: "@ mentions" }),
@@ -3869,19 +3867,8 @@ function OptionsApp(): React.JSX.Element {
                   />
                   <span id="new-post-scroll-hint" className="options-hint">{t("options.newPostScrollHint")}</span>
                 </div>
-                <label className="options-field">
-                  <span className="options-label">{text.highlightKeywordsLabel}</span>
-                  <input
-                    className="options-input"
-                    type="text"
-                    value={settings.highlightKeywords}
-                    onChange={(e) => setSettings((s) => ({ ...s, highlightKeywords: e.target.value }))}
-                    placeholder={text.highlightKeywordsPlaceholder}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <span className="options-hint">{text.highlightKeywordsHint}</span>
-                </label>
+                <PostHighlightSettings key={activeProfileId} settings={settings}
+                  onChange={patch => setSettings(current => ({ ...current, ...patch }))} />
                 <div className="options-field options-field--toggle">
                   <span id="high-z-index-label" className="options-label">{text.highZIndexLabel}</span>
                   <SettingState enabled={settings.highZIndex} dirty={settings.highZIndex !== savedSettings.highZIndex} language={activeLanguage} />

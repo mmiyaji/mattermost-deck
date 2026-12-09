@@ -21,7 +21,7 @@ export function truncateDisplayToken(value: string, limit = LONG_TOKEN_DISPLAY_L
 
 export function extractHighlightKeywords(value: string): string[] {
   return value
-    .split(/[\s,、;；\r\n\t]+/u)
+    .split(/[\s,、，;；]+/u)
     .map((term) => term.trim())
     .filter(Boolean);
 }

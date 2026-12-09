@@ -62,6 +62,8 @@ export interface DeckSettings extends PerformanceSettings {
   columnColorEnabled: boolean;
   postClickAction: PostClickAction;
   highlightKeywords: string;
+  highlightOwnMentions: boolean;
+  highlightBroadcastMentions: boolean;
   columnColors: ColumnColorSettings;
   showImagePreviews: boolean;
   showPostReactions: boolean;
@@ -97,6 +99,8 @@ export const SETTINGS_KEYS = {
   columnIdentityMode: "mattermostDeck.columnIdentityMode.v1",
   postClickAction: "mattermostDeck.postClickAction.v1",
   highlightKeywords: "mattermostDeck.highlightKeywords.v1",
+  highlightOwnMentions: "mattermostDeck.highlightOwnMentions.v1",
+  highlightBroadcastMentions: "mattermostDeck.highlightBroadcastMentions.v1",
   columnColors: "mattermostDeck.columnColors.v1",
   showImagePreviews: "mattermostDeck.showImagePreviews.v1",
   showPostReactions: "mattermostDeck.showPostReactions.v1",
@@ -136,6 +140,8 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   columnColorEnabled: false,
   postClickAction: "ask",
   highlightKeywords: "",
+  highlightOwnMentions: true,
+  highlightBroadcastMentions: true,
   columnColors: DEFAULT_COLUMN_COLORS,
   showImagePreviews: true,
   showPostReactions: true,
@@ -457,6 +463,8 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     columnIdentityMode,
     postClickAction,
     highlightKeywords,
+    highlightOwnMentions,
+    highlightBroadcastMentions,
     columnColors,
     showImagePreviews,
     showPostReactions,
@@ -488,6 +496,8 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     loadScopedStoredString(SETTINGS_KEYS.columnIdentityMode, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.postClickAction, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.highlightKeywords, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.highlightOwnMentions, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.highlightBroadcastMentions, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.columnColors, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.showImagePreviews, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.showPostReactions, "local", profile),
@@ -521,6 +531,8 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     columnColorEnabled: normaliseColumnColorEnabled(columnColorEnabled, columnIdentityMode),
     postClickAction: normalisePostClickAction(postClickAction),
     highlightKeywords: normaliseHighlightKeywords(highlightKeywords),
+    highlightOwnMentions: normaliseBoolean(highlightOwnMentions, DEFAULT_SETTINGS.highlightOwnMentions),
+    highlightBroadcastMentions: normaliseBoolean(highlightBroadcastMentions, DEFAULT_SETTINGS.highlightBroadcastMentions),
     columnColors: normaliseColumnColors(parseJsonObject(columnColors)),
     showImagePreviews: normaliseBoolean(showImagePreviews, DEFAULT_SETTINGS.showImagePreviews),
     showPostReactions: normaliseBoolean(showPostReactions, DEFAULT_SETTINGS.showPostReactions),
@@ -584,6 +596,8 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string):
       [profileKey(SETTINGS_KEYS.columnIdentityMode)]: settings.columnColorEnabled ? "color" : "icon",
       [profileKey(SETTINGS_KEYS.postClickAction)]: normalisePostClickAction(settings.postClickAction),
       [profileKey(SETTINGS_KEYS.highlightKeywords)]: normaliseHighlightKeywords(settings.highlightKeywords),
+      [profileKey(SETTINGS_KEYS.highlightOwnMentions)]: String(settings.highlightOwnMentions),
+      [profileKey(SETTINGS_KEYS.highlightBroadcastMentions)]: String(settings.highlightBroadcastMentions),
       [profileKey(SETTINGS_KEYS.columnColors)]: JSON.stringify(normaliseColumnColors(settings.columnColors)),
       [profileKey(SETTINGS_KEYS.showImagePreviews)]: settings.showImagePreviews ? "true" : "false",
       [profileKey(SETTINGS_KEYS.showPostReactions)]: settings.showPostReactions ? "true" : "false",

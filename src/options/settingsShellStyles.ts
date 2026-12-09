@@ -168,6 +168,45 @@ export const settingsShellCss = `
   .options-setting-list .options-field--toggle input[type="checkbox"]:checked { background: #244c94; border-color: #244c94; }
   .options-setting-list .options-field--toggle input[type="checkbox"]:checked::after { left: 21px; }
   .options-setting-list .options-field--toggle .options-choice { cursor: pointer; }
+  .options-post-highlight h3 { margin: 0; }
+  .options-post-highlight-controls { display: grid; gap: 6px; width: min(100%, 620px); min-width: 0; }
+  .options-highlight-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; cursor: pointer; font-size: 13px; }
+  .options-highlight-switch small { margin-inline-start: 5px; font-size: 11px; color: var(--settings-muted); }
+  .options-highlight-switch input[type="checkbox"] {
+    position: relative; appearance: none; flex: none; width: 36px; height: 21px; margin: 0;
+    border-radius: 20px; border: 1px solid var(--settings-border); background: var(--settings-muted); cursor: pointer;
+  }
+  .options-highlight-switch input[type="checkbox"]::after {
+    content: ""; position: absolute; width: 15px; height: 15px; top: 2px; left: 2px; border-radius: 50%; background: #fff;
+  }
+  .options-highlight-switch input[type="checkbox"]:checked { background: #244c94; border-color: #244c94; }
+  .options-highlight-switch input[type="checkbox"]:checked::after { left: 17px; }
+  @media (forced-colors: active) {
+    .options-highlight-switch input[type="checkbox"] { appearance: auto; width: 21px; }
+    .options-highlight-switch input[type="checkbox"]::after { content: none; }
+  }
+  .options-highlight-keywords { display: grid; gap: 8px; margin-top: 5px; min-width: 0; }
+  .options-highlight-keyword-label { font-size: 13px; font-weight: 600; }
+  .options-highlight-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+  .options-highlight-chips > li {
+    display: flex; align-items: center; gap: 3px; max-width: 100%; padding: 0 2px 0 8px; border-radius: 6px;
+    background: var(--settings-selected); color: var(--settings-text); font-size: 12px;
+  }
+  .options-highlight-chips > li span { min-width: 0; overflow-wrap: anywhere; }
+  .options-highlight-chips button {
+    display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 26px; padding: 0;
+    border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--settings-text); cursor: pointer;
+  }
+  .options-highlight-entry { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .options-highlight-entry > .options-input { flex: 1; width: 0; min-width: 0; }
+  .options-highlight-entry > button { flex: none; }
+  .options-highlight-preview { min-width: 0; margin-top: 4px; padding: 8px 10px; border-radius: 7px; background: var(--settings-subtle); font-size: 12px; }
+  .options-highlight-preview > span { color: var(--settings-muted); font-size: 11px; }
+  .options-highlight-preview > p { margin: 2px 0 0; overflow-wrap: anywhere; }
+  .options-highlight-preview .search-highlight { border-radius: 2px; color: var(--settings-text); background: color-mix(in srgb, var(--settings-accent) 28%, var(--settings-surface)); }
+  @media (forced-colors: active) {
+    .options-highlight-preview .search-highlight { color: HighlightText; background: Highlight; forced-color-adjust: none; }
+  }
   .options-toggle-state { align-self: start; font-size: 12px; font-weight: 650; color: var(--settings-text); }
   .options-toggle-state > span { font-weight: 400; color: var(--settings-muted); }
   .options-cache-retention { border: 0; margin: 8px 0 0; padding: 0; min-width: 0; }
