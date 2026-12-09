@@ -15,20 +15,35 @@ const scenarios = [
   { pane: "mentions", via: "websocket", behavior: "at-bottom", width: 400 },
   { pane: "channelWatch", via: "websocket", behavior: "at-bottom", width: 200 },
   { pane: "dmWatch", via: "websocket", behavior: "at-bottom", width: 240 },
+  { pane: "channelWatch", via: "websocket", behavior: "read-history", width: 200, images: 3 },
+  { pane: "dmWatch", via: "websocket", behavior: "at-bottom", width: 240, images: 5 },
+  { pane: "channelWatch", via: "poll", behavior: "always-follow", width: 400, images: 5 },
 ] as const;
 
-for (const { pane, via, behavior, width } of scenarios) {
-  test([pane, via, behavior, width + " px", "new text, link and attachments in Mattermost-style"].join(" / "), async ({}, info) => {
+for (const scenario of scenarios) {
+  const { pane, via, behavior, width } = scenario;
+  const imageCount = "images" in scenario ? scenario.images : 1;
+  test([pane, via, behavior, width + " px", imageCount + " images", "incoming attachments in Mattermost-style"].join(" / "), async ({}, info) => {
     const user = { id: "u".repeat(26), username: "tester", notify_props: { mention_keys: "tester", channel: "true" } };
     const author = { id: "a".repeat(26), username: "author" };
     const team = { id: "t".repeat(26), name: "testteam", display_name: "Test workspace" };
     const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "Town Square", type: "O" };
     const target = pane === "dmWatch" ? { ...channel, id: "d".repeat(26), team_id: "",
       name: [author.id, user.id].sort().join("__"), display_name: "", type: "D" } : channel;
-    const image = { id: "f".repeat(26), name: "new-picture.svg", mime_type: "image/svg+xml", extension: "svg", size: 120, has_preview_image: true };
+    const images = Array.from({ length: imageCount }, (_, i) => {
+      const width = i % 2 === 0 ? 120 : 55;
+      const height = i % 2 === 0 ? 55 : 120;
+      const color = ["#198d99", "#6c58a9", "#d57a21", "#4882bb", "#259854"][i];
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height +
+        '"><rect width="100%" height="100%" fill="' + color + '"/></svg>';
+      return { info: { id: "f".repeat(25) + i, name: "new-picture-" + i + ".svg", mime_type: "image/svg+xml",
+        extension: "svg", size: svg.length, has_preview_image: true,
+        ...(i === 0 && imageCount > 1 ? { mini_preview: Buffer.from(svg).toString("base64") } : {}) }, svg };
+    });
     const narrow = width <= 240;
     const documentFile = { id: "g".repeat(26), name: narrow ? "project-notes-and-attachment-".repeat(5) + ".pdf" : "new-notes.pdf",
       mime_type: "application/pdf", extension: "pdf", size: 456 };
+    const fileInfo = [...images.map(image => image.info), ...(imageCount < 5 ? [documentFile] : [])];
     const longUrl = "https://example.invalid/docs/" + "a".repeat(130);
     const namedUrl = "https://example.invalid/reference";
     const now = Date.now() - 60_000;
@@ -43,21 +58,24 @@ for (const { pane, via, behavior, width } of scenarios) {
       makePost(42, "New plain text"),
       makePost(43, "New link: [Reference](" + namedUrl + ")\n" + longUrl),
       makePost(44, "New link and attachments: " + namedUrl +
-        (narrow ? " A long message about the current project.".repeat(24) + " UNABRIDGED_TAIL" : ""), [image.id, documentFile.id]),
+        (narrow ? " A long message about the current project.".repeat(24) + " UNABRIDGED_TAIL" : ""), fileInfo.map(file => file.id)),
     ];
     const latest = received.at(-1)!;
     let posts = history;
     let published = false;
     let newPollResponse = false;
     let attachmentRequested = false;
-    let imageRequested = false;
     let releaseFiles = () => {};
-    let releaseImage = () => {};
     const filesReady = new Promise<void>(resolve => { releaseFiles = resolve; });
-    const imageReady = new Promise<void>(resolve => { releaseImage = resolve; });
+    const previews = new Map(images.map(({ info, svg }) => {
+      let release = () => {};
+      const ready = new Promise<void>(resolve => { release = resolve; });
+      return [info.id, { svg, ready, release, requested: false }];
+    }));
     const server = createServer(async (req, res) => {
       const url = new URL(req.url ?? "/", "http://localhost");
       const p = url.pathname.replace(/^\/api\/v4/, "");
+      const preview = previews.get(p.match(/^\/files\/([^/]+)(?:\/preview)?$/)?.[1] ?? "");
       if (!url.pathname.startsWith("/api/v4/")) {
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.end('<!doctype html><html lang="en"><body class="app__body"><main id="root" class="app__content"><h1 class="channel-header">Synthetic Mattermost workspace</h1></main></body></html>');
@@ -76,12 +94,12 @@ for (const { pane, via, behavior, width } of scenarios) {
       else if (p === "/posts/" + latest.id + "/files/info") {
         attachmentRequested = true;
         await filesReady;
-        data = [image, documentFile];
-      } else if (p === "/files/" + image.id + "/preview" || p === "/files/" + image.id) {
-        imageRequested = true;
-        await imageReady;
+        data = fileInfo;
+      } else if (preview) {
+        preview.requested = true;
+        await preview.ready;
         res.setHeader("Content-Type", "image/svg+xml");
-        res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#198d99"/></svg>');
+        res.end(preview.svg);
         return;
       } else if (p === "/channels/" + target.id + "/posts" || p.endsWith("/posts/search")) {
         const rows = Number(url.searchParams.get("page") ?? 0) > 0 ? [] : posts;
@@ -153,11 +171,10 @@ for (const { pane, via, behavior, width } of scenarios) {
           });
           const last = rows.at(-1);
           const newest = last?.dataset.deckPostId === latestId ? last : undefined;
-          const thumb = newest?.querySelector<HTMLImageElement>(".deck-file-thumb");
+          const thumbs = Array.from(newest?.querySelectorAll<HTMLImageElement>(".deck-file-thumb") ?? []);
           const files = newest?.querySelector(".deck-post-files");
           const filesRect = files?.getBoundingClientRect();
-          const fileCard = files?.querySelector(".deck-file-card")?.getBoundingClientRect();
-          const imageCard = files?.querySelector(".deck-file-thumb-wrap")?.getBoundingClientRect();
+          const cards = Array.from(files?.children ?? [], card => card.getBoundingClientRect());
           const fileName = files?.querySelector<HTMLElement>(".deck-file-name");
           const paneRect = list.closest<HTMLElement>(".deck-column")?.getBoundingClientRect();
           const jump = list.parentElement?.querySelector<HTMLButtonElement>(".deck-new-posts-button");
@@ -167,7 +184,9 @@ for (const { pane, via, behavior, width } of scenarios) {
             horizontalOverflow: list.scrollWidth - list.clientWidth,
             scrollbarWidth: list.offsetWidth - list.clientWidth,
             paneRect: paneRect && { x: paneRect.x, y: paneRect.y, width: paneRect.width, height: paneRect.height },
-            attachmentsOverflow: fileCard && imageCard && filesRect ? Math.max(fileCard.right, imageCard.right) - filesRect.right : null,
+            attachmentsOverflow: cards.length && filesRect ? Math.max(...cards.map(card => card.right)) - filesRect.right : null,
+            attachmentRows: new Set(cards.map(card => Math.round(card.top))).size,
+            thumbnailNames: thumbs.map(thumb => thumb.alt),
             fileNameShortened: !!fileName && fileName.scrollWidth > fileName.clientWidth,
             excerpt: newest?.querySelector("p")?.textContent,
             ids: rows.map(row => row.dataset.deckPostId),
@@ -175,7 +194,7 @@ for (const { pane, via, behavior, width } of scenarios) {
             lastClip: last ? Math.max(0, last.getBoundingClientRect().bottom - box.bottom) : null,
             anchor: anchor ? { id: anchor.dataset.deckPostId!, y: anchor.getBoundingClientRect().top - box.top } : null,
             pdf: newest?.querySelector(".deck-file-name")?.textContent,
-            loaded: Boolean(thumb?.complete && thumb.naturalWidth),
+            loadedPreviews: thumbs.filter(thumb => thumb.complete && thumb.naturalWidth && thumb.currentSrc.includes("/api/v4/files/")).map(thumb => thumb.alt),
             links: Array.from(list.querySelectorAll<HTMLAnchorElement>(".deck-card--post a[href]")).map(a => a.getAttribute("href")),
             jump: jumpRect && { x: jumpRect.left + jumpRect.width / 2, y: jumpRect.top + jumpRect.height / 2 },
             count: Number(jump?.dataset.newPostCount ?? 0),
@@ -219,7 +238,7 @@ for (const { pane, via, behavior, width } of scenarios) {
       expect(withoutFiles.ids.filter(id => received.some(post => post.id === id))).toEqual(received.map(post => post.id));
       expect(withoutFiles.links).toEqual(expect.arrayContaining([namedUrl, longUrl]));
       expect(withoutFiles.count).toBe(0);
-      expect(withoutFiles.loaded).toBe(false);
+      expect(withoutFiles.loadedPreviews).toEqual([]);
       if (narrow) {
         expect(withoutFiles.paneRect?.width).toBeCloseTo(width, 0);
         expect(withoutFiles.horizontalOverflow).toBe(0);
@@ -228,24 +247,39 @@ for (const { pane, via, behavior, width } of scenarios) {
       }
       await expect.poll(() => attachmentRequested).toBe(true);
       releaseFiles();
-      await expect.poll(async () => (await read())?.pdf).toBe(documentFile.name);
+      if (imageCount < 5) await expect.poll(async () => (await read())?.pdf).toBe(documentFile.name);
+      await expect.poll(async () => (await read())?.thumbnailNames).toEqual(images.map(image => image.info.name));
       await expect.poll(async () => (await read())?.lastHeight ?? 0).toBeGreaterThan((withoutFiles.lastHeight ?? 0) + 50);
-      await expect.poll(() => imageRequested).toBe(true);
-      expect((await read())?.loaded).toBe(false);
-      releaseImage();
-      await expect.poll(async () => (await read())?.loaded).toBe(true);
+      await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
+      const completed: string[] = [];
+      // Complete the image responses in reverse order, proving each finished
+      // separately while the others were still network-blocked.
+      for (const { info: image } of [...images].reverse()) {
+        const preview = previews.get(image.id)!;
+        await expect.poll(() => preview.requested).toBe(true);
+        expect([...(await read())!.loadedPreviews].sort()).toEqual([...completed].sort());
+        preview.release();
+        completed.push(image.name);
+        await expect.poll(async () => [...(await read())?.loadedPreviews ?? []].sort()).toEqual([...completed].sort());
+        await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
+        expect((await read())?.horizontalOverflow).toBe(0);
+      }
       await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
       const final = (await read())!;
       expect(final.lastClip ?? Infinity).toBeLessThan(1.1);
       expect(final.count).toBe(0);
       expect(newPollResponse).toBe(via === "poll");
+      if (imageCount > 1) {
+        expect(final.attachmentsOverflow ?? Infinity).toBeLessThan(1);
+        expect(final.attachmentRows).toBeGreaterThan(1);
+      }
       await page.screenshot({ path: info.outputPath("new-post-with-links-and-attachments.png"), clip: narrow ? final.paneRect : undefined });
       if (narrow) {
         console.log(JSON.stringify({ width, verticalBottomGap: final.gap, scrollbarWidth: final.scrollbarWidth,
           horizontalOverflow: final.horizontalOverflow, attachmentsOverflow: final.attachmentsOverflow }));
         expect(final.attachmentsOverflow ?? Infinity).toBeLessThan(1);
         expect(final.horizontalOverflow).toBe(0);
-        expect(final.fileNameShortened).toBe(true);
+        if (imageCount < 5) expect(final.fileNameShortened).toBe(true);
         // The native scrollbar can show a down-arrow below its thumb even at
         // the real bottom. A further real wheel movement must have no room.
         await page.mouse.move(final.x, final.y);
@@ -255,7 +289,7 @@ for (const { pane, via, behavior, width } of scenarios) {
       }
     } finally {
       releaseFiles();
-      releaseImage();
+      for (const preview of previews.values()) preview.release();
       await context?.close();
       sockets?.close();
       await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
