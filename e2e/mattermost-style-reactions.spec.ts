@@ -32,6 +32,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
     ];
     let latest = posts.flatMap(post => "metadata" in post ? post.metadata.reactions : []);
     const reads: string[] = [];
+    const fallbackReads: string[][] = [];
     const writes: string[] = [];
     const reactorLookups: string[][] = [];
     let imageReads = 0;
@@ -70,10 +71,21 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         result = { order: posts.map(post => post.id), posts: Object.fromEntries(posts.map(post => [post.id, post])) };
       } else if (p.endsWith("/channels/name/town-square") || p.endsWith("/channels/" + channel.id)) result = channel;
       else if (p.endsWith("/channels") || p.endsWith("/channels/ids")) result = [channel];
+      else if (p === "/api/v4/posts/ids/reactions" && req.method === "POST") {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const ids: string[] = JSON.parse(body);
+        fallbackReads.push(ids);
+        result = {
+          ...(ids.includes(fallback.id) ? { [fallback.id]: [
+            toReaction("flag-af", user.id, fallback.id), toReaction("fixture_unknown_custom", user.id, fallback.id),
+          ] } : {}),
+        };
+      }
       else if (p.includes("/reactions")) {
         if (req.method === "GET") {
           reads.push(p);
-          result = p.includes(fallback.id) ? [toReaction("flag-af", user.id, fallback.id)] : latest;
+          result = p.includes(featured.id) ? latest : [];
         } else writes.push(p);
       }
       res.setHeader("Content-Type", "application/json");
@@ -128,6 +140,8 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
               summary: [...button.children].filter(node => getComputedStyle(node).display !== "none").map(node => node.textContent),
               summaryTooltip: button.getAttribute("aria-label"),
               flagReady: Boolean(lookup(fallback)?.querySelector<HTMLImageElement>(".deck-reaction-chip img")?.naturalWidth),
+              fallbackChips: lookup(fallback)?.querySelectorAll(".deck-reaction-chip").length,
+              fallbackUnknown: lookup(fallback)?.querySelector(".deck-reaction-glyph[title=fixture_unknown_custom]")?.textContent,
               plainHasReactions: Boolean(lookup(plain)?.querySelector(".deck-post-reactions")),
               overflow: viewport.scrollWidth - viewport.clientWidth,
               openPostDialog: Boolean(root?.querySelector(".deck-post-open-dialog[open]")),
@@ -145,7 +159,10 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       expect(before.summary.at(-1)).toBe(width === 200 ? "+3" : "+1");
       expect(before.plainHasReactions).toBe(false);
       expect(before.overflow).toBe(0);
-      expect(reads).toEqual(["/api/v4/posts/" + fallback.id + "/reactions"]);
+      expect(fallbackReads).toEqual([[fallback.id]]);
+      expect(reads).toEqual([]);
+      expect(before.fallbackChips).toBe(2);
+      expect(before.fallbackUnknown).toBe("…");
       if (width === 380) {
         const settings = await context.newPage();
         await settings.goto("chrome-extension://" + new URL(worker.url()).host + "/options.html");
@@ -156,6 +173,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         await expect(settings.getByTestId("appearance-preview-reactions")).toHaveCount(2);
         await expect.poll(() => imageReads).toBeGreaterThan(0);
         const goOff = reads.length;
+        const bulkCount = fallbackReads.length;
         const imageCount = imageReads;
         const flagCount = flagReads;
         const settledWithoutReactions = () => worker.evaluate(async origin => {
@@ -180,6 +198,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         await page.reload();
         await expect.poll(settledWithoutReactions).toEqual({ rows: 3, reactions: 0 });
         expect(reads).toHaveLength(goOff);
+        expect(fallbackReads).toHaveLength(bulkCount);
         expect(imageReads).toBe(imageCount);
         expect(flagReads).toBe(flagCount);
         await settings.reload();
@@ -189,6 +208,8 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         await settings.getByTestId("options-save").click();
         await expect.poll(() => saved("true")).toBe(true);
         await expect.poll(async () => (await read())?.summaryTooltip).toBe("リアクション (6)");
+        await expect.poll(() => fallbackReads.length).toBe(bulkCount + 1);
+        expect(fallbackReads.at(-1)).toEqual([fallback.id]);
         await settings.close();
         await page.bringToFront();
       }

@@ -1,7 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { getMattermostUrl, getPostReactions, getUsersByIds, type MattermostPost, type MattermostReaction } from "../mattermost/api";
+import {
+  getFallbackPostReactions, getMattermostUrl, getPostReactions, getUsersByIds, subscribeFallbackPostReactions,
+  type MattermostPost, type MattermostReaction,
+} from "../mattermost/api";
 import { groupPostReactions, type ReactionGroup } from "./postReactionGroups";
 
 function ReactionGlyph({ group }: { group: ReactionGroup }) {
@@ -46,26 +49,26 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
-  const [fetched, setFetched] = useState<{ postId: string; rows: MattermostReaction[] } | null>(null);
   const [checked, setChecked] = useState<{ source: MattermostPost; rows: MattermostReaction[] } | null>(null);
   const [refreshingDetails, setRefreshingDetails] = useState(false);
   const [reactors, setReactors] = useState<{ lookupKey: string; users: ReadonlyMap<string, string> } | null>(null);
   const refreshSequence = useRef(0);
   const shouldFetch = allowFetch && post.has_reactions === true && post.metadata?.reactions == null;
-  useEffect(() => {
-    if (!shouldFetch) return;
-    let current = true;
-    void getPostReactions(post.id).then(rows => {
-      if (current) setFetched({ postId: post.id, rows });
-    }).catch(() => { /* No reactions displayed if the server won't supply them. */ });
-    return () => { current = false; };
-  }, [post.id, post.update_at, shouldFetch, currentUserId]);
+  const revision = post.update_at ?? post.create_at;
+  const subscribe = useCallback((listener: () => void) => shouldFetch
+    ? subscribeFallbackPostReactions(post.id, revision, currentUserId, listener)
+    : () => {}, [shouldFetch, post.id, revision, currentUserId]);
+  const getSnapshot = useCallback(() => shouldFetch
+    ? getFallbackPostReactions(post.id, revision, currentUserId)
+    : undefined, [shouldFetch, post.id, revision, currentUserId]);
+  const rows = useSyncExternalStore(subscribe, getSnapshot);
+  useLayoutEffect(() => () => { refreshSequence.current++; }, [post.id, currentUserId]);
   const groups = useMemo(() => {
     if (checked?.source === post) {
       return groupPostReactions({ ...post, metadata: { ...post.metadata, reactions: checked.rows } }, undefined, currentUserId);
     }
-    return groupPostReactions(post, shouldFetch && fetched?.postId === post.id ? fetched.rows : undefined, currentUserId);
-  }, [post, currentUserId, fetched, shouldFetch, checked]);
+    return groupPostReactions(post, rows, currentUserId);
+  }, [post, currentUserId, rows, checked]);
 
   // Resolve names only after opening; wait for the latest reaction list to
   // avoid looking up users who removed their reaction since the post loaded.
@@ -147,7 +150,7 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
     // on deliberate open updates the details without fetching every post's
     // reactions or modifying Mattermost. A newer post payload wins.
     const sequence = ++refreshSequence.current;
-    void getPostReactions(post.id, true).then(rows => {
+    void getPostReactions(post.id).then(rows => {
       if (sequence === refreshSequence.current) setChecked({ source: post, rows });
     }).catch(() => { /* Keep the last known counts if the refresh fails. */ }).finally(() => {
       if (sequence === refreshSequence.current) setRefreshingDetails(false);

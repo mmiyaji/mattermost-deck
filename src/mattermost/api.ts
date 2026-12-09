@@ -2,6 +2,7 @@ import { RequestQueue } from "./requestQueue";
 import { bodyCacheIdentity, clearBodyCaches, expireBodyCacheSession, isBodyAccessDenied } from "../bodyCachePrivacyClient";
 import { AdaptiveConcurrencyController } from "./adaptiveConcurrency";
 import { addTraceEntry } from "../traceLog";
+import { createPostReactionFallbackBatcher } from "./postReactionFallback";
 import { ApiRequestTimeoutError, MattermostApiError, MattermostTransportError } from "./errors";
 import { PERFORMANCE_DEFAULTS, normalizePerformanceSettings, type PerformanceSettings } from "../performanceSettings";
 
@@ -236,6 +237,9 @@ let configuredMattermostBasePath = "";
 let apiServerGeneration = 0;
 let apiServerConfigurationGeneration = 0;
 let configuredMattermostAccount: string | null | undefined;
+const ABANDONED_REACTION_READ = new Error("Post reaction fallback is no longer visible");
+const postReactionFallback = createPostReactionFallbackBatcher(getPostReactionsBatch);
+
 
 export function configureMattermostBaseUrl(serverUrl: string): void {
   let nextServerUrl = "";
@@ -305,6 +309,9 @@ function describeApiPath(pathname: string, method: "GET" | "POST"): string {
 
   if (normalized === "/users/me") {
     return "Current user profile";
+  }
+  if (normalized === "/posts/ids/reactions" && method === "POST") {
+    return "Batch post reaction lookup";
   }
   if (normalized === "/users/ids" && method === "POST") {
     return "Batch user lookup";
@@ -558,6 +565,7 @@ function clearMattermostResponseCaches(includePostLookups = true): void {
 }
 
 function clearMattermostApiCaches(): void {
+  postReactionFallback.clear();
   for (const controller of activeRequestControllers) {
     controller.abort();
   }
@@ -581,6 +589,7 @@ export function invalidateMentionMetadataCaches(): void {
 export function invalidateBodyResponseCaches(): void {
   apiServerGeneration++;
   clearMattermostResponseCaches();
+  postReactionFallback.clear(true);
 }
 
 function getGenerationCacheKey(pathname: string, generation = apiServerGeneration): string {
@@ -789,6 +798,7 @@ async function performMeasuredFetch<T>(
   const privacyIdentity = bodyCacheIdentity();
   inFlightRequests += 1;
   let failed = false;
+  let abandoned = false;
   let queueWaitMs = 0;
 
   try {
@@ -868,6 +878,12 @@ async function performMeasuredFetch<T>(
     );
     return result;
   } catch (error) {
+    if (error === ABANDONED_REACTION_READ) {
+      abandoned = true;
+      totalRequests -= 1;
+      totalPostRequests -= 1;
+      throw error;
+    }
     const finishedAt = Date.now();
     const durationMs = finishedAt - startedAt;
     failed = true;
@@ -895,7 +911,7 @@ async function performMeasuredFetch<T>(
   } finally {
     inFlightRequests = Math.max(0, inFlightRequests - 1);
     const finishedAt = Date.now();
-    requestSamples.push({
+    if (!abandoned) requestSamples.push({
       timestamp: finishedAt,
       durationMs: finishedAt - startedAt,
       queueWaitMs,
@@ -1061,7 +1077,10 @@ async function apiPost<T>(pathname: string, body: unknown, options: { priority?:
   }
   return await apiPostUnshared<T>(pathname, body, options);
 }
-async function apiPostUnshared<T>(pathname: string, body: unknown, options: { priority?: ApiRequestPriority; reason?: string } = {}): Promise<T> {
+async function apiPostUnshared<T>(
+  pathname: string, body: unknown,
+  options: { priority?: ApiRequestPriority; reason?: string; prepareBody?: () => unknown } = {},
+): Promise<T> {
   const serverConfigurationGeneration =
     apiServerConfigurationGeneration;
   const requestPath = getApiPath(pathname);
@@ -1086,7 +1105,7 @@ async function apiPostUnshared<T>(pathname: string, body: unknown, options: { pr
           "X-Requested-With": "XMLHttpRequest",
           ...(csrfToken ? { "X-CSRF-Token": decodeURIComponent(csrfToken) } : {}),
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(options.prepareBody ? options.prepareBody() : body),
       }, async (response) => response.ok ? await response.json() as T : null);
     },
     serverConfigurationGeneration,
@@ -1998,10 +2017,34 @@ export async function viewChannel(channelId: string): Promise<void> {
   recentGetResponses.delete(getGenerationCacheKey(`/channels/${encodeURIComponent(channelId)}/members/me`));
 }
 
-export async function getPostReactions(postId: string, interactive = false): Promise<MattermostReaction[]> {
+function getPostReactionsBatch(getCurrentPostIds: () => string[]): Promise<unknown> {
+  // Mattermost's read-only bulk route checks the caller's access to every
+  // requested post. Never turn a failed batch into per-post fallback calls.
+  return apiPostUnshared<unknown>("/posts/ids/reactions", null, {
+    priority: "background",
+    reason: "post-reactions-fallback",
+    prepareBody: () => {
+      const ids = getCurrentPostIds();
+      if (!ids.length) throw ABANDONED_REACTION_READ;
+      return ids;
+    },
+  });
+}
+
+export function subscribeFallbackPostReactions(postId: string, revision: number, userId: string | null | undefined, listener: () => void): () => void {
+  if (!userId || userId !== configuredMattermostAccount) return () => {};
+  return postReactionFallback.subscribe(postId, revision, listener);
+}
+
+export function getFallbackPostReactions(postId: string, revision: number, userId: string | null | undefined): MattermostReaction[] | undefined {
+  if (!userId || userId !== configuredMattermostAccount) return;
+  return postReactionFallback.getSnapshot(postId, revision);
+}
+
+export async function getPostReactions(postId: string): Promise<MattermostReaction[]> {
   const payload = await apiGet<MattermostReaction[]>(
     "/posts/" + encodeURIComponent(postId) + "/reactions",
-    { fresh: interactive, priority: interactive ? "interactive" : "background", reason: interactive ? "post-reactions-details" : "post-reactions-fallback" },
+    { fresh: true, priority: "interactive", reason: "post-reactions-details" },
   );
   return Array.isArray(payload) ? payload : [];
 }

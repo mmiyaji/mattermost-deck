@@ -22,6 +22,8 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Expanded long posts stay open when you scroll away and return in the same pane.
+- When a server omits reaction details from its post list, Deck groups the missing reads instead of requesting each post separately.
 - Deck recognizes the Mattermost catalog of standard reaction names, including facial expressions and skin tones. Flags use the host's images so they display correctly on Windows.
 - The favorite star and mention actions no longer overlap in Mattermost-style posts.
 - Favorite stars have a smaller, centered icon and consistent overlay placement in Mattermost-style posts.
