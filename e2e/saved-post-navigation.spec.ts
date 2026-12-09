@@ -134,13 +134,18 @@ test("saved posts open in their owning team despite missing or colliding channel
     await login(page, state);
 
     for (const [index, post] of posts.entries()) {
-      // Make channel metadata available before clicking: otherwise the former
-      // bug could be hidden by its temporary permalink fallback during loading.
-      const metadata = page.waitForResponse(response =>
-        new URL(response.url()).pathname === `/api/v4/channels/${post.channel_id}` && response.ok(),
-      );
       await page.goto(`${baseUrl}/${state.teamName ?? state.team.name}/channels/town-square`);
-      await metadata;
+      const stayOffline = page.getByRole("button", { name: /stay.*offline/i });
+      if (await stayOffline.waitFor({ state: "visible", timeout: 1_200 }).then(() => true, () => false)) {
+        await stayOffline.click();
+        await stayOffline.waitFor({ state: "hidden" });
+      }
+      await page.bringToFront();
+      await page.evaluate(() => {
+        const paths: string[] = [];
+        Object.assign(window, { savedNavigationPaths: paths });
+        window.addEventListener("popstate", () => paths.push(window.location.pathname));
+      });
       await expect.poll(async () => (await inspectSavedCard(worker, post.message, true))?.visible).toBe(true);
       await page.waitForTimeout(250);
       const card = await inspectSavedCard(worker, post.message, false);
@@ -148,13 +153,18 @@ test("saved posts open in their owning team despite missing or colliding channel
       if (!card?.visible) throw new Error("Saved post is not visible");
       await page.mouse.click(card.x, card.y);
       await respondToDeckPostConfirmation(page, worker, "open");
+      // Check the first route, not just the final URL: a link under the wrong
+      // team can redirect successfully but still lose the reply thread.
+      await expect.poll(() => page.evaluate(() =>
+        (window as Window & { savedNavigationPaths?: string[] }).savedNavigationPaths?.[0],
+      )).toBe(`/${team.name}/pl/${post.id}`);
       // Mattermost may canonicalize a permalink to the owning channel URL,
       // removing the post ID after focusing it. Check both context and content.
       const expectedChannel = index === 1 ? sameNameChannel : distinctChannel;
       await expect(page).toHaveURL(new RegExp(`/${team.name}/(?:pl/${post.id}|channels/${expectedChannel.name}(?:/${post.id})?)$`));
       // Reply nodes in the native RHS use different IDs from timeline posts.
       // Match the unique fixture message inside Mattermost, excluding Deck.
-      await expect(page.locator("#root").getByText(post.message, { exact: true }).last()).toBeVisible();
+      await expect(page.locator("#root").getByText(post.message, { exact: true }).last()).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText("Channel Not Found", { exact: true })).toHaveCount(0);
       evidence.push({ case: index === 0 ? "distinct-channel-name" : index === 1 ? "colliding-channel-name" : "reply", correctTeam: true, targetPostVisible: true, confirmedByPointer: true });
       await page.screenshot({ path: testInfo.outputPath(`saved-navigation-${index}.png`) });

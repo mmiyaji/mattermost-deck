@@ -725,6 +725,7 @@ function useColumnPolling(
 interface OpenPostTarget {
   teamName?: string;
   channelName?: string;
+  resolveOwningTeam?: boolean;
 }
 
 interface OpenThreadTarget {
@@ -8791,8 +8792,6 @@ function SavedPostsColumn({
     });
   }, [deletedPostIds]);
 
-  const savedChannelDirectory = useChannelDirectory(postState.posts, currentUserId);
-
   const handleLoadMore = async () => {
     if (postState.loadingMore || !postState.hasMore) {
       return;
@@ -8922,10 +8921,7 @@ function SavedPostsColumn({
           hasMore={postState.hasMore}
           loadingMore={postState.loadingMore}
           onLoadMore={handleLoadMore}
-          onOpenPost={(post) => onOpenPost(post, {
-            // Saved posts can belong to another team, so use the permanent post permalink.
-            channelName: "",
-          })}
+          onOpenPost={(post) => onOpenPost(post, { resolveOwningTeam: true })}
           postClickAction={postClickAction}
           showImagePreviews={showImagePreviews}
           language={language}
@@ -9593,27 +9589,49 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const shouldSafeStop = shouldSafeStopDeckState(state);
   const openPostDialogRef = useRef<HTMLDialogElement>(null);
   const pendingOpenPostRef = useRef<(() => void) | null>(null);
+  const postNavigationSequence = useRef(0);
   const handleOpenPost = useCallback(
     (post: MattermostPost, target?: OpenPostTarget) => {
       const targetTeam = target?.teamName ?? currentRoute.teamName;
-      if (!targetTeam || deckSettings.postClickAction === "none") return;
-      const open = () => openMattermostThread(
-        targetTeam,
-        { postId: post.id, rootId: post.root_id },
-        resolvePostChannelName(target, currentRoute.channelName),
-      );
+      if (deckSettings.postClickAction === "none" || (!targetTeam && !target?.resolveOwningTeam)) return;
+      const dialog = openPostDialogRef.current;
+      if (deckSettings.postClickAction === "ask" && (!dialog || dialog.open)) return;
+      const sequence = ++postNavigationSequence.current;
+      const navigate = (teamName: string | null) => {
+        if (!teamName) return;
+        openMattermostThread(
+          teamName,
+          { postId: post.id, rootId: post.root_id },
+          resolvePostChannelName(target, currentRoute.channelName),
+        );
+      };
+      const open = () => {
+        if (!target?.resolveOwningTeam) {
+          navigate(targetTeam);
+          return;
+        }
+        // Enter the owner's permalink directly. Entering a reply via another
+        // team's permalink can clear the opened thread during the team switch.
+        // DMs have no owning team; use the current team's context for them.
+        const sourceUrl = window.location.href;
+        void getChannelsByIds([post.channel_id]).catch(() => []).then(([channel]) => {
+          if (sequence !== postNavigationSequence.current || window.location.href !== sourceUrl) return;
+          const owner = state.teams.find(team => team.id === channel?.team_id);
+          navigate(owner?.name ?? targetTeam);
+        });
+      };
       if (deckSettings.postClickAction === "navigate") {
         open();
         return;
       }
       // Keep confirmation in Deck so embedded/controlled browsers cannot
       // silently dismiss a blocking window.confirm before the user sees it.
-      const dialog = openPostDialogRef.current;
-      if (!dialog || dialog.open) return;
-      pendingOpenPostRef.current = open;
-      dialog.showModal();
+      if (dialog) {
+        pendingOpenPostRef.current = open;
+        dialog.showModal();
+      }
     },
-    [currentRoute.channelName, currentRoute.teamName, deckSettings.postClickAction],
+    [currentRoute.channelName, currentRoute.teamName, deckSettings.postClickAction, state.teams],
   );
   const closePostDialog = useCallback((accepted: boolean) => {
     const open = pendingOpenPostRef.current;
