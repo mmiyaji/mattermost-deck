@@ -1294,7 +1294,7 @@ export const railCssText = `
   .deck-mention-post-menu-items button { display: block; width: 100%; border: 0; text-align: left; padding: 9px 8px; color: var(--deck-text); background: transparent; font: inherit; font-size: calc(12px * var(--deck-font-scale)); white-space: normal; cursor: pointer; }
   .deck-card--mention-actions:has(.deck-mention-post-menu-items) { content-visibility: visible; z-index: 4; }
   .deck-card--excluded { border-style: dashed; background: var(--deck-panel); }
-  .deck-card--excluded > p, .deck-card--excluded .deck-card-header { color: var(--deck-text-soft); }
+  .deck-card--excluded > p, .deck-card--excluded .deck-post-disclosure-body, .deck-card--excluded .deck-card-header { color: var(--deck-text-soft); }
   .deck-excluded-badge { display: inline-block; margin-left: 7px; padding: 1px 5px; border: 1px solid var(--deck-border); border-radius: 3px; color: var(--deck-text-soft); font-size: calc(10px * var(--deck-font-scale)); white-space: nowrap; }
 
   .deck-column-header h2 {
@@ -2878,8 +2878,9 @@ export const railCssText = `
     --deck-native-avatar: clamp(22px, calc(29px * var(--deck-font-scale)), 35px);
     --deck-native-gutter: calc(var(--deck-native-avatar) + 15px);
   }
-  /* Keep the post measurement width steady when a short history starts to overflow. */
-  .deck-shell[data-post-style="mattermost"] .deck-list-viewport { scrollbar-gutter: stable; }
+  /* Keep post width steady as history starts to overflow. Virtuoso and the
+     latest-edge handler own scroll anchoring for these variable-height rows. */
+  .deck-shell[data-post-style="mattermost"] .deck-list-viewport { scrollbar-gutter: stable; overflow-anchor: none; }
   .deck-shell[data-post-style="mattermost"] .deck-virtual-list [data-item-index] { padding-bottom: 0; }
   .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--post {
     position: relative;
@@ -2911,6 +2912,71 @@ export const railCssText = `
     min-height: calc(var(--deck-native-avatar) + 10px);
   }
   .deck-shell[data-post-style="mattermost"] .deck-card--post p { margin: 2px 0 0; font-size: calc(13px * var(--deck-font-scale)); line-height: 1.45; }
+  .deck-post-disclosure { position: relative; min-width: 0; }
+  .deck-post-disclosure-body { white-space: pre-wrap; }
+  .deck-post-disclosure-body .deck-inline-link {
+    display: inline;
+    overflow-wrap: anywhere;
+    white-space: inherit;
+  }
+  .deck-post-disclosure-body .search-highlight {
+    display: inline;
+    padding-block: 0;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .deck-shell[data-post-style="mattermost"] .deck-card--post p.deck-post-disclosure-probe {
+    position: absolute;
+    inset: 0 auto auto 0;
+    margin: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .deck-post-disclosure-toggle {
+    display: inline-block;
+    max-inline-size: calc(100% - .2em);
+    margin-inline-start: .2em;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--deck-accent);
+    font: inherit;
+    font-size: .85em;
+    line-height: 1;
+    vertical-align: baseline;
+    overflow-anchor: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .deck-post-disclosure-toggle:hover { color: var(--deck-accent-strong); }
+  .deck-post-disclosure-toggle:focus-visible { outline: 1px solid currentColor; outline-offset: 1px; border-radius: 2px; }
+  .deck-post-keyboard-open {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 2px;
+    inset-inline-start: var(--deck-native-gutter);
+    max-inline-size: calc(100% - var(--deck-native-gutter) - 6px);
+    padding: 2px 4px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    background: var(--deck-panel);
+    color: var(--deck-accent);
+    font: inherit;
+    font-size: calc(11px * var(--deck-font-scale));
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .deck-post-keyboard-open:not(:focus-visible) {
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
   .deck-shell[data-post-style="mattermost"] .deck-card--post .deck-card-meta { margin-top: 2px; }
   .deck-shell[data-post-style="mattermost"] .deck-card--reply::after { left: calc(var(--deck-native-gutter) - 7px); top: 8px; bottom: 4px; }
   .deck-shell[data-post-style="mattermost"] .deck-virtual-list .deck-list-separator { margin: 7px 6px; }

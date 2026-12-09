@@ -158,6 +158,7 @@ import {
 } from "./postHelpers";
 import { shouldGroupAdjacentPosts } from "./postGrouping";
 import { shouldSuppressPostActivation } from "./postActivation";
+import { PostDisclosure } from "./PostDisclosure";
 import {
   focusMattermostPost,
   getDeckRoutePath,
@@ -3089,6 +3090,7 @@ function PostFileAttachments({
 }
 
 const PostStyleContext = React.createContext(false);
+const NO_HIGHLIGHT_TERMS: string[] = [];
 
 function PostListItem({
   entry,
@@ -3153,13 +3155,14 @@ function PostListItem({
   const groupedWithPrevious = !compactMode && previousEntry?.type === "post" && shouldGroupAdjacentPosts(previousEntry.post, post);
   const isReplyPost = Boolean(post.root_id?.trim());
   const hasFiles = (post.file_ids?.length ?? 0) > 0;
+  const mattermostPostStyle = useContext(PostStyleContext);
+  const readableBody = mattermostPostStyle && !compactMode && !renderBody && Boolean(post.message.trim());
   const defaultBody = useMemo(
-    () => !renderDetails || renderBody ? null : renderPostSnippet(post.message, highlightTerms),
-    [renderBody, renderDetails, post.message, highlightTerms],
+    () => !renderDetails || renderBody || readableBody ? null : renderPostSnippet(post.message, highlightTerms),
+    [renderBody, renderDetails, readableBody, post.message, highlightTerms],
   );
   const body = renderDetails && renderBody ? renderBody(post, { isVisible }) : defaultBody;
   const isEmpty = !renderBody && !post.message.trim();
-  const mattermostPostStyle = useContext(PostStyleContext);
   const combinePostActions = mattermostPostStyle && Boolean(renderActions);
   const canOpenPost = Boolean(onOpenPost && postClickAction !== "none");
   const activatePost = () => {
@@ -3174,8 +3177,8 @@ function PostListItem({
     <div
       ref={setNode}
       key={entry.key}
-      role={canOpenPost ? "button" : undefined}
-      tabIndex={canOpenPost ? 0 : undefined}
+      role={canOpenPost && !readableBody ? "button" : undefined}
+      tabIndex={canOpenPost && !readableBody ? 0 : undefined}
       aria-label={!renderDetails ? `${getUserLabel(userDirectory[post.user_id], post.user_id)}: ${summarisePost(post.message)}` : undefined}
       style={!renderDetails ? { height: measuredHeightRef.current ?? (compactMode ? 34 : 120), boxSizing: "border-box" } : undefined}
       data-deck-post-excluded={isPostExcluded?.(post) ? "true" : undefined}
@@ -3233,7 +3236,7 @@ function PostListItem({
           : undefined
       }
       onKeyDown={
-        canOpenPost
+        canOpenPost && !readableBody
           ? (event) => {
               if (event.target !== event.currentTarget) return;
               if (event.key !== "Enter" && event.key !== " ") return;
@@ -3244,6 +3247,13 @@ function PostListItem({
       }
     >
       {renderDetails ? <>
+      {readableBody && canOpenPost ? (
+        // Keep the keyboard opener separate from the post's links and disclosure.
+        <button type="button" className="deck-post-keyboard-open" onClick={event => {
+          event.stopPropagation();
+          activatePost();
+        }}>{i18n.t("deck.postOpenInMattermost")}</button>
+      ) : null}
       {renderActions && !combinePostActions ? <div className="deck-mention-actions">{renderActions(post)}</div> : null}
       {!compactMode && !groupedWithPrevious ? (
         <div className="deck-card-header">
@@ -3282,6 +3292,8 @@ function PostListItem({
             </span>
             <span className="deck-post-compact-body">{body}</span>
           </p>
+        ) : readableBody ? (
+          <PostDisclosure key={post.message} message={post.message} terms={highlightTerms} viewport={viewport} />
         ) : (
           <p>{body}</p>
         )
@@ -3319,7 +3331,7 @@ function PostList({
   showImagePreviews = true,
   language = "ja",
   reversedPostOrder = false,
-  highlightTerms = [],
+  highlightTerms = NO_HIGHLIGHT_TERMS,
   currentUserId,
   lastViewedAt,
   onMarkRead,

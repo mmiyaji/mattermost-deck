@@ -1,0 +1,207 @@
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { formatReadablePost, shouldShowPostEllipsis, type ReadablePostPart } from "./postDisclosureText";
+
+const PREVIEW_LINES = 3;
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const TOGGLE_CLASS = "deck-post-disclosure-toggle";
+
+function getPreviewEnd(
+  probe: HTMLParagraphElement,
+  { text, parts }: ReturnType<typeof formatReadablePost>,
+  label: string,
+): number {
+  probe.textContent = "A\n".repeat(PREVIEW_LINES - 1) + "A";
+  const heightLimit = probe.getBoundingClientRect().height + 0.5;
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.tabIndex = -1;
+  toggle.className = TOGGLE_CLASS;
+  const measure = (end: number, disclosed: boolean) => {
+    const children: Array<Node> = [];
+    for (const part of parts) {
+      if (part.start >= end) break;
+      const value = part.value.slice(0, end - part.start);
+      if (part.href || part.highlighted) {
+        const span = document.createElement(part.highlighted ? "mark" : "span");
+        span.className = part.href ? "deck-inline-link" : "search-highlight";
+        span.textContent = value;
+        children.push(span);
+      } else {
+        children.push(document.createTextNode(value));
+      }
+    }
+    if (disclosed) {
+      toggle.textContent = (shouldShowPostEllipsis(text, end) ? "… " : "") + label;
+      children.push(toggle);
+    }
+    probe.replaceChildren(...children);
+    return probe.getBoundingClientRect().height <= heightLimit;
+  };
+
+  // Most posts need just one layout. For very long messages, keep only a
+  // bounded prefix in the measurement DOM unless that prefix actually fits.
+  try {
+    if (!text) return 0;
+    let limit = Math.min(text.length, 512);
+    const segments = segmenter.segment(text);
+    while (limit < text.length) {
+      // Never measure half of a composed character (emoji, combining marks).
+      const sample = segments.containing(limit)?.index ?? limit;
+      if (!measure(sample, false)) { limit = sample; break; }
+      limit = Math.min(text.length, limit * 2);
+    }
+    if (limit === text.length && measure(limit, false)) return limit;
+
+    const ends = [0];
+    for (const { index } of segments) {
+      if (index > limit) break;
+      // Don't leave trailing spaces or the first half of a line break before
+      // the control; expanding still restores all of the authored whitespace.
+      const trimmed = text.slice(0, index).trimEnd().length;
+      if (trimmed > ends[ends.length - 1]) ends.push(trimmed);
+    }
+    let lo = 0;
+    let hi = ends.length - 1;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (measure(ends[mid], true)) lo = mid;
+      else hi = mid - 1;
+    }
+    let best = ends[lo];
+    // A newline boundary removes the ellipsis, so that specific longer
+    // prefix can fit even when the intervening, mid-line cuts do not.
+    let newline = text.indexOf("\n");
+    for (let line = 0; line < PREVIEW_LINES && newline >= 0 && newline <= limit; line += 1) {
+      const end = text.slice(0, newline).trimEnd().length;
+      if (end > best && measure(end, true)) best = end;
+      newline = text.indexOf("\n", newline + 1);
+    }
+    return best;
+  } finally {
+    probe.replaceChildren();
+  }
+}
+
+function renderParts(parts: ReadablePostPart[], end: number) {
+  const nodes: React.ReactNode[] = [];
+  for (const { start, value, href, highlighted } of parts) {
+    if (start >= end) break;
+    const visible = value.slice(0, end - start);
+    nodes.push(href
+      ? <a key={start} className="deck-inline-link" href={href} data-deck-tooltip={href}
+          target="_blank" rel="noreferrer" onClick={event => event.stopPropagation()}>{visible}</a>
+      : highlighted ? <mark key={start} className="search-highlight">{visible}</mark> : visible);
+  }
+  return nodes;
+}
+
+export function PostDisclosure({ message, terms, viewport }: {
+  message: string;
+  terms: string[];
+  viewport: HTMLDivElement | null;
+}) {
+  const { t } = useTranslation();
+  const more = t("deck.postReadMore");
+  const less = t("deck.postShowLess");
+  const contentId = useId();
+  const formatted = useMemo(() => formatReadablePost(message, terms), [message, terms]);
+  const [expanded, setExpanded] = useState(false);
+  const [previewEnd, setPreviewEnd] = useState<number | null>(null);
+  const bodyRef = useRef<HTMLParagraphElement>(null);
+  const probeRef = useRef<HTMLParagraphElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const scrollAdjustment = useRef<{ bodyOffset: number } | "show-toggle" | null>(null);
+  const textFitsNaturally = useRef(true);
+
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    const probe = probeRef.current;
+    if (!body || !probe) return;
+    let signature = "";
+    const measure = () => {
+      const { width, height } = body.getBoundingClientRect();
+      if (width === 0) return;
+      const { fontFamily, fontSize, fontWeight, lineHeight, letterSpacing } = getComputedStyle(body);
+      const nextSignature = [width, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing].join("|");
+      if (signature === nextSignature) return;
+      signature = nextSignature;
+      // Untruncated short posts already have their final DOM. Don't force
+      // extra layouts or state updates for the common case while scrolling.
+      if (textFitsNaturally.current && height <= parseFloat(lineHeight) * PREVIEW_LINES + 0.5) return;
+      probe.style.width = width + "px";
+      const cut = getPreviewEnd(probe, formatted, more);
+      textFitsNaturally.current = cut === formatted.text.length;
+      setPreviewEnd(textFitsNaturally.current ? null : cut);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [formatted, more]);
+
+  useLayoutEffect(() => {
+    const adjustment = scrollAdjustment.current;
+    scrollAdjustment.current = null;
+    if (!viewport || !adjustment) return;
+    const adjust = () => {
+      const bounds = viewport.getBoundingClientRect();
+      if (adjustment !== "show-toggle") {
+        const body = bodyRef.current;
+        if (!body?.isConnected) return;
+        // The focused inline control moves to the end of the long text. Keep
+        // the start of the post in view instead of following that control.
+        const delta = body.getBoundingClientRect().top - bounds.top - adjustment.bodyOffset;
+        if (Math.abs(delta) > 1) viewport.scrollTop += delta;
+        return;
+      }
+      const button = toggleRef.current;
+      if (!button?.isConnected) return;
+      const rect = button.getBoundingClientRect();
+      if (rect.top < bounds.top) viewport.scrollTop += rect.top - bounds.top - 4;
+      else if (rect.bottom > bounds.bottom) viewport.scrollTop += rect.bottom - bounds.bottom + 4;
+    };
+    adjust();
+    // The native focus scroll and Virtuoso's height measurement can arrive
+    // after the commit. Do not fight a subsequent user scroll.
+    let frame = 0;
+    let checks = 10;
+    const settle = () => {
+      adjust();
+      if (--checks > 0) frame = requestAnimationFrame(settle);
+    };
+    frame = requestAnimationFrame(settle);
+    const cancel = () => cancelAnimationFrame(frame);
+    for (const event of ["wheel", "pointerdown", "keydown"]) viewport.addEventListener(event, cancel, { passive: true });
+    return () => {
+      cancel();
+      for (const event of ["wheel", "pointerdown", "keydown"]) viewport.removeEventListener(event, cancel);
+    };
+  }, [expanded, viewport]);
+
+  const hasMore = (previewEnd ?? formatted.text.length) < formatted.text.length;
+  const end = expanded ? formatted.text.length : previewEnd ?? formatted.text.length;
+  const showEllipsis = !expanded && shouldShowPostEllipsis(formatted.text, end);
+  return <div className="deck-post-disclosure">
+    <p ref={bodyRef} tabIndex={-1} className="deck-post-disclosure-body">
+      <span id={contentId}>{renderParts(formatted.parts, end)}</span>
+      {hasMore && <button ref={toggleRef} type="button" className={TOGGLE_CLASS}
+        aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? less : more}
+        onClick={event => {
+          event.stopPropagation();
+          if (!expanded) bodyRef.current?.focus({ preventScroll: true });
+          // This resize is intentional reading, not a new post/attachment.
+          if (viewport && bodyRef.current) {
+            viewport.dispatchEvent(new Event("deck:post-disclosure"));
+            scrollAdjustment.current = expanded ? "show-toggle" : {
+              bodyOffset: bodyRef.current.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+            };
+          }
+          setExpanded(value => !value);
+        }}>
+        {showEllipsis && <span aria-hidden="true">… </span>}{expanded ? less : more}
+      </button>}
+    </p>
+    <p aria-hidden="true" ref={probeRef} className="deck-post-disclosure-body deck-post-disclosure-probe" />
+  </div>;
+}

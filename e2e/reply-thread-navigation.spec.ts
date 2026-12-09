@@ -262,12 +262,14 @@ for (const style of ["standard", "mattermost"] as const) test("post clicks open 
       const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (paneId, postId, focus) => {
         const host = document.getElementById("mattermost-deck-root");
         const root = host && (chrome as unknown as { dom: { openOrClosedShadowRoot(el: Element): ShadowRoot } }).dom.openOrClosedShadowRoot(host);
-        const card = root?.querySelector('[data-pane-id="' + paneId + '"] [data-deck-post-id="' + postId + '"] .deck-card--post[role="button"] p');
+        const card = root?.querySelector('[data-pane-id="' + paneId + '"] [data-deck-post-id="' + postId + '"] .deck-card--clickable');
         if (!card) return null;
-        const control = card.closest<HTMLElement>("[role=button]");
+        const control = card.querySelector<HTMLElement>(".deck-post-keyboard-open") ?? (card.matches("[role=button]") ? card as HTMLElement : null);
         if (!control) return null;
         if (focus) control.focus();
-        const rect = card.getBoundingClientRect();
+        const body = card.querySelector("p");
+        if (!body) return null;
+        const rect = body.getBoundingClientRect();
         const x = rect.left + 12;
         const y = rect.top + rect.height / 2;
         const hit = root?.elementFromPoint(x, y);

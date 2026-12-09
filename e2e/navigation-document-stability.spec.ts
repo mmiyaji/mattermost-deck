@@ -98,13 +98,13 @@ test("SPA routes and Deck display switches preserve the document and Deck root",
       await page.waitForTimeout(650);
       await stable();
     }
-    await expect.poll(async () => (await inDeck('[data-pane-id="watch"] .deck-card--post:not(.deck-card--reply)[role="button"]'))?.present).toBe(true);
-    await inDeck('[data-pane-id="watch"] .deck-card--post:not(.deck-card--reply)[role="button"]', true);
+    await expect.poll(async () => (await inDeck('[data-pane-id="watch"] .deck-card--clickable:not(.deck-card--reply)'))?.present).toBe(true);
+    await inDeck('[data-pane-id="watch"] .deck-card--clickable:not(.deck-card--reply)', true);
     await expect(page).toHaveURL(new RegExp("/testteam/channels/town-square/" + post.id + "$"));
     await page.waitForTimeout(650);
     await stable();
-    await expect.poll(async () => (await inDeck('[data-pane-id="watch"] .deck-card--reply[role="button"]'))?.present).toBe(true);
-    await inDeck('[data-pane-id="watch"] .deck-card--reply[role="button"]', true);
+    await expect.poll(async () => (await inDeck('[data-pane-id="watch"] .deck-card--reply.deck-card--clickable'))?.present).toBe(true);
+    await inDeck('[data-pane-id="watch"] .deck-card--reply.deck-card--clickable', true);
     await expect(page).toHaveURL(new RegExp("/testteam/pl/" + reply.id + "$"));
     await page.waitForTimeout(650);
     await stable();
@@ -210,7 +210,7 @@ test("post navigation keeps the deployment prefix for channel and reply routes",
       }, args: [selector, click] });
       return result.result;
     }, { origin, selector, click });
-    await expect.poll(async () => inDeck('[data-pane-id="watch"] .deck-card--post:not(.deck-card--reply)[role="button"]')).toBe(true);
+    await expect.poll(async () => inDeck('[data-pane-id="watch"] .deck-card--clickable:not(.deck-card--reply)')).toBe(true);
     const marker = await page.evaluate(() => {
       const value = crypto.randomUUID();
       (window as unknown as { documentMarker: string }).documentMarker = value;
@@ -228,10 +228,10 @@ test("post navigation keeps the deployment prefix for channel and reply routes",
       expect(await page.locator("#mattermost-deck-root").getAttribute("data-stability-marker")).toBe(marker);
       expect(documentRequests).toBe(0);
     };
-    await inDeck('[data-pane-id="watch"] .deck-card--post:not(.deck-card--reply)[role="button"]', true);
+    await inDeck('[data-pane-id="watch"] .deck-card--clickable:not(.deck-card--reply)', true);
     await assertStable(`${basePath}/testteam/channels/town-square/${post.id}`);
-    await expect.poll(async () => inDeck('[data-pane-id="watch"] .deck-card--reply[role="button"]')).toBe(true);
-    await inDeck('[data-pane-id="watch"] .deck-card--reply[role="button"]', true);
+    await expect.poll(async () => inDeck('[data-pane-id="watch"] .deck-card--reply.deck-card--clickable')).toBe(true);
+    await inDeck('[data-pane-id="watch"] .deck-card--reply.deck-card--clickable', true);
     await assertStable(`${basePath}/testteam/pl/${reply.id}`);
   } finally {
     await context.close();

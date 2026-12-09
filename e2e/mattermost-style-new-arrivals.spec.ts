@@ -58,8 +58,10 @@ for (const scenario of scenarios) {
     const history = Array.from({ length: 42 }, (_, i) => makePost(i, "Earlier message " + i + (i % 3 === 1 ? "\nA second line for variable row heights." : ""))).reverse();
     const received = [
       makePost(42, "New plain text"),
-      makePost(43, "New link: [Reference](" + namedUrl + ")\n" + longUrl),
-      makePost(44, "New link and attachments: " + namedUrl +
+      // The initial preview is capped in visual lines. Put each link at the
+      // start of its post so both remain reachable before opening long text.
+      makePost(43, longUrl + "\n[Reference](" + namedUrl + ")"),
+      makePost(44, namedUrl + "\nNew link and attachments." +
         (narrow ? " A long message about the current project.".repeat(24) + " UNABRIDGED_TAIL" : ""), fileInfo.map(file => file.id)),
     ];
     const latest = received.at(-1)!;
@@ -293,7 +295,13 @@ for (const scenario of scenarios) {
         const point = (await read())!;
         await page.mouse.move(point.x, point.y);
         await page.mouse.wheel(0, -550);
-        await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(300);
+        // Earlier, unmeasured rows can shorten while the wheel reaches them.
+        // Ensure a real reader is still far from the bottom after that sizing.
+        await expect.poll(async () => {
+          const gap = (await read())?.gap ?? 0;
+          if (gap <= 300) await page.mouse.wheel(0, -300);
+          return gap;
+        }).toBeGreaterThan(300);
       }
       const before = (await read())!;
       if (behavior !== "at-bottom") expect(before.marker).toBeUndefined();
@@ -327,7 +335,7 @@ for (const scenario of scenarios) {
       if (narrow) {
         expect(withoutFiles.paneRect?.width).toBeCloseTo(width, 0);
         expect(withoutFiles.horizontalOverflow).toBe(0);
-        expect(withoutFiles.excerpt).toMatch(/\.\.\.$/);
+        expect(withoutFiles.excerpt).toMatch(/… Read more$/);
         expect(withoutFiles.excerpt).not.toContain("UNABRIDGED_TAIL");
       }
       await expect.poll(() => attachmentRequested).toBe(true);

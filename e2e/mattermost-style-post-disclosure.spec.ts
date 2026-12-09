@@ -1,0 +1,215 @@
+import { chromium, expect, test } from "@playwright/test";
+import { createServer } from "node:http";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
+
+for (const { lang, theme, width, zoom } of [
+  { lang: "ja", theme: "light", width: 320, zoom: 1 },
+  { lang: "en", theme: "dark", width: 200, zoom: 2 },
+] as const) {
+  test("inline post disclosure in " + lang + " at " + width + "px and " + (zoom * 100) + "%", async ({}, info) => {
+    const user = { id: "u".repeat(26), username: "tester" };
+    const author = { id: "a".repeat(26), username: "author" };
+    const team = { id: "t".repeat(26), name: "testteam", display_name: "Test Team" };
+    const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "リリース相談", type: "O" };
+    const url = "https://example.invalid/releases/" + "a".repeat(115);
+    const tail = lang === "ja" ? "〈1行目の末尾〉" : "[END OF FIRST LINE]";
+    const second = lang === "ja" ? "次の行：画像の確認まで終わりました。" : "Second line: the images are verified.";
+    const first = lang === "ja"
+      ? "朝会で共有した対応方針と、リリース前に確認しておきたい項目をここにまとめます。念のため、手順と確認結果も残しておきます。"
+      : "The release checklist and the work that still needs to be verified before the update will be summarised here.";
+    const message = first + " 👩🏽‍💻 ぴ".normalize("NFD") + " :slightly_smiling_face: " + tail + "\r\n\r\n" + second + "\n" + url;
+    const expected = message.replaceAll("\r\n", "\n").replace(":slightly_smiling_face:", "🙂");
+    const now = Date.now() - 60_000;
+    const makePost = (i: number, message: string) => ({
+      id: "p" + String(i).padStart(25, "0"), channel_id: channel.id, user_id: i === 35 ? user.id : author.id,
+      create_at: now + i * 1000, update_at: now + i * 1000, message,
+    });
+    const short = makePost(35, lang === "ja" ? "了解です。" : "Okay.");
+    const paragraph = makePost(34, "A\nB\nC\n" + "A lengthy second paragraph is provided for context. ".repeat(4));
+    const featured = makePost(36, message);
+    const posts = [featured, short, paragraph, ...Array.from({ length: 34 }, (_, i) => makePost(i, "Synthetic history " + i)).reverse()];
+    const server = createServer((req, res) => {
+      const path = new URL(req.url ?? "/", "http://localhost").pathname;
+      if (!path.startsWith("/api/v4/")) {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end('<!doctype html><html lang="' + lang + '"><body class="app__body"><main id="root" class="app__content"><h1>Mattermost Deck · test workspace</h1></main></body></html>');
+        return;
+      }
+      if (path.endsWith("/image")) {
+        res.setHeader("Content-Type", "image/svg+xml");
+        res.end('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" rx="16" fill="#168a6a"/><text x="16" y="21" fill="white" text-anchor="middle" font-family="Arial" font-size="16">A</text></svg>');
+        return;
+      }
+      let result: unknown = [];
+      if (path === "/api/v4/users/me") result = user;
+      else if (path === "/api/v4/users/ids") result = [user, author];
+      else if (path === "/api/v4/users/me/teams") result = [team];
+      else if (path === "/api/v4/system/ping") result = { status: "OK" };
+      else if (path === "/api/v4/channels/" + channel.id + "/posts" || path.endsWith("/posts/search")) {
+        const rows = path.endsWith("/posts/search") ? [featured] : posts;
+        result = { order: rows.map(post => post.id), posts: Object.fromEntries(rows.map(post => [post.id, post])) };
+      } else if (path.endsWith("/channels/name/town-square") || path.endsWith("/channels/" + channel.id)) result = channel;
+      else if (path.endsWith("/channels") || path.endsWith("/channels/ids")) result = [channel];
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(result));
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const origin = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+    const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-disclosure-"));
+    const extension = path.resolve("dist");
+    let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
+    try {
+      context = await chromium.launchPersistentContext(profile, {
+        channel: "chromium", headless: true, ignoreDefaultArgs: ["--hide-scrollbars"],
+        viewport: zoom === 1 ? { width: 1500, height: 800 } : { width: 2600, height: 1500 }, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension],
+      });
+      const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+      const options = await waitForInstalledOptions(context, worker);
+      await worker.evaluate(({ origin, team, channel, lang, theme, width }) => chrome.storage.local.set({
+        "mattermostDeck.serverUrl.v1": origin,
+        "mattermostDeck.language.v1": lang,
+        "mattermostDeck.theme.v1": theme,
+        "mattermostDeck.postDisplayStyle.v1": "mattermost",
+        "mattermostDeck.postClickAction.v1": "ask",
+        "mattermostDeck.highlightKeywords.v1": "リリース release",
+        "mattermostDeck.layout.v1": [{ id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width }],
+      }), { origin, team, channel, lang, theme, width });
+      const page = await context.newPage();
+      await page.goto(origin + "/testteam/channels/town-square");
+      await options.close();
+      await page.bringToFront();
+      if (zoom !== 1) {
+        await worker.evaluate(async ({ origin, zoom }) => {
+          const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+          if (tab?.id != null) await chrome.tabs.setZoom(tab.id, zoom);
+        }, { origin, zoom });
+      }
+      const inDeck = (action = "") => worker.evaluate(async ({ origin, id, shortId, paragraphId, action }) => {
+        const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+        if (tab?.id === undefined) return null;
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id }, args: [id, shortId, paragraphId, action], func: (id, shortId, paragraphId, action) => {
+            const host = document.getElementById("mattermost-deck-root");
+            const root = host && chrome.dom.openOrClosedShadowRoot(host);
+            const column = root?.querySelector<HTMLElement>('[data-pane-id="watch"]');
+            const list = column?.querySelector<HTMLElement>(".deck-list-viewport");
+            const card = list?.querySelector<HTMLElement>('[data-deck-post-id="' + id + '"] .deck-card--post');
+            if (!list || !card || !root || !column) return null;
+            const body = card.querySelector<HTMLParagraphElement>(".deck-post-disclosure-body:not(.deck-post-disclosure-probe)");
+            const toggle = body?.querySelector<HTMLButtonElement>(".deck-post-disclosure-toggle");
+            const opener = card.querySelector<HTMLButtonElement>(".deck-post-keyboard-open");
+            const full = body?.firstElementChild;
+            const link = full?.querySelector("a");
+            if (action === "focusToggle") toggle?.focus({ preventScroll: true });
+            if (action === "focusOpener") opener?.focus({ preventScroll: true });
+            if (action === "closeDialog") root.querySelector<HTMLDialogElement>(".deck-post-open-dialog")?.close();
+            const pos = (node: Element) => {
+              const r = node.getBoundingClientRect();
+              return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
+            };
+            const short = list.querySelector('[data-deck-post-id="' + shortId + '"]');
+            const paragraph = list.querySelector('[data-deck-post-id="' + paragraphId + '"] .deck-post-disclosure-toggle');
+            const rect = pos(list);
+            const linkRect = link?.getClientRects()[0];
+            return {
+              toggle: toggle && pos(toggle), label: toggle?.getAttribute("aria-label"), expanded: toggle?.getAttribute("aria-expanded"),
+              body: body && pos(body), text: full?.textContent, lineHeight: body && parseFloat(getComputedStyle(body).lineHeight),
+              font: body && parseFloat(getComputedStyle(body).fontSize), controlFont: toggle && parseFloat(getComputedStyle(toggle).fontSize),
+              hasHighlight: Boolean(full?.querySelector("mark")), link: link?.getAttribute("href"),
+              card: pos(card), linkPoint: linkRect && { x: linkRect.x + 5, y: linkRect.y + linkRect.height / 2 },
+              shortHasToggle: Boolean(short?.querySelector(".deck-post-disclosure-toggle")),
+              shortHeight: short?.querySelector(".deck-post-disclosure-body")?.getBoundingClientRect().height,
+              paragraphLabel: paragraph?.textContent, gap: list.scrollHeight - list.clientHeight - list.scrollTop,
+              horizontal: list.scrollWidth - list.clientWidth, list: rect, pane: pos(column), top: full?.getBoundingClientRect().top,
+              openDialog: Boolean(root.querySelector(".deck-post-open-dialog[open]")), active: root.activeElement === toggle,
+              role: card.getAttribute("role"), hiddenProbeFocusables: card.querySelector(".deck-post-disclosure-probe")?.children.length,
+            };
+          },
+        });
+        return result;
+      }, { origin, id: featured.id, shortId: short.id, paragraphId: paragraph.id, action });
+
+      await expect.poll(async () => (await inDeck())?.expanded).toBe("false");
+      await expect.poll(async () => (await inDeck())?.gap ?? Infinity).toBeLessThanOrEqual(1);
+      const before = (await inDeck())!;
+      expect(before.label).toBe(lang === "ja" ? "続きを読む" : "Read more");
+      expect(before.text).toBeTruthy();
+      expect(first.startsWith(before.text!)).toBe(true);
+      expect(before.text).not.toContain(tail);
+      expect(before.text).not.toContain(second);
+      expect(before.link).toBeUndefined();
+      expect(before.hiddenProbeFocusables).toBe(0);
+      expect(before.role).toBeNull();
+      expect(before.controlFont).toBeLessThan(before.font!);
+      expect(before.toggle!.right).toBeLessThanOrEqual(before.body!.right + 0.5);
+      expect(before.body!.height).toBeLessThanOrEqual(before.lineHeight! * 3 + 1);
+      expect(before.body!.height).toBeGreaterThan(before.lineHeight! * 2);
+      expect(before.horizontal).toBe(0);
+      expect(before.shortHasToggle).toBe(false);
+      expect(before.shortHeight).toBeLessThanOrEqual(before.lineHeight! + 1);
+      // The first authored line of this separate post is complete, not cut short.
+      expect(before.paragraphLabel).toBe(before.label);
+      if (zoom === 1) {
+        const { x, y, width, height } = before.card;
+        await page.screenshot({ path: info.outputPath("closed.png"), clip: { x, y, width, height } });
+      }
+      if (zoom === 1) {
+        const { x, y, width, height } = before.toggle!;
+        await page.mouse.click(x + width / 2, y + height / 2);
+      } else {
+        await expect.poll(async () => (await inDeck("focusToggle"))?.active).toBe(true);
+        await page.keyboard.press("Enter");
+      }
+      await expect.poll(async () => (await inDeck())?.expanded).toBe("true");
+      const after = (await inDeck())!;
+      expect(after.openDialog).toBe(false);
+      expect(after.text).toBe(expected);
+      expect(after.link).toBe(url);
+      expect(after.hasHighlight).toBe(true);
+      expect(after.horizontal).toBe(0);
+      expect(after.label).toBe(lang === "ja" ? "折りたたむ" : "Show less");
+      // Wait out the follow-latest debounce: opening the post must not jump
+      // down immediately or after the virtual list settles its new height.
+      await page.waitForTimeout(280);
+      expect(Math.abs((await inDeck())!.top! - before.top!)).toBeLessThan(3);
+
+      if (zoom === 1) {
+        await page.mouse.move(after.list.x + after.list.width / 2, after.list.y + after.list.height / 2);
+        await page.mouse.wheel(0, 1000);
+        await expect.poll(async () => (await inDeck())?.gap ?? Infinity).toBeLessThanOrEqual(1);
+        const latest = (await inDeck())!;
+        const { x, y, width, height } = latest.card;
+        await page.screenshot({ path: info.outputPath("open.png"), clip: { x, y, width, height } });
+        await context.route(url, route => route.fulfill({ body: "Synthetic release notes" }));
+        const opened = context.waitForEvent("page");
+        await page.mouse.click(latest.linkPoint!.x, latest.linkPoint!.y);
+        const linked = await opened;
+        await expect(linked).toHaveURL(url);
+        await linked.close();
+        await page.bringToFront();
+      }
+      await inDeck("focusToggle");
+      await page.keyboard.press("Space");
+      await expect.poll(async () => (await inDeck())?.expanded).toBe("false");
+      expect((await inDeck())?.active).toBe(true);
+      expect((await inDeck())?.openDialog).toBe(false);
+      expect((await inDeck())?.text).toBe(before.text);
+      if (zoom === 1) {
+        const { x, y } = (await inDeck())!.body!;
+        await page.mouse.click(x + 8, y + 8);
+        await expect.poll(async () => (await inDeck())?.openDialog).toBe(true);
+        await inDeck("closeDialog");
+      }
+      await inDeck("focusOpener");
+      await page.keyboard.press("Enter");
+      await expect.poll(async () => (await inDeck())?.openDialog).toBe(true);
+    } finally {
+      await context?.close();
+      await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+      await fs.rm(profile, { recursive: true, force: true });
+    }
+  });
+}

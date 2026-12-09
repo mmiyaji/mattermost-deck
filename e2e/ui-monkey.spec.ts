@@ -1607,7 +1607,7 @@ test(
               const row = root?.querySelector('.deck-column--channel [data-deck-post-id="' + postId + '"]');
               const control = (kind === "confirm"
                 ? root?.querySelector(".deck-post-open-dialog[open] .deck-post-open-actions button:last-child")
-                : row?.querySelector(kind === "star" ? ".deck-favorite-button" : ".deck-card--post[role=button] p")) as HTMLElement | undefined;
+                : row?.querySelector(kind === "star" ? ".deck-favorite-button" : ".deck-card--clickable p")) as HTMLElement | undefined;
               if (!control || !root) return null;
               if (kind !== "confirm") control.scrollIntoView({ block: "nearest", inline: "nearest" });
               const rect = control.getBoundingClientRect();

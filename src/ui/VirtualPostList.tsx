@@ -34,22 +34,36 @@ function sameEntryOrder<T extends { key: string }>(previous: T[], next: T[]): bo
 export class VirtualPostList<T extends { key: string }> extends React.Component<Props<T>> {
   private handle = React.createRef<VirtuosoHandle>();
   private frame = 0;
+  private pendingReaderAnchors: Exclude<Anchor, "latest"> = null;
   private resizeObserver?: ResizeObserver;
   private resizeFrame = 0;
+  private content?: HTMLElement;
+  private contentHeight = 0;
   private viewportHeight = 0;
   private viewportWidth = 0;
   private scrollHeight = 0;
   private restoreBottomOnResize = false;
+  private disclosureResizeUntil = 0;
   private lastReportedLatestEdge: boolean | undefined;
-  private cancel = () => cancelAnimationFrame(this.frame);
+  private cancel = () => {
+    cancelAnimationFrame(this.frame);
+    this.pendingReaderAnchors = null;
+  };
   private cancelResize = () => {
     cancelAnimationFrame(this.resizeFrame);
     this.resizeFrame = 0;
   };
   private onUserScroll = () => {
+    this.disclosureResizeUntil = 0;
     this.restoreBottomOnResize = false;
     this.cancelResize();
     this.cancel();
+  };
+  private onPostDisclosure = () => {
+    this.onUserScroll();
+    // Intermediate heights while opening a post can briefly look like the
+    // real bottom. Do not arm latest-follow for that intentional resize.
+    this.disclosureResizeUntil = performance.now() + 250;
   };
   private reportLatestEdge(gap?: number) {
     const { viewport: v, onLatestEdgeChange, entries } = this.props;
@@ -67,9 +81,10 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     // Ignore scroll events caused by layout changes until the resize observer has
     // had a chance to restore an already-followed edge.
     if (this.resizeFrame || this.viewportHeight !== v.clientHeight ||
-        this.viewportWidth !== v.clientWidth || this.scrollHeight !== v.scrollHeight) return;
+        this.viewportWidth !== v.clientWidth || this.scrollHeight !== v.scrollHeight ||
+        this.contentHeight !== (this.content?.offsetHeight ?? 0)) return;
     const gap = this.scrollHeight - this.viewportHeight - v.scrollTop;
-    this.restoreBottomOnResize = gap < 2;
+    this.restoreBottomOnResize = gap < 2 && performance.now() >= this.disclosureResizeUntil;
     this.reportLatestEdge(gap);
   };
   private observeNativeViewport() {
@@ -78,17 +93,20 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     this.viewportHeight = v.clientHeight;
     this.viewportWidth = v.clientWidth;
     this.scrollHeight = v.scrollHeight;
+    this.content = v.querySelector<HTMLElement>(".deck-virtual-list [role=list]") ?? undefined;
+    this.contentHeight = this.content?.offsetHeight ?? 0;
     this.rememberBottom();
     v.addEventListener("scroll", this.rememberBottom, { passive: true });
     this.resizeObserver = new ResizeObserver(() => {
       if (v.clientHeight === this.viewportHeight && v.clientWidth === this.viewportWidth &&
-          v.scrollHeight === this.scrollHeight) {
+          v.scrollHeight === this.scrollHeight && (this.content?.offsetHeight ?? 0) === this.contentHeight) {
         this.reportLatestEdge();
         return;
       }
       this.viewportHeight = v.clientHeight;
       this.viewportWidth = v.clientWidth;
       this.scrollHeight = v.scrollHeight;
+      this.contentHeight = this.content?.offsetHeight ?? 0;
       if (!this.restoreBottomOnResize || this.props.entries.length === 0) {
         this.reportLatestEdge();
         return;
@@ -113,14 +131,17 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     this.resizeObserver.observe(v);
     const list = v.querySelector(".deck-virtual-list");
     if (list) this.resizeObserver.observe(list);
+    if (this.content) this.resizeObserver.observe(this.content);
   }
   componentDidMount() {
     for (const event of ["wheel", "pointerdown", "keydown"]) this.props.viewport.addEventListener(event, this.onUserScroll, { passive: true });
+    this.props.viewport.addEventListener("deck:post-disclosure", this.onPostDisclosure);
     this.observeNativeViewport();
   }
   componentWillUnmount() {
     this.cancel();
     for (const event of ["wheel", "pointerdown", "keydown"]) this.props.viewport.removeEventListener(event, this.onUserScroll);
+    this.props.viewport.removeEventListener("deck:post-disclosure", this.onPostDisclosure);
     this.props.viewport.removeEventListener("scroll", this.rememberBottom);
     this.resizeObserver?.disconnect();
     this.cancelResize();
@@ -130,6 +151,12 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     // list's structure. Let Virtuoso retain its measured position; imperative
     // anchor corrections are only needed when rows are added/removed/reordered.
     if (sameEntryOrder(previous.entries, this.props.entries)) return null;
+    // Consecutive live updates can arrive before the previous batch has
+    // finished measuring. Use the original reading position, not an
+    // intermediate offset produced by the previous commit.
+    if (this.pendingReaderAnchors?.some(anchor => this.props.entries.some(entry => entry.key === anchor.key))) {
+      return this.pendingReaderAnchors;
+    }
     const { viewport, reversed } = previous;
     if ((!reversed && viewport.scrollTop < 24) || (reversed && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 24)) {
       return this.props.followLatestWhenAtEdge ? "latest" : null;
@@ -162,6 +189,7 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     }
     const anchor = anchors?.find(a => this.props.entries.some(e => e.key === a.key));
     if (!anchor) return;
+    this.pendingReaderAnchors = anchors;
     this.frame = requestAnimationFrame(() => {
       const index = this.props.entries.findIndex(e => e.key === anchor.key);
       if (index < 0) return;
@@ -172,12 +200,13 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
         this.handle.current?.scrollToIndex({ index, align: "start", offset: -anchor.offset, behavior: "auto" });
       }
       // Variable-height rows settle after Virtuoso's ResizeObserver pass.
-      let remaining = 4;
+      let remaining = 8;
       const correct = () => {
         const { viewport } = this.props;
         const row = Array.from(viewport.querySelectorAll<HTMLElement>("[data-deck-entry-key]")).find(row => row.dataset.deckEntryKey === anchor.key);
         if (row) viewport.scrollTop += row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - anchor.offset;
         if (--remaining > 0) this.frame = requestAnimationFrame(correct);
+        else this.pendingReaderAnchors = null;
       };
       this.frame = requestAnimationFrame(correct);
     });
@@ -195,6 +224,7 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     initialTopMostItemIndex={reversed ? { index: "LAST", align: "end" } : 0}
     increaseViewportBy={320}
     alignToBottom={alignShortHistoryToBottom}
+    skipAnimationFrameInResizeObserver={alignShortHistoryToBottom}
     context={alignShortHistoryToBottom ? { leadingContent } : undefined}
     components={alignShortHistoryToBottom ? bottomAlignedComponents : components}
     itemContent={(index, entry) => renderEntry(entry, index)}
