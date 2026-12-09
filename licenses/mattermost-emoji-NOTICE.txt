@@ -1,0 +1,12 @@
+Mattermost reaction emoji names and Unicode code points
+Copyright (c) 2015-present Mattermost, Inc.
+
+Deck extracts and reformats the shortcode and code point data from
+https://github.com/mattermost/mattermost/blob/v11.8.2/webapp/channels/src/utils/emoji.json
+under the Apache License, Version 2.0. See Apache-2.0.txt.
+
+Mattermost generates this data using emoji-datasource (emoji-data).
+Copyright (c) 2013 Cal Henderson. See emoji-data-MIT.txt.
+
+The Deck package does not contain Mattermost or emoji-data emoji images.
+The optional flag images render from the Mattermost site the user opened.

@@ -25,7 +25,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
     const posts = [
       { ...featured, has_reactions: true, metadata: { emojis: [custom], reactions: [
         toReaction("+1"), toReaction("+1", user.id), toReaction("+1", user.id),
-        toReaction(custom.name), toReaction("heart", observer.id), toReaction("tada", unavailableUserId), toReaction("eyes"),
+        toReaction(custom.name), toReaction("heart", observer.id), toReaction("shushing_face", unavailableUserId), toReaction("face_with_raised_eyebrow"),
       ] } },
       fallback,
       plain,
@@ -117,12 +117,13 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
             const rows = [...(panel?.querySelectorAll("li") ?? [])].map(li => ({
               name: li.querySelector(".deck-reaction-name")?.textContent, count: li.querySelector("strong")?.textContent,
             }));
+            const reactionGlyphs = [...(panel?.querySelectorAll("li .deck-reaction-glyph") ?? [])].map(glyph => glyph.textContent);
             const users = [...(panel?.querySelectorAll("li .deck-reaction-users") ?? [])].map(row => [...row.children].map(name => name.textContent));
             const popBounds = panel?.getBoundingClientRect();
             return {
               point: { x: box.left + box.width / 2, y: box.top + box.height / 2 },
               active: root?.activeElement === button, hasFocusInPanel: panel?.contains(root?.activeElement ?? null),
-              open: Boolean(panel), expanded: button.getAttribute("aria-expanded"), rows, users,
+              open: Boolean(panel), expanded: button.getAttribute("aria-expanded"), rows, users, reactionGlyphs,
               empty: panel?.querySelector(".deck-reaction-empty")?.textContent,
               summary: [...button.children].filter(node => getComputedStyle(node).display !== "none").map(node => node.textContent),
               summaryTooltip: button.getAttribute("aria-label"),
@@ -203,8 +204,9 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       const expanded = (await read())!;
       expect(expanded.rows).toEqual([
         { name: "+1", count: "2" }, { name: custom.name, count: "1" },
-        { name: "heart", count: "1" }, { name: "tada", count: "1" }, { name: "eyes", count: "1" },
+        { name: "heart", count: "1" }, { name: "shushing_face", count: "1" }, { name: "face_with_raised_eyebrow", count: "1" },
       ]);
+      expect(expanded.reactionGlyphs.slice(-2)).toEqual(["🤫", "🤨"]);
       expect(expanded.hasFocusInPanel).toBe(true);
       expect(expanded.fits).toBe(true);
       expect(expanded.openPostDialog).toBe(false);

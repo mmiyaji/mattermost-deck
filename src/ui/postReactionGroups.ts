@@ -4,14 +4,16 @@ import { getReactionEmoji } from "./emoji";
 export interface ReactionGroup {
   name: string;
   unicode?: string;
-  flagAsset?: string;
+  systemAsset?: string;
   customEmojiId?: string;
   count: number;
   mine: boolean;
   userIds: readonly string[];
 }
 
-const emojiNamePattern = /^[a-z0-9_+-]{1,64}$/i;
+const customEmojiNamePattern = /^[a-z0-9_+-]{1,64}$/i;
+// Some built-in emoji names for mixed skin tones exceed the custom name limit.
+const reactionNamePattern = /^[a-z0-9_+-]{1,128}$/i;
 const emojiIdPattern = /^[a-z0-9]{26}$/i;
 
 export function groupPostReactions(
@@ -25,14 +27,14 @@ export function groupPostReactions(
   if (Array.isArray(post.metadata?.emojis)) {
     for (const emoji of post.metadata.emojis) {
       if (emoji && typeof emoji.name === "string" && typeof emoji.id === "string" &&
-          emojiNamePattern.test(emoji.name) && emojiIdPattern.test(emoji.id)) {
+          customEmojiNamePattern.test(emoji.name) && emojiIdPattern.test(emoji.id)) {
         customEmojis.set(emoji.name, emoji.id);
       }
     }
   }
   const groups = new Map<string, { group: Omit<ReactionGroup, "userIds">; users: Set<string> }>();
   for (const reaction of reactions) {
-    if (!reaction || typeof reaction.emoji_name !== "string" || !emojiNamePattern.test(reaction.emoji_name) ||
+    if (!reaction || typeof reaction.emoji_name !== "string" || !reactionNamePattern.test(reaction.emoji_name) ||
         typeof reaction.user_id !== "string" || !reaction.user_id ||
         (reaction.post_id != null && reaction.post_id !== post.id)) continue;
     const name = reaction.emoji_name;

@@ -7,12 +7,12 @@ import { groupPostReactions, type ReactionGroup } from "./postReactionGroups";
 function ReactionGlyph({ group }: { group: ReactionGroup }) {
   const [failedImage, setFailedImage] = useState<string>();
   const imagePath = group.customEmojiId ? "/api/v4/emoji/" + group.customEmojiId + "/image"
-    : group.flagAsset ? "/static/emoji/" + group.flagAsset + ".png" : undefined;
+    : group.systemAsset ? "/static/emoji/" + group.systemAsset + ".png" : undefined;
   return imagePath && imagePath !== failedImage
     ? <img className="deck-reaction-glyph" alt="" decoding="async" loading="lazy"
         referrerPolicy="no-referrer" src={getMattermostUrl(imagePath)}
         onError={() => setFailedImage(imagePath)} />
-    : <span className="deck-reaction-glyph">{group.unicode ?? ":" + group.name + ":"}</span>;
+    : <span className="deck-reaction-glyph" title={group.unicode ? undefined : group.name}>{group.unicode ?? "…"}</span>;
 }
 
 const CHIP_LIMITS = [1, 2, 3, 4] as const;

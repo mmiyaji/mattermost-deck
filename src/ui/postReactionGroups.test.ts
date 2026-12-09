@@ -29,4 +29,9 @@ describe("post reaction summary", () => {
     expect(groupPostReactions(post, [one])).toHaveLength(1);
     expect(groupPostReactions({ ...post, metadata: { reactions: [] } }, [one])).toEqual([]);
   });
+
+  it("keeps built-in emoji with names longer than the custom name limit", () => {
+    const emoji_name = "man_and_woman_holding_hands_light_skin_tone_medium_light_skin_tone";
+    expect(groupPostReactions(post, [{ ...one, emoji_name }])).toMatchObject([{ name: emoji_name, unicode: "👩🏻‍🤝‍👨🏼", count: 1 }]);
+  });
 });

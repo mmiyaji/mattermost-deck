@@ -129,6 +129,7 @@ await fs.cp(path.join(srcDir, "assets"), path.join(distDir, "assets"), {
 await fs.cp(localesDir, path.join(distDir, "_locales"), {
   recursive: true,
 });
+await fs.cp(path.join(root, "licenses"), path.join(distDir, "licenses"), { recursive: true });
 
 const ctx = await esbuild.context({
   entryPoints: {

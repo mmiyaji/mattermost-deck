@@ -1,4 +1,5 @@
 import { emojify } from "node-emoji";
+import mattermostEmojiCatalog from "./mattermostEmojiCatalog.json";
 
 /** Mattermost shortcodes that node-emoji does not know under the same name. */
 const MATTERMOST_ALIASES: Readonly<Record<string, string>> = {
@@ -12,30 +13,30 @@ const MATTERMOST_ALIASES: Readonly<Record<string, string>> = {
 
 const SHORTCODE_SOURCE = ":([a-z0-9_+-]+):";
 
-// Mattermost uses flag-xx while node-emoji uses aliases such as afghanistan or jp.
-// Use the platform's registry rather than treating an arbitrary pair (e.g. ZZ) as a flag.
-const regionalFlag = new RegExp("^\\p{RGI_Emoji_Flag_Sequence}$", "v");
-const subdivisionFlag = /^\u{1F3F4}[\u{E0061}-\u{E007A}]+\u{E007F}$/u;
-const flagAliases: ReadonlyMap<string, string> = new Map([
-  ["flag-england", "england"], ["flag-scotland", "scotland"], ["flag-wales", "wales"],
-  ["rainbow-flag", "rainbow_flag"],
-]);
+let reactionCodes: ReadonlyMap<string, string> | undefined;
 
-export function getReactionEmoji(name: string): { unicode: string; flagAsset?: string } | undefined {
-  const normalized = name.toLowerCase();
-  const region = /^flag-([a-z]{2})$/.exec(normalized)?.[1];
-  const shortcode = `:${flagAliases.get(normalized) ?? normalized}:`;
-  const unicode = region
-    ? String.fromCodePoint(...Array.from(region, letter => 0x1f1e6 + letter.charCodeAt(0) - 97))
-    : replaceEmojiShortcodes(shortcode);
-  const isRegionalFlag = regionalFlag.test(unicode);
-  if (unicode === shortcode || (region && !isRegionalFlag)) return undefined;
-  // Windows can render these as letter pairs or bare black flags. Reuse the
-  // Mattermost web client's existing, cacheable images instead of adding a CDN.
-  if (isRegionalFlag || subdivisionFlag.test(unicode) || /^(?:rainbow_flag|transgender_flag|pirate_flag)$/.test(flagAliases.get(normalized) ?? normalized)) {
-    return { unicode, flagAsset: Array.from(unicode, character => character.codePointAt(0)!.toString(16)).join("-") };
+export function getReactionEmoji(name: string): { unicode?: string; systemAsset?: string } | undefined {
+  if (!reactionCodes) {
+    const codes = new Map<string, string>();
+    for (const [code, aliases] of mattermostEmojiCatalog.entries) {
+      for (const alias of aliases.split(" ")) codes.set(alias, code);
+    }
+    reactionCodes = codes;
   }
-  return { unicode };
+  const normalized = name.toLowerCase();
+  const source = reactionCodes.get(normalized);
+  if (source) {
+    const image = source.startsWith("!");
+    const code = image ? source.slice(1) : source;
+    if (code === "mattermost") return { systemAsset: code };
+    const unicode = String.fromCodePoint(...code.split("-").map(point => Number.parseInt(point, 16)));
+    return image ? { unicode, systemAsset: code } : { unicode };
+  }
+  // Non-catalog extensions and older aliases may still have a local Unicode
+  // representation. Do not guess a URL for an unrecognized reaction name.
+  const shortcode = `:${normalized}:`;
+  const unicode = replaceEmojiShortcodes(shortcode);
+  return unicode === shortcode ? undefined : { unicode };
 }
 
 /**
