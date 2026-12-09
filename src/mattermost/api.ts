@@ -1264,6 +1264,10 @@ export async function getTeamsForCurrentUser(): Promise<MattermostTeam[]> {
   return await apiGet<MattermostTeam[]>("/users/me/teams");
 }
 
+export async function getTeamById(teamId: string, priority: ApiRequestPriority = "normal"): Promise<MattermostTeam> {
+  return await apiGet<MattermostTeam>(`/teams/${encodeURIComponent(teamId)}`, { priority });
+}
+
 export async function getMentionGroupsForUser(userId: string): Promise<MattermostGroup[]> {
   const generation = apiServerGeneration;
   const cacheKey = getGenerationCacheKey(userId, generation);
@@ -1350,8 +1354,8 @@ export async function getChannelMembers(channelId: string): Promise<MattermostCh
   return await apiGet<MattermostChannelMember[]>(`/channels/${encodeURIComponent(channelId)}/members`);
 }
 
-export async function getChannel(channelId: string): Promise<MattermostChannel> {
-  return await apiGet<MattermostChannel>(`/channels/${encodeURIComponent(channelId)}`);
+export async function getChannel(channelId: string, priority: ApiRequestPriority = "normal"): Promise<MattermostChannel> {
+  return await apiGet<MattermostChannel>(`/channels/${encodeURIComponent(channelId)}`, { priority });
 }
 
 async function getCachedChannel(channelId: string): Promise<MattermostChannel> {

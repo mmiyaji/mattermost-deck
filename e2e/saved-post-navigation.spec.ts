@@ -71,6 +71,41 @@ async function inspectSavedCard(worker: Worker, message: string, scroll: boolean
   }, { baseUrl, message, scroll });
 }
 
+async function readSavedNavigationNotice(worker: Worker) {
+  return worker.evaluate(async (baseUrl) => {
+    const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(baseUrl));
+    if (!tab?.id) return null;
+    const [injection] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const host = document.getElementById("mattermost-deck-root");
+        const root = host && (chrome as ClosedRootChrome).dom.openOrClosedShadowRoot(host);
+        const notice = root?.querySelector(".deck-post-navigation-notice[role=alert]");
+        if (!notice) return null;
+        const style = getComputedStyle(notice);
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext("2d")!;
+        const luminance = (color: string) => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+          const linear = (channel: number) => {
+            const s = channel / 255;
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          };
+          return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+        };
+        const fg = luminance(style.color);
+        const bg = luminance(style.backgroundColor);
+        return { text: notice.textContent, contrast: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05) };
+      },
+    });
+    return injection.result ?? null;
+  }, baseUrl);
+}
+
 test("saved posts open in their owning team despite missing or colliding channel names", async ({}, testInfo) => {
   test.setTimeout(120_000);
   const state = JSON.parse(await fs.readFile(stateFile, "utf8")) as State;
@@ -118,13 +153,14 @@ test("saved posts open in their owning team despite missing or colliding channel
       args: [`--disable-extensions-except=${path.resolve("dist")}`, `--load-extension=${path.resolve("dist")}`],
     });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
-    await worker.evaluate(({ baseUrl }) => chrome.storage.local.set({
+    await worker.evaluate(({ baseUrl, theme }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": baseUrl,
       "mattermostDeck.language.v1": "en",
+      "mattermostDeck.theme.v1": theme,
       "mattermostDeck.postClickAction.v1": "ask",
       "mattermostDeck.preferredRailWidth.v1": "360",
       "mattermostDeck.layout.v1": [{ id: "saved", type: "saved" }],
-    }), { baseUrl });
+    }), { baseUrl, theme: process.env.MM_DECK_SAVED_NAV_THEME ?? "mattermost" });
     if (process.env.MM_DECK_VIRTUAL_LIST === "1") {
       await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.virtualPostListExperiment.v1": true }));
     }
@@ -151,8 +187,40 @@ test("saved posts open in their owning team despite missing or colliding channel
       const card = await inspectSavedCard(worker, post.message, false);
       expect(card?.clickable).toBe(true);
       if (!card?.visible) throw new Error("Saved post is not visible");
-      await page.mouse.click(card.x, card.y);
-      await respondToDeckPostConfirmation(page, worker, "open");
+      const openSavedPost = async () => {
+        await page.mouse.click(card.x, card.y);
+        await respondToDeckPostConfirmation(page, worker, "open");
+      };
+      let failedLookups = 0;
+      let failuresRemaining = 0;
+      if (post.root_id) {
+        const sourceUrl = page.url();
+        const endpoint = `${baseUrl}/api/v4/channels/${post.channel_id}`;
+        failuresRemaining = 2;
+        await page.route(endpoint, async route => {
+          if (failuresRemaining > 0) {
+            failuresRemaining--;
+            failedLookups++;
+            await route.fulfill({ status: 503, headers: { "Retry-After": "0" }, json: { message: "Temporary test failure" } });
+          } else {
+            await route.continue();
+          }
+        });
+        await openSavedPost();
+        await expect.poll(async () => (await readSavedNavigationNotice(worker))?.text, { timeout: 15_000 })
+          .toContain("Couldn't open the saved post.");
+        expect((await readSavedNavigationNotice(worker))?.contrast).toBeGreaterThanOrEqual(4.5);
+        expect(failedLookups).toBe(2);
+        expect(page.url()).toBe(sourceUrl);
+        expect(await page.evaluate(() =>
+          (window as Window & { savedNavigationPaths?: string[] }).savedNavigationPaths,
+        )).toEqual([]);
+        await page.screenshot({ path: testInfo.outputPath("saved-navigation-retry-exhausted.png") });
+        // With one transient failure on the next click, the single retry must
+        // recover and open the native thread, with no intermediate wrong route.
+        failuresRemaining = 1;
+      }
+      await openSavedPost();
       // Check the first route, not just the final URL: a link under the wrong
       // team can redirect successfully but still lose the reply thread.
       await expect.poll(() => page.evaluate(() =>
@@ -162,11 +230,17 @@ test("saved posts open in their owning team despite missing or colliding channel
       // removing the post ID after focusing it. Check both context and content.
       const expectedChannel = index === 1 ? sameNameChannel : distinctChannel;
       await expect(page).toHaveURL(new RegExp(`/${team.name}/(?:pl/${post.id}|channels/${expectedChannel.name}(?:/${post.id})?)$`));
-      // Reply nodes in the native RHS use different IDs from timeline posts.
-      // Match the unique fixture message inside Mattermost, excluding Deck.
-      await expect(page.locator("#root").getByText(post.message, { exact: true }).last()).toBeVisible({ timeout: 15_000 });
+      // A reply visible inline is not proof of success: require the parent
+      // and exact reply together in Mattermost's own right-hand thread.
+      const nativeView = page.locator(post.root_id ? "#root #rhsContainer" : "#root");
+      await expect(nativeView.getByText(post.message, { exact: true }).last()).toBeVisible({ timeout: 15_000 });
+      if (post.root_id) {
+        await expect(nativeView.getByText(distinctRoot.message, { exact: true }).last()).toBeVisible();
+        expect(failedLookups).toBe(3);
+        expect(await readSavedNavigationNotice(worker)).toBeNull();
+      }
       await expect(page.getByText("Channel Not Found", { exact: true })).toHaveCount(0);
-      evidence.push({ case: index === 0 ? "distinct-channel-name" : index === 1 ? "colliding-channel-name" : "reply", correctTeam: true, targetPostVisible: true, confirmedByPointer: true });
+      evidence.push({ case: index === 0 ? "distinct-channel-name" : index === 1 ? "colliding-channel-name" : "reply", correctTeam: true, targetPostVisible: true, confirmedByPointer: true, exactNativeThread: Boolean(post.root_id), simulatedFailedLookups: failedLookups });
       await page.screenshot({ path: testInfo.outputPath(`saved-navigation-${index}.png`) });
     }
     await fs.writeFile(testInfo.outputPath("saved-navigation.json"), JSON.stringify({ baseUrl, evidence }, null, 2));

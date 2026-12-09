@@ -213,6 +213,8 @@
     "zoomIn": "Zoom in",
     "fillScreen": "Fill screen",
     "openImage": "Open image: {{name}}",
+    "savedPostOpening": "Opening saved post…",
+    "savedPostOpenFailed": "Couldn't open the saved post. Check your connection and access to the post, then try again.",
     "openPostConfirm": "Open this post in the main Mattermost thread view?",
     "loadingMore": "Loading...",
     "loadMore": "Load more",

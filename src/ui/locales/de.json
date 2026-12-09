@@ -213,6 +213,8 @@
     "zoomIn": "Vergrößern",
     "fillScreen": "Bildschirm ausfüllen",
     "openImage": "Bild öffnen: {{name}}",
+    "savedPostOpening": "Gespeicherter Beitrag wird geöffnet…",
+    "savedPostOpenFailed": "Der gespeicherte Beitrag konnte nicht geöffnet werden. Prüfe deine Verbindung und deinen Zugriff auf den Beitrag und versuche es erneut.",
     "openPostConfirm": "Diesen Beitrag in der Mattermost-Threadansicht öffnen?",
     "loadingMore": "Wird geladen...",
     "loadMore": "Mehr laden",

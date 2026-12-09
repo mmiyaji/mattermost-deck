@@ -219,6 +219,8 @@
     "zoomIn": "Agrandir",
     "fillScreen": "Remplir l’écran",
     "openImage": "Ouvrir l’image : {{name}}",
+    "savedPostOpening": "Ouverture du message enregistré…",
+    "savedPostOpenFailed": "Impossible d’ouvrir le message enregistré. Vérifiez votre connexion et votre accès au message, puis réessayez.",
     "openPostConfirm": "Ouvrir cette publication dans le fil principal de Mattermost ?",
     "loadingMore": "Chargement...",
     "loadMore": "Charger plus",

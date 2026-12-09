@@ -219,6 +219,8 @@
     "zoomIn": "Acercar",
     "fillScreen": "Llenar la pantalla",
     "openImage": "Abrir imagen: {{name}}",
+    "savedPostOpening": "Abriendo la publicación guardada…",
+    "savedPostOpenFailed": "No se pudo abrir la publicación guardada. Comprueba tu conexión y tu acceso a la publicación, e inténtalo de nuevo.",
     "openPostConfirm": "¿Abrir esta publicación en la vista de hilo principal de Mattermost?",
     "loadingMore": "Cargando...",
     "loadMore": "Cargar más",

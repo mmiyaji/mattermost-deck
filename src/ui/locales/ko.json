@@ -207,6 +207,8 @@
     "zoomIn": "확대",
     "fillScreen": "화면 채우기",
     "openImage": "이미지 열기: {{name}}",
+    "savedPostOpening": "저장한 게시물을 여는 중…",
+    "savedPostOpenFailed": "저장한 게시물을 열 수 없습니다. 연결과 게시물 접근 권한을 확인한 뒤 다시 시도하세요.",
     "openPostConfirm": "이 게시물을 Mattermost 기본 스레드 화면에서 열까요?",
     "loadingMore": "불러오는 중...",
     "loadMore": "더 불러오기",

@@ -168,6 +168,7 @@ import {
   resolvePostChannelName,
   resolveDeckCurrentRoute,
 } from "./mattermostNavigation";
+import { resolveSavedPostTeam } from "./savedPostNavigation";
 import { dedupeRecentTargets, type RecentChannelTarget } from "./recentTargets";
 import { mapInBatches } from "./asyncBatch";
 import { collectUnreadMentionThreads } from "./mentionThreadCollector";
@@ -9589,14 +9590,21 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const shouldSafeStop = shouldSafeStopDeckState(state);
   const openPostDialogRef = useRef<HTMLDialogElement>(null);
   const pendingOpenPostRef = useRef<(() => void) | null>(null);
-  const postNavigationSequence = useRef(0);
+  const savedPostOpenRef = useRef<AbortController | null>(null);
+  const [savedPostOpenStatus, setSavedPostOpenStatus] = useState<"opening" | "error" | null>(null);
+  const cancelSavedPostOpen = useCallback(() => {
+    savedPostOpenRef.current?.abort();
+    savedPostOpenRef.current = null;
+    setSavedPostOpenStatus(null);
+  }, []);
   const handleOpenPost = useCallback(
     (post: MattermostPost, target?: OpenPostTarget) => {
       const targetTeam = target?.teamName ?? currentRoute.teamName;
       if (deckSettings.postClickAction === "none" || (!targetTeam && !target?.resolveOwningTeam)) return;
       const dialog = openPostDialogRef.current;
       if (deckSettings.postClickAction === "ask" && (!dialog || dialog.open)) return;
-      const sequence = ++postNavigationSequence.current;
+      cancelSavedPostOpen();
+      const sourceUrl = window.location.href;
       const navigate = (teamName: string | null) => {
         if (!teamName) return;
         openMattermostThread(
@@ -9606,19 +9614,28 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         );
       };
       const open = () => {
+        if (window.location.href !== sourceUrl) return;
         if (!target?.resolveOwningTeam) {
           navigate(targetTeam);
           return;
         }
-        // Enter the owner's permalink directly. Entering a reply via another
-        // team's permalink can clear the opened thread during the team switch.
-        // DMs have no owning team; use the current team's context for them.
-        const sourceUrl = window.location.href;
-        void getChannelsByIds([post.channel_id]).catch(() => []).then(([channel]) => {
-          if (sequence !== postNavigationSequence.current || window.location.href !== sourceUrl) return;
-          const owner = state.teams.find(team => team.id === channel?.team_id);
-          navigate(owner?.name ?? targetTeam);
-        });
+        // Do not try the current team's permalink when the owner is unknown:
+        // Mattermost can switch channels while silently dropping the reply.
+        const request = new AbortController();
+        savedPostOpenRef.current = request;
+        setSavedPostOpenStatus("opening");
+        const finish = (teamName: string | null) => {
+          if (savedPostOpenRef.current !== request || request.signal.aborted) return;
+          savedPostOpenRef.current = null;
+          if (window.location.href !== sourceUrl) {
+            setSavedPostOpenStatus(null);
+            return;
+          }
+          setSavedPostOpenStatus(teamName ? null : "error");
+          if (teamName) navigate(teamName);
+        };
+        void resolveSavedPostTeam(post.channel_id, state.teams, targetTeam, request.signal)
+          .then(finish, () => finish(null));
       };
       if (deckSettings.postClickAction === "navigate") {
         open();
@@ -9631,7 +9648,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         dialog.showModal();
       }
     },
-    [currentRoute.channelName, currentRoute.teamName, deckSettings.postClickAction, state.teams],
+    [cancelSavedPostOpen, currentRoute.channelName, currentRoute.teamName, deckSettings.postClickAction, state.teams],
   );
   const closePostDialog = useCallback((accepted: boolean) => {
     const open = pendingOpenPostRef.current;
@@ -9639,6 +9656,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     openPostDialogRef.current?.close();
     if (accepted) open?.();
   }, []);
+  useEffect(() => {
+    cancelSavedPostOpen();
+    closePostDialog(false);
+  }, [cancelSavedPostOpen, closePostDialog, currentRouteKey, state.userId]);
+  useEffect(() => () => savedPostOpenRef.current?.abort(), []);
   useEffect(() => {
     const handleDialogEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !openPostDialogRef.current?.open) return;
@@ -11224,6 +11246,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         <button type="button" className="deck-button" onClick={() => window.location.reload()}>{deckSettings.language === "ja" ? "再読み込み" : "Reload"}</button>
         <button type="button" className="deck-button" onClick={() => setStorageFailure(false)}>{text.close}</button>
       </div> : null}
+      {savedPostOpenStatus && !storageFailure ? (
+        <div className="deck-favorites-error deck-post-navigation-notice" role={savedPostOpenStatus === "error" ? "alert" : "status"}>
+          <span>{i18n.t(savedPostOpenStatus === "error" ? "deck.savedPostOpenFailed" : "deck.savedPostOpening")}</span>
+          <button type="button" className="deck-button" onClick={cancelSavedPostOpen}>
+            {savedPostOpenStatus === "error" ? text.close : text.cancel}
+          </button>
+        </div>
+      ) : null}
       <input
         ref={importFileInputRef}
         type="file"

@@ -3209,6 +3209,15 @@ export const railCssText = `
   .deck-favorites-status { margin: 8px 12px; font-size: 12px; }
   .deck-favorites-unavailable { max-height: 30%; overflow: auto; }
   .deck-favorites-error { position: fixed; bottom: 16px; right: 16px; z-index: 2147483647; max-width: min(360px, 90vw); padding: 12px; border: 1px solid currentColor; border-radius: 8px; background: var(--deck-bg); color: var(--deck-text); }
+  .deck-post-navigation-notice {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--deck-panel);
+    border-color: var(--deck-border-strong);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+  }
+  .deck-post-navigation-notice .deck-button { flex: 0 0 auto; }
 
 
   .deck-columns { width: max-content; }
