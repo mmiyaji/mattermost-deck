@@ -24,6 +24,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Deck recognizes the Mattermost catalog of standard reaction names, including facial expressions and skin tones. Flags use the host's images so they display correctly on Windows.
 - The favorite star and mention actions no longer overlap in Mattermost-style posts.
+- Favorite stars have a smaller, centered icon and consistent overlay placement in Mattermost-style posts.
 - Mattermost-style panes stay at the bottom when an attachment appears after scrolling to the newest post.
 - File attachments fit narrow panes without adding a horizontal scrollbar; long filenames are shortened visually.
 - Scrolling team and channel lists no longer changes the selection. Pane settings close when keyboard focus leaves or the anchor scrolls out of view.

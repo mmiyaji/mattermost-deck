@@ -3088,6 +3088,14 @@ export const railCssText = `
 
   .deck-virtual-list .deck-list-separator { margin: 0; }
   .deck-post-item { position: relative; list-style: none; }
+  .deck-shell[data-post-style="mattermost"] .deck-post-item {
+    --deck-post-overlay-top: 4px;
+    --deck-post-overlay-end: 8px;
+    --deck-post-overlay-size: 26px;
+  }
+  .deck-shell[data-post-style="mattermost"] .deck-post-item:has(> :is(.deck-card--post-grouped, .deck-card--post-compact)) {
+    --deck-post-overlay-top: 1px;
+  }
   .deck-column .deck-pane-search-toggle {
     min-width: 28px;
     width: 28px;
@@ -3136,7 +3144,6 @@ export const railCssText = `
     width: 28px;
     height: 28px;
     padding: 0;
-    font-size: 16px;
     color: var(--deck-text);
     background: var(--deck-panel);
     border-color: transparent;
@@ -3144,11 +3151,16 @@ export const railCssText = `
     opacity: 0;
     pointer-events: none;
   }
+  .deck-favorite-star { width: 16px; height: 16px; }
+  .deck-shell[data-post-style="mattermost"] .deck-favorite-star { width: 14px; height: 14px; }
   @media (hover: hover) and (pointer: fine) {
     .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-favorite-button {
-      inset-block: 0 auto;
-      inset-inline: auto 3px;
-      max-height: 100%;
+      inset-block: var(--deck-post-overlay-top) auto;
+      inset-inline: auto var(--deck-post-overlay-end);
+      width: var(--deck-post-overlay-size);
+      min-width: var(--deck-post-overlay-size);
+      height: var(--deck-post-overlay-size);
+      max-height: calc(100% - var(--deck-post-overlay-top));
       z-index: 1;
     }
   }
@@ -3173,16 +3185,18 @@ export const railCssText = `
       opacity: 1;
       pointer-events: auto;
     }
+    .deck-shell[data-post-style="mattermost"] .deck-favorite-star { width: 16px; height: 16px; }
   }
   /* Keep all Mattermost-style mention actions in a single overlay so they
      cannot occupy the same coordinates or change the post's text width. */
   .deck-column .deck-mention-actions--with-favorite {
-    --deck-combined-post-action-size: 26px;
+    --deck-combined-post-action-size: var(--deck-post-overlay-size, 26px);
     display: flex;
     align-items: center;
     gap: 4px;
-    inset-block: 0 auto;
-    inset-inline: auto 3px;
+    /* This overlay sits inside the card's 1px border; the solo star is outside it. */
+    inset-block: calc(var(--deck-post-overlay-top, 4px) - 1px) auto;
+    inset-inline: auto calc(var(--deck-post-overlay-end, 8px) - 1px);
   }
   .deck-column .deck-mention-actions--with-favorite :is(.deck-favorite-button, .deck-review-confirm, .deck-mention-post-menu > button) {
     width: var(--deck-combined-post-action-size);

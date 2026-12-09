@@ -1,5 +1,12 @@
 import React from "react";
 
+export function FavoriteStarIcon({ filled }: { filled: boolean }): React.JSX.Element {
+  return <svg className="deck-favorite-star" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
+    fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
+    <path d="M8 1.65 10.02 5.67 14.46 6.35 11.27 9.52 12.02 13.98 8 11.88 3.98 13.98 4.73 9.52 1.54 6.35 5.98 5.67Z" />
+  </svg>;
+}
+
 /** Google Material Symbols Rounded: splitscreen_add (Apache-2.0). */
 export function AddDeckRowIcon(): React.JSX.Element {
   return <svg className="deck-add-row-icon" aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 -960 960 960" fill="currentColor">

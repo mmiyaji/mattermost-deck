@@ -72,7 +72,11 @@ test("review actions overlay the card without moving content when stale renderer
           const star = row.querySelector<HTMLButtonElement>(".deck-favorite-button")!;
           const menu = row.querySelector<HTMLButtonElement>("[data-deck-mention-menu]")!;
           const review = row.querySelector<HTMLButtonElement>("[data-deck-review-confirm]");
+          const card = row.querySelector(".deck-card--post")!.getBoundingClientRect();
+          const starGlyph = star.querySelector("svg")?.getBoundingClientRect();
           return { star: actionRect(star), menu: actionRect(menu), review: review && actionRect(review),
+            insetTop: star.getBoundingClientRect().top - card.top, insetEnd: card.right - menu.getBoundingClientRect().right,
+            starGlyph: starGlyph && { x: starGlyph.x + starGlyph.width / 2, y: starGlyph.y + starGlyph.height / 2, width: starGlyph.width },
             menuOpen: menu.getAttribute("aria-expanded") === "true", favorite: star.getAttribute("aria-pressed") === "true" };
         });
         if (focus) control?.focus();
@@ -122,6 +126,14 @@ test("review actions overlay the card without moving content when stale renderer
     expect(firstRow.star.right + 2).toBeLessThanOrEqual(firstRow.menu.left);
     expect(secondRow.star.right + 2).toBeLessThanOrEqual(secondRow.review.left);
     expect(secondRow.review.right + 2).toBeLessThanOrEqual(secondRow.menu.left);
+    for (const row of [firstRow, secondRow]) {
+      expect(row.insetTop).toBeCloseTo(4, 0);
+      expect(row.insetEnd).toBeCloseTo(8, 0);
+      expect(row.star.y).toBeCloseTo(row.menu.y, 0);
+      expect(row.starGlyph?.width).toBe(14);
+      expect(row.starGlyph?.x).toBeCloseTo(row.star.x, 0);
+      expect(row.starGlyph?.y).toBeCloseTo(row.star.y, 0);
+    }
 
     // Real hit testing: each icon should get its own pointer event, and opening
     // the menu must not accidentally favorite or navigate to the host post.

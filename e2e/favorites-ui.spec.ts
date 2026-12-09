@@ -67,12 +67,14 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
         const postRow = el?.closest(".deck-post-item");
         const siblingStar = postRow?.querySelector<HTMLElement>(".deck-favorite-button");
         const siblingAuthor = postRow?.querySelector<HTMLElement>(".deck-card-author");
+        const starGlyph = siblingStar?.querySelector("svg");
         const rectangle = (node: HTMLElement | null | undefined) => {
           if (!node) return null;
           const rect = node.getBoundingClientRect();
-          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, opacity: getComputedStyle(node).opacity };
+          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height, opacity: getComputedStyle(node).opacity };
         };
-        return el ? { text: el.textContent, favorite: rectangle(siblingStar), author: rectangle(siblingAuthor), rendered: el.closest("[data-deck-post-rendered]")?.getAttribute("data-deck-post-rendered"), postId: el.closest("[data-deck-post-id]")?.getAttribute("data-deck-post-id"), pressed: el.getAttribute("aria-pressed"), expanded: el.getAttribute("aria-expanded"), opacity: getComputedStyle(el).opacity, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
+        const glyph = starGlyph?.getBoundingClientRect();
+        return el ? { text: el.textContent, favorite: rectangle(siblingStar), glyph: glyph && { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2, width: glyph.width, fill: starGlyph?.getAttribute("fill") }, author: rectangle(siblingAuthor), rendered: el.closest("[data-deck-post-rendered]")?.getAttribute("data-deck-post-rendered"), postId: el.closest("[data-deck-post-id]")?.getAttribute("data-deck-post-id"), pressed: el.getAttribute("aria-pressed"), expanded: el.getAttribute("aria-expanded"), opacity: getComputedStyle(el).opacity, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
       }, args: [selector, click] });
       return result.result;
     }, { origin, selector, click });
@@ -166,14 +168,19 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
       // Space for the avatar is on the left, not reserved for the star.
       expect(favoriteCard!.paddingRight).toBe("8px");
       expect(Number.parseFloat(favoriteCard!.paddingLeft)).toBeGreaterThan(30);
-      expect(star!.top - favoriteCard!.top).toBeCloseTo(0, 0);
-      expect(favoriteCard!.right - star!.right).toBeCloseTo(3, 0);
+      expect(star!.top - favoriteCard!.top).toBeCloseTo(4, 0);
+      expect(favoriteCard!.right - star!.right).toBeCloseTo(8, 0);
+      expect(star!.width).toBe(26);
+      expect(favoriteCard!.glyph?.width).toBe(14);
     } else {
       expect(favoriteCard!.paddingRight).toBe(favoriteCard!.paddingLeft);
       expect(favoriteCard!.right - author!.right).toBeLessThan(20);
       expect(favoriteCard!.bottom - star!.bottom).toBeCloseTo(6, 0);
       expect(favoriteCard!.right - star!.right).toBeCloseTo(6, 0);
     }
+    expect(favoriteCard!.glyph?.fill).toBe("currentColor");
+    expect(favoriteCard!.glyph?.x).toBeCloseTo((star!.left + star!.right) / 2, 0);
+    expect(favoriteCard!.glyph?.y).toBeCloseTo((star!.top + star!.bottom) / 2, 0);
     expect(star!.opacity).toBe("0");
     await page.screenshot({ path: testInfo.outputPath("favorites-pane.png"), fullPage: true });
     // The edited cached post can shift as the pane settles after its screenshot.
@@ -200,6 +207,7 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
     const touchSession = await context.newCDPSession(page);
     await touchSession.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     await expect.poll(async () => (await inspect(`${favoritePane} .deck-favorite-button`))?.opacity).toBe("1");
+    expect((await inspect(`${favoritePane} .deck-favorite-button`))?.width).toBe(36);
     deleted = true;
     await inspect(controlsToggle, true);
     await expect.poll(async () => (await inspect(controlsToggle))?.expanded).toBe("true");

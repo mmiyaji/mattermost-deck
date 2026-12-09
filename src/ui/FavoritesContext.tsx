@@ -3,6 +3,7 @@ import { getPostsByIds, type MattermostPost } from "../mattermost/api";
 import { isTransientMattermostFailure } from "../mattermost/errors";
 import { getLocalizedApiErrorMessage } from "./apiErrorMessage";
 import i18n from "./i18n";
+import { FavoriteStarIcon } from "./icons";
 import { cacheFavoritePost, favoriteMembership, favoriteStorageKey, FAVORITES_REFRESH_MS, readFavorites, reconcileFavorites, type Favorite, type FavoriteMembership } from "./favorites";
 import { FAVORITE_CACHE_CHANGED_KEY } from "../favoriteCacheProtocol";
 import { favoriteBodies, favoriteCacheRequest, favoriteCacheScope, hydrateFavorites } from "./favoriteCache";
@@ -181,6 +182,6 @@ export function FavoriteButton({ post }: { post: MattermostPost }): React.JSX.El
   return <button type="button" className="deck-icon-button deck-icon-button--ghost deck-favorite-button"
     aria-label={label} data-deck-tooltip={label} aria-pressed={selected} disabled={!favorites.ready}
     onClick={e => { e.stopPropagation(); void favorites.toggle(post); }}>
-    <span aria-hidden="true">{selected ? "★" : "☆"}</span>
+    <FavoriteStarIcon filled={selected} />
   </button>;
 }
