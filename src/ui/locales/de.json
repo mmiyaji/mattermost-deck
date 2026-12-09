@@ -122,6 +122,7 @@
     "unreadSeparatorLabel": "Ungelesen",
     "markRead": "Als gelesen markieren",
     "jumpToLatest": "Neueste",
+    "latestEdge": "Neuester Beitrag",
     "newPosts": "{{count}} neu",
     "today": "Heute",
     "allTeamsNote": "Dieser Modus fasst Erw\u00e4hnungen aus allen beigetretenen Teams zusammen und verwendet ein langsameres Abfrageintervall.",

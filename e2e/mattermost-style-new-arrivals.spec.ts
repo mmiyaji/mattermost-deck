@@ -41,6 +41,8 @@ for (const scenario of scenarios) {
         ...(i === 0 && imageCount > 1 ? { mini_preview: Buffer.from(svg).toString("base64") } : {}) }, svg };
     });
     const narrow = width <= 240;
+    const checkMarkerTransitions = pane === "channelWatch" && via === "poll" && behavior === "at-bottom";
+    const markerLabel = checkMarkerTransitions ? "ここが最新" : "Latest post";
     const documentFile = { id: "g".repeat(26), name: narrow ? "project-notes-and-attachment-".repeat(5) + ".pdf" : "new-notes.pdf",
       mime_type: "application/pdf", extension: "pdf", size: 456 };
     const fileInfo = [...images.map(image => image.info), ...(imageCount < 5 ? [documentFile] : [])];
@@ -140,9 +142,10 @@ for (const scenario of scenarios) {
         viewport: { width: 1500, height: 800 }, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
       const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
       const options = await waitForInstalledOptions(context, worker);
-      await worker.evaluate(({origin, team, target, via, pane, behavior, width, narrow}) => chrome.storage.local.set({
+      await worker.evaluate(({origin, team, target, via, pane, behavior, width, narrow, checkMarkerTransitions}) => chrome.storage.local.set({
         "mattermostDeck.serverUrl.v1": origin,
-        "mattermostDeck.language.v1": "en",
+        "mattermostDeck.language.v1": checkMarkerTransitions ? "ja" : "en",
+        "mattermostDeck.theme.v1": narrow ? "dark" : "light",
         "mattermostDeck.postDisplayStyle.v1": "mattermost",
         "mattermostDeck.pollingIntervalSeconds.v1": via === "poll" ? "15" : "300",
         ...(narrow ? { "mattermostDeck.fontScalePercent.v1": width === 200 ? "140" : "120" } : {}),
@@ -150,14 +153,14 @@ for (const scenario of scenarios) {
         ...(behavior === "always-follow" ? { "mattermostDeck.alwaysFollowNewPosts.v1": "true" } : {}),
         "mattermostDeck.layout.v1": [pane === "mentions" ? { id: "watch", type: pane, width } :
           { id: "watch", type: pane, teamId: team.id, channelId: target.id, width }],
-      }), {origin, team, target, via, pane, behavior, width, narrow});
+      }), {origin, team, target, via, pane, behavior, width, narrow, checkMarkerTransitions});
       const page = await context.newPage();
       await page.goto(origin + "/testteam/channels/town-square");
       await options.close();
-      const read = (anchorId = "") => worker.evaluate(async ({ origin, latestId, anchorId }) => {
+      const read = (anchorId = "", compareMarkerLayout = false) => worker.evaluate(async ({ origin, latestId, anchorId, compareMarkerLayout }) => {
         const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
         if (tab?.id === undefined) return null;
-        const [{ result }] = await chrome.scripting.executeScript({ target: {tabId: tab.id}, args: [latestId, anchorId], func: (latestId, anchorId) => {
+        const [{ result }] = await chrome.scripting.executeScript({ target: {tabId: tab.id}, args: [latestId, anchorId, compareMarkerLayout], func: (latestId, anchorId, compareMarkerLayout) => {
           const host = document.getElementById("mattermost-deck-root");
           const root = host && chrome.dom.openOrClosedShadowRoot(host);
           const list = root?.querySelector<HTMLElement>('[data-pane-id="watch"] .deck-list-viewport');
@@ -176,9 +179,21 @@ for (const scenario of scenarios) {
           const filesRect = files?.getBoundingClientRect();
           const cards = Array.from(files?.children ?? [], card => card.getBoundingClientRect());
           const fileName = files?.querySelector<HTMLElement>(".deck-file-name");
-          const paneRect = list.closest<HTMLElement>(".deck-column")?.getBoundingClientRect();
+          const column = list.closest<HTMLElement>(".deck-column");
+          const paneRect = column?.getBoundingClientRect();
+          const marker = column?.querySelector<HTMLElement>(".deck-latest-edge");
+          const markerRect = marker?.getBoundingClientRect();
           const jump = list.parentElement?.querySelector<HTMLButtonElement>(".deck-new-posts-button");
           const jumpRect = jump?.getBoundingClientRect();
+          const search = column?.querySelector(".deck-pane-search-toggle")?.getBoundingClientRect();
+          let stableMarkerLayout: boolean | undefined;
+          if (compareMarkerLayout && marker) {
+            const withMarker = [list.clientHeight, list.scrollHeight, box.y, last?.getBoundingClientRect().bottom];
+            marker.style.display = "none";
+            const withoutMarker = [list.clientHeight, list.scrollHeight, list.getBoundingClientRect().y, last?.getBoundingClientRect().bottom];
+            stableMarkerLayout = withMarker.every((dimension, i) => dimension === withoutMarker[i]);
+            marker.style.removeProperty("display");
+          }
           return {
             gap: Math.abs(list.scrollHeight - list.clientHeight - list.scrollTop),
             horizontalOverflow: list.scrollWidth - list.clientWidth,
@@ -198,15 +213,44 @@ for (const scenario of scenarios) {
             links: Array.from(list.querySelectorAll<HTMLAnchorElement>(".deck-card--post a[href]")).map(a => a.getAttribute("href")),
             jump: jumpRect && { x: jumpRect.left + jumpRect.width / 2, y: jumpRect.top + jumpRect.height / 2 },
             count: Number(jump?.dataset.newPostCount ?? 0),
+            marker: markerRect && {
+              text: marker?.textContent, height: markerRect.height,
+              clearOfViewport: markerRect.top >= box.bottom - 0.5,
+              insidePane: Boolean(paneRect && markerRect.bottom <= paneRect.bottom),
+            },
+            stableMarkerLayout,
+            splitLayout: Boolean(column?.closest(".deck-columns--two-rows")),
+            style: list.closest(".deck-shell")?.getAttribute("data-post-style"),
+            search: search && { x: search.left + search.width / 2, y: search.top + search.height / 2 },
+            activeSearch: column?.querySelector<HTMLInputElement>(".deck-pane-search input")?.value,
             x: box.left + box.width / 2, y: box.top + box.height / 2,
           };
         }});
         return result;
-      }, { origin, latestId: latest.id, anchorId });
+      }, { origin, latestId: latest.id, anchorId, compareMarkerLayout });
 
       await expect.poll(async () => (await read())?.ids?.at(-1), { timeout: 12_000 }).toBe(history[0].id);
       if (via === "websocket") await expect.poll(() => Boolean(sendPosted)).toBe(true);
       await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
+      const assertMarker = async () => {
+        await expect.poll(async () => (await read())?.marker).toEqual({
+          text: markerLabel, height: 12, clearOfViewport: true, insidePane: true,
+        });
+      };
+      await assertMarker();
+      if (checkMarkerTransitions) {
+        const atBottom = (await read("", true))!;
+        expect(atBottom.stableMarkerLayout).toBe(true);
+        await page.mouse.move(atBottom.x, atBottom.y);
+        await page.mouse.wheel(0, -12);
+        await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(1);
+        const nearBottom = (await read())!;
+        expect(nearBottom.gap).toBeLessThan(24);
+        expect(nearBottom.jump).toBeUndefined();
+        expect(nearBottom.marker).toBeUndefined();
+        await page.mouse.wheel(0, 100);
+        await assertMarker();
+      }
       if (behavior !== "at-bottom") {
         const point = (await read())!;
         await page.mouse.move(point.x, point.y);
@@ -214,6 +258,7 @@ for (const scenario of scenarios) {
         await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(300);
       }
       const before = (await read())!;
+      if (behavior !== "at-bottom") expect(before.marker).toBeUndefined();
       // Publish only after proving the timeline opened with older messages and
       // the reading position was deliberately set. Never reload the test page.
       if (via === "poll") posts = [...received].reverse().concat(history);
@@ -228,12 +273,14 @@ for (const scenario of scenarios) {
           return anchor ? Math.abs(before.anchor!.y - anchor.y) : Infinity;
         }).toBeLessThan(5);
         expect((await read())!.gap).toBeGreaterThan(300);
+        expect((await read())!.marker).toBeUndefined();
         const button = (await read())!.jump!;
         await page.mouse.click(button.x, button.y);
       }
 
       await expect.poll(async () => (await read())?.ids?.at(-1), { timeout: 23_000 }).toBe(latest.id);
       await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
+      await assertMarker();
       const withoutFiles = (await read())!;
       expect(withoutFiles.ids.filter(id => received.some(post => post.id === id))).toEqual(received.map(post => post.id));
       expect(withoutFiles.links).toEqual(expect.arrayContaining([namedUrl, longUrl]));
@@ -263,6 +310,7 @@ for (const scenario of scenarios) {
         await expect.poll(async () => [...(await read())?.loadedPreviews ?? []].sort()).toEqual([...completed].sort());
         await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
         expect((await read())?.horizontalOverflow).toBe(0);
+        await assertMarker();
       }
       await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
       const final = (await read())!;
@@ -273,7 +321,7 @@ for (const scenario of scenarios) {
         expect(final.attachmentsOverflow ?? Infinity).toBeLessThan(1);
         expect(final.attachmentRows).toBeGreaterThan(1);
       }
-      await page.screenshot({ path: info.outputPath("new-post-with-links-and-attachments.png"), clip: narrow ? final.paneRect : undefined });
+      await page.screenshot({ path: info.outputPath("new-post-with-links-and-attachments.png"), clip: narrow || checkMarkerTransitions ? final.paneRect : undefined });
       if (narrow) {
         console.log(JSON.stringify({ width, verticalBottomGap: final.gap, scrollbarWidth: final.scrollbarWidth,
           horizontalOverflow: final.horizontalOverflow, attachmentsOverflow: final.attachmentsOverflow }));
@@ -286,6 +334,48 @@ for (const scenario of scenarios) {
         await page.mouse.wheel(0, 600);
         await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
         expect((await read())?.lastClip ?? Infinity).toBeLessThan(1.1);
+      }
+      if (checkMarkerTransitions) {
+        await page.mouse.move(final.x, final.y);
+        await page.mouse.click(final.search!.x, final.search!.y);
+        await page.keyboard.insertText("New plain text");
+        await expect.poll(async () => (await read())?.activeSearch).toBe("New plain text");
+        await expect.poll(async () => (await read())?.ids).toEqual([received[0].id]);
+        expect((await read())?.marker).toBeUndefined();
+        await page.keyboard.press("Escape");
+        await assertMarker();
+
+        const clickControl = async (selector: string) => {
+          const spot = await worker.evaluate(async ({ origin, selector }) => {
+            const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+            if (tab?.id === undefined) return null;
+            const [{ result }] = await chrome.scripting.executeScript({
+              target: { tabId: tab.id }, args: [selector], func: selector => {
+                const host = document.getElementById("mattermost-deck-root");
+                const root = host && chrome.dom.openOrClosedShadowRoot(host);
+                const box = root?.querySelector(selector)?.getBoundingClientRect();
+                return box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+              },
+            });
+            return result;
+          }, { origin, selector });
+          expect(spot).toBeTruthy();
+          await page.mouse.click(spot!.x, spot!.y);
+        };
+        await clickControl('button[aria-controls="mattermost-deck-views-menu"]');
+        await clickControl(".deck-layout-mode button:nth-child(2)");
+        await expect.poll(async () => (await read())?.splitLayout).toBe(true);
+        await assertMarker();
+
+        await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "standard" }));
+        await expect.poll(async () => (await read())?.style).toBe("standard");
+        expect((await read())?.marker).toBeUndefined();
+
+        posts = [received[0]];
+        await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "mattermost" }));
+        await page.reload();
+        await expect.poll(async () => (await read())?.ids).toEqual([received[0].id]);
+        await assertMarker();
       }
     } finally {
       releaseFiles();

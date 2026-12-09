@@ -128,6 +128,7 @@
     "unreadSeparatorLabel": "Sin leer",
     "markRead": "Marcar como leído",
     "jumpToLatest": "Recientes",
+    "latestEdge": "Última publicación",
     "newPosts": "{{count}} nuevas",
     "today": "Hoy",
     "allTeamsNote": "Este modo agrupa las menciones de todos los equipos a los que perteneces y usa un intervalo de sondeo más lento.",

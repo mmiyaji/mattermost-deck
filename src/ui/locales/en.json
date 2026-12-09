@@ -122,6 +122,7 @@
     "unreadSeparatorLabel": "Unread",
     "markRead": "Mark as read",
     "jumpToLatest": "Latest",
+    "latestEdge": "Latest post",
     "newPosts": "{{count}} new",
     "today": "Today",
     "allTeamsNote": "This mode aggregates mentions across every joined team and uses a slower polling interval.",

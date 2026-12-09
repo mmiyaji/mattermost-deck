@@ -3334,6 +3334,7 @@ function PostList({
   followLatestGeneration,
   floatingNewPosts = false,
   alwaysFollowNewPosts = false,
+  showLatestEdge = false,
 }: {
   posts: MattermostPost[];
   paneSearch?: PaneSearchState;
@@ -3367,6 +3368,7 @@ function PostList({
   followLatestGeneration?: number;
   floatingNewPosts?: boolean;
   alwaysFollowNewPosts?: boolean;
+  showLatestEdge?: boolean;
 }): React.JSX.Element {
   const text = useAppText();
   const [virtualViewport, setVirtualViewport] = useState<HTMLDivElement | null>(null);
@@ -3395,6 +3397,10 @@ function PostList({
   const [viewportHeight, setViewportHeight] = useState(0);
   const [newPostCount, setNewPostCount] = useState(0);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  const [atLatestEdge, setAtLatestEdge] = useState(false);
+  const bottomAligned = mattermostPostStyle && reversedPostOrder;
+  const showLatestEdgeMarker = showLatestEdge && bottomAligned && atLatestEdge && posts.length > 0 &&
+    !busy && !suppressEndState && !filterQuery && newPostCount === 0 && !showJumpToLatest;
   const lastInteractionAtRef = useRef(Date.now());
   const previousTopPostIdRef = useRef<string | null>(posts[0]?.id ?? null);
   const previousPostCountRef = useRef(posts.length);
@@ -3676,7 +3682,7 @@ function PostList({
     : suppressEndState && !filterQuery && reversedFooterHeightRef.current > 0
       ? <div aria-hidden="true" style={{ height: reversedFooterHeightRef.current }} />
       : null;
-  return (
+  return (<>
     <div
       className="deck-post-list"
       aria-busy={busy || undefined}
@@ -3722,12 +3728,14 @@ function PostList({
         {reversedPostOrder && !mattermostPostStyle ? reversedLeadingContent : null}
         {virtualViewport ? <VirtualPostList key={`${reversedPostOrder}:${mattermostPostStyle}:${filterQuery}`} entries={displayEntries} viewport={virtualViewport}
           compact={compactMode} reversed={reversedPostOrder} id={listId} followLatestGeneration={(followLatestGeneration ?? 0) + localFollowLatest}
-          followLatestWhenAtEdge={floatingNewPosts} alignShortHistoryToBottom={mattermostPostStyle && reversedPostOrder}
-          leadingContent={mattermostPostStyle && reversedPostOrder ? reversedLeadingContent : undefined} renderEntry={renderEntry} /> : null}
+          followLatestWhenAtEdge={floatingNewPosts} alignShortHistoryToBottom={bottomAligned}
+          leadingContent={bottomAligned ? reversedLeadingContent : undefined}
+          onLatestEdgeChange={bottomAligned && floatingNewPosts ? setAtLatestEdge : undefined} renderEntry={renderEntry} /> : null}
         {!reversedPostOrder && footerNode}
       </div>
     </div>
-  );
+    {showLatestEdgeMarker ? <div className="deck-latest-edge"><span>{text.latestEdge}</span></div> : null}
+  </>);
 }
 
 function MentionModeAction({ label, explanation, kind, onClick }: {
@@ -7191,6 +7199,7 @@ function MentionsColumn({
               busy={mentionLoadProgress.active}
               listId={mentionPostListId}
               followLatestGeneration={mentionFollowLatestGeneration}
+              showLatestEdge={!paused && !column.mentionReview && postState.status === "ready" && !postState.error}
               floatingNewPosts
               alwaysFollowNewPosts={alwaysFollowNewPosts}
             />
@@ -7963,6 +7972,7 @@ function ChannelWatchColumn({
           jumpToLatestLabel={text.jumpToLatest}
           newPostsLabel={text.newPosts}
           listId={`mattermost-deck-watch-${column.id}`}
+          showLatestEdge={!paused && postState.status === "ready"}
           floatingNewPosts
           alwaysFollowNewPosts={alwaysFollowNewPosts}
         />

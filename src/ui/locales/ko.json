@@ -116,6 +116,7 @@
     "unreadSeparatorLabel": "읽지 않음",
     "markRead": "읽음으로 표시",
     "jumpToLatest": "최신",
+    "latestEdge": "최신 게시물",
     "newPosts": "새 글 {{count}}건",
     "today": "오늘",
     "allTeamsNote": "이 모드는 참여 중인 모든 팀의 멘션을 모으며, 더 느린 폴링 간격을 사용합니다.",

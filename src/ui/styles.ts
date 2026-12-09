@@ -1131,6 +1131,8 @@ export const railCssText = `
   }
 
   .deck-column {
+    --deck-pane-pad-inline: 12px;
+    --deck-pane-pad-end: 12px;
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
@@ -1140,7 +1142,7 @@ export const railCssText = `
     width: var(--deck-column-width);
     min-width: var(--deck-column-width);
     max-width: var(--deck-column-width);
-    padding: 6px 12px 12px;
+    padding: 6px var(--deck-pane-pad-inline) var(--deck-pane-pad-end);
     border-radius: 10px;
     background: var(--deck-panel);
     border: 1px solid var(--deck-border);
@@ -1713,6 +1715,30 @@ export const railCssText = `
     min-height: 0;
     flex-direction: column;
     gap: 10px;
+  }
+
+  /* The marker occupies the pane's existing padding, never the scroll viewport. */
+  .deck-latest-edge {
+    position: absolute;
+    inset-inline: var(--deck-pane-pad-inline);
+    inset-block-end: 0;
+    height: var(--deck-pane-pad-end);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    color: var(--deck-text-soft);
+    font-size: 10px;
+    line-height: var(--deck-pane-pad-end);
+    pointer-events: none;
+    user-select: none;
+  }
+  .deck-latest-edge span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .deck-latest-edge::before, .deck-latest-edge::after {
+    content: "";
+    flex: 0 1 26px;
+    height: 1px;
+    background: var(--deck-border-strong);
   }
 
   .deck-post-list--content-fit {
