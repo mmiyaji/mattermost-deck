@@ -121,6 +121,7 @@ for (const { lang, theme, width, zoom } of [
             return {
               toggle: toggle && pos(toggle), label: toggle?.getAttribute("aria-label"), expanded: toggle?.getAttribute("aria-expanded"),
               toggleBackground: toggleStyle?.backgroundColor, toggleCursor: toggleStyle?.cursor,
+              toggleInk: toggleStyle && { color: toggleStyle.color, decoration: toggleStyle.textDecorationLine, offset: toggleStyle.textUnderlineOffset },
               toggleOutline: toggleStyle?.outlineStyle, toggleHovered: toggle?.matches(":hover"),
               body: body && pos(body), text: full?.textContent, lineHeight: body && parseFloat(getComputedStyle(body).lineHeight),
               font: body && parseFloat(getComputedStyle(body).fontSize), controlFont: toggle && parseFloat(getComputedStyle(toggle).fontSize),
@@ -193,10 +194,12 @@ for (const { lang, theme, width, zoom } of [
       const target = before.toggle!;
       const edge = { x: target.x + 2, y: target.y + target.height / 2 };
       expect(before.toggleBackground).toBe("rgba(0, 0, 0, 0)");
+      expect(before.toggleInk).toMatchObject({ decoration: "underline", offset: "0px" });
       await page.mouse.move(edge.x, edge.y);
       await expect.poll(async () => (await inDeck())?.toggleHovered).toBe(true);
       const hovered = (await inDeck())!;
       expect(hovered.toggleBackground).not.toBe(before.toggleBackground);
+      expect(hovered.toggleInk).toEqual(before.toggleInk);
       expect(hovered.toggleCursor).toBe("pointer");
       expect(hovered.toggle).toEqual(target);
       expect(hovered.body).toEqual(before.body);
@@ -220,6 +223,7 @@ for (const { lang, theme, width, zoom } of [
       expect(after.hasHighlight).toBe(true);
       expect(after.horizontal).toBe(0);
       expect(after.label).toBe(lang === "ja" ? "折りたたむ" : "Show less");
+      expect(after.toggleInk).toEqual(before.toggleInk);
       // Wait out the follow-latest debounce: opening the post must not jump
       // down immediately or after the virtual list settles its new height.
       await page.waitForTimeout(280);
@@ -230,12 +234,13 @@ for (const { lang, theme, width, zoom } of [
         await page.mouse.wheel(0, 1000);
         await expect.poll(async () => (await inDeck())?.gap ?? Infinity).toBeLessThanOrEqual(1);
         const latest = (await inDeck())!;
+        const { x, y, width, height } = latest.card;
+        await page.screenshot({ path: info.outputPath("open.png"), clip: { x, y, width, height } });
         const collapse = latest.toggle!;
         await page.mouse.move(collapse.x + 2, collapse.y + collapse.height / 2);
         await expect.poll(async () => (await inDeck())?.toggleHovered).toBe(true);
-        expect((await inDeck())?.toggleBackground).toBe(hovered.toggleBackground);
-        const { x, y, width, height } = latest.card;
-        await page.screenshot({ path: info.outputPath("open.png"), clip: { x, y, width, height } });
+        expect(await inDeck()).toMatchObject({ toggleBackground: hovered.toggleBackground, toggleInk: before.toggleInk });
+        await page.screenshot({ path: info.outputPath("open-hover.png"), clip: { x, y, width, height } });
         await context.route(url, route => route.fulfill({ body: "Synthetic release notes" }));
         const opened = context.waitForEvent("page");
         await page.mouse.click(latest.linkPoint!.x, latest.linkPoint!.y);

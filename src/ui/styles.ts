@@ -2918,12 +2918,12 @@ export const railCssText = `
     text-overflow: ellipsis;
     cursor: pointer;
     text-decoration: underline;
-    text-underline-offset: 2px;
+    /* Keep the underline inside this clipped single-line button. */
+    text-underline-offset: 0;
   }
   @media (hover: hover) and (pointer: fine) {
     .deck-post-disclosure-toggle:hover {
       background-color: color-mix(in srgb, var(--deck-accent) 18%, transparent);
-      color: var(--deck-accent-strong);
     }
     @media (forced-colors: active) {
       .deck-post-disclosure-toggle:hover { outline: 1px solid Highlight; outline-offset: -1px; }
