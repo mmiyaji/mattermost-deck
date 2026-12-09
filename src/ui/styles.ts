@@ -2968,6 +2968,38 @@ export const railCssText = `
       pointer-events: auto;
     }
   }
+  /* Keep all Mattermost-style mention actions in a single overlay so they
+     cannot occupy the same coordinates or change the post's text width. */
+  .deck-column .deck-mention-actions--with-favorite {
+    --deck-combined-post-action-size: 26px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    inset-block: 0 auto;
+    inset-inline: auto 3px;
+  }
+  .deck-column .deck-mention-actions--with-favorite :is(.deck-favorite-button, .deck-review-confirm, .deck-mention-post-menu > button) {
+    width: var(--deck-combined-post-action-size);
+    min-width: var(--deck-combined-post-action-size);
+    height: var(--deck-combined-post-action-size);
+    background: var(--deck-panel);
+  }
+  .deck-column .deck-mention-actions--with-favorite > .deck-favorite-button {
+    position: static;
+    flex: none;
+    opacity: 1;
+    pointer-events: inherit;
+  }
+  .deck-column .deck-mention-actions--with-favorite :is(.deck-favorite-button, .deck-review-confirm, .deck-mention-post-menu > button):hover {
+    background: color-mix(in srgb, var(--deck-text) 8%, var(--deck-panel));
+  }
+  @media (hover: none), (pointer: coarse) {
+    .deck-column .deck-mention-actions--with-favorite {
+      --deck-combined-post-action-size: 36px;
+      inset-block: auto 3px;
+      inset-inline-end: 5px;
+    }
+  }
   .deck-favorites-status { margin: 8px 12px; font-size: 12px; }
   .deck-favorites-unavailable { max-height: 30%; overflow: auto; }
   .deck-favorites-error { position: fixed; bottom: 16px; right: 16px; z-index: 2147483647; max-width: min(360px, 90vw); padding: 12px; border: 1px solid currentColor; border-radius: 8px; background: var(--deck-bg); color: var(--deck-text); }

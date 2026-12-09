@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 test("review actions overlay the card without moving content when stale renderer settings change", async ({}, testInfo) => {
   const user = { id: "u".repeat(26), username: "tester", notify_props: { mention_keys: "tester" } };
@@ -14,6 +15,11 @@ test("review actions overlay the card without moving content when stale renderer
     const route = new URL(req.url ?? "/", "http://localhost").pathname;
     if (!route.startsWith("/api/")) { res.setHeader("Content-Type", "text/html"); res.end('<html><body class="app__body"><main id="root" class="app__content">Layout fixture</main></body></html>'); return; }
     const p = route.replace("/api/v4", ""); let data: unknown = [];
+    if (/^\/users\/[^/]+\/image$/.test(p)) {
+      res.setHeader("Content-Type", "image/svg+xml");
+      res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="16" fill="#167b79"/><circle cx="16" cy="11" r="5" fill="white"/><path fill="white" d="M7 26a9 9 0 0 1 18 0z"/></svg>');
+      return;
+    }
     if (p === "/users/me") data = user;
     else if (p === "/users/ids") data = [user, author];
     else if (p === "/users/me/teams") data = [team];
@@ -34,10 +40,12 @@ test("review actions overlay the card without moving content when stale renderer
   const context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true, viewport: { width: 1500, height: 1000 }, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
   try {
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await (await waitForInstalledOptions(context, worker)).close();
     await worker.evaluate(({ origin, posts, userId }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light", "mattermostDeck.preferredRailWidth.v1": 900,
       "mattermostDeck.pollingIntervalSeconds.v1": 3600, "mattermostDeck.postClickAction.v1": "navigate",
-      "mattermostDeck.layout.v1": [{ id: "normal", type: "mentions", unreadOnly: false }, { id: "review", type: "mentions", mentionReview: true }],
+      "mattermostDeck.postDisplayStyle.v1": "mattermost",
+      "mattermostDeck.layout.v1": [{ id: "normal", type: "mentions", unreadOnly: false, width: 280 }, { id: "review", type: "mentions", mentionReview: true, width: 280 }],
       ...Object.fromEntries(posts.map(post => [`mattermostDeck.mentionReview.v1:${encodeURIComponent(origin + "/")}:${encodeURIComponent(userId)}:post:*:${post.id}`, post])),
     }), { origin, posts, userId: user.id });
     const page = await context.newPage();
@@ -51,14 +59,30 @@ test("review actions overlay the card without moving content when stale renderer
         if (!root) return null;
         const panes = ["normal", "review"].map(id => root.querySelector(`[data-pane-id="${id}"]`));
         const control = panes[1]?.querySelector<HTMLButtonElement>("[data-deck-review-confirm]");
+        const commands = panes.map(pane => {
+          const row = pane?.querySelector<HTMLElement>(".deck-post-item:has([data-deck-mention-menu])");
+          if (!row) return null;
+          const actionRect = (button: HTMLButtonElement) => {
+            const { left, top, width, height, right, bottom } = button.getBoundingClientRect();
+            const x = left + width / 2, y = top + height / 2;
+            return { left, top, right, bottom, width, height, x, y,
+              hittable: button.contains(root.elementFromPoint(x, y)),
+              opacity: getComputedStyle(button).opacity };
+          };
+          const star = row.querySelector<HTMLButtonElement>(".deck-favorite-button")!;
+          const menu = row.querySelector<HTMLButtonElement>("[data-deck-mention-menu]")!;
+          const review = row.querySelector<HTMLButtonElement>("[data-deck-review-confirm]");
+          return { star: actionRect(star), menu: actionRect(menu), review: review && actionRect(review),
+            menuOpen: menu.getAttribute("aria-expanded") === "true", favorite: star.getAttribute("aria-pressed") === "true" };
+        });
         if (focus) control?.focus();
         const cards = panes.map(pane => {
           const card = pane?.querySelector<HTMLElement>(".deck-card--post"); const rect = card?.getBoundingClientRect();
           const body = card?.querySelector("p")?.getBoundingClientRect();
-          return rect ? { height: rect.height, bodyOffset: body ? body.top - rect.top : null, bodyWidth: body?.width } : null;
+          return rect ? { width: rect.width, height: rect.height, bodyOffset: body ? body.top - rect.top : null, bodyWidth: body?.width } : null;
         });
         const action = control?.getBoundingClientRect(); const card = panes[1]?.querySelector(".deck-card--post")?.getBoundingClientRect();
-        return { cards, button: action ? { x: action.x + action.width / 2, y: action.y + action.height / 2 } : null,
+        return { cards, commands, button: action ? { x: action.x + action.width / 2, y: action.y + action.height / 2 } : null,
           hover: card ? { x: card.x + 25, y: card.y + 35 } : null,
           opacity: control ? getComputedStyle(control.closest(".deck-mention-actions")!).opacity : null,
           inMeta: !!control?.closest(".deck-card-meta"), counts: panes.map(pane => pane?.querySelectorAll("[data-deck-post-id]").length ?? 0),
@@ -91,6 +115,45 @@ test("review actions overlay the card without moving content when stale renderer
         } });
       }, origin);
     }
+    const initial = await inspect();
+    const firstRow = initial.commands[0];
+    const secondRow = initial.commands[1];
+    expect(initial.cards[0].width).toBeLessThan(280); // 280px pane, minus its borders and list padding
+    expect(firstRow.star.right + 2).toBeLessThanOrEqual(firstRow.menu.left);
+    expect(secondRow.star.right + 2).toBeLessThanOrEqual(secondRow.review.left);
+    expect(secondRow.review.right + 2).toBeLessThanOrEqual(secondRow.menu.left);
+
+    // Real hit testing: each icon should get its own pointer event, and opening
+    // the menu must not accidentally favorite or navigate to the host post.
+    await page.mouse.move(firstRow.menu.x, firstRow.menu.y);
+    await expect.poll(async () => (await inspect()).commands[0].menu.hittable).toBe(true);
+    await page.mouse.click(firstRow.menu.x, firstRow.menu.y);
+    await expect.poll(async () => (await inspect()).commands[0]).toMatchObject({ menuOpen: true, favorite: false });
+    await page.keyboard.press("Escape");
+    await expect.poll(async () => (await inspect()).commands[0].menuOpen).toBe(false);
+    await expect.poll(async () => (await inspect()).commands[0].star.hittable).toBe(true);
+    await page.mouse.click(firstRow.star.x, firstRow.star.y);
+    await expect.poll(async () => (await inspect()).commands[0]).toMatchObject({ menuOpen: false, favorite: true });
+    expect((await inspect()).cards).toEqual(initial.cards);
+    await page.screenshot({ path: testInfo.outputPath("mention-actions-mouse.png"), clip: {
+      x: Math.floor(firstRow.menu.right - 280), y: Math.floor(firstRow.menu.top - 48), width: 290, height: 190,
+    } });
+
+    // The touch layout keeps the existing footer height and shows both actions.
+    const touch = await context.newCDPSession(page);
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await expect.poll(async () => (await inspect()).commands[0].star.width).toBe(36);
+    const touchRow = (await inspect()).commands[0];
+    expect(touchRow.star.hittable).toBe(true);
+    expect(touchRow.menu.hittable).toBe(true);
+    expect(touchRow.star.right + 2).toBeLessThanOrEqual(touchRow.menu.left);
+    expect(Math.abs(touchRow.star.top - touchRow.menu.top)).toBeLessThan(1);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: touchRow.star.x, y: touchRow.star.y }] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(async () => (await inspect()).commands[0].favorite).toBe(false);
+    await page.screenshot({ path: testInfo.outputPath("mention-actions-touch.png") });
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await touch.detach();
     const target = await inspect();
     await page.mouse.move(target.hover.x, target.hover.y);
     await page.mouse.click(target.button.x, target.button.y);

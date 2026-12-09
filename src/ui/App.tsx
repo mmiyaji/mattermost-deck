@@ -3158,6 +3158,8 @@ function PostListItem({
   );
   const body = renderDetails && renderBody ? renderBody(post, { isVisible }) : defaultBody;
   const isEmpty = !renderBody && !post.message.trim();
+  const mattermostPostStyle = useContext(PostStyleContext);
+  const combinePostActions = mattermostPostStyle && Boolean(renderActions);
   const canOpenPost = Boolean(onOpenPost && postClickAction !== "none");
   const activatePost = () => {
     if (!onOpenPost || postClickAction === "none") return;
@@ -3241,7 +3243,7 @@ function PostListItem({
       }
     >
       {renderDetails ? <>
-      {renderActions ? <div className="deck-mention-actions">{renderActions(post)}</div> : null}
+      {renderActions && !combinePostActions ? <div className="deck-mention-actions">{renderActions(post)}</div> : null}
       {!compactMode && !groupedWithPrevious ? (
         <div className="deck-card-header">
           <strong>{formatPostTime(post.create_at)}</strong>
@@ -3286,9 +3288,15 @@ function PostListItem({
       {!deferRemoteContent && post.file_ids && post.file_ids.length > 0 ? (
         <PostFileAttachments fileIds={post.file_ids} postId={post.id} showImagePreviews={showImagePreviews} viewport={viewport} />
       ) : null}
+      {combinePostActions ? (
+        <div className="deck-mention-actions deck-mention-actions--with-favorite">
+          <FavoriteButton post={post} />
+          {renderActions?.(post)}
+        </div>
+      ) : null}
       </> : <span className="deck-post-placeholder" aria-hidden="true">{summarisePost(post.message) || "…"}</span>}
     </div>
-    {renderDetails ? <FavoriteButton post={post} /> : null}
+    {renderDetails && !combinePostActions ? <FavoriteButton post={post} /> : null}
     </Row>
   );
 }

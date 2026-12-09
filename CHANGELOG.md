@@ -15,6 +15,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The favorite star and mention actions no longer overlap in Mattermost-style posts.
 - Scrolling team and channel lists no longer changes the selection. Pane settings close when keyboard focus leaves or the anchor scrolls out of view.
 
 ## [1.5.0] - 2026-12-07
