@@ -121,6 +121,8 @@
     "postShowLess": "收起",
     "postReactions": "表情回应",
     "postReactionsEmpty": "暂无表情回应",
+    "postReactionUsersLoading": "正在加载回应者…",
+    "postReactionUsersUnavailable": "无法获取姓名：{{total}} 人",
     "postOpenInMattermost": "在 Mattermost 中打开消息",
     "newPosts": "\u65b0\u589e {{count}} \u6761",
     "today": "\u4eca\u5929",

@@ -133,6 +133,8 @@
     "postShowLess": "Réduire",
     "postReactions": "Réactions",
     "postReactionsEmpty": "Aucune réaction",
+    "postReactionUsersLoading": "Chargement des personnes ayant réagi…",
+    "postReactionUsersUnavailable": "Noms indisponibles : {{total}}",
     "postOpenInMattermost": "Ouvrir le message dans Mattermost",
     "newPosts": "{{count}} nouveaux",
     "today": "Aujourd'hui",

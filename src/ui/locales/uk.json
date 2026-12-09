@@ -139,6 +139,8 @@
     "postShowLess": "Згорнути",
     "postReactions": "Реакції",
     "postReactionsEmpty": "Немає реакцій",
+    "postReactionUsersLoading": "Завантажуємо список тих, хто відреагував…",
+    "postReactionUsersUnavailable": "Імена недоступні: {{total}}",
     "postOpenInMattermost": "Відкрити повідомлення в Mattermost",
     "newPosts": "{{count}} нових",
     "today": "Сьогодні",

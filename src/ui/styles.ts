@@ -3054,7 +3054,7 @@ export const railCssText = `
     box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
     font-size: calc(12px * var(--deck-font-scale));
   }
-  .deck-reaction-popover header, .deck-reaction-popover li { display: flex; align-items: center; gap: 8px; }
+  .deck-reaction-popover header, .deck-reaction-detail-row { display: flex; align-items: center; gap: 8px; }
   .deck-reaction-popover header { justify-content: space-between; margin-block-end: 4px; }
   .deck-reaction-popover header button {
     font: inherit;
@@ -3071,8 +3071,12 @@ export const railCssText = `
     border-color: var(--deck-border-strong);
   }
   .deck-reaction-popover ul { list-style: none; margin: 0; padding: 0; }
-  .deck-reaction-popover li { min-height: 25px; padding: 2px 6px; border-radius: 4px; }
+  .deck-reaction-popover li { min-height: 25px; padding: 4px 6px; border-radius: 4px; }
   .deck-reaction-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .deck-reaction-users, .deck-reaction-user-status { color: var(--deck-text-soft); font-size: 0.92em; }
+  .deck-reaction-user-status { padding: 4px 6px; }
+  .deck-reaction-users { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-block-start: 3px; margin-inline-start: calc(1.45em + 8px); }
+  .deck-reaction-users > * { min-width: 0; overflow-wrap: anywhere; }
   .deck-shell[data-post-style="mattermost"] .deck-card--post .deck-card-meta { margin-top: 2px; }
   .deck-shell[data-post-style="mattermost"] .deck-card--reply::after { left: calc(var(--deck-native-gutter) - 7px); top: 8px; bottom: 4px; }
   .deck-shell[data-post-style="mattermost"] .deck-virtual-list .deck-list-separator { margin: 7px 6px; }

@@ -8,6 +8,7 @@ export interface ReactionGroup {
   customEmojiId?: string;
   count: number;
   mine: boolean;
+  userIds: readonly string[];
 }
 
 const emojiNamePattern = /^[a-z0-9_+-]{1,64}$/i;
@@ -29,7 +30,7 @@ export function groupPostReactions(
       }
     }
   }
-  const groups = new Map<string, { group: ReactionGroup; users: Set<string> }>();
+  const groups = new Map<string, { group: Omit<ReactionGroup, "userIds">; users: Set<string> }>();
   for (const reaction of reactions) {
     if (!reaction || typeof reaction.emoji_name !== "string" || !emojiNamePattern.test(reaction.emoji_name) ||
         typeof reaction.user_id !== "string" || !reaction.user_id ||
@@ -50,5 +51,5 @@ export function groupPostReactions(
     entry.group.mine ||= reaction.user_id === currentUserId;
   }
   // Keep Mattermost's order so counts changing do not move a user's target.
-  return [...groups.values()].map(({ group }) => group);
+  return [...groups.values()].map(({ group, users }) => ({ ...group, userIds: [...users] }));
 }

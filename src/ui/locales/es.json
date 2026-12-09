@@ -133,6 +133,8 @@
     "postShowLess": "Ver menos",
     "postReactions": "Reacciones",
     "postReactionsEmpty": "Sin reacciones",
+    "postReactionUsersLoading": "Cargando quién reaccionó…",
+    "postReactionUsersUnavailable": "Nombres no disponibles: {{total}}",
     "postOpenInMattermost": "Abrir publicación en Mattermost",
     "newPosts": "{{count}} nuevas",
     "today": "Hoy",

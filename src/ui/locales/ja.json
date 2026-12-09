@@ -121,6 +121,8 @@
     "postShowLess": "折りたたむ",
     "postReactions": "リアクション",
     "postReactionsEmpty": "リアクションはありません",
+    "postReactionUsersLoading": "押した人を読み込み中…",
+    "postReactionUsersUnavailable": "名前を確認できない人：{{total}}人",
     "postOpenInMattermost": "Mattermostで投稿を開く",
     "newPosts": "\u65b0\u7740 {{count}} \u4ef6",
     "today": "\u4eca\u65e5",

@@ -1,7 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { getMattermostUrl, getPostReactions, type MattermostPost, type MattermostReaction } from "../mattermost/api";
+import { getMattermostUrl, getPostReactions, getUsersByIds, type MattermostPost, type MattermostReaction } from "../mattermost/api";
 import { groupPostReactions, type ReactionGroup } from "./postReactionGroups";
 
 function ReactionGlyph({ group }: { group: ReactionGroup }) {
@@ -16,6 +16,22 @@ function ReactionGlyph({ group }: { group: ReactionGroup }) {
 }
 
 const CHIP_LIMITS = [1, 2, 3, 4] as const;
+
+function placeReactionPopover(panel: HTMLDivElement, trigger: HTMLButtonElement) {
+  const edge = 8;
+  const gap = 5;
+  const anchor = trigger.getBoundingClientRect();
+  const maxRight = document.documentElement.clientWidth;
+  const maxBottom = document.documentElement.clientHeight;
+  const width = Math.min(250, maxRight - edge * 2);
+  panel.style.width = width + "px";
+  panel.style.left = Math.max(edge, Math.min(anchor.left, maxRight - edge - width)) + "px";
+  const below = maxBottom - anchor.bottom - gap - edge;
+  const above = anchor.top - gap - edge;
+  const flip = panel.scrollHeight > below && above > below;
+  panel.style.maxHeight = Math.max(40, flip ? above : below) + "px";
+  panel.style.top = Math.max(edge, flip ? anchor.top - gap - panel.getBoundingClientRect().height : anchor.bottom + gap) + "px";
+}
 
 // The common response contains both arrays; older/incomplete payloads with
 // has_reactions get a shared, low-priority lookup. No request for empty posts.
@@ -32,6 +48,8 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
   const [open, setOpen] = useState(false);
   const [fetched, setFetched] = useState<{ postId: string; rows: MattermostReaction[] } | null>(null);
   const [checked, setChecked] = useState<{ source: MattermostPost; rows: MattermostReaction[] } | null>(null);
+  const [refreshingDetails, setRefreshingDetails] = useState(false);
+  const [reactors, setReactors] = useState<{ lookupKey: string; users: ReadonlyMap<string, string> } | null>(null);
   const refreshSequence = useRef(0);
   const shouldFetch = allowFetch && post.has_reactions === true && post.metadata?.reactions == null;
   useEffect(() => {
@@ -48,6 +66,31 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
     }
     return groupPostReactions(post, shouldFetch && fetched?.postId === post.id ? fetched.rows : undefined, currentUserId);
   }, [post, currentUserId, fetched, shouldFetch, checked]);
+
+  // Resolve names only after opening; wait for the latest reaction list to
+  // avoid looking up users who removed their reaction since the post loaded.
+  const lookupKey = open && !refreshingDetails
+    ? [...new Set(groups.flatMap(group => group.userIds))].filter(userId => /^[a-z0-9]{26}$/i.test(userId)).sort().join(",")
+    : "";
+  useEffect(() => {
+    if (!lookupKey) return;
+    let current = true;
+    const ids = lookupKey.split(",");
+    void getUsersByIds(ids).then(users => {
+      if (current) setReactors({ lookupKey, users: new Map(users.filter(user => user.username).map(user => [user.id, "@" + user.username])) });
+    }).catch(() => {
+      if (current) setReactors({ lookupKey, users: new Map() });
+    });
+    return () => { current = false; };
+  }, [lookupKey]);
+  const namesLoading = refreshingDetails || Boolean(lookupKey && reactors?.lookupKey !== lookupKey);
+
+  // Remote names can wrap, growing the popup after it has opened above the anchor.
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const trigger = triggerRef.current;
+    if (open && panel?.matches(":popover-open") && trigger) placeReactionPopover(panel, trigger);
+  }, [open, groups, namesLoading]);
 
   useEffect(() => {
     if (!open) return;
@@ -89,23 +132,14 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
       close();
       return;
     }
-    const edge = 8;
-    const gap = 5;
-    const anchor = event.currentTarget.getBoundingClientRect();
-    const maxRight = document.documentElement.clientWidth;
-    const maxBottom = document.documentElement.clientHeight;
-    const width = Math.min(250, maxRight - edge * 2);
-    panel.style.width = width + "px";
-    panel.style.left = Math.max(edge, Math.min(anchor.left, maxRight - edge - width)) + "px";
     panel.style.visibility = "hidden";
     // The top-layer height and initial focus need the contents in this click.
-    flushSync(() => setOpen(true));
+    flushSync(() => {
+      setRefreshingDetails(true);
+      setOpen(true);
+    });
     panel.showPopover();
-    const below = maxBottom - anchor.bottom - gap - edge;
-    const above = anchor.top - gap - edge;
-    const flip = panel.scrollHeight > below && above > below;
-    panel.style.maxHeight = Math.max(40, flip ? above : below) + "px";
-    panel.style.top = Math.max(edge, flip ? anchor.top - gap - panel.getBoundingClientRect().height : anchor.bottom + gap) + "px";
+    placeReactionPopover(panel, event.currentTarget);
     panel.style.visibility = "visible";
     closeRef.current?.focus({ preventScroll: true });
 
@@ -115,7 +149,9 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
     const sequence = ++refreshSequence.current;
     void getPostReactions(post.id, true).then(rows => {
       if (sequence === refreshSequence.current) setChecked({ source: post, rows });
-    }).catch(() => { /* Keep the last known counts if the refresh fails. */ });
+    }).catch(() => { /* Keep the last known counts if the refresh fails. */ }).finally(() => {
+      if (sequence === refreshSequence.current) setRefreshingDetails(false);
+    });
   };
   return <div className="deck-post-reactions">
     <button ref={triggerRef} type="button" className="deck-reaction-summary" aria-haspopup="dialog"
@@ -143,12 +179,27 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
       }}>
       {open && <>
         <header><strong>{title}</strong><button ref={closeRef} type="button" aria-label={t("deck.close")} onClick={close}>×</button></header>
+        {groups.length > 0 && namesLoading && <div className="deck-reaction-user-status" role="status">{t("deck.postReactionUsersLoading")}</div>}
         {groups.length ? <ul>
-          {groups.map(group => <li key={group.name} data-mine={group.mine || undefined}>
-            <span aria-hidden="true"><ReactionGlyph key={group.customEmojiId ?? group.name} group={group} /></span>
-            <span className="deck-reaction-name">{group.name}</span>
-            <strong>{group.count}</strong>
-          </li>)}
+          {groups.map(group => {
+            const users = namesLoading || reactors?.lookupKey !== lookupKey ? undefined : reactors.users;
+            const names = group.userIds.flatMap(userId => {
+              const name = users?.get(userId);
+              return name ? [name] : [];
+            });
+            const unavailable = group.count - names.length;
+            return <li key={group.name} data-mine={group.mine || undefined}>
+              <div className="deck-reaction-detail-row">
+                <span aria-hidden="true"><ReactionGlyph key={group.customEmojiId ?? group.name} group={group} /></span>
+                <span className="deck-reaction-name">{group.name}</span>
+                <strong>{group.count}</strong>
+              </div>
+              {!namesLoading && <div className="deck-reaction-users">
+                {names.map(name => <bdi key={name}>{name}</bdi>)}
+                {unavailable > 0 && <span>{t("deck.postReactionUsersUnavailable", { total: unavailable })}</span>}
+              </div>}
+            </li>;
+          })}
         </ul> : <div className="deck-reaction-empty" role="status">{t("deck.postReactionsEmpty")}</div>}
       </>}
     </div>

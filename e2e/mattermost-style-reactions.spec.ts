@@ -9,6 +9,8 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
   test("reads Mattermost reactions without modifying a post, " + width + "px " + theme, async ({}, info) => {
     const user = { id: "u".repeat(26), username: "tester", first_name: "試用中" };
     const author = { id: "a".repeat(26), username: "author", first_name: "青井" };
+    const observer = { id: "x".repeat(26), username: "observer", first_name: "藤井" };
+    const unavailableUserId = "z".repeat(26);
     const team = { id: "t".repeat(26), name: "testteam", display_name: "Deck test" };
     const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "リリース相談", type: "O" };
     const custom = { id: "e".repeat(26), name: "ship_it" };
@@ -23,7 +25,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
     const posts = [
       { ...featured, has_reactions: true, metadata: { emojis: [custom], reactions: [
         toReaction("+1"), toReaction("+1", user.id), toReaction("+1", user.id),
-        toReaction(custom.name), toReaction("heart"), toReaction("tada"), toReaction("eyes"),
+        toReaction(custom.name), toReaction("heart", observer.id), toReaction("tada", unavailableUserId), toReaction("eyes"),
       ] } },
       fallback,
       plain,
@@ -31,9 +33,10 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
     let latest = posts.flatMap(post => "metadata" in post ? post.metadata.reactions : []);
     const reads: string[] = [];
     const writes: string[] = [];
+    const reactorLookups: string[][] = [];
     let imageReads = 0;
     let flagReads = 0;
-    const server = createServer((req, res) => {
+    const server = createServer(async (req, res) => {
       const p = new URL(req.url ?? "/", "http://localhost").pathname;
       if (p === "/static/emoji/1f1e6-1f1eb.png") {
         flagReads += 1;
@@ -54,7 +57,13 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       }
       let result: unknown = [];
       if (p === "/api/v4/users/me") result = user;
-      else if (p === "/api/v4/users/ids") result = [user, author];
+      else if (p === "/api/v4/users/ids") {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const ids: string[] = JSON.parse(body);
+        if (ids.includes(observer.id) || ids.includes(unavailableUserId)) reactorLookups.push(ids);
+        result = [user, author, observer].filter(entry => ids.includes(entry.id));
+      }
       else if (p === "/api/v4/users/me/teams") result = [team];
       else if (p === "/api/v4/system/ping") result = { status: "OK" };
       else if (p === "/api/v4/channels/" + channel.id + "/posts") {
@@ -108,11 +117,12 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
             const rows = [...(panel?.querySelectorAll("li") ?? [])].map(li => ({
               name: li.querySelector(".deck-reaction-name")?.textContent, count: li.querySelector("strong")?.textContent,
             }));
+            const users = [...(panel?.querySelectorAll("li .deck-reaction-users") ?? [])].map(row => [...row.children].map(name => name.textContent));
             const popBounds = panel?.getBoundingClientRect();
             return {
               point: { x: box.left + box.width / 2, y: box.top + box.height / 2 },
               active: root?.activeElement === button, hasFocusInPanel: panel?.contains(root?.activeElement ?? null),
-              open: Boolean(panel), expanded: button.getAttribute("aria-expanded"), rows,
+              open: Boolean(panel), expanded: button.getAttribute("aria-expanded"), rows, users,
               empty: panel?.querySelector(".deck-reaction-empty")?.textContent,
               summary: [...button.children].filter(node => getComputedStyle(node).display !== "none").map(node => node.textContent),
               summaryTooltip: button.getAttribute("aria-label"),
@@ -181,9 +191,15 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         await settings.close();
         await page.bringToFront();
       }
+      expect(reactorLookups).toEqual([]);
       const testPoint = (await read())!.point;
       await page.mouse.click(testPoint.x, testPoint.y);
       await expect.poll(async () => (await read())?.customReady).toBe(true);
+      await expect.poll(async () => (await read())?.users).toEqual([
+        ["@author", "@tester"], ["@author"], ["@observer"], ["名前を確認できない人：1人"], ["@author"],
+      ]);
+      expect(reactorLookups).toHaveLength(1);
+      expect(reactorLookups[0]).toEqual(expect.arrayContaining([observer.id, unavailableUserId]));
       const expanded = (await read())!;
       expect(expanded.rows).toEqual([
         { name: "+1", count: "2" }, { name: custom.name, count: "1" },
@@ -207,6 +223,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       await page.keyboard.press("Escape");
       await expect.poll(async () => await read()).toBeNull();
       expect(reads.filter(value => value === featuredPath)).toHaveLength(2);
+      expect(reactorLookups).toHaveLength(1);
       expect(writes).toEqual([]);
     } finally {
       await context?.close();

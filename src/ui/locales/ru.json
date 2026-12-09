@@ -139,6 +139,8 @@
     "postShowLess": "Свернуть",
     "postReactions": "Реакции",
     "postReactionsEmpty": "Нет реакций",
+    "postReactionUsersLoading": "Загружаем список отреагировавших…",
+    "postReactionUsersUnavailable": "Имена недоступны: {{total}}",
     "postOpenInMattermost": "Открыть сообщение в Mattermost",
     "newPosts": "{{count}} новых",
     "today": "Сегодня",

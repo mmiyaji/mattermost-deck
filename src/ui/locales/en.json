@@ -127,6 +127,8 @@
     "postShowLess": "Show less",
     "postReactions": "Reactions",
     "postReactionsEmpty": "No reactions",
+    "postReactionUsersLoading": "Loading who reacted…",
+    "postReactionUsersUnavailable": "Names unavailable: {{total}}",
     "postOpenInMattermost": "Open post in Mattermost",
     "newPosts": "{{count}} new",
     "today": "Today",

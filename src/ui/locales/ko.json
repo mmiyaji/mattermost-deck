@@ -121,6 +121,8 @@
     "postShowLess": "접기",
     "postReactions": "반응",
     "postReactionsEmpty": "반응이 없습니다",
+    "postReactionUsersLoading": "반응한 사람을 불러오는 중…",
+    "postReactionUsersUnavailable": "이름을 확인할 수 없는 사람: {{total}}명",
     "postOpenInMattermost": "Mattermost에서 게시물 열기",
     "newPosts": "새 글 {{count}}건",
     "today": "오늘",

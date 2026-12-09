@@ -10,7 +10,8 @@ describe("post reaction summary", () => {
   it("counts distinct users, keeps the API order, and identifies my reaction", () => {
     const reactions = [one, one, own, { ...one, emoji_name: "heart" }];
     expect(groupPostReactions({ ...post, metadata: { reactions } }, undefined, "me"))
-      .toMatchObject([{ name: "+1", unicode: "👍", count: 2, mine: true }, { name: "heart", unicode: "❤️", count: 1, mine: false }]);
+      .toMatchObject([{ name: "+1", unicode: "👍", count: 2, mine: true, userIds: ["author", "me"] },
+        { name: "heart", unicode: "❤️", count: 1, mine: false, userIds: ["author"] }]);
   });
 
   it("prefers workspace emoji images, validates image IDs, and rejects mismatched posts", () => {
@@ -19,8 +20,8 @@ describe("post reaction summary", () => {
     expect(groupPostReactions({
       ...post, metadata: { reactions, emojis: [{ name: "ship_it", id }, { name: "custom", id: "../invalid" }] },
     }, undefined)).toEqual([
-      { name: "ship_it", customEmojiId: id, count: 1, mine: false },
-      { name: "custom", customEmojiId: undefined, count: 1, mine: false },
+      { name: "ship_it", customEmojiId: id, count: 1, mine: false, userIds: ["author"] },
+      { name: "custom", customEmojiId: undefined, count: 1, mine: false, userIds: ["author"] },
     ]);
   });
 
