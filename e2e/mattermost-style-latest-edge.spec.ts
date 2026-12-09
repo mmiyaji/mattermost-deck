@@ -5,8 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite", "standard"] as const) {
+for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite", "standard", "lightbox"] as const) {
   test(action === "standard" ? "Standard newest-at-bottom can jump from a deep reading position"
+    : action === "lightbox" ? "Esc from an image restores thumbnail focus without sticking hover actions"
     : `Mattermost-style handles a late attachment after ${action}`, async ({}, info) => {
     const user = { id: "u".repeat(26), username: "tester" };
     const author = { id: "a".repeat(26), username: "author" };
@@ -73,21 +74,28 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
       await page.goto(origin + "/testteam/channels/town-square");
       await options.close();
       await page.bringToFront();
-      const read = () => worker.evaluate(async origin => {
+      const read = (focus?: "header" | "star") => worker.evaluate(async ({origin, focus}) => {
         const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
         if (tab?.id === undefined) return null;
-        const [{ result }] = await chrome.scripting.executeScript({ target: {tabId: tab.id}, func: () => {
+        const [{ result }] = await chrome.scripting.executeScript({ target: {tabId: tab.id}, args:[focus ?? null], func: focus => {
           const host = document.getElementById("mattermost-deck-root");
           const root = host && chrome.dom.openOrClosedShadowRoot(host);
-          const list = root?.querySelector<HTMLElement>('[data-pane-id="watch"] .deck-list-viewport');
-          if (!list) return null;
+          const pane = root?.querySelector<HTMLElement>('[data-pane-id="watch"]');
+          const list = pane?.querySelector<HTMLElement>(".deck-list-viewport");
+          if (!list || !root || !pane) return null;
           const box = list.getBoundingClientRect();
           const thumb = list.querySelector<HTMLImageElement>(".deck-file-thumb");
           const posts = Array.from(list.querySelectorAll<HTMLElement>("[data-deck-post-id]"));
           const newest = posts.at(-1);
           const jump = list.parentElement?.querySelector(".deck-new-posts-button")?.getBoundingClientRect();
-          const star = newest?.querySelector(".deck-favorite-button");
+          const star = newest?.querySelector<HTMLButtonElement>(".deck-favorite-button");
           const starRect = star?.getBoundingClientRect();
+          const thumbButton = thumb?.closest("button");
+          const thumbRect = thumbButton?.getBoundingClientRect();
+          const header = pane.querySelector(".deck-column-actions");
+          const headerButton = header?.querySelector("button");
+          if (focus) (focus === "star" ? star : headerButton)?.focus({ preventScroll: true });
+          const dialog = root.querySelector(".deck-lightbox-backdrop");
           return {
             gap: Math.abs(list.scrollHeight - list.clientHeight - list.scrollTop),
             last: newest?.dataset.deckPostId, lastHeight: newest?.getBoundingClientRect().height,
@@ -96,14 +104,43 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
             jump: jump && { x: jump.left + jump.width / 2, y: jump.top + jump.height / 2 },
             star: starRect && { x: starRect.left + starRect.width / 2, y: starRect.top + starRect.height / 2 },
             favorite: star?.getAttribute("aria-pressed") === "true",
+            thumb: thumbRect && { x: thumbRect.left + thumbRect.width / 2, y: thumbRect.top + thumbRect.height / 2 },
+            dialog: Boolean(dialog), dialogFocused: Boolean(dialog?.contains(root.activeElement)),
+            thumbFocused: root.activeElement === thumbButton,
+            headerOpacity: header && getComputedStyle(header).opacity,
+            starOpacity: star && getComputedStyle(star).opacity,
             x: box.left + box.width / 2, y: box.top + box.height / 2,
           };
         }});
         return result;
-      }, origin);
+      }, {origin, focus});
       await expect.poll(() => requested).toBe(true);
       // Reach the bottom through native scroll events, not a fake "is at bottom" state.
       await expect.poll(async () => (await read())?.last).toBe(posts[0].id);
+      if (action === "lightbox") {
+        release();
+        await expect.poll(async () => (await read())?.loaded).toBe(true);
+        await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
+        const thumb = (await read())!.thumb!;
+        const outside = { x: 24, y: 350 };
+        await page.mouse.move(thumb.x, thumb.y);
+        await expect.poll(read).toMatchObject({headerOpacity:"1", starOpacity:"1"});
+        await page.mouse.click(thumb.x, thumb.y);
+        await expect.poll(read).toMatchObject({dialog:true, dialogFocused:true});
+        await page.mouse.move(outside.x, outside.y);
+        await page.keyboard.press("Escape");
+        await expect.poll(read).toMatchObject({dialog:false, thumbFocused:true, headerOpacity:"0", starOpacity:"0"});
+
+        await page.keyboard.press("Enter");
+        await expect.poll(read).toMatchObject({dialog:true, dialogFocused:true});
+        await page.keyboard.press("Escape");
+        await expect.poll(read).toMatchObject({dialog:false, thumbFocused:true, headerOpacity:"0", starOpacity:"0"});
+        expect(await read("header")).toMatchObject({headerOpacity:"1"});
+        expect(await read("star")).toMatchObject({starOpacity:"1"});
+        await page.mouse.move(thumb.x, thumb.y);
+        await expect.poll(read).toMatchObject({headerOpacity:"1", starOpacity:"1"});
+        return;
+      }
       const point = (await read())!;
       await page.mouse.move(point.x, point.y);
       await page.mouse.wheel(0, action === "standard" ? -2300 : -160);

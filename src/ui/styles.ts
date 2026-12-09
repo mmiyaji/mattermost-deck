@@ -1285,7 +1285,7 @@ export const railCssText = `
   @media (hover: hover) and (pointer: fine) {
     .deck-mention-actions { opacity: 0; pointer-events: none; }
     .deck-card--mention-actions:hover .deck-mention-actions,
-    .deck-card--mention-actions:focus-within .deck-mention-actions,
+    .deck-mention-actions:focus-within,
     .deck-card--mention-actions:has(.deck-mention-post-menu-items) .deck-mention-actions { opacity: 1; pointer-events: auto; }
   }
   .deck-mention-post-menu { position: relative; }
@@ -3145,7 +3145,7 @@ export const railCssText = `
     }
   }
   .deck-post-item:hover .deck-favorite-button,
-  .deck-post-item:focus-within .deck-favorite-button {
+  .deck-post-item .deck-favorite-button:focus {
     opacity: 1;
     pointer-events: auto;
   }
@@ -3360,7 +3360,8 @@ export const railCssText = `
       opacity: 0; pointer-events: none;
     }
     .deck-column:hover > .deck-column-header > .deck-column-actions,
-    .deck-column:focus-within > .deck-column-header > .deck-column-actions,
+    /* Restoring focus to content (e.g. an image thumbnail) must not reveal unrelated tools. */
+    .deck-column-actions:focus-within,
     .deck-column-actions:has(.deck-pane-search-toggle[aria-expanded="true"]),
     .deck-column-actions:has(.deck-icon-button--active) {
       opacity: 1; pointer-events: auto;
