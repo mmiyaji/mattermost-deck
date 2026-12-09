@@ -37,6 +37,7 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   private resizeFrame = 0;
   private viewportHeight = 0;
   private viewportWidth = 0;
+  private scrollHeight = 0;
   private restoreBottomOnResize = false;
   private cancel = () => cancelAnimationFrame(this.frame);
   private cancelResize = () => {
@@ -50,7 +51,10 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   };
   private rememberBottom = () => {
     const v = this.props.viewport;
-    if (this.resizeFrame || this.viewportHeight !== v.clientHeight || this.viewportWidth !== v.clientWidth) return;
+    // Ignore scroll events caused by layout changes until the resize observer has
+    // had a chance to restore an already-followed edge.
+    if (this.resizeFrame || this.viewportHeight !== v.clientHeight ||
+        this.viewportWidth !== v.clientWidth || this.scrollHeight !== v.scrollHeight) return;
     this.restoreBottomOnResize = v.scrollHeight - v.clientHeight - v.scrollTop < 2;
   };
   private observeNativeViewport() {
@@ -58,18 +62,21 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     const v = this.props.viewport;
     this.viewportHeight = v.clientHeight;
     this.viewportWidth = v.clientWidth;
+    this.scrollHeight = v.scrollHeight;
     this.rememberBottom();
     v.addEventListener("scroll", this.rememberBottom, { passive: true });
     this.resizeObserver = new ResizeObserver(() => {
-      if (v.clientHeight === this.viewportHeight && v.clientWidth === this.viewportWidth) return;
+      if (v.clientHeight === this.viewportHeight && v.clientWidth === this.viewportWidth &&
+          v.scrollHeight === this.scrollHeight) return;
       this.viewportHeight = v.clientHeight;
       this.viewportWidth = v.clientWidth;
+      this.scrollHeight = v.scrollHeight;
       if (!this.restoreBottomOnResize || this.props.entries.length === 0) return;
       this.cancel();
       this.cancelResize();
-      // Resize can change wrapping and the measured height of the virtual
-      // header. Use the final DOM scroll extent rather than also requesting a
-      // different virtual index offset. Stop after two frames.
+      // Pane resizing and late attachments can both change the virtual list's
+      // scroll extent. Follow the real DOM edge, without re-estimating an item
+      // offset or pulling readers down when they were not already at the edge.
       let remaining = 2;
       const settle = () => {
         const bottom = v.scrollHeight - v.clientHeight;
@@ -83,6 +90,8 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
       this.resizeFrame = requestAnimationFrame(settle);
     });
     this.resizeObserver.observe(v);
+    const list = v.querySelector(".deck-virtual-list");
+    if (list) this.resizeObserver.observe(list);
   }
   componentDidMount() {
     for (const event of ["wheel", "pointerdown", "keydown"]) this.props.viewport.addEventListener(event, this.onUserScroll, { passive: true });

@@ -1,0 +1,135 @@
+import { chromium, expect, test } from "@playwright/test";
+import { createServer } from "node:http";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
+
+for (const action of ["wheel", "latest", "read"] as const) {
+  test(`Mattermost-style handles a late attachment after ${action}`, async ({}, info) => {
+    const user = { id: "u".repeat(26), username: "tester" };
+    const author = { id: "a".repeat(26), username: "author" };
+    const team = { id: "t".repeat(26), name: "testteam", display_name: "Test workspace" };
+    const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "Town Square", type: "O" };
+    const file = { id: "f".repeat(26), name: "late-picture.svg", mime_type: "image/svg+xml", extension: "svg", size: 120, has_preview_image: true };
+    const now = Date.now() - 60_000;
+    const posts = Array.from({ length: 56 }, (_, i) => ({
+      id: "p" + String(i).padStart(25, "0"), channel_id: channel.id, user_id: author.id,
+      create_at: now + i * 1000, update_at: now + i * 1000,
+      message: "Synthetic history " + i + (i % 3 === 1 ? "\nA second line to vary post height." : ""),
+      ...(i === 55 ? { file_ids: [file.id] } : {}),
+    })).reverse();
+    let requested = false;
+    let release = () => {};
+    const waitForFile = new Promise<void>(resolve => { release = resolve; });
+    const server = createServer(async (req, res) => {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      const p = url.pathname;
+      if (!p.startsWith("/api/v4/")) {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end('<!doctype html><html lang="en"><body class="app__body"><main id="root" class="app__content"><h1>Synthetic Mattermost workspace</h1></main></body></html>');
+        return;
+      }
+      let result: unknown = [];
+      if (p === "/api/v4/users/me") result = user;
+      else if (p === "/api/v4/users/ids") result = [user, author];
+      else if (p === "/api/v4/users/me/teams") result = [team];
+      else if (p === "/api/v4/system/ping") result = { status: "OK" };
+      else if (p === "/api/v4/posts/" + posts[0].id + "/files/info") {
+        requested = true;
+        await waitForFile;
+        result = [file];
+      } else if (p === "/api/v4/files/" + file.id + "/preview" || p === "/api/v4/files/" + file.id) {
+        res.setHeader("Content-Type", "image/svg+xml");
+        res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#198d99"/></svg>');
+        return;
+      } else if (p === "/api/v4/channels/" + channel.id + "/posts") {
+        const rows = Number(url.searchParams.get("page") ?? 0) > 0 ? [] : posts;
+        result = { order: rows.map(post => post.id), posts: Object.fromEntries(rows.map(post => [post.id, post])) };
+      } else if (p.endsWith("/channels/name/town-square") || p.endsWith("/channels/" + channel.id)) result = channel;
+      else if (p.endsWith("/channels") || p.endsWith("/channels/ids")) result = [channel];
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(result));
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const origin = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+    const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-latest-edge-"));
+    const extension = path.resolve("dist");
+    let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
+    try {
+      context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true,
+        viewport: { width: 1500, height: 800 }, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
+      const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+      const options = await waitForInstalledOptions(context, worker);
+      await worker.evaluate(({origin, team, channel}) => chrome.storage.local.set({
+        "mattermostDeck.serverUrl.v1": origin,
+        "mattermostDeck.language.v1": "en",
+        "mattermostDeck.postDisplayStyle.v1": "mattermost",
+        "mattermostDeck.layout.v1": [{ id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 400 }],
+      }), {origin, team, channel});
+      const page = await context.newPage();
+      await page.goto(origin + "/testteam/channels/town-square");
+      await options.close();
+      const read = () => worker.evaluate(async origin => {
+        const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+        if (tab?.id === undefined) return null;
+        const [{ result }] = await chrome.scripting.executeScript({ target: {tabId: tab.id}, func: () => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host);
+          const list = root?.querySelector<HTMLElement>('[data-pane-id="watch"] .deck-list-viewport');
+          if (!list) return null;
+          const box = list.getBoundingClientRect();
+          const thumb = list.querySelector<HTMLImageElement>(".deck-file-thumb");
+          const posts = Array.from(list.querySelectorAll<HTMLElement>("[data-deck-post-id]"));
+          const newest = posts.at(-1);
+          const jump = list.parentElement?.querySelector(".deck-new-posts-button")?.getBoundingClientRect();
+          return {
+            gap: Math.abs(list.scrollHeight - list.clientHeight - list.scrollTop),
+            last: newest?.dataset.deckPostId, lastHeight: newest?.getBoundingClientRect().height,
+            clipped: newest ? Math.max(0, newest.getBoundingClientRect().bottom - box.bottom) : null,
+            loaded: Boolean(thumb?.complete && thumb.naturalWidth),
+            jump: jump && { x: jump.left + jump.width / 2, y: jump.top + jump.height / 2 },
+            x: box.left + box.width / 2, y: box.top + box.height / 2,
+          };
+        }});
+        return result;
+      }, origin);
+      await expect.poll(() => requested).toBe(true);
+      // Reach the bottom through native scroll events, not a fake "is at bottom" state.
+      await expect.poll(async () => (await read())?.last).toBe(posts[0].id);
+      const point = (await read())!;
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.wheel(0, -160);
+      await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(90);
+      if (action === "wheel") {
+        await page.mouse.wheel(0, 5000);
+      } else if (action === "latest") {
+        await expect.poll(async () => (await read())?.jump).toBeTruthy();
+        const { x, y } = (await read())!.jump!;
+        await page.mouse.click(x, y);
+      }
+      if (action !== "read") {
+        await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
+      }
+      const before = (await read())!;
+      expect(before.loaded).toBe(false);
+      release();
+      await expect.poll(async () => (await read())?.loaded).toBe(true);
+      await expect.poll(async () => (await read())?.lastHeight ?? 0).toBeGreaterThan((before.lastHeight ?? 0) + 50);
+      if (action !== "read") {
+        await expect.poll(async () => (await read())?.gap ?? Infinity, { timeout: 4500 }).toBeLessThan(1.1);
+        expect((await read())?.clipped ?? Infinity).toBeLessThan(1.1);
+      } else {
+        // Virtuoso can re-estimate preceding rows when the newest row grows.
+        // A reader who has scrolled away must not be snapped to the latest edge.
+        expect((await read())?.gap ?? 0).toBeGreaterThan(90);
+      }
+      await page.screenshot({ path: info.outputPath("late-attachment.png") });
+    } finally {
+      release();
+      await context?.close();
+      await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+      await fs.rm(profile, { recursive: true, force: true });
+    }
+  });
+}
