@@ -11,11 +11,11 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - See emoji reactions and their counts on posts in Deck, including custom Mattermost emoji. Open the reaction summary to see who reacted without leaving the pane. The display is on by default and can be turned off in Appearance.
 
-- Mattermost-style timelines show a subtle latest-position marker in the existing pane spacing without taking a row away from posts.
 - Expand long posts in place with Read more in Mattermost-style panes. The preview uses three lines at most and expanding restores the author's line breaks.
 
 ### Changed
 
+- Timeline panes stay quiet at the newest post. The jump-to-latest button and new-post count appear when needed.
 - Open pane settings in a compact popover. Temporarily expand a pane without changing the saved layout, and open diagnostics details only when needed.
 - Remove a pane from its settings overflow menu; confirm the named pane before changing the layout. Mattermost posts are not affected.
 - Show feature announcements to eligible users even when they skip a release. Show only the newest undismissed announcement at a time and remember dismissals across versions. Returning to the version first installed after a rollback does not replay its announcements.

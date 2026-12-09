@@ -41,8 +41,7 @@ for (const scenario of scenarios) {
         ...(i === 0 && imageCount > 1 ? { mini_preview: Buffer.from(svg).toString("base64") } : {}) }, svg };
     });
     const narrow = width <= 240;
-    const checkMarkerTransitions = pane === "channelWatch" && via === "poll" && behavior === "at-bottom";
-    const markerLabel = checkMarkerTransitions ? "ここが最新" : "Latest post";
+    const checkScrollControls = pane === "channelWatch" && via === "poll" && behavior === "at-bottom";
     const documentFile = { id: "g".repeat(26), name: narrow ? "project-notes-and-attachment-".repeat(5) + ".pdf" : "new-notes.pdf",
       mime_type: "application/pdf", extension: "pdf", size: 456 };
     const fileInfo = [...images.map(image => image.info), ...(imageCount < 5 ? [documentFile] : [])];
@@ -154,9 +153,9 @@ for (const scenario of scenarios) {
         viewport: { width: 1500, height: 800 }, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
       const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
       const options = await waitForInstalledOptions(context, worker);
-      await worker.evaluate(({origin, team, target, via, pane, behavior, width, narrow, checkMarkerTransitions}) => chrome.storage.local.set({
+      await worker.evaluate(({origin, team, target, via, pane, behavior, width, narrow, checkScrollControls}) => chrome.storage.local.set({
         "mattermostDeck.serverUrl.v1": origin,
-        "mattermostDeck.language.v1": checkMarkerTransitions ? "ja" : "en",
+        "mattermostDeck.language.v1": checkScrollControls ? "ja" : "en",
         "mattermostDeck.theme.v1": narrow ? "dark" : "light",
         "mattermostDeck.postDisplayStyle.v1": "mattermost",
         "mattermostDeck.pollingIntervalSeconds.v1": via === "poll" ? "15" : "300",
@@ -165,14 +164,15 @@ for (const scenario of scenarios) {
         ...(behavior === "always-follow" ? { "mattermostDeck.alwaysFollowNewPosts.v1": "true" } : {}),
         "mattermostDeck.layout.v1": [pane === "mentions" ? { id: "watch", type: pane, width } :
           { id: "watch", type: pane, teamId: team.id, channelId: target.id, width }],
-      }), {origin, team, target, via, pane, behavior, width, narrow, checkMarkerTransitions});
+      }), {origin, team, target, via, pane, behavior, width, narrow, checkScrollControls});
       const page = await context.newPage();
       await page.goto(origin + "/testteam/channels/town-square");
       await options.close();
-      const read = (anchorId = "", compareMarkerLayout = false) => worker.evaluate(async ({ origin, latestId, anchorId, compareMarkerLayout }) => {
+      await page.bringToFront();
+      const read = (anchorId = "") => worker.evaluate(async ({ origin, latestId, anchorId }) => {
         const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
         if (tab?.id === undefined) return null;
-        const [{ result }] = await chrome.scripting.executeScript({ target: {tabId: tab.id}, args: [latestId, anchorId, compareMarkerLayout], func: (latestId, anchorId, compareMarkerLayout) => {
+        const [{ result }] = await chrome.scripting.executeScript({ target: {tabId: tab.id}, args: [latestId, anchorId], func: (latestId, anchorId) => {
           const host = document.getElementById("mattermost-deck-root");
           const root = host && chrome.dom.openOrClosedShadowRoot(host);
           const list = root?.querySelector<HTMLElement>('[data-pane-id="watch"] .deck-list-viewport');
@@ -193,21 +193,12 @@ for (const scenario of scenarios) {
           const fileName = files?.querySelector<HTMLElement>(".deck-file-name");
           const column = list.closest<HTMLElement>(".deck-column");
           const paneRect = column?.getBoundingClientRect();
-          const marker = column?.querySelector<HTMLElement>(".deck-latest-edge");
-          const markerRect = marker?.getBoundingClientRect();
           const jump = list.parentElement?.querySelector<HTMLButtonElement>(".deck-new-posts-button");
           const jumpRect = jump?.getBoundingClientRect();
           const search = column?.querySelector(".deck-pane-search-toggle")?.getBoundingClientRect();
-          let stableMarkerLayout: boolean | undefined;
-          if (compareMarkerLayout && marker) {
-            const withMarker = [list.clientHeight, list.scrollHeight, box.y, last?.getBoundingClientRect().bottom];
-            marker.style.display = "none";
-            const withoutMarker = [list.clientHeight, list.scrollHeight, list.getBoundingClientRect().y, last?.getBoundingClientRect().bottom];
-            stableMarkerLayout = withMarker.every((dimension, i) => dimension === withoutMarker[i]);
-            marker.style.removeProperty("display");
-          }
           return {
             gap: Math.abs(list.scrollHeight - list.clientHeight - list.scrollTop),
+            scrollable: list.scrollHeight - list.clientHeight > 1,
             horizontalOverflow: list.scrollWidth - list.clientWidth,
             scrollbarWidth: list.offsetWidth - list.clientWidth,
             paneRect: paneRect && { x: paneRect.x, y: paneRect.y, width: paneRect.width, height: paneRect.height },
@@ -226,15 +217,8 @@ for (const scenario of scenarios) {
             links: Array.from(list.querySelectorAll<HTMLAnchorElement>(".deck-card--post a[href]")).map(a => a.getAttribute("href")),
             jump: jumpRect && { x: jumpRect.left + jumpRect.width / 2, y: jumpRect.top + jumpRect.height / 2 },
             count: Number(jump?.dataset.newPostCount ?? 0),
-            marker: markerRect && {
-              text: marker?.querySelector(".deck-latest-edge-label")?.textContent, height: markerRect.height,
-              clearOfViewport: markerRect.top >= box.bottom - 0.5,
-              insidePane: Boolean(paneRect && markerRect.bottom <= paneRect.bottom),
-            },
-            stableMarkerLayout,
-            fallbackLabel: marker?.querySelector(".deck-latest-edge-icon")?.getAttribute("aria-label"),
-            tooltip: Array.from(root?.querySelectorAll<HTMLElement>(".deck-pointer-tooltip") ?? [])
-              .find(node => getComputedStyle(node).visibility === "visible")?.textContent,
+            idleMarker: Boolean(root?.querySelector(".deck-latest-edge")),
+            jumpLabel: jump?.getAttribute("aria-label"),
             refreshing: column?.querySelector('[data-pane-control="refresh"]')?.hasAttribute("disabled"),
             periodic: column?.querySelector('[data-pane-control="pause"]')?.getAttribute("aria-checked"),
             splitLayout: Boolean(column?.closest(".deck-columns--two-rows")),
@@ -245,52 +229,37 @@ for (const scenario of scenarios) {
           };
         }});
         return result;
-      }, { origin, latestId: latest.id, anchorId, compareMarkerLayout });
+      }, { origin, latestId: latest.id, anchorId });
 
       await expect.poll(async () => (await read())?.ids?.at(-1), { timeout: 12_000 }).toBe(history[0].id);
       if (via === "websocket") await expect.poll(() => Boolean(sendPosted)).toBe(true);
       await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
-      const assertMarker = async () => {
-        await expect.poll(async () => (await read())?.marker).toEqual({
-          text: markerLabel, height: 12, clearOfViewport: true, insidePane: true,
-        });
+      const assertQuietLatest = async () => {
+        await expect.poll(async () => {
+          const state = await read();
+          return state && { atBottom: state.gap < 1.1, noPhantomScroll: !state.scrollable || (state.lastEndDistance ?? Infinity) < 2,
+            idleMarker: state.idleMarker, hasJump: Boolean(state.jump), count: state.count };
+        }).toEqual({ atBottom: true, noPhantomScroll: true, idleMarker: false, hasJump: false, count: 0 });
       };
-      await assertMarker();
-      if (checkMarkerTransitions) {
-        const changeMarker = (size: string | null, focusFallback = false) => worker.evaluate(async ({ origin, size, focusFallback }) => {
-          const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
-          await chrome.scripting.executeScript({
-            target: { tabId: tab!.id! }, args: [{ size, focusFallback }], func: ({ size, focusFallback }) => {
-              const host = document.getElementById("mattermost-deck-root");
-              const root = host && chrome.dom.openOrClosedShadowRoot(host);
-              const marker = root?.querySelector<HTMLElement>('[data-pane-id="watch"] .deck-latest-edge');
-              if (!marker) return;
-              if (size !== null) marker.style.fontSize = size;
-              if (focusFallback) marker.querySelector<HTMLElement>(".deck-latest-edge-icon")?.focus();
-            },
-          });
-        }, { origin, size, focusFallback });
-        // A browser minimum font can outgrow the gutter without changing the
-        // latest post or the usable height of the list.
-        await changeMarker("20px");
-        await expect.poll(async () => (await read())?.fallbackLabel).toBe(markerLabel);
-        expect((await read("", true))?.stableMarkerLayout).toBe(true);
-        await changeMarker(null, true);
-        await expect.poll(async () => (await read())?.tooltip).toBe(markerLabel);
-        await changeMarker("");
-        await assertMarker();
-
-        const atBottom = (await read("", true))!;
-        expect(atBottom.stableMarkerLayout).toBe(true);
+      await assertQuietLatest();
+      if (checkScrollControls) {
+        await expect.poll(async () => (await read())?.scrollable).toBe(true);
+        const atBottom = (await read())!;
         await page.mouse.move(atBottom.x, atBottom.y);
-        await page.mouse.wheel(0, -12);
-        await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(1);
+        await expect.poll(async () => {
+          const gap = (await read())?.gap ?? 0;
+          if (gap <= 1) await page.mouse.wheel(0, -12);
+          return gap;
+        }).toBeGreaterThan(1);
         const nearBottom = (await read())!;
         expect(nearBottom.gap).toBeLessThan(24);
         expect(nearBottom.jump).toBeUndefined();
-        expect(nearBottom.marker).toBeUndefined();
-        await page.mouse.wheel(0, 100);
-        await assertMarker();
+        expect(nearBottom.idleMarker).toBe(false);
+        await page.mouse.wheel(0, -350);
+        await expect.poll(async () => (await read())?.jumpLabel).toBe("最新へ");
+        const jump = (await read())!.jump!;
+        await page.mouse.click(jump.x, jump.y);
+        await assertQuietLatest();
       }
       if (behavior !== "at-bottom") {
         const point = (await read())!;
@@ -305,7 +274,7 @@ for (const scenario of scenarios) {
         }).toBeGreaterThan(300);
       }
       const before = (await read())!;
-      if (behavior !== "at-bottom") expect(before.marker).toBeUndefined();
+      if (behavior !== "at-bottom") expect(before.idleMarker).toBe(false);
       // Publish only after proving the timeline opened with older messages and
       // the reading position was deliberately set. Never reload the test page.
       if (via === "poll") posts = [...received].reverse().concat(history);
@@ -320,7 +289,7 @@ for (const scenario of scenarios) {
           return anchor ? Math.abs(before.anchor!.y - anchor.y) : Infinity;
         }).toBeLessThan(5);
         expect((await read())!.gap).toBeGreaterThan(300);
-        expect((await read())!.marker).toBeUndefined();
+        expect((await read())!.idleMarker).toBe(false);
         const button = (await read())!.jump!;
         await page.mouse.click(button.x, button.y);
       }
@@ -330,7 +299,7 @@ for (const scenario of scenarios) {
       // scrollHeight alone also reported "bottom" when a visually hidden
       // keyboard action left blank space after the last rendered post.
       await expect.poll(async () => (await read())?.lastEndDistance ?? Infinity).toBeLessThan(2);
-      await assertMarker();
+      await assertQuietLatest();
       const withoutFiles = (await read())!;
       expect(withoutFiles.ids.filter(id => received.some(post => post.id === id))).toEqual(received.map(post => post.id));
       expect(withoutFiles.links).toEqual(expect.arrayContaining([namedUrl, longUrl]));
@@ -360,7 +329,7 @@ for (const scenario of scenarios) {
         await expect.poll(async () => [...(await read())?.loadedPreviews ?? []].sort()).toEqual([...completed].sort());
         await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
         expect((await read())?.horizontalOverflow).toBe(0);
-        await assertMarker();
+        await assertQuietLatest();
       }
       await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
       const final = (await read())!;
@@ -372,7 +341,7 @@ for (const scenario of scenarios) {
         expect(final.attachmentsOverflow ?? Infinity).toBeLessThan(1);
         expect(final.attachmentRows).toBeGreaterThan(1);
       }
-      await page.screenshot({ path: info.outputPath("new-post-with-links-and-attachments.png"), clip: narrow || checkMarkerTransitions ? final.paneRect : undefined });
+      await page.screenshot({ path: info.outputPath("new-post-with-links-and-attachments.png"), clip: narrow || checkScrollControls ? final.paneRect : undefined });
       if (narrow) {
         console.log(JSON.stringify({ width, verticalBottomGap: final.gap, scrollbarWidth: final.scrollbarWidth,
           horizontalOverflow: final.horizontalOverflow, attachmentsOverflow: final.attachmentsOverflow }));
@@ -386,15 +355,15 @@ for (const scenario of scenarios) {
         await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
         expect((await read())?.lastClip ?? Infinity).toBeLessThan(1.1);
       }
-      if (checkMarkerTransitions) {
+      if (checkScrollControls) {
         await page.mouse.move(final.x, final.y);
         await page.mouse.click(final.search!.x, final.search!.y);
         await page.keyboard.insertText("New plain text");
         await expect.poll(async () => (await read())?.activeSearch).toBe("New plain text");
         await expect.poll(async () => (await read())?.ids).toEqual([received[0].id]);
-        expect((await read())?.marker).toBeUndefined();
+        expect((await read())?.idleMarker).toBe(false);
         await page.keyboard.press("Escape");
-        await assertMarker();
+        await assertQuietLatest();
 
         const clickControl = async (selector: string, activateInShadow = false) => {
           const spot = await worker.evaluate(async ({ origin, selector, activateInShadow }) => {
@@ -435,16 +404,16 @@ for (const scenario of scenarios) {
         const cached = (await read())!;
         expect(cached.ids.at(-1)).toBe(latest.id);
         expect(cached.gap).toBeLessThan(1.1);
-        expect(cached.marker).toBeUndefined();
+        expect(cached.idleMarker).toBe(false);
         await clickControl(pause, true);
         await expect.poll(async () => (await read())?.periodic).toBe("false");
-        expect((await read())?.marker).toBeUndefined();
+        expect((await read())?.idleMarker).toBe(false);
         failTailRefresh = false;
         const recoveredPost = makePost(45, "Newly received after reconnect");
         posts = [recoveredPost, ...posts];
         await clickControl(pause, true);
         await expect.poll(async () => (await read())?.ids.at(-1)).toBe(recoveredPost.id);
-        await assertMarker();
+        await assertQuietLatest();
 
         await clickControl(settings);
         const recovered = (await read())!;
@@ -466,28 +435,30 @@ for (const scenario of scenarios) {
         await expect.poll(async () => (await read())?.count).toBe(1);
         const historical = (await read(prior.anchor!.id))!;
         expect(historical.gap).toBeGreaterThan(150);
-        expect(historical.marker).toBeUndefined();
+        expect(historical.idleMarker).toBe(false);
+        expect(historical.jumpLabel).toBe("新着 1 件");
         expect(Math.abs(historical.anchor!.y - prior.anchor!.y)).toBeLessThan(5);
         await clickControl(settings);
         const jump = (await read())!.jump!;
         await page.mouse.click(jump.x, jump.y);
         await expect.poll(async () => (await read())?.ids.at(-1)).toBe(nextPost.id);
-        await assertMarker();
+        await assertQuietLatest();
 
         await clickControl('button[aria-controls="mattermost-deck-views-menu"]');
         await clickControl(".deck-layout-mode button:nth-child(2)");
         await expect.poll(async () => (await read())?.splitLayout).toBe(true);
-        await assertMarker();
+        await assertQuietLatest();
 
         await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "standard" }));
         await expect.poll(async () => (await read())?.style).toBe("standard");
-        expect((await read())?.marker).toBeUndefined();
+        expect((await read())?.idleMarker).toBe(false);
 
         posts = [received[0]];
         await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "mattermost" }));
         await page.reload();
         await expect.poll(async () => (await read())?.ids).toEqual([received[0].id]);
-        await assertMarker();
+        await expect.poll(async () => (await read())?.scrollable).toBe(false);
+        await assertQuietLatest();
       }
     } finally {
       releaseFiles();

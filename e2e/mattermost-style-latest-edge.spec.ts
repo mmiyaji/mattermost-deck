@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-for (const action of ["wheel", "latest", "read"] as const) {
+for (const action of ["wheel", "latest", "latest-then-read", "read"] as const) {
   test(`Mattermost-style handles a late attachment after ${action}`, async ({}, info) => {
     const user = { id: "u".repeat(26), username: "tester" };
     const author = { id: "a".repeat(26), username: "author" };
@@ -103,7 +103,7 @@ for (const action of ["wheel", "latest", "read"] as const) {
       await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(90);
       if (action === "wheel") {
         await page.mouse.wheel(0, 5000);
-      } else if (action === "latest") {
+      } else if (action === "latest" || action === "latest-then-read") {
         await expect.poll(async () => (await read())?.jump).toBeTruthy();
         const { x, y } = (await read())!.jump!;
         await page.mouse.click(x, y);
@@ -111,12 +111,17 @@ for (const action of ["wheel", "latest", "read"] as const) {
       if (action !== "read") {
         await expect.poll(async () => (await read())?.gap ?? Infinity).toBeLessThan(1.1);
       }
+      if (action === "latest-then-read") {
+        await page.mouse.move(point.x, point.y);
+        await page.mouse.wheel(0, -160);
+        await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(90);
+      }
       const before = (await read())!;
       expect(before.loaded).toBe(false);
       release();
       await expect.poll(async () => (await read())?.loaded).toBe(true);
       await expect.poll(async () => (await read())?.lastHeight ?? 0).toBeGreaterThan((before.lastHeight ?? 0) + 50);
-      if (action !== "read") {
+      if (action !== "read" && action !== "latest-then-read") {
         await expect.poll(async () => (await read())?.gap ?? Infinity, { timeout: 4500 }).toBeLessThan(1.1);
         expect((await read())?.clipped ?? Infinity).toBeLessThan(1.1);
       } else {

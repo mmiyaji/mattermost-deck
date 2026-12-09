@@ -81,7 +81,6 @@ export function useAppText() {
     unreadSeparatorLabel: t("deck.unreadSeparatorLabel"),
     markRead: t("deck.markRead"),
     jumpToLatest: t("deck.jumpToLatest"),
-    latestEdge: t("deck.latestEdge"),
     newPosts: (count: number) => t("deck.newPosts", { count }),
     allTeamsNote: t("deck.allTeamsNote"),
     channelLabel: t("deck.channelLabel"),

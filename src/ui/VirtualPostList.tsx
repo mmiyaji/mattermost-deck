@@ -19,7 +19,6 @@ interface Props<T extends { key: string }> {
   followLatestWhenAtEdge?: boolean;
   alignShortHistoryToBottom?: boolean;
   leadingContent?: React.ReactNode;
-  onLatestEdgeChange?: (atLatestEdge: boolean) => void;
   renderEntry: (entry: T, index: number) => React.ReactNode;
 }
 type Anchor = Array<{ key: string; offset: number }> | "latest" | null;
@@ -43,8 +42,8 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   private viewportWidth = 0;
   private scrollHeight = 0;
   private restoreBottomOnResize = false;
+  private explicitLatest = false;
   private disclosureResizeUntil = 0;
-  private lastReportedLatestEdge: boolean | undefined;
   private cancel = () => {
     cancelAnimationFrame(this.frame);
     this.pendingReaderAnchors = null;
@@ -56,6 +55,7 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   private onUserScroll = () => {
     this.disclosureResizeUntil = 0;
     this.restoreBottomOnResize = false;
+    this.explicitLatest = false;
     this.cancelResize();
     this.cancel();
   };
@@ -65,17 +65,6 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     // real bottom. Do not arm latest-follow for that intentional resize.
     this.disclosureResizeUntil = performance.now() + 250;
   };
-  private reportLatestEdge(gap?: number) {
-    const { viewport: v, onLatestEdgeChange, entries } = this.props;
-    if (!onLatestEdgeChange) return;
-    const atEdge = entries.length > 0 && this.viewportHeight > 0 &&
-      (gap ?? this.scrollHeight - this.viewportHeight - v.scrollTop) <= 1 &&
-      // An empty Virtuoso shell also has a zero gap on its first layout.
-      (this.lastReportedLatestEdge === true || !!v.querySelector(".deck-virtual-list [data-item-index]"));
-    if (this.lastReportedLatestEdge === atEdge) return;
-    this.lastReportedLatestEdge = atEdge;
-    onLatestEdgeChange(atEdge);
-  }
   private rememberBottom = () => {
     const v = this.props.viewport;
     // Ignore scroll events caused by layout changes until the resize observer has
@@ -84,8 +73,9 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
         this.viewportWidth !== v.clientWidth || this.scrollHeight !== v.scrollHeight ||
         this.contentHeight !== (this.content?.offsetHeight ?? 0)) return;
     const gap = this.scrollHeight - this.viewportHeight - v.scrollTop;
-    this.restoreBottomOnResize = gap < 2 && performance.now() >= this.disclosureResizeUntil;
-    this.reportLatestEdge(gap);
+    // Native scrollbar drags can report scrolling without a DOM pointerdown.
+    if (gap >= 24) this.explicitLatest = false;
+    this.restoreBottomOnResize = (this.explicitLatest || gap < 2) && performance.now() >= this.disclosureResizeUntil;
   };
   private observeNativeViewport() {
     if (!this.props.alignShortHistoryToBottom) return;
@@ -99,18 +89,12 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     v.addEventListener("scroll", this.rememberBottom, { passive: true });
     this.resizeObserver = new ResizeObserver(() => {
       if (v.clientHeight === this.viewportHeight && v.clientWidth === this.viewportWidth &&
-          v.scrollHeight === this.scrollHeight && (this.content?.offsetHeight ?? 0) === this.contentHeight) {
-        this.reportLatestEdge();
-        return;
-      }
+          v.scrollHeight === this.scrollHeight && (this.content?.offsetHeight ?? 0) === this.contentHeight) return;
       this.viewportHeight = v.clientHeight;
       this.viewportWidth = v.clientWidth;
       this.scrollHeight = v.scrollHeight;
       this.contentHeight = this.content?.offsetHeight ?? 0;
-      if (!this.restoreBottomOnResize || this.props.entries.length === 0) {
-        this.reportLatestEdge();
-        return;
-      }
+      if (!this.restoreBottomOnResize || this.props.entries.length === 0) return;
       this.cancel();
       this.cancelResize();
       // Pane resizing and late attachments can both change the virtual list's
@@ -170,14 +154,24 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   componentDidUpdate(previous: Props<T>, _state: unknown, anchors: Anchor) {
     // A progress-only render must not interrupt a real row-removal correction.
     if (!sameEntryOrder(previous.entries, this.props.entries)) this.cancel();
-    if (anchors === "latest" || previous.followLatestGeneration !== this.props.followLatestGeneration) {
+    const requestedLatest = previous.followLatestGeneration !== this.props.followLatestGeneration;
+    if (anchors === "latest" || requestedLatest) {
       this.cancel();
+      if (requestedLatest && this.props.alignShortHistoryToBottom) {
+        // A click on Latest deliberately opts back into the bottom. A transient
+        // scroll event during measurement must not undo it before a late image
+        // finishes loading. A wheel, key, pointer, or disclosure still clears it.
+        this.explicitLatest = true;
+        this.restoreBottomOnResize = true;
+        this.disclosureResizeUntil = 0;
+      }
       let remaining = 3;
       const follow = () => {
         const { entries, reversed, viewport } = this.props;
         if (entries.length === 0) return;
         if (reversed) {
-          this.handle.current?.scrollToIndex({ index: entries.length - 1, align: "end", behavior: "auto" });
+          // Virtuoso retries scrollToIndex as heights change, even after the
+          // reader wheels away. Keep this command native and cancellable.
           viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight;
         } else {
           viewport.scrollTop = 0;

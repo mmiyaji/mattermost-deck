@@ -12,7 +12,6 @@ import { useChannelDirectory } from "./useChannelDirectory";
 import { useUserDirectory } from "./useUserDirectory";
 import { MEMORY_METADATA_TTL_MS } from "./memoryDirectory";
 import { VirtualPostList } from "./VirtualPostList";
-import { LatestEdgeMarker } from "./LatestEdgeMarker";
 import { useSharedMentionState } from "./sharedMentionState";
 import { mentionFeedOwnerKey, reconcileMentionFeedOwners } from "./mentionFeedOwners";
 import { useMentionExclusions, isMentionExcluded } from "./mentionExclusions";
@@ -3360,7 +3359,6 @@ function PostList({
   followLatestGeneration,
   floatingNewPosts = false,
   alwaysFollowNewPosts = false,
-  showLatestEdge = false,
 }: {
   posts: MattermostPost[];
   paneSearch?: PaneSearchState;
@@ -3394,7 +3392,6 @@ function PostList({
   followLatestGeneration?: number;
   floatingNewPosts?: boolean;
   alwaysFollowNewPosts?: boolean;
-  showLatestEdge?: boolean;
 }): React.JSX.Element {
   const text = useAppText();
   const [virtualViewport, setVirtualViewport] = useState<HTMLDivElement | null>(null);
@@ -3423,10 +3420,7 @@ function PostList({
   const [viewportHeight, setViewportHeight] = useState(0);
   const [newPostCount, setNewPostCount] = useState(0);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
-  const [atLatestEdge, setAtLatestEdge] = useState(false);
   const bottomAligned = mattermostPostStyle && reversedPostOrder;
-  const showLatestEdgeMarker = showLatestEdge && bottomAligned && atLatestEdge && posts.length > 0 &&
-    !busy && !suppressEndState && !filterQuery && newPostCount === 0 && !showJumpToLatest;
   const lastInteractionAtRef = useRef(Date.now());
   const previousTopPostIdRef = useRef<string | null>(posts[0]?.id ?? null);
   const previousPostCountRef = useRef(posts.length);
@@ -3708,7 +3702,7 @@ function PostList({
     : suppressEndState && !filterQuery && reversedFooterHeightRef.current > 0
       ? <div aria-hidden="true" style={{ height: reversedFooterHeightRef.current }} />
       : null;
-  return (<>
+  return (
     <div
       className="deck-post-list"
       aria-busy={busy || undefined}
@@ -3755,13 +3749,11 @@ function PostList({
         {virtualViewport ? <VirtualPostList key={`${reversedPostOrder}:${mattermostPostStyle}:${filterQuery}`} entries={displayEntries} viewport={virtualViewport}
           compact={compactMode} reversed={reversedPostOrder} id={listId} followLatestGeneration={(followLatestGeneration ?? 0) + localFollowLatest}
           followLatestWhenAtEdge={floatingNewPosts} alignShortHistoryToBottom={bottomAligned}
-          leadingContent={bottomAligned ? reversedLeadingContent : undefined}
-          onLatestEdgeChange={bottomAligned && floatingNewPosts ? setAtLatestEdge : undefined} renderEntry={renderEntry} /> : null}
+          leadingContent={bottomAligned ? reversedLeadingContent : undefined} renderEntry={renderEntry} /> : null}
         {!reversedPostOrder && footerNode}
       </div>
     </div>
-    {showLatestEdgeMarker ? <LatestEdgeMarker label={text.latestEdge} /> : null}
-  </>);
+  );
 }
 
 function MentionModeAction({ label, explanation, kind, onClick }: {
@@ -7225,7 +7217,6 @@ function MentionsColumn({
               busy={mentionLoadProgress.active}
               listId={mentionPostListId}
               followLatestGeneration={mentionFollowLatestGeneration}
-              showLatestEdge={!paused && !column.mentionReview && postState.status === "ready" && !postState.error}
               floatingNewPosts
               alwaysFollowNewPosts={alwaysFollowNewPosts}
             />
@@ -7373,9 +7364,6 @@ function ChannelWatchColumn({
   });
   const postStateRef = useRef(postState);
   postStateRef.current = postState;
-  // A transient refresh failure keeps the cached posts but must not present
-  // their end as the latest live position until the next successful fetch.
-  const [hasFreshWatchTail, setHasFreshWatchTail] = useState(false);
   const loadMoreRequestRef = useRef<object | null>(null);
   const loadMoreContext = `${mode}|${column.teamId ?? ""}|${column.channelId ?? ""}`;
   const loadMoreContextRef = useRef(loadMoreContext);
@@ -7405,7 +7393,6 @@ function ChannelWatchColumn({
   useEffect(() => {
     loadMoreRequestRef.current = null;
     setHasCompletedInitialLoad(false);
-    setHasFreshWatchTail(false);
     setPostState({
       status: "idle",
       posts: [],
@@ -7642,13 +7629,11 @@ function ChannelWatchColumn({
           });
         });
         setHasCompletedInitialLoad(true);
-        setHasFreshWatchTail(true);
         finishRefresh();
       } catch (error) {
         if (isCancelled()) {
           return;
         }
-        setHasFreshWatchTail(false);
         setPostState((current) => isTransientMattermostFailure(error) && current.posts.length > 0
           ? { ...current, status: "ready", error: null, loadingMore: false }
           : {
@@ -7949,7 +7934,6 @@ function ChannelWatchColumn({
           ) : null}
 
           <PaneUpdateControls paused={paused} onPause={() => {
-            setHasFreshWatchTail(false);
             setPaused(current => !current);
           }} onRefresh={triggerRefresh} refreshing={isRefreshing} disabled={!hasConfiguredTarget} />
 
@@ -8006,7 +7990,6 @@ function ChannelWatchColumn({
           jumpToLatestLabel={text.jumpToLatest}
           newPostsLabel={text.newPosts}
           listId={`mattermost-deck-watch-${column.id}`}
-          showLatestEdge={!paused && hasFreshWatchTail && postState.status === "ready"}
           floatingNewPosts
           alwaysFollowNewPosts={alwaysFollowNewPosts}
         />

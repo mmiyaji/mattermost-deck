@@ -1717,40 +1717,6 @@ export const railCssText = `
     gap: 10px;
   }
 
-  /* The marker occupies the pane's existing padding, never the scroll viewport. */
-  .deck-latest-edge {
-    position: absolute;
-    inset-inline: var(--deck-pane-pad-inline);
-    inset-block-end: 0;
-    height: var(--deck-pane-pad-end);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 6px;
-    color: var(--deck-text-soft);
-    font-size: 10px;
-    line-height: var(--deck-pane-pad-end);
-    pointer-events: none;
-    user-select: none;
-  }
-  .deck-latest-edge-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .deck-latest-edge-probe {
-    position: absolute;
-    inline-size: max-content;
-    line-height: normal;
-    white-space: nowrap;
-    visibility: hidden;
-  }
-  .deck-latest-edge-icon { display: inline-flex; flex: none; pointer-events: auto; }
-  .deck-latest-edge-icon:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; border-radius: 2px; }
-  .deck-latest-edge-icon svg { width: 12px; height: 12px; pointer-events: none; }
-  .deck-latest-edge::before, .deck-latest-edge::after {
-    content: "";
-    flex: 0 1 26px;
-    height: 1px;
-    background: var(--deck-border-strong);
-  }
-
   .deck-post-list--content-fit {
     flex: 0 0 auto;
   }
