@@ -10,7 +10,7 @@ test("review actions overlay the card without moving content when stale renderer
   const author = { id: "a".repeat(26), username: "author" };
   const team = { id: "t".repeat(26), name: "testteam", display_name: "Test Team" };
   const channel = { id: "c".repeat(26), name: "town-square", display_name: "Town Square", team_id: team.id, type: "O" };
-  const posts = Array.from({ length: 3 }, (_, i) => ({ id: `p${String(i).padStart(25, "0")}`, channel_id: channel.id, user_id: author.id, create_at: Date.now() - i * 3600000, message: "@tester Review layout fixture. A message that wraps across several lines so changing the action controls must not move its text." }));
+  const posts = Array.from({ length: 3 }, (_, i) => ({ id: `p${String(i).padStart(25, "0")}`, channel_id: channel.id, user_id: author.id, create_at: Date.now() - (i === 1 ? 60_000 : i * 3600000), message: i === 1 ? "@tester hi" : "@tester Review layout fixture. A message that wraps across several lines so changing the action controls must not move its text." }));
   const server = createServer((req, res) => {
     const route = new URL(req.url ?? "/", "http://localhost").pathname;
     if (!route.startsWith("/api/")) { res.setHeader("Content-Type", "text/html"); res.end('<html><body class="app__body"><main id="root" class="app__content">Layout fixture</main></body></html>'); return; }
@@ -79,6 +79,14 @@ test("review actions overlay the card without moving content when stale renderer
             starGlyph: starGlyph && { x: starGlyph.x + starGlyph.width / 2, y: starGlyph.y + starGlyph.height / 2, width: starGlyph.width },
             menuOpen: menu.getAttribute("aria-expanded") === "true", favorite: star.getAttribute("aria-pressed") === "true" };
         });
+        const grouped = panes.map(pane => {
+          const card = pane?.querySelector(".deck-card--post-grouped");
+          const star = card?.querySelector(".deck-favorite-button")?.getBoundingClientRect();
+          const menu = card?.querySelector("[data-deck-mention-menu]")?.getBoundingClientRect();
+          const box = card?.getBoundingClientRect();
+          return star && menu && box && { top: star.top - box.top, right: box.right - menu.right,
+            roomBelow: box.bottom - Math.max(star.bottom, menu.bottom) };
+        });
         if (focus) control?.focus();
         const cards = panes.map(pane => {
           const card = pane?.querySelector<HTMLElement>(".deck-card--post"); const rect = card?.getBoundingClientRect();
@@ -86,7 +94,7 @@ test("review actions overlay the card without moving content when stale renderer
           return rect ? { width: rect.width, height: rect.height, bodyOffset: body ? body.top - rect.top : null, bodyWidth: body?.width } : null;
         });
         const action = control?.getBoundingClientRect(); const card = panes[1]?.querySelector(".deck-card--post")?.getBoundingClientRect();
-        return { cards, commands, button: action ? { x: action.x + action.width / 2, y: action.y + action.height / 2 } : null,
+        return { cards, commands, grouped, button: action ? { x: action.x + action.width / 2, y: action.y + action.height / 2 } : null,
           hover: card ? { x: card.x + 25, y: card.y + 35 } : null,
           opacity: control ? getComputedStyle(control.closest(".deck-mention-actions")!).opacity : null,
           inMeta: !!control?.closest(".deck-card-meta"), counts: panes.map(pane => pane?.querySelectorAll("[data-deck-post-id]").length ?? 0),
@@ -128,11 +136,18 @@ test("review actions overlay the card without moving content when stale renderer
     expect(secondRow.review.right + 2).toBeLessThanOrEqual(secondRow.menu.left);
     for (const row of [firstRow, secondRow]) {
       expect(row.insetTop).toBeCloseTo(4, 0);
-      expect(row.insetEnd).toBeCloseTo(8, 0);
+      expect(row.insetEnd).toBeCloseTo(row.insetTop, 0);
       expect(row.star.y).toBeCloseTo(row.menu.y, 0);
       expect(row.starGlyph?.width).toBe(14);
       expect(row.starGlyph?.x).toBeCloseTo(row.star.x, 0);
       expect(row.starGlyph?.y).toBeCloseTo(row.star.y, 0);
+    }
+
+    for (const row of initial.grouped) {
+      expect(row).toBeTruthy();
+      expect(row.top).toBeCloseTo(4, 0);
+      expect(row.right).toBeCloseTo(row.top, 0);
+      expect(row.roomBelow).toBeGreaterThanOrEqual(0);
     }
 
     // Real hit testing: each icon should get its own pointer event, and opening

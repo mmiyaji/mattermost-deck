@@ -90,6 +90,9 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
           const jump = list.parentElement?.querySelector(".deck-new-posts-button")?.getBoundingClientRect();
           const star = newest?.querySelector<HTMLButtonElement>(".deck-favorite-button");
           const starRect = star?.getBoundingClientRect();
+          const grouped = list.querySelector(".deck-card--post-grouped");
+          const groupedBox = grouped?.getBoundingClientRect();
+          const groupStar = grouped?.parentElement?.querySelector(".deck-favorite-button")?.getBoundingClientRect();
           const thumbButton = thumb?.closest("button");
           const thumbRect = thumbButton?.getBoundingClientRect();
           const header = pane.querySelector(".deck-column-actions");
@@ -104,6 +107,10 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
             jump: jump && { x: jump.left + jump.width / 2, y: jump.top + jump.height / 2 },
             star: starRect && { x: starRect.left + starRect.width / 2, y: starRect.top + starRect.height / 2 },
             favorite: star?.getAttribute("aria-pressed") === "true",
+            groupedInsets: groupedBox && groupStar ? {
+              top: groupStar.top - groupedBox.top, right: groupedBox.right - groupStar.right,
+              roomBelow: groupedBox.bottom - groupStar.bottom,
+            } : null,
             thumb: thumbRect && { x: thumbRect.left + thumbRect.width / 2, y: thumbRect.top + thumbRect.height / 2 },
             dialog: Boolean(dialog), dialogFocused: Boolean(dialog?.contains(root.activeElement)),
             thumbFocused: root.activeElement === thumbButton,
@@ -162,7 +169,10 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
         return;
       }
       if (action === "favorite") {
-        const star = (await read())!.star!;
+        const current = (await read())!;
+        expect(current.groupedInsets).toMatchObject({ top: expect.closeTo(4, 0), right: expect.closeTo(4, 0) });
+        expect(current.groupedInsets!.roomBelow).toBeGreaterThanOrEqual(-0.5);
+        const star = current.star!;
         await page.mouse.move(star.x, star.y);
         await page.mouse.click(star.x, star.y);
         await expect.poll(async () => (await read())?.favorite).toBe(true);

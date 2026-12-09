@@ -3069,12 +3069,8 @@ export const railCssText = `
   .deck-virtual-list .deck-list-separator { margin: 0; }
   .deck-post-item { position: relative; list-style: none; }
   .deck-shell[data-post-style="mattermost"] .deck-post-item {
-    --deck-post-overlay-top: 4px;
-    --deck-post-overlay-end: 8px;
+    --deck-post-overlay-inset: 4px;
     --deck-post-overlay-size: 26px;
-  }
-  .deck-shell[data-post-style="mattermost"] .deck-post-item:has(> :is(.deck-card--post-grouped, .deck-card--post-compact)) {
-    --deck-post-overlay-top: 1px;
   }
   .deck-column .deck-pane-search-toggle {
     min-width: 28px;
@@ -3135,12 +3131,12 @@ export const railCssText = `
   .deck-shell[data-post-style="mattermost"] .deck-favorite-star { width: 14px; height: 14px; }
   @media (hover: hover) and (pointer: fine) {
     .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-favorite-button {
-      inset-block: var(--deck-post-overlay-top) auto;
-      inset-inline: auto var(--deck-post-overlay-end);
+      inset-block: var(--deck-post-overlay-inset) auto;
+      inset-inline: auto var(--deck-post-overlay-inset);
       width: var(--deck-post-overlay-size);
       min-width: var(--deck-post-overlay-size);
       height: var(--deck-post-overlay-size);
-      max-height: calc(100% - var(--deck-post-overlay-top));
+      max-height: calc(100% - var(--deck-post-overlay-inset));
       z-index: 1;
     }
   }
@@ -3175,14 +3171,24 @@ export const railCssText = `
     align-items: center;
     gap: 4px;
     /* This overlay sits inside the card's 1px border; the solo star is outside it. */
-    inset-block: calc(var(--deck-post-overlay-top, 4px) - 1px) auto;
-    inset-inline: auto calc(var(--deck-post-overlay-end, 8px) - 1px);
+    --deck-combined-post-action-inset: calc(var(--deck-post-overlay-inset, 4px) - 1px);
+    inset-block: var(--deck-combined-post-action-inset) auto;
+    inset-inline: auto var(--deck-combined-post-action-inset);
   }
   .deck-column .deck-mention-actions--with-favorite :is(.deck-favorite-button, .deck-review-confirm, .deck-mention-post-menu > button) {
     width: var(--deck-combined-post-action-size);
     min-width: var(--deck-combined-post-action-size);
     height: var(--deck-combined-post-action-size);
     background: var(--deck-panel);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    /* Short grouped rows must not put a clickable button over the next post. */
+    .deck-column .deck-mention-actions--with-favorite {
+      height: min(var(--deck-combined-post-action-size), calc(100% - var(--deck-combined-post-action-inset)));
+    }
+    .deck-column .deck-mention-actions--with-favorite :is(.deck-favorite-button, .deck-review-confirm, .deck-mention-post-menu, .deck-mention-post-menu > button) {
+      height: 100%;
+    }
   }
   .deck-column .deck-mention-actions--with-favorite > .deck-favorite-button {
     position: static;

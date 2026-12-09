@@ -169,7 +169,7 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
       expect(favoriteCard!.paddingRight).toBe("8px");
       expect(Number.parseFloat(favoriteCard!.paddingLeft)).toBeGreaterThan(30);
       expect(star!.top - favoriteCard!.top).toBeCloseTo(4, 0);
-      expect(favoriteCard!.right - star!.right).toBeCloseTo(8, 0);
+      expect(favoriteCard!.right - star!.right).toBeCloseTo(star!.top - favoriteCard!.top, 0);
       expect(star!.width).toBe(26);
       expect(favoriteCard!.glyph?.width).toBe(14);
     } else {
