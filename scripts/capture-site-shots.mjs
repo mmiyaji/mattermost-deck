@@ -1,5 +1,5 @@
 /**
- * Captures the screenshots used by the site design mock (mock/deck-tone.html).
+ * Captures real Mattermost Deck screens for the official site and Chrome Web Store.
  *
  * Needs the Mattermost test server from scripts/mm95-start.mjs and a development
  * build (`npm run build`). For each language and theme it writes, into --out:
@@ -9,7 +9,10 @@
  *   rhs-<theme>-<lang>.png       (1720x620, a thread open in the right pane)
  *   rects-<theme>-<lang>.json    (x positions of Deck and the right pane)
  *
- * Usage: node scripts/capture-site-shots.mjs [--langs ja,en] [--out mock/shots]
+ * Usage: MM95_STATE_FILE=<isolated synthetic fixture> node scripts/capture-site-shots.mjs
+ *        [--langs ja,en] [--out mock/shots] [--store-out ./store-screens] [--no-options]
+ * Use a disposable fixture: the script replaces showcase messages and changes
+ * sample preferences. --release-fixture also assigns sample account names.
  */
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -22,9 +25,20 @@ const argValue = (name, fallback) => {
 };
 const languages = argValue("langs", "ja,en").split(",").map((value) => value.trim()).filter(Boolean);
 const outDir = path.resolve(argValue("out", "./mock/shots"));
+const storeTarget = argValue("store-out", "");
+const storeDir = storeTarget ? path.resolve(storeTarget) : null;
+const onlyStore = process.argv.includes("--only-store");
+if (onlyStore && !storeDir) throw new Error("--only-store requires --store-out <directory>.");
+// Presets applied through the actual host Preferences API, from:
+// https://github.com/mattermost/mattermost/blob/v12.1.1/webapp/channels/src/packages/mattermost-redux/src/constants/preferences.ts
+const nativeThemes = JSON.parse(await fs.readFile(new URL("./release-capture-themes.json", import.meta.url), "utf8"));
 const extensionPath = path.resolve("./dist");
 const captureProfileId = "site-capture-profile";
 const OVERVIEW_CAPTURE_RAIL_WIDTH = 880;
+const STORE_CAPTURE_RAIL_WIDTH = 625;
+// Use real Chromium tab zoom so the native header and Deck's own controls fit
+// at the Store's 1280x800 viewport without modifying either application's CSS.
+const STORE_CAPTURE_ZOOM = 0.85;
 const TALL = 948;
 const SHORT = 620;
 const headless = process.env.README_CAPTURE_HEADLESS !== "0";
@@ -35,16 +49,16 @@ const statePath =
 
 const SHOWCASE_CHANNEL = {
   name: "readme-showcase",
-  displayName: "README Showcase",
+  displayName: "Release",
   type: "O",
-  header: "README screenshot showcase channel",
-  purpose: "Mattermost Deck README capture",
+  header: "",
+  purpose: "Release checklist and team handoff",
 };
 
 // Posts per language. The older posts push the channel introduction out of view.
 const POSTS = {
   en: {
-    welcome: "Welcome to the README showcase channel.",
+    welcome: "The release checklist and open follow-ups are here.",
     threadKey: "final notes are ready",
     earlier: [
       ["memberUser", "The staging deploy finished without errors."],
@@ -65,15 +79,17 @@ const POSTS = {
       { actor: "bridgeUser", text: "Support handoff and the FAQ draft are ready for publishing." },
     ],
     dm: [
+      { actor: "bridgeUser", text: "The deploy is on track for Thursday." },
       { actor: "memberUser", text: "@mm95admin Can you post the deployment summary here when ready?" },
       { actor: "memberUser", text: "I only need a short summary and the rollback note." },
+      { actor: "bridgeUser", text: "I’ll share both after the smoke test." },
     ],
     checklistTitle: "Release checklist",
     checklistItems: ["Smoke test passed", "Release notes reviewed", "Rollback steps confirmed", "Support handoff done"],
     reply: "Thanks. I will post the summary after the smoke test.",
   },
   ja: {
-    welcome: "READMEショーケースのチャンネルへようこそ。",
+    welcome: "リリースのチェックリストと残りの確認事項です。",
     threadKey: "最終のメモが揃います",
     earlier: [
       ["memberUser", "ステージングへのデプロイはエラーなく完了しました。"],
@@ -104,75 +120,6 @@ const POSTS = {
 };
 let posts = POSTS.en;
 
-const DARK_CSS = `
-        #root,
-        .app__body,
-        .app-bar-enabled.channel-view.multi-teams,
-        .main-wrapper,
-        .channel-view,
-        .channel-view .inner-wrap,
-        .channel-header,
-        .post-list__dynamic,
-        .post-list__content,
-        .post-list-holder-by-time,
-        .post-list__scroll,
-        .channel-intro,
-        .advancedTextEditor,
-        .advanced-text-editor,
-        .file-preview__container {
-          background: #0f1724 !important;
-          color: #e5edf8 !important;
-        }
-
-        .SidebarContainer,
-        .SidebarContainer .SidebarChannelGroupHeader,
-        .channel-header,
-        .channel-header__info,
-        .post,
-        .post__body,
-        .post__message,
-        .post__content,
-        .channel-intro__content,
-        .rhs-root,
-        .sidebar--left {
-          color: #e5edf8 !important;
-        }
-
-        .post,
-        .post-list__center,
-        .channel-intro,
-        .advancedTextEditor,
-        .advanced-text-editor,
-        .channel-header,
-        .MenuWrapper,
-        .modal-content,
-        textarea,
-        input {
-          background: #0f1724 !important;
-          border-color: rgba(148, 163, 184, 0.18) !important;
-          color: #e5edf8 !important;
-        }
-
-        .post:hover,
-        .post.post--highlighted {
-          background: #162132 !important;
-        }
-
-        .day-divider__line,
-        .Separator,
-        hr {
-          border-color: rgba(148, 163, 184, 0.14) !important;
-          background: rgba(148, 163, 184, 0.14) !important;
-        }
-
-        a,
-        .post__link,
-        .mention-link,
-        .markdown__link {
-          color: #8ab4ff !important;
-        }
-      `;
-
 async function readState() {
   const state = JSON.parse(await fs.readFile(statePath, "utf8"));
   const serverUrl = state.serverUrl ?? state.baseUrl;
@@ -180,7 +127,22 @@ async function readState() {
   if (!serverUrl || !bridgeUser || !state.memberUser || !state.team) {
     throw new Error(`README capture state is incomplete: ${statePath}`);
   }
+  if (!/^(?:127\.0\.0\.1|localhost|\[::1\])$/.test(new URL(serverUrl).hostname)) {
+    throw new Error("Screenshot seeding requires an isolated, loopback-only Mattermost fixture.");
+  }
   return { ...state, serverUrl, bridgeUser };
+}
+
+async function nameReleaseFixture(state) {
+  if (!process.argv.includes("--release-fixture")) return;
+  for (const [user, username, first, last] of [
+    [state.bridgeUser, "aki-sato", "Aki", "Sato"], [state.memberUser, "mika-tanaka", "Mika", "Tanaka"],
+  ]) {
+    await mattermostFetch(state.serverUrl, user.token, `/users/${user.id}/patch`, {
+      method: "PUT", body: JSON.stringify({ username, first_name: first, last_name: last }),
+    });
+    user.username = username;
+  }
 }
 
 async function mattermostFetch(baseUrl, token, pathname, init = {}) {
@@ -355,6 +317,18 @@ async function debugRequest(page, action, payload) {
 }
 
 async function prepareDeckView(page) {
+  const chooser = page.getByText(/^(View in Browser|ブラウザで閲覧する)$/).first();
+  const nativeChannel = page.locator(".channel-header, #channelHeaderInfo").first();
+  await Promise.race([
+    chooser.waitFor({ state: "visible", timeout: 15_000 }),
+    nativeChannel.waitFor({ state: "visible", timeout: 15_000 }),
+  ]);
+  if (await chooser.isVisible()) {
+    const remember = page.getByRole("checkbox").first();
+    if (await remember.isVisible()) await remember.check();
+    await chooser.click();
+  }
+  await nativeChannel.waitFor({ state: "visible", timeout: 25_000 });
   await page.waitForSelector("#mattermost-deck-root", { timeout: 60_000 });
   const debugBridgeAvailable = await debugRequest(page, "getRenderedText");
   if (debugBridgeAvailable === null) {
@@ -364,13 +338,17 @@ async function prepareDeckView(page) {
   }
   const deadline = Date.now() + 60_000;
   let deckText = debugBridgeAvailable;
+  let mentions = null;
+  let progress = null;
   while (Date.now() < deadline) {
     deckText = await debugRequest(page, "getRenderedText") ?? "";
-    if (deckText.includes(posts.welcome)) break;
+    mentions = await debugRequest(page, "getPostWindowMetrics", { id: "mentions" });
+    progress = await debugRequest(page, "getMentionLoadingProgress", { id: "mentions" });
+    if (deckText.includes(posts.showcase.at(-1).text) && mentions?.rendered > 0 && progress && !progress.spinnerPresent) break;
     await page.waitForTimeout(500);
   }
-  if (!deckText.includes(posts.welcome)) {
-    throw new Error(`Deck posts did not render. Visible Deck text: ${deckText.slice(0, 1_000)}`);
+  if (!deckText.includes(posts.showcase.at(-1).text) || !mentions?.rendered || !progress || progress.spinnerPresent) {
+    throw new Error(`Deck posts or mentions did not render. Visible Deck text: ${deckText.slice(-1_000)}`);
   }
   await page.evaluate(() => {
     const heading = Array.from(document.querySelectorAll("h1, h2, h3, h4, strong, div"))
@@ -389,7 +367,7 @@ async function prepareDeckView(page) {
     }
     panel.remove();
   });
-  await page.waitForTimeout(2_000);
+  await page.waitForTimeout(700);
   await page.mouse.move(1000, 900);
   await page.waitForTimeout(300);
   await page.addStyleTag({
@@ -408,49 +386,15 @@ async function prepareDeckView(page) {
   });
 }
 
-// A server that has been running for a while can greet the capture profile with
-// an announcement such as the trial offer, which covers the global header and
-// hides the Settings button the theme step needs.
-async function dismissBlockingModals(page) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const closeButton = page.getByRole("button", { name: "Close" }).first();
-    if (!(await closeButton.isVisible().catch(() => false))) {
-      return;
-    }
-    await closeButton.click().catch(() => undefined);
-    await page.waitForTimeout(600);
-  }
-}
-
-async function applyMattermostThemeFromSettings(page, themeName) {
-  await page.addStyleTag({
-    content: `
-      [data-cy="onboarding-task-list-overlay"],
-      [data-cy="onboarding-task-list"] {
-        display: none !important;
-      }
-    `,
+async function applyMattermostTheme(state, theme) {
+  await mattermostFetch(state.serverUrl, state.bridgeUser.token, `/users/${state.bridgeUser.id}/preferences`, {
+    method: "PUT",
+    body: JSON.stringify([
+      { user_id: state.bridgeUser.id, category: "theme", name: "", value: JSON.stringify(nativeThemes[theme]) },
+      { user_id: state.bridgeUser.id, category: "display_settings", name: "name_format", value: "full_name" },
+      { user_id: state.bridgeUser.id, category: "display_settings", name: "use_military_time", value: "true" },
+    ]),
   });
-  await dismissBlockingModals(page);
-  const settingsButton = page.getByRole("button", { name: "Settings" });
-  await settingsButton.waitFor({ state: "visible", timeout: 30_000 });
-  await settingsButton.click();
-
-  const modal = page.locator(".modal-dialog, .modal-content").filter({ hasText: "Settings" }).first();
-  await modal.waitFor({ state: "visible", timeout: 30_000 });
-  await modal.getByRole("tab", { name: "Display" }).click();
-  await modal.getByRole("button", { name: "Edit" }).first().click();
-  const themeModal = page.locator(".modal-dialog, .modal-content").filter({ hasText: "Display Settings" }).last();
-  await themeModal.waitFor({ state: "visible", timeout: 30_000 });
-  await themeModal.getByText(themeName, { exact: true }).click();
-  await themeModal.getByRole("button", { name: /^Save$/i }).click();
-  await page.waitForTimeout(1200);
-  const closeButton = page.getByRole("button", { name: "Close" }).first();
-  if (await closeButton.isVisible().catch(() => false)) {
-    await closeButton.click();
-  }
-  await page.waitForLoadState("networkidle");
-  await page.waitForTimeout(1200);
 }
 
 async function setUserLocale(state, locale) {
@@ -466,8 +410,14 @@ async function prepareShowcaseData(state, language) {
   posts = POSTS[language];
   const baseUrl = state.serverUrl;
   const team = state.team;
+  const mention = (text) => text.replaceAll("@mm95admin", `@${state.bridgeUser.username}`);
   await ensureTeamMember(baseUrl, state.bridgeUser.token, team.id, state.memberUser.id);
   const showcaseChannel = await ensureChannel(baseUrl, state.bridgeUser.token, team.id);
+  if (process.argv.includes("--release-fixture")) {
+    await mattermostFetch(baseUrl, state.bridgeUser.token, `/channels/${showcaseChannel.id}/patch`, {
+      method: "PUT", body: JSON.stringify({ display_name: language === "ja" ? "リリース" : SHOWCASE_CHANNEL.displayName, header: "" }),
+    });
+  }
   const dmChannel = await ensureDirectChannel(baseUrl, state.bridgeUser.token, state.bridgeUser.id, state.memberUser.id);
   await ensureChannelMember(baseUrl, state.bridgeUser.token, showcaseChannel.id, state.memberUser.id);
 
@@ -481,10 +431,10 @@ async function prepareShowcaseData(state, language) {
   const files = await buildAttachments(posts);
   for (const entry of posts.showcase) {
     const fileIds = entry.file ? [await uploadFile(baseUrl, state[entry.actor].token, showcaseChannel.id, files[entry.file])] : [];
-    await createPost(baseUrl, state[entry.actor].token, showcaseChannel.id, entry.text, fileIds);
+    await createPost(baseUrl, state[entry.actor].token, showcaseChannel.id, mention(entry.text), fileIds);
   }
   for (const entry of posts.dm) {
-    await createPost(baseUrl, state[entry.actor].token, dmChannel.id, entry.text);
+    await createPost(baseUrl, state[entry.actor].token, dmChannel.id, mention(entry.text));
   }
   const recent = await listRecentPosts(baseUrl, state.bridgeUser.token, showcaseChannel.id);
   const root = recent.find((post) => post.message.includes(posts.threadKey));
@@ -493,6 +443,13 @@ async function prepareShowcaseData(state, language) {
       method: "POST",
       body: JSON.stringify({ channel_id: showcaseChannel.id, root_id: root.id, message: posts.reply }),
     });
+    await mattermostFetch(baseUrl, state.bridgeUser.token, `/posts/${root.id}/pin`, { method: "POST" });
+    for (const [user, emoji] of [[state.bridgeUser, "thumbsup"], [state.memberUser, "eyes"]]) {
+      await mattermostFetch(baseUrl, user.token, "/reactions", {
+        method: "POST",
+        body: JSON.stringify({ user_id: user.id, post_id: root.id, emoji_name: emoji }),
+      });
+    }
   }
   return { team, showcaseChannel, dmChannel };
 }
@@ -520,6 +477,7 @@ async function configureExtension(page, extensionId, baseUrl, team, showcaseChan
         "mattermostDeck.allowedRouteKinds.v1": "channels,messages",
         "mattermostDeck.healthCheckPath.v1": "/api/v4/users/me",
         "mattermostDeck.theme.v1": "mattermost",
+        "mattermostDeck.postDisplayStyle.v1": "mattermost",
         "mattermostDeck.language.v1": deckLanguage,
         "mattermostDeck.pollingIntervalSeconds.v1": "45",
         "mattermostDeck.fontScalePercent.v1": "100",
@@ -617,34 +575,6 @@ async function setDeckRailWidth(context, railWidth) {
   );
 }
 
-async function loginIfNeeded(page, state) {
-  const browserChoice = page.getByText("View in Browser");
-  const loginId = page.locator('input[name="loginId"]');
-  const passwordInput = page.locator('input[name="password-input"]');
-
-  await Promise.race([
-    browserChoice.waitFor({ state: "visible", timeout: 15_000 }).catch(() => undefined),
-    loginId.waitFor({ state: "visible", timeout: 15_000 }).catch(() => undefined),
-    page.waitForURL(/channels|messages/, { timeout: 15_000 }).catch(() => undefined),
-  ]);
-
-  if (await browserChoice.isVisible().catch(() => false)) {
-    await browserChoice.click();
-    await Promise.race([
-      loginId.waitFor({ state: "visible", timeout: 30_000 }).catch(() => undefined),
-      page.waitForURL(/channels|messages/, { timeout: 30_000 }).catch(() => undefined),
-    ]);
-  }
-
-  if (!(await page.waitForURL(/channels|messages/, { timeout: 2_000 }).then(() => true).catch(() => false))) {
-    await loginId.waitFor({ state: "visible", timeout: 30_000 });
-    await loginId.fill(state.bridgeUser.username);
-    await passwordInput.fill(state.bridgeUser.password);
-    await page.getByRole("button", { name: /log in/i }).click();
-    await page.waitForURL(/channels|messages/, { timeout: 60_000 });
-  }
-}
-
 async function measure(page) {
   return page.evaluate(() => {
     const rect = (element) => {
@@ -671,7 +601,7 @@ async function openThread(page) {
   const post = page.locator(".post").filter({ hasText: posts.threadKey }).first();
   await post.hover();
   await page.waitForTimeout(400);
-  await post.locator('button[aria-label*="eply" i], [id^="CENTER_commentIcon"]').first().click();
+  await post.locator('button[aria-label*="eply" i], button[aria-label*="返信"], [id^="CENTER_commentIcon"]').first().click();
   await page.waitForTimeout(3000);
   const gotIt = page.getByRole("button", { name: "Got it" });
   if (await gotIt.isVisible().catch(() => false)) {
@@ -682,8 +612,37 @@ async function openThread(page) {
   await page.waitForTimeout(400);
 }
 
+async function storeShot(page, language, name) {
+  // A narrow panel can leave the native button mounted but partly masked by
+  // Mattermost's own container; being visible alone does not catch that.
+  const clipped = await page.evaluate(() => {
+    const header = document.querySelector(".channel-header");
+    const info = header?.querySelector("#channel-info-btn");
+    if (!info) return false; // Older Mattermost hosts use different selectors.
+    const rect = info.getBoundingClientRect();
+    const y = (rect.top + rect.bottom) / 2;
+    return [rect.left + 2, (rect.left + rect.right) / 2, rect.right - 2]
+      .some((x) => !info.contains(document.elementFromPoint(x, y)));
+  });
+  if (clipped) throw new Error("The native channel info button is clipped; widen the Mattermost side before capture.");
+  const directory = path.join(storeDir, language);
+  await fs.mkdir(directory, { recursive: true });
+  await page.screenshot({ path: path.join(directory, name) });
+  console.log(`Saved Store ${language}/${name}`);
+}
+
+async function setBrowserZoom(serviceWorker, channelUrl, zoom) {
+  await serviceWorker.evaluate(async ({ url, factor }) => {
+    const tabs = await chrome.tabs.query({});
+    const tab = tabs.find(({ url: current }) => current === url) ?? tabs.find(({ active }) => active);
+    if (!tab?.id) throw new Error("Could not find the showcase browser tab.");
+    await chrome.tabs.setZoom(tab.id, factor);
+  }, { url: channelUrl, factor: zoom });
+}
+
 async function captureShowcase(language) {
   const state = await readState();
+  await nameReleaseFixture(state);
   const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mattermost-deck-site-"));
   await setUserLocale(state, "en");
   const { team, showcaseChannel, dmChannel } = await prepareShowcaseData(state, language);
@@ -703,42 +662,59 @@ async function captureShowcase(language) {
     const channelUrl = `${state.serverUrl}/${team.name}/channels/${showcaseChannel.name}`;
     const worker = () => context.serviceWorkers()[0];
 
-    await page.goto(`${state.serverUrl}/landing#/login`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await loginIfNeeded(page, state);
+    const login = await context.request.post(`${state.serverUrl}/api/v4/users/login`, {
+      headers: { "X-Requested-With": "XMLHttpRequest" },
+      data: { login_id: state.bridgeUser.username, password: state.bridgeUser.password },
+    });
+    if (!login.ok()) throw new Error(`Synthetic showcase login failed: HTTP ${login.status()}`);
     await configureExtension(page, extensionId, state.serverUrl, team, showcaseChannel, dmChannel, language);
     const originalLayout = await worker().evaluate(async () => (await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"]);
-    const setTwoRows = async (twoRows) => worker().evaluate(async ({ originalLayout: base, twoRows: enabled, profileId }) => {
+    const setLayout = async (twoRows, store = false) => worker().evaluate(async ({ originalLayout: base, twoRows: enabled, profileId, language, store }) => {
       const layout = enabled ? [
-        ...base.map((column, index) => ({ ...column, row: index < 2 ? 0 : 1, width: 400,
-          ...(index === 1 ? { customTitle: "Release watch" } : {}) })),
-        { id: "showcase-favorites", type: "favorites", row: 1, width: 400, customTitle: "Follow up" },
-      ] : base;
+        ...base.map((column, index) => ({ ...column, row: index < 2 ? 0 : 1, width: store ? 274 : 400 })),
+        { id: "showcase-search", type: "search", row: 1, width: store ? 274 : 400, teamId: base[0].teamId,
+          query: language === "ja" ? "リリース" : "release" },
+      ] : (store ? base.slice(0, 2) : base).map(column => ({ ...column, width: store ? 274 : 264 }));
       const settings = { "mattermostDeck.layout.v1": layout, "mattermostDeck.layoutMode.v1": enabled ? "twoRows" : "row" };
       await chrome.storage.local.set({ ...settings, ...Object.fromEntries(Object.entries(settings).map(([key, value]) => [key + ".profile." + profileId, value])) });
-    }, { originalLayout, twoRows, profileId: captureProfileId });
+    }, { originalLayout, twoRows, profileId: captureProfileId, language, store });
 
-    for (const [theme, mattermostTheme] of [["light", "Denim"], ["dark", "Onyx"]]) {
-      // Mattermost's settings dialog is driven by its English labels.
-      await setUserLocale(state, "en");
-      await setTwoRows(false);
-      await page.setViewportSize({ width: 1720, height: TALL });
-      await page.goto(channelUrl, { waitUntil: "networkidle", timeout: 60_000 });
-      await applyMattermostThemeFromSettings(page, mattermostTheme);
+    for (const theme of ["light", "dark"]) {
+      await applyMattermostTheme(state, theme);
       await setUserLocale(state, language);
       const load = async () => {
-        await page.reload({ waitUntil: "networkidle", timeout: 60_000 });
+        await page.goto(channelUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
         await prepareDeckView(page);
-        if (theme === "dark") await page.addStyleTag({ content: DARK_CSS });
         await page.waitForTimeout(600);
       };
 
+      if (storeDir) {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await setDeckRailWidth(context, STORE_CAPTURE_RAIL_WIDTH);
+        await setLayout(false, true);
+        await page.goto(channelUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
+        await setBrowserZoom(worker(), channelUrl, STORE_CAPTURE_ZOOM);
+        await load();
+        await storeShot(page, language, theme === "light" ? "01-overview.png" : "03-dark.png");
+        if (theme === "light") {
+          await setLayout(true, true);
+          await load();
+          await storeShot(page, language, "02-two-rows.png");
+        }
+      }
+      if (onlyStore) continue;
+
+      if (storeDir) await setBrowserZoom(worker(), channelUrl, 1);
+      await setDeckRailWidth(context, OVERVIEW_CAPTURE_RAIL_WIDTH);
+      await setLayout(false);
+      await page.setViewportSize({ width: 1720, height: TALL });
       await load();
       await shot(page, `overview-${theme}-${language}.png`, TALL);
 
-      await setTwoRows(true);
+      await setLayout(true);
       await load();
       await shot(page, `two-rows-${theme}-${language}.png`, TALL);
-      await setTwoRows(false);
+      await setLayout(false);
 
       await page.setViewportSize({ width: 1720, height: SHORT });
       await load();
@@ -833,6 +809,6 @@ if (process.argv.includes("--only-options")) {
 } else {
   for (const language of languages) {
     await captureShowcase(language);
-    await captureOptions(language);
+    if (!onlyStore && !process.argv.includes("--no-options")) await captureOptions(language);
   }
 }
