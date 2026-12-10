@@ -87,7 +87,7 @@ for (const config of [
             const host = document.getElementById("mattermost-deck-root");
             const root = host && chrome.dom.openOrClosedShadowRoot(host);
             const pane = root?.querySelector('[data-pane-id="watch"]');
-            const list = pane?.querySelector(".deck-list-viewport");
+            const list = pane?.querySelector<HTMLElement>(".deck-list-viewport");
             if (!list || !pane || !root) return null;
             const card = (id: string) => list.querySelector<HTMLElement>('[data-deck-post-id="' + id + '"] .deck-card--post');
             const [first, grouped, peer] = ids.map(card);
@@ -122,6 +122,18 @@ for (const config of [
               opacity: label && getComputedStyle(label).opacity,
               card: box(grouped), body: body && box(body), peer: box(peer), pane: box(pane), ink,
               horizontal: list.scrollWidth - list.clientWidth, openerFocused: opener === root.activeElement,
+              gutter: getComputedStyle(list).scrollbarGutter,
+              inlineEnd: getComputedStyle(list).marginInlineEnd,
+              rowPaddingEnd: getComputedStyle(grouped).paddingInlineEnd,
+              extraTextWidth: body ? (() => {
+                const width = body.getBoundingClientRect().width;
+                list.style.marginInlineEnd = "0px";
+                grouped.style.paddingInlineEnd = "8px";
+                const originalWidth = body.getBoundingClientRect().width;
+                list.style.removeProperty("margin-inline-end");
+                grouped.style.removeProperty("padding-inline-end");
+                return width - originalWidth;
+              })() : null,
               touchOnly: !matchMedia("(any-hover: hover)").matches,
               style: root.querySelector(".deck-shell")?.getAttribute("data-post-style"),
             };
@@ -132,6 +144,9 @@ for (const config of [
       await expect.poll(inspect, { timeout: 20_000 }).toMatchObject({ amount: 1, headerFirst: true, headerGrouped: false, headerPeer: true,
         time: config.text, dateTime: new Date(grouped.create_at).toISOString(), opacity: "0" });
       const idle = (await inspect())!;
+      const narrow = config.width <= 300;
+      expect(idle).toMatchObject({ gutter: "stable", inlineEnd: narrow ? "-4px" : "0px", rowPaddingEnd: narrow ? "6px" : "8px" });
+      expect(idle.extraTextWidth).toBeCloseTo(narrow ? 6 : 0, 0);
       expect(idle.horizontal).toBe((await inspect("without-label"))?.baselineHorizontal);
       const body = idle.body!;
       const x = body.x + body.width / 2;

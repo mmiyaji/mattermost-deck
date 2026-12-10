@@ -2897,6 +2897,12 @@ export const railCssText = `
     box-shadow: none;
     padding: 8px 8px 4px var(--deck-native-gutter);
   }
+  @container (max-width: 300px) {
+    /* Reclaim a little pane padding for the timeline without moving the header
+       or consuming the stable scrollbar slot. */
+    .deck-shell[data-post-style="mattermost"] .deck-list-viewport { margin-inline-end: -4px; }
+    .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--post { padding-inline-end: 6px; }
+  }
   .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--post-grouped { padding-top: 0; }
   .deck-grouped-post-time {
     position: absolute;

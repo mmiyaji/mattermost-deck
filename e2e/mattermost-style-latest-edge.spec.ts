@@ -63,13 +63,13 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
         viewport: { width: 1500, height: 800 }, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
       const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
       const options = await waitForInstalledOptions(context, worker);
-      await worker.evaluate(({origin, team, channel, style}) => chrome.storage.local.set({
+      await worker.evaluate(({origin, team, channel, style, width}) => chrome.storage.local.set({
         "mattermostDeck.serverUrl.v1": origin,
         "mattermostDeck.language.v1": "en",
         "mattermostDeck.postDisplayStyle.v1": style,
         "mattermostDeck.reversedPostOrder.v1": "true",
-        "mattermostDeck.layout.v1": [{ id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 400 }],
-      }), {origin, team, channel, style: action === "standard" ? "standard" : "mattermost"});
+        "mattermostDeck.layout.v1": [{ id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width }],
+      }), {origin, team, channel, style: action === "standard" ? "standard" : "mattermost", width: action === "wheel" ? 280 : 400});
       const page = await context.newPage();
       await page.goto(origin + "/testteam/channels/town-square");
       await options.close();
@@ -101,6 +101,7 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
           const dialog = root.querySelector(".deck-lightbox-backdrop");
           return {
             gap: Math.abs(list.scrollHeight - list.clientHeight - list.scrollTop),
+            overflowX: list.scrollWidth - list.clientWidth, gutter: getComputedStyle(list).scrollbarGutter,
             last: newest?.dataset.deckPostId, lastHeight: newest?.getBoundingClientRect().height,
             clipped: newest ? Math.max(0, newest.getBoundingClientRect().bottom - box.bottom) : null,
             loaded: Boolean(thumb?.complete && thumb.naturalWidth),
@@ -190,6 +191,7 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
       release();
       await expect.poll(async () => (await read())?.loaded).toBe(true);
       await expect.poll(async () => (await read())?.lastHeight ?? 0).toBeGreaterThan((before.lastHeight ?? 0) + 50);
+      if (action === "wheel") expect(await read()).toMatchObject({overflowX: 0, gutter: "stable"});
       if (action !== "read" && action !== "latest-then-read") {
         await expect.poll(async () => (await read())?.gap ?? Infinity, { timeout: 4500 }).toBeLessThan(1.1);
         expect((await read())?.clipped ?? Infinity).toBeLessThan(1.1);
