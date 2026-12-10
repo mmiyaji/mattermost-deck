@@ -14,6 +14,12 @@ export function AddDeckRowIcon(): React.JSX.Element {
   </svg>;
 }
 
+export function PaneReorderGripIcon(): React.JSX.Element {
+  return <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
+    <path d="M5 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2m6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2M5 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2m6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2m-6 4a1 1 0 1 0 0 2 1 1 0 0 0 0-2m6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2" />
+  </svg>;
+}
+
 export function ChevronIcon({ expanded }: { expanded: boolean }): React.JSX.Element {
   return (
     <svg

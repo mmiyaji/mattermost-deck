@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-test("panel reorder mode previews, discards and saves without visible Denim separators", async () => {
+test("full-pane reorder overlays support mouse, touch and keyboard, and only Done saves", async () => {
   const user = { id: "u".repeat(26), username: "qauser", notify_props: {} };
   const partner = { id: "p".repeat(26), username: "partner" };
   const team = { id: "t".repeat(26), name: "deckqa", display_name: "Deck QA" };
@@ -48,7 +48,7 @@ test("panel reorder mode previews, discards and saves without visible Denim sepa
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-reorder-mode-"));
   const ext = path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "dist");
   const context = await chromium.launchPersistentContext(profile, {
-    channel: "chromium", headless: true, viewport: { width: 1730, height: 980 },
+    channel: "chromium", headless: true, hasTouch: true, viewport: { width: 1730, height: 980 },
     args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext],
   });
   try {
@@ -78,6 +78,11 @@ test("panel reorder mode previews, discards and saves without visible Denim sepa
             [...row.querySelectorAll<HTMLElement>(":scope > .deck-pane-frame")].map(frame => frame.dataset.paneId));
           const element = selector ? root.querySelector(selector) : null;
           const box = element?.getBoundingClientRect();
+          const grip = element?.matches("[data-pane-order-grip]") ? element : null;
+          const coveredCorners = grip && box
+            ? [0.08, 0.92].flatMap(x => [0.08, 0.92].map(y =>
+                grip.contains(root.elementFromPoint(box.x + box.width * x, box.y + box.height * y))))
+            : null;
           const canvas = document.createElement("canvas").getContext("2d")!;
           canvas.fillStyle = getComputedStyle(top).borderBottomColor;
           canvas.fillRect(0, 0, 1, 1);
@@ -86,6 +91,12 @@ test("panel reorder mode previews, discards and saves without visible Denim sepa
             mode: root.querySelector(".deck-columns")?.hasAttribute("data-pane-reordering"),
             dividerMatches: getComputedStyle(rail).borderLeftColor === getComputedStyle(top).borderBottomColor,
             divider: pixel, focused: !!element && root.activeElement === element,
+            coveredCorners, paneInert: grip?.previousElementSibling?.hasAttribute("inert") ?? false,
+            entryStyle: element?.matches('[data-pane-control="reorder"]') ? {
+              shared: element.classList.contains("deck-channel-details-action"),
+              dividerOnButton: getComputedStyle(element).borderBlockStartWidth,
+              hasChevron: !!element.querySelector(".deck-chevron"), leadingIcon: element.firstElementChild?.tagName,
+            } : null,
             target: box && { x: box.x, y: box.y, w: box.width, h: box.height } };
         },
       });
@@ -95,7 +106,8 @@ test("panel reorder mode previews, discards and saves without visible Denim sepa
     const reordered = [["channel", "mentions", "favorites"], ["search", "diagnostics"]];
     const title = '[data-pane-id="mentions"] [data-pane-settings-toggle]';
     const entry = '[data-pane-id="mentions"] [data-pane-control="reorder"]';
-    const grip = '[data-pane-id="mentions"] [data-pane-order-grip]';
+    const pane = '[data-pane-id="mentions"].deck-pane-frame';
+    const grip = pane + " [data-pane-order-grip]";
     const pos = async (selector: string) => {
       await expect.poll(async () => (await inspect(selector))?.target?.w ?? 0).toBeGreaterThan(0);
       return (await inspect(selector))!.target!;
@@ -106,12 +118,22 @@ test("panel reorder mode previews, discards and saves without visible Denim sepa
     };
     const enter = async () => {
       await click(title);
+      await expect.poll(() => inspect(entry)).toMatchObject({
+        entryStyle: { shared: true, dividerOnButton: "0px", hasChevron: false, leadingIcon: "svg" },
+      });
       await click(entry);
-      await expect.poll(() => inspect(grip)).toMatchObject({ mode: true, gripCount: 5, focused: true });
+      await expect.poll(() => inspect(grip)).toMatchObject({
+        mode: true, gripCount: 5, focused: true, coveredCorners: [true, true, true, true], paneInert: true,
+      });
+      const frame = await pos(pane);
+      const overlay = await pos(grip);
+      expect(frame.w - overlay.w).toBeLessThanOrEqual(4);
+      expect(frame.h - overlay.h).toBeLessThanOrEqual(4);
     };
     await expect.poll(() => inspect()).toMatchObject({ rows: original, dividerMatches: true });
     const rgb = (await inspect())!.divider;
     expect(rgb).toEqual([0, 0, 0, 0]);
+    expect((await inspect())?.gripCount).toBe(0);
     const readOrder = async () => (await inspect())?.rows;
     await enter();
     await page.keyboard.press("ArrowRight");
@@ -121,12 +143,13 @@ test("panel reorder mode previews, discards and saves without visible Denim sepa
     await enter();
     const a = await pos(grip);
     const b = await pos('[data-pane-id="channel"]');
-    await page.mouse.move(a.x + a.w / 2, a.y + a.h / 2);
+    // Grab the bottom-left of a pane, nowhere near the visible center handle.
+    await page.mouse.move(a.x + a.w * 0.08, a.y + a.h * 0.88);
     await page.mouse.down();
     await page.mouse.move(b.x + b.w * 0.8, b.y + 20, { steps: 18 });
     await expect.poll(async () => Boolean((await inspect(".deck-drop-placeholder"))?.target?.w)).toBe(true);
     await page.mouse.up();
-    await expect.poll(readOrder).toEqual(reordered);
+    await expect.poll(() => inspect(grip)).toMatchObject({ rows: reordered, focused: true });
     await click("[data-pane-order-done]");
     await expect.poll(() => inspect()).toMatchObject({ rows: reordered, mode: false });
     await page.reload();
@@ -136,6 +159,24 @@ test("panel reorder mode previews, discards and saves without visible Denim sepa
     await expect.poll(readOrder).toEqual([["channel", "favorites"], ["search", "mentions", "diagnostics"]]);
     await click("[data-pane-order-cancel]");
     await expect.poll(readOrder).toEqual(reordered);
+    await enter();
+    const touch = await context.newCDPSession(page);
+    const source = await pos(grip);
+    const before = await pos('.deck-pane-frame[data-pane-id="channel"]');
+    const sx = source.x + source.w * .91, sy = source.y + source.h * .85;
+    const ex = before.x + before.w * .16, ey = before.y + before.h * .25;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: sx, y: sy }] });
+    for (let step = 1; step <= 14; step++) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove", touchPoints: [{ x: sx + (ex - sx) * step / 14, y: sy + (ey - sy) * step / 14 }],
+      });
+    }
+    await expect.poll(async () => Boolean((await inspect(".deck-drop-placeholder"))?.target?.w)).toBe(true);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(() => inspect(grip)).toMatchObject({ rows: original, focused: true });
+    await page.keyboard.press("Escape");
+    await expect.poll(() => inspect(title)).toMatchObject({ rows: reordered, mode: false, gripCount: 0, focused: true });
+    await touch.detach();
     expect(errors).toEqual([]);
   } finally {
     await context.close();

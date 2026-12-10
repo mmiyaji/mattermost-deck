@@ -4,7 +4,7 @@ import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailW
 import { useInitialLayout } from "./firstUse";
 import { type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
 import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconExternalLink, IconDownload, IconClose, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
-import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewMenuIcon, ViewsIcon, HamburgerIcon, RefreshIcon, JumpToLatestIcon, SearchIcon } from "./icons";
+import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewMenuIcon, ViewsIcon, HamburgerIcon, RefreshIcon, JumpToLatestIcon, SearchIcon, PaneReorderGripIcon } from "./icons";
 import { isInitialPostWindow } from "./postListWindow";
 import { isReviewContextInvalidated } from "./reviewStorageClient";
 import { persistUiSetting, STORAGE_ERROR_EVENT } from "./storageFailure";
@@ -3860,10 +3860,12 @@ const PaneReorderEntryContext = React.createContext<{ enabled: boolean; start: (
 function PaneManagementActions({ paneId }: { paneId: string }) {
   const mode = useContext(PaneReorderEntryContext);
   if (!mode?.enabled) return null;
-  return <button type="button" data-pane-control="reorder" className="deck-pane-management deck-pane-reorder-entry"
-    onClick={() => mode.start(paneId)}>
-    <span>{i18n.t("deck.paneReorder")}</span><ChevronIcon expanded={false} />
-  </button>;
+  return <div className="deck-pane-reorder-section">
+    <button type="button" data-pane-control="reorder" className="deck-channel-details-action deck-pane-reorder-entry"
+      onClick={() => mode.start(paneId)}>
+      <PaneReorderGripIcon /><span>{i18n.t("deck.paneReorder")}</span>
+    </button>
+  </div>;
 }
 
 function MentionsColumn({

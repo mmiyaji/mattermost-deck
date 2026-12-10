@@ -200,6 +200,7 @@
     "paneReorderActive": "Réorganisation des panneaux",
     "paneReorderDone": "Terminé",
     "paneReorderGrip": "Déplacer {{name}}",
+    "paneReorderDrag": "Glisser pour déplacer",
     "paneReorderHint": "Glissez ou utilisez les flèches. Échap annule.",
     "paneRemoveFromDeck": "Retirer du Deck",
     "paneMoreActions": "Autres actions du panneau",

@@ -156,6 +156,9 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
       const target = current.active && !current.ghost?.classList.contains("deck-drag-ghost--outside") ? current.target?.dataset.paneId : undefined;
       const after = current.after;
       clear();
+      // Capturing the pointer hides the original frame. Restore focus to the
+      // full-pane button so Escape and arrow keys still work after a drop.
+      if (current.active && cancelModeRef.current) current.interactiveTrigger?.focus({ preventScroll: true });
       if (current.active && !current.ghost?.classList.contains("deck-drag-ghost--outside") && current.destination !== null) {
         onMove(source, target ?? null, after, current.root.classList.contains("deck-columns--two-rows") ? current.destination : undefined);
       }
@@ -170,8 +173,13 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
       }
     },
     onPointerLeave: () => { if (drag.current && !drag.current.active) clear(); },
-    onPointerCancel: clear,
-    onLostPointerCapture: clear,
+    onPointerCancel: event => { if (drag.current?.id === event.pointerId) clear(); },
+    onLostPointerCapture: event => {
+      const current = drag.current;
+      // A touch receives implicit capture on the grip. Transferring that
+      // capture to the drag root must not cancel the ongoing drag.
+      if (current?.id === event.pointerId && event.target === current.root) clear();
+    },
     onKeyDownCapture: event => {
       if (!drag.current) return;
       event.stopPropagation();

@@ -188,6 +188,7 @@
     "paneReorderActive": "正在排列窗格",
     "paneReorderDone": "完成",
     "paneReorderGrip": "移动 {{name}}",
+    "paneReorderDrag": "拖动以移动",
     "paneReorderHint": "拖动或使用方向键。按 Esc 取消。",
     "paneRemoveFromDeck": "从 Deck 移除",
     "paneMoreActions": "更多面板操作",

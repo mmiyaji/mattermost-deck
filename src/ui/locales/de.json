@@ -194,6 +194,7 @@
     "paneReorderActive": "Bereiche anordnen",
     "paneReorderDone": "Fertig",
     "paneReorderGrip": "{{name}} verschieben",
+    "paneReorderDrag": "Zum Verschieben ziehen",
     "paneReorderHint": "Ziehen oder Pfeiltasten nutzen. Esc bricht ab.",
     "paneRemoveFromDeck": "Aus dem Deck entfernen",
     "paneMoreActions": "Weitere Bereichsaktionen",

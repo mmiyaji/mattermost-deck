@@ -236,6 +236,7 @@
     "paneReorderActive": "Reordenando paneles",
     "paneReorderDone": "Listo",
     "paneReorderGrip": "Mover {{name}}",
+    "paneReorderDrag": "Arrastra para mover",
     "paneReorderHint": "Arrastra o usa las flechas. Esc cancela.",
     "paneRemoveFromDeck": "Quitar de Deck",
     "paneMoreActions": "Más acciones del panel",

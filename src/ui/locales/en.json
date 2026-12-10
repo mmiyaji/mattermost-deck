@@ -230,6 +230,7 @@
     "paneReorderActive": "Reordering panes",
     "paneReorderDone": "Done",
     "paneReorderGrip": "Move {{name}}",
+    "paneReorderDrag": "Drag to move",
     "paneReorderHint": "Drag or use the arrow keys. Escape cancels.",
     "paneRemoveFromDeck": "Remove from Deck",
     "paneMoreActions": "More pane actions",

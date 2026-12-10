@@ -224,6 +224,7 @@
     "paneReorderActive": "패널 순서 변경 중",
     "paneReorderDone": "완료",
     "paneReorderGrip": "{{name}} 이동",
+    "paneReorderDrag": "드래그해서 이동",
     "paneReorderHint": "드래그하거나 방향키를 사용합니다. Esc로 취소합니다.",
     "paneRemoveFromDeck": "Deck에서 제거",
     "paneMoreActions": "추가 패널 작업",

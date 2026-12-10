@@ -1,4 +1,5 @@
 import { PaneTitleContext } from "./PaneTitle";
+import { PaneReorderGripIcon } from "./icons";
 import { createPortal } from "react-dom";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import i18n from "./i18n";
@@ -59,9 +60,9 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
         event.stopPropagation();
         reorder(event.key);
       }}>
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-        <path d="M5 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2m6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2M5 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2m6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2m-6 4a1 1 0 1 0 0 2 1 1 0 0 0 0-2m6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2" />
-      </svg>
+      <span className="deck-pane-order-handle" aria-hidden="true">
+        <PaneReorderGripIcon /><span>{i18n.t("deck.paneReorderDrag")}</span>
+      </span>
     </button>}
     {!focused && !reordering && <div className="deck-column-resize" data-resizing={preview !== null || undefined} role="separator" tabIndex={0}
       aria-label={i18n.t("deck.resizeColumn")}

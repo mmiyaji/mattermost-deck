@@ -242,6 +242,7 @@
     "paneReorderActive": "Перестановка панелей",
     "paneReorderDone": "Готово",
     "paneReorderGrip": "Переместить {{name}}",
+    "paneReorderDrag": "Перетащите для перемещения",
     "paneReorderHint": "Перетащите или используйте стрелки. Esc отменяет.",
     "paneRemoveFromDeck": "Убрать из Deck",
     "paneMoreActions": "Другие действия с панелью",

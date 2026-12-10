@@ -3807,7 +3807,7 @@ ${tooltipCss}
     border: 0; border-radius: 5px; padding: 2px 3px; color: var(--deck-text);
     background: transparent; cursor: pointer; font: inherit; font-size: 12px; text-align: start;
   }
-  .deck-pane-periodic-switch:hover, .deck-pane-remove:hover, .deck-pane-management > summary:hover {
+  .deck-pane-periodic-switch:hover, .deck-pane-remove:hover {
     background: color-mix(in srgb, var(--deck-text) 6%, transparent);
   }
   .deck-pane-switch-track { display: inline-block; flex: 0 0 auto; width: 28px; height: 16px; position: relative; border-radius: 99px; background: var(--deck-text-faint); }
@@ -3821,25 +3821,35 @@ ${tooltipCss}
   .deck-pane-settings button.deck-pane-refresh svg, .deck-pane-move-controls svg, .deck-pane-remove svg {
     width: 14px; height: 14px; flex: 0 0 14px;
   }
-  .deck-pane-reorder-entry {
-    width: 100%; min-height: 30px; display: flex; align-items: center; justify-content: space-between;
-    gap: 6px; padding: 4px 5px; border: 0; border-top: 1px solid var(--deck-border); border-radius: 5px;
-    background: transparent; color: var(--deck-text); text-align: start; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  .deck-pane-reorder-section { border-block-start: 1px solid var(--deck-border); padding-block-start: 5px; }
+  @media (hover: none), (pointer: coarse) {
+    .deck-pane-settings .deck-pane-reorder-entry { min-block-size: 40px; }
   }
-  .deck-pane-reorder-entry .deck-chevron { transform: none; flex: none; }
-  .deck-pane-reorder-entry:hover { background: color-mix(in srgb, var(--deck-accent) 9%, var(--deck-panel)); }
   .deck-pane-reorder-toolbar { display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: 5px; color: var(--deck-topbar-text); }
   .deck-pane-reorder-status { font-size: 12px; font-weight: 550; }
   .deck-topbar--compact .deck-pane-reorder-toolbar { max-width: 62%; }
   .deck-topbar--compact .deck-pane-reorder-status { display: none; }
   .deck-pane-order-grip {
-    position: absolute; inset: 6px 7px auto auto; z-index: 2; width: 28px; height: 28px; display: grid; place-items: center;
-    border: 1px solid var(--deck-border-strong); border-radius: 6px; color: var(--deck-text);
-    background: var(--deck-panel); cursor: grab; touch-action: none;
+    appearance: none; position: absolute; inset: 2px; z-index: 10; display: grid; place-items: center;
+    box-sizing: border-box; margin: 0; padding: 6px; overflow: hidden;
+    border: 1px dashed color-mix(in srgb, var(--deck-accent) 72%, var(--deck-border-strong)); border-radius: 9px;
+    color: var(--deck-text); background: color-mix(in srgb, var(--deck-panel) 55%, transparent);
+    font: inherit; cursor: grab; touch-action: none; user-select: none;
   }
-  .deck-pane-order-grip:is(:focus-visible, :hover) { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
-  .deck-columns[data-pane-reordering] .deck-column-header { padding-inline-end: 32px; }
-  .deck-columns[data-pane-reordering] .deck-column-actions { display: none; }
+  .deck-pane-order-grip:hover {
+    background: color-mix(in srgb, color-mix(in srgb, var(--deck-accent) 16%, var(--deck-panel)) 65%, transparent);
+  }
+  .deck-pane-order-grip:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+  .deck-pane-order-grip:active { cursor: grabbing; }
+  .deck-pane-order-handle {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    box-sizing: border-box; min-width: 0; max-width: 100%; padding: 6px 9px;
+    border: 1px solid var(--deck-border-strong); border-radius: 6px; background: var(--deck-panel);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 14%); font-size: 12px; font-weight: 600; line-height: 1.3;
+    overflow-wrap: anywhere; pointer-events: none;
+  }
+  .deck-pane-order-handle > svg { flex: none; }
+  .deck-columns[data-pane-reordering] .deck-column-actions { visibility: hidden; }
   .deck-columns[data-pane-reordering] :is(.deck-column-tail, .deck-row-resize, .deck-row-splitter) { visibility: hidden; }
   .deck-pane-settings :is(button[data-pane-control], summary):focus-visible { outline: 2px solid var(--deck-accent, #2f6fed); outline-offset: 1px; }
   .deck-pane-setup-empty { padding: 14px 2px; }

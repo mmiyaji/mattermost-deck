@@ -224,6 +224,7 @@
     "paneReorderActive": "並べ替え中",
     "paneReorderDone": "完了",
     "paneReorderGrip": "{{name}}を移動",
+    "paneReorderDrag": "ドラッグして移動",
     "paneReorderHint": "ドラッグまたは矢印キーで移動。Escで取り消し。",
     "paneRemoveFromDeck": "Deckから外す",
     "paneMoreActions": "その他のペイン操作",
