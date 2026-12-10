@@ -1638,6 +1638,31 @@ test(
         await expect.poll(() => deckControlPoint(postId, kind), { timeout: 10_000 }).not.toBeNull();
         return (await deckControlPoint(postId, kind))!;
       };
+      const closeSettingsIfPostIsCovered = async (postId: string) => {
+        if (await deckControlPoint(postId, "body")) return;
+        const trigger = await serviceWorker.evaluate(async url => {
+          const tab = (await chrome.tabs.query({})).find(candidate => candidate.url === url);
+          if (!tab?.id) return null;
+          const [result] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: () => {
+              const host = document.getElementById("mattermost-deck-root");
+              const root = host && chrome.dom.openOrClosedShadowRoot(host);
+              const popover = root?.querySelector(".deck-pane-settings:popover-open");
+              const button = popover?.closest(".deck-column")?.querySelector("[data-pane-settings-toggle]");
+              if (!root || !button) return null;
+              const rect = button.getBoundingClientRect();
+              const x = rect.x + rect.width / 2;
+              const y = rect.y + rect.height / 2;
+              return button.contains(root.elementFromPoint(x, y)) ? { x, y } : null;
+            },
+          });
+          return result.result ?? null;
+        }, page!.url());
+        // A person closes settings before clicking a post physically behind
+        // the popover. Never dismiss it before resize actions: those must work.
+        if (trigger) await page!.mouse.click(trigger.x, trigger.y);
+      };
 
       const performNamedAction = async (
         actionName: string,
@@ -1728,6 +1753,7 @@ test(
           case "deck-toggle-star": {
             await ensureDeckOpen(actionName);
             const postId = rootPost.id; // Replies may not be present in channel feeds when CRT is enabled.
+            await closeSettingsIfPostIsCovered(postId);
             const body = await waitForDeckControl(postId, "body");
             const currentUrl = page!.url();
             if (actionName === "deck-toggle-star") {
