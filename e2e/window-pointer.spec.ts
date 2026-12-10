@@ -1,0 +1,178 @@
+import { chromium, expect, test, type Page } from "@playwright/test";
+import { createServer } from "node:http";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
+
+test("Deck survives browser window changes, physical scrolling, clicks and drag resizing", async ({}, info) => {
+  test.setTimeout(120_000);
+  const user = { id: "u".repeat(26), username: "tester" };
+  const team = { id: "t".repeat(26), name: "testteam", display_name: "Deck test" };
+  const channels = ["one", "two", "three"].map((name, i) => ({ name, display_name: name, id: String(i + 1).repeat(26), team_id: team.id, type: "O" }));
+  const now = Date.now() - 100_000;
+  const posts = (channelId: string) => Array.from({ length: 65 }, (_, i) => ({
+    id: channelId.slice(0, 1) + String(i).padStart(25, "0"), channel_id: channelId, user_id: user.id,
+    message: `Browser-window verification post ${i}.\nSecond line.\nThird line.`, create_at: now - i * 4 * 60_000,
+  }));
+  const server = createServer((req, res) => {
+    const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (!pathname.startsWith("/api/v4/")) {
+      res.setHeader("Content-Type", "text/html");
+      res.end('<!doctype html><html lang="en"><body class="app__body"><main id="root" class="app__content">Window QA</main></body></html>');
+      return;
+    }
+    let data: unknown = [];
+    if (pathname.endsWith("/users/me")) data = user;
+    else if (pathname.endsWith("/users/ids")) data = [user];
+    else if (pathname.endsWith("/users/me/teams")) data = [team];
+    else if (pathname.endsWith("/system/ping")) data = { status: "OK" };
+    else if (pathname.endsWith("/channels/members")) data = channels.map(channel => ({ channel_id: channel.id, user_id: user.id, last_viewed_at: now }));
+    else if (/\/channels\/[^/]+\/posts$/.test(pathname)) {
+      const rows = posts(pathname.split("/").at(-2)!);
+      data = { order: rows.map(post => post.id), posts: Object.fromEntries(rows.map(post => [post.id, post])) };
+    } else if (pathname.endsWith("/channels") || pathname.endsWith("/channels/ids")) data = channels;
+    else if (pathname.includes("/channels/name/")) data = channels.find(channel => pathname.endsWith(channel.name));
+    else if (/\/channels\/[^/]+$/.test(pathname)) data = channels.find(channel => pathname.endsWith(channel.id));
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(data));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+  const pageUrl = base + "/testteam/channels/one";
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-window-check-"));
+  const ext = path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "dist");
+  let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
+  const errors: string[] = [];
+  try {
+    context = await chromium.launchPersistentContext(profile, {
+      channel: "chromium", headless: true, viewport: null,
+      args: ["--window-size=1600,920", "--disable-extensions-except=" + ext, "--load-extension=" + ext],
+    });
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const settings = await waitForInstalledOptions(context, worker);
+    await worker.evaluate(({ base, team, channels }) => chrome.storage.local.set({
+      "mattermostDeck.serverUrl.v1": base, "mattermostDeck.language.v1": "en",
+      "mattermostDeck.postDisplayStyle.v1": "mattermost", "mattermostDeck.reversedPostOrder.v1": "true",
+      "mattermostDeck.pollingIntervalSeconds.v1": "300", "mattermostDeck.drawerOpen.v1": 1,
+      "mattermostDeck.preferredRailWidth.v1": "620", "mattermostDeck.postClickAction.v1": "ask",
+      "mattermostDeck.layout.v1": channels.map((channel, i) => ({ id: "pane" + i, type: "channelWatch", teamId: team.id, channelId: channel.id, width: 320 })),
+    }), { base, team, channels });
+    const page = await context.newPage();
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(pageUrl);
+    await settings.close();
+    await page.bringToFront();
+    const cdp = await context.newCDPSession(page);
+    const { windowId } = await cdp.send("Browser.getWindowForTarget");
+    const read = (tab: Page, selector = "") => worker.evaluate(async ({ url, selector }) => {
+      const tab = (await chrome.tabs.query({})).find(tab => tab.url === url);
+      if (tab?.id == null) return null;
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [selector], func: (selector: string) => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host);
+          const pane = root?.querySelector<HTMLElement>('[data-pane-id="pane0"]');
+          const list = pane?.querySelector<HTMLElement>(".deck-list-viewport");
+          if (!pane || !list || !root) return null;
+          const hit = (node: HTMLElement) => {
+            const rect = node.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            return rect.width && rect.height && node.contains(root.elementFromPoint(x, y)) ? { x, y } : undefined;
+          };
+          const point = selector ? [...root.querySelectorAll<HTMLElement>(selector)].map(hit).find(Boolean) : undefined;
+          const box = list.getBoundingClientRect();
+          const rail = root.querySelector(".deck-resizer");
+          return { panes: root.querySelectorAll("[data-pane-id]").length,
+            rail: Number(rail?.getAttribute("aria-valuenow")), paneWidth: Math.round(pane.getBoundingClientRect().width),
+            viewport: { x: box.x + 60, y: box.y + Math.min(200, box.height / 2), top: list.scrollTop },
+            horizontal: Math.max(0, ...[...root.querySelectorAll(".deck-scroll-wrap, .deck-row-scroll")].map(node => node.scrollLeft)),
+            postCount: list.querySelectorAll("[data-deck-post-id]").length,
+            search: Boolean(pane.querySelector(".deck-pane-search-row input")),
+            dialog: Boolean(root.querySelector(".deck-post-open-dialog[open]")),
+            point, pointActive: Boolean(point),
+          };
+        },
+      });
+      return result;
+    }, { url: tab.url(), selector });
+    const waitForPosts = (tab: Page) => expect.poll(async () => (await read(tab))?.postCount ?? 0, { timeout: 25_000 }).toBeGreaterThan(2);
+    const mouseClick = async (tab: Page, selector: string) => {
+      await expect.poll(async () => (await read(tab, selector))?.pointActive, { message: "Click target is visible: " + selector }).toBe(true);
+      const { x, y } = (await read(tab, selector))!.point!;
+      await tab.mouse.click(x, y);
+    };
+    const drag = async (selector: string, dx: number) => {
+      await expect.poll(async () => (await read(page, selector))?.pointActive).toBe(true);
+      const { x, y } = (await read(page, selector))!.point!;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      try { await page.mouse.move(x + dx, y, { steps: 6 }); }
+      finally { await page.mouse.up(); }
+    };
+    await waitForPosts(page);
+    const before = (await read(page))!;
+    await drag(".deck-resizer", -35);
+    await expect.poll(async () => (await read(page))?.rail).toBe(before.rail + 35);
+    await drag('[data-pane-id="pane0"] .deck-column-resize', 45);
+    await expect.poll(async () => (await read(page))?.paneWidth ?? 0).toBeGreaterThan(before.paneWidth + 30);
+    const list = (await read(page))!.viewport;
+    expect(list.top).toBeGreaterThan(200);
+    await page.mouse.move(list.x, list.y);
+    await page.mouse.wheel(0, -320);
+    await expect.poll(async () => (await read(page))?.viewport.top ?? Infinity).toBeLessThan(list.top - 150);
+    await page.mouse.wheel(380, 0);
+    await expect.poll(async () => (await read(page))?.horizontal ?? 0).toBeGreaterThan(200);
+    await page.mouse.wheel(-700, 0);
+    await expect.poll(async () => (await read(page))?.horizontal).toBe(0);
+    const search = '[data-pane-id="pane0"] .deck-pane-search-toggle';
+    await mouseClick(page, search);
+    await expect.poll(async () => (await read(page))?.search).toBe(true);
+    await page.keyboard.type("verification");
+    await page.keyboard.press("Escape");
+    await expect.poll(async () => (await read(page))?.search).toBe(false);
+    const changeWindow = async (bounds: NonNullable<Parameters<typeof cdp.send<"Browser.setWindowBounds">>[1]>["bounds"]) => {
+      await cdp.send("Browser.setWindowBounds", { windowId, bounds });
+      await expect.poll(async () => (await cdp.send("Browser.getWindowBounds", { windowId })).bounds).toMatchObject({ ...bounds });
+    };
+    await changeWindow({ width: 980, height: 730 });
+    await expect.poll(async () => page.evaluate(() => innerWidth)).toBeLessThan(1000);
+    await changeWindow({ windowState: "maximized" });
+    await changeWindow({ windowState: "normal" });
+    await changeWindow({ width: 1600, height: 920 });
+    await waitForPosts(page);
+    await expect.poll(async () => (await read(page))?.rail).toBe(before.rail + 35);
+    await mouseClick(page, '[data-pane-id="pane0"] .deck-post-disclosure-body:not(.deck-post-disclosure-probe)');
+    await expect.poll(async () => (await read(page))?.dialog).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect.poll(async () => (await read(page))?.dialog).toBe(false);
+    const secondReady = context.waitForEvent("page");
+    const secondId = await worker.evaluate(async url => (await chrome.windows.create({ url, type: "normal", focused: true, width: 1240, height: 800 }))?.id, pageUrl + "?window=second");
+    const second = await secondReady;
+    second.on("pageerror", error => errors.push(error.message));
+    await waitForPosts(second);
+    const secondCdp = await context.newCDPSession(second);
+    const ownWindow = (await secondCdp.send("Browser.getWindowForTarget")).windowId;
+    expect(ownWindow).not.toBe(windowId);
+    expect(secondId).toBeDefined();
+    await second.bringToFront();
+    const secondList = (await read(second))!.viewport;
+    await second.mouse.move(secondList.x, secondList.y); // Hover shows the pane controls.
+    await mouseClick(second, '[data-pane-id="pane0"] [data-pane-settings-toggle]');
+    await expect.poll(async () => (await read(second, ".deck-pane-settings:popover-open"))?.pointActive).toBe(true);
+    await page.bringToFront();
+    const mainList = (await read(page))!.viewport;
+    await page.mouse.move(mainList.x, mainList.y);
+    await mouseClick(page, search);
+    await expect.poll(async () => (await read(page))?.search).toBe(true);
+    await second.close();
+    await expect.poll(async () => (await read(page))?.panes).toBe(before.panes);
+    expect(errors).toEqual([]);
+    await page.screenshot({ path: info.outputPath("after-window-operations.png") });
+  } finally {
+    await context?.close();
+    await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+    await fs.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
