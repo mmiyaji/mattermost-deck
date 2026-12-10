@@ -61,10 +61,10 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   };
   private onPotentialScroll = () => {
     this.onUserScroll();
-    const { viewport, alignShortHistoryToBottom } = this.props;
+    const { viewport } = this.props;
     // A click or Tab may just operate a control. Don't drop an actual bottom
     // anchor unless the viewer moves; a later scroll event handles real movement.
-    this.restoreBottomOnResize = Boolean(alignShortHistoryToBottom &&
+    this.restoreBottomOnResize = Boolean(this.tracksBottomOnResize() &&
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 2);
   };
   private onPostDisclosure = () => {
@@ -85,8 +85,11 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     if (gap >= 24) this.explicitLatest = false;
     this.restoreBottomOnResize = (this.explicitLatest || gap < 2) && performance.now() >= this.disclosureResizeUntil;
   };
+  private tracksBottomOnResize(): boolean {
+    return Boolean(this.props.alignShortHistoryToBottom || (this.props.reversed && this.props.followLatestWhenAtEdge));
+  }
   private observeNativeViewport() {
-    if (!this.props.alignShortHistoryToBottom) return;
+    if (!this.tracksBottomOnResize()) return;
     const v = this.props.viewport;
     this.viewportHeight = v.clientHeight;
     this.viewportWidth = v.clientWidth;
@@ -94,6 +97,9 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     this.content = v.querySelector<HTMLElement>(".deck-virtual-list [role=list]") ?? undefined;
     this.contentHeight = this.content?.offsetHeight ?? 0;
     this.rememberBottom();
+    // Virtuoso starts a reversed list at its last item. Keep that edge while
+    // the first real row heights replace estimates, unless the reader scrolls.
+    if (!this.props.alignShortHistoryToBottom) this.restoreBottomOnResize = true;
     v.addEventListener("scroll", this.rememberBottom, { passive: true });
     this.resizeObserver = new ResizeObserver(() => {
       if (v.clientHeight === this.viewportHeight && v.clientWidth === this.viewportWidth &&

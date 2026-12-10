@@ -73,6 +73,7 @@ test("standard virtual lists preserve review feeds, anchors and scrolling withou
               const anchor = rows().find(row => { const r = row.getBoundingClientRect(); return r.top >= bounds.top && r.bottom <= bounds.bottom; });
               return { count: rows().length, ids: rows().map(r => r.dataset.deckPostId), rendered: rows().filter(r => r.dataset.deckPostRendered === "true").length, virtual: !!viewport.querySelector(".deck-virtual-list"), nodes: root.querySelectorAll("*").length, text: pane.textContent, top: viewport.scrollTop, height: viewport.scrollHeight, distanceToBottom: viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight,
                 virtualPanes: root.querySelectorAll(".deck-virtual-list").length, badges: Array.from(root.querySelectorAll(".deck-badge")).map(node => node.textContent?.trim()),
+                point: { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 },
                 badge: pane.querySelector(".deck-badge")?.textContent?.trim(), anchor: anchor ? { id: anchor.dataset.deckPostId, offset: anchor.getBoundingClientRect().top - bounds.top } : null };
             }
             if (action === "end") { viewport.scrollTop = viewport.scrollHeight; return true; }
@@ -128,7 +129,10 @@ test("standard virtual lists preserve review feeds, anchors and scrolling withou
           const id = await inside("confirm");
           await expect.poll(async () => (await inside("inspect"))?.ids).not.toContain(id);
           await expect.poll(async () => (await inside("inspect"))?.badge).toBe("499");
-          await inside("middle");
+          // A real reader input cancels any pending post-confirmation anchor correction.
+          const point = (await inside("inspect")).point;
+          await page.mouse.move(point.x, point.y);
+          await page.mouse.wheel(0, 6000);
           await expect.poll(async () => (await inside("inspect"))?.top ?? 0).toBeGreaterThan(1000);
           await page.waitForTimeout(500);
           // Appending at the latest edge intentionally follows new posts.
@@ -172,6 +176,10 @@ test("standard virtual lists preserve review feeds, anchors and scrolling withou
           console.log("REVERSE_AFTER_RELOAD");
           await expect.poll(async () => (await inside("inspect"))?.text, { timeout: 30000 }).toContain("Newly arriving mention");
           await expect.poll(async () => (await inside("inspect"))?.distanceToBottom).toBeLessThan(3);
+          const bottomPoint = (await inside("inspect")).point;
+          await page.mouse.move(bottomPoint.x, bottomPoint.y);
+          await page.mouse.wheel(0, -800);
+          await expect.poll(async () => (await inside("inspect"))?.distanceToBottom).toBeGreaterThan(300);
 
         }
         expect(errors).toEqual([]);
