@@ -45,6 +45,7 @@ interface HookOptions {
   username: string | null;
   enabled: boolean;
   token: string | null;
+  registerRetry?: (retry: () => void) => void;
   onReconnect: () => void;
   onPosted: (event: PostedEvent) => void;
   onPostDeleted?: (postId: string) => void;
@@ -796,6 +797,12 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
   window.addEventListener("online", handleOnline);
   window.addEventListener("offline", handleOffline);
   document.addEventListener("visibilitychange", handleVisibility);
+  options.registerRetry?.(() => {
+    // Only advance a pending retry. Do not replace a live or in-flight socket.
+    if (disposed || connectionChanged() || !navigator.onLine || reconnectTimer === null) return;
+    clearReconnectTimer();
+    void open();
+  });
   void open();
 
   return () => {

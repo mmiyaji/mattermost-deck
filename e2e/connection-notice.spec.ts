@@ -18,6 +18,7 @@ for (const realtime of [false, true]) {
     let accountGate: Promise<void> | undefined;
     let releaseAccount: (() => void) | undefined;
     let rejectAccount = false;
+    let accountReads = 0;
     let allowWebSocket = true;
     let openedSockets = 0;
     const socketConnections = new Set<Duplex>();
@@ -31,6 +32,7 @@ for (const realtime of [false, true]) {
       res.setHeader("content-type", "application/json");
       let data: unknown = [];
       if (route === "/api/v4/users/me") {
+        accountReads++;
         await accountGate;
         if (rejectAccount) {
           res.statusCode = 503;
@@ -92,16 +94,18 @@ for (const realtime of [false, true]) {
       await page.goto(`${origin}/work/channels/${channel.name}`);
       await page.bringToFront();
       await welcome.close();
-      const read = () => sw.evaluate(async origin => {
+      const read = (focusRetry = false) => sw.evaluate(async ({ origin, focusRetry }) => {
         const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin + "/work/"));
         if (tab?.id === undefined) return null;
-        const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+        const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [focusRetry], func: focusRetry => {
           const host = document.getElementById("mattermost-deck-root");
           const root = host && chrome.dom.openOrClosedShadowRoot(host);
           const notice = root?.querySelector(".deck-connection-notice");
           const header = root?.querySelector(".deck-topbar");
           const shell = root?.querySelector(".deck-shell");
           const timeline = root?.querySelector(".deck-list-viewport");
+          const retry = notice?.querySelector<HTMLButtonElement>(".deck-connection-notice-retry");
+          if (focusRetry) retry?.focus();
           const visiblePosts = timeline ? Array.from(timeline.querySelectorAll(".deck-card--post")).filter(card => {
             const viewport = timeline.getBoundingClientRect();
             const row = card.getBoundingClientRect();
@@ -109,7 +113,8 @@ for (const realtime of [false, true]) {
           }).length : 0;
           if (!notice || !header || !shell) return null;
           return {
-            status: notice.getAttribute("data-status"), role: notice.getAttribute("role"),
+            status: notice.getAttribute("data-status"), role: notice.querySelector(".deck-connection-notice-copy")?.getAttribute("role"),
+            retry: retry ? { label: retry.textContent, disabled: retry.disabled, focused: root!.activeElement === retry } : null,
             badge: header.querySelector(".deck-status-badge")?.className,
             count: root!.querySelectorAll(".deck-connection-notice[data-status]").length,
             text: notice.textContent,
@@ -120,8 +125,12 @@ for (const realtime of [false, true]) {
           };
         } });
         return result ?? null;
-      }, origin);
+      }, { origin, focusRetry });
       await expect.poll(read).toMatchObject({ count: 0, posts: expect.stringContaining(post.message) });
+      const retryWithKeyboard = async () => {
+        expect((await read(true))?.retry).toMatchObject({ label: "再接続", disabled: false, focused: true });
+        await page.keyboard.press("Enter");
+      };
 
       if (realtime) {
         await expect.poll(() => openedSockets).toBe(1);
@@ -130,11 +139,13 @@ for (const realtime of [false, true]) {
         for (const socket of socketConnections) socket.destroy();
         await expect.poll(read).toMatchObject({ count: 1, status: "realtime-reconnecting", badge: expect.stringContaining("deck-status-badge--pending"), posts: expect.stringContaining(post.message) });
         allowWebSocket = true;
+        await retryWithKeyboard();
         await expect.poll(read, { timeout: 12_000 }).toMatchObject({ count: 0, posts: expect.stringContaining(post.message) });
       }
 
       await context.setOffline(true);
       await expect.poll(read).toMatchObject({ count: 1, status: "offline", role: "status", headerGap: 0,
+        text: expect.stringContaining("オフラインのため、投稿を更新できません。"), retry: { label: "再接続", disabled: true },
         badge: expect.stringContaining("deck-status-badge--error"), posts: expect.stringContaining(post.message) });
       await expect.poll(async () => (await read())?.visiblePosts).toBeGreaterThan(0);
       const { box } = (await read())!;
@@ -146,11 +157,21 @@ for (const realtime of [false, true]) {
       rejectAccount = true;
       await context.setOffline(false);
       await expect.poll(read).toMatchObject({ count: 1, status: "reconnecting",
-        badge: expect.stringContaining("deck-status-badge--pending"), posts: expect.stringContaining(post.message) });
+        retry: { disabled: true }, badge: expect.stringContaining("deck-status-badge--pending"), posts: expect.stringContaining(post.message) });
       releaseAccount!();
       await expect.poll(read).toMatchObject({ count: 1, status: "unreachable", posts: expect.stringContaining(post.message) });
 
       rejectAccount = false;
+      accountGate = new Promise<void>(resolve => { releaseAccount = resolve; });
+      const beforeManualRetry = accountReads;
+      await retryWithKeyboard();
+      await expect.poll(read).toMatchObject({ count: 1, status: "reconnecting", retry: { disabled: true }, posts: expect.stringContaining(post.message) });
+      await expect.poll(() => accountReads).toBe(beforeManualRetry + 1);
+      await page.keyboard.press("Enter");
+      expect(accountReads).toBe(beforeManualRetry + 1);
+      releaseAccount!();
+      await expect.poll(read).toMatchObject({ count: 0, retry: null, posts: expect.stringContaining(post.message) });
+
       await context.setOffline(true);
       await expect.poll(read).toMatchObject({ count: 1, status: "offline" });
       await context.setOffline(false);

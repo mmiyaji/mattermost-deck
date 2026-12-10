@@ -1218,8 +1218,9 @@ function useDeckState(
   refreshNonce: number,
   realtimeEnabled: boolean,
   pollingIntervalSeconds: number,
-): { state: AppState; connectionNotice: DeckConnectionNotice | null } {
+): { state: AppState; connectionNotice: DeckConnectionNotice | null; retryConnection: (onRecovered: () => void) => void } {
   const [connectionNotice, setConnectionNotice] = useState<DeckConnectionNotice | null>(null);
+  const retryConnectionRef = useRef<((onRecovered: () => void) => void) | null>(null);
   const [state, setState] = useState<AppState>({
     status: "loading",
     userId: null,
@@ -1299,6 +1300,7 @@ function useDeckState(
             routeIdentityRef.current = loaded.routeIdentity;
           }
         }
+        return isCurrentNetwork(epoch);
       } catch (error) {
         if (!cancelled) {
           const message = getLocalizedApiErrorMessage(error, i18n.t("deck.failedToLoad"));
@@ -1340,6 +1342,7 @@ function useDeckState(
                 sessionExpired: false,
               });
         }
+        return false;
       }
     };
 
@@ -1355,11 +1358,11 @@ function useDeckState(
     };
     const execute = async (showLoading: boolean) => {
       if (cancelled || running) {
-        return;
+        return false;
       }
       running = true;
       try {
-        await run(showLoading);
+        return await run(showLoading);
       } finally {
         running = false;
         if (refreshAfterOnline && !cancelled && navigator.onLine) {
@@ -1396,6 +1399,18 @@ function useDeckState(
       refreshAfterOnline = false;
       setConnectionNotice("offline");
     };
+    retryConnectionRef.current = onRecovered => {
+      if (cancelled || running || !navigator.onLine) return;
+      const epoch = networkEpoch;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = null;
+      setConnectionNotice("reconnecting");
+      void execute(false).then(recovered => {
+        if (!isCurrentNetwork(epoch)) return;
+        if (recovered) onRecovered();
+        else setConnectionNotice(current => current === "reconnecting" ? "unreachable" : current);
+      });
+    };
     if (!navigator.onLine) handleOffline();
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("online", handleOnline);
@@ -1403,6 +1418,7 @@ function useDeckState(
 
     return () => {
       cancelled = true;
+      retryConnectionRef.current = null;
       if (timer !== null) {
         window.clearTimeout(timer);
       }
@@ -1502,7 +1518,7 @@ function useDeckState(
     };
   }, [routeKey, state.sessionExpired, state.status, teamsSignature]);
 
-  return { state, connectionNotice };
+  return { state, connectionNotice, retryConnection: (onRecovered) => retryConnectionRef.current?.(onRecovered) };
 }
 
 function useCurrentRouteKey(initialRouteKey: string): string {
@@ -9243,7 +9259,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const activeWebSocketScope = normaliseServerUrl(getMattermostUrl("/"));
   const effectiveRealtimeEnabled = Boolean(deckSettings.wsPat.trim() &&
     deckSettings.wsPatServerUrl === activeWebSocketScope && !realtimeAuthError);
-  const { state, connectionNotice } = useDeckState(currentRouteKey, stateRefreshNonce, effectiveRealtimeEnabled, deckSettings.pollingIntervalSeconds);
+  const { state, connectionNotice, retryConnection } = useDeckState(currentRouteKey, stateRefreshNonce, effectiveRealtimeEnabled, deckSettings.pollingIntervalSeconds);
   const { highlightKeywords, highlightOwnMentions, highlightBroadcastMentions } = deckSettings;
   const displayHighlightTerms = useMemo(
     () => resolveHighlightTerms(highlightKeywords, state.username, { highlightOwnMentions, highlightBroadcastMentions }),
@@ -9717,6 +9733,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const resizeFrameRef = useRef<number | null>(null);
   const pendingWidthRef = useRef<number | null>(null);
   const { status: wsStatus, wasConnected: wasRealtimeConnected } = useWebSocketStatus();
+  const retryWebSocketRef = useRef<(() => void) | null>(null);
   const retryingRealtime = effectiveRealtimeEnabled && wasRealtimeConnected && (wsStatus === "reconnecting" || wsStatus === "error");
   const [showRealtimeRetry, setShowRealtimeRetry] = useState(false);
   useEffect(() => {
@@ -10308,6 +10325,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       enabled: effectiveRealtimeEnabled && !state.sessionExpired &&
         deckSettings.wsPatServerUrl === normaliseServerUrl(getMattermostUrl("/")),
       token: deckSettings.wsPat,
+      registerRetry: retry => { retryWebSocketRef.current = retry; },
       onReconnect: () => {
         debugLog("app.ws.reconnect-refresh", { reason: "websocket-reconnect" });
         setStateRefreshNonce((current) => current + 1);
@@ -10508,6 +10526,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     return () => {
       websocketEffectActive = false;
       pendingPostedEventMetadata.clear();
+      retryWebSocketRef.current = null;
       disconnect();
     };
   }, [
@@ -11875,7 +11894,10 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             </div>}
           </header>
 
-          <ConnectionNotice status={headerConnectionNotice} />
+          <ConnectionNotice status={headerConnectionNotice} onRetry={() => {
+            if (headerConnectionNotice === "realtime-reconnecting") retryWebSocketRef.current?.();
+            else retryConnection(() => setReconnectNonce(current => current + 1));
+          }} />
           {featureUpdateNotice?.id === POST_STYLE_FEATURE_NOTICE.id && (
             <PostStyleUpdateBar applied={isMattermostPostStyle} toggle={postStyleNotice.toggle} dismiss={postStyleNotice.dismiss} />
           )}
