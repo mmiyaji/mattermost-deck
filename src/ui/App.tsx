@@ -7368,6 +7368,7 @@ function ChannelWatchColumn({
   const currentWatchTargetId = React.useId();
   const targetChannelLabelId = React.useId();
   const controlsToggleRef = useRef<HTMLButtonElement>(null);
+  const renameChannelPaneRef = useRef<(() => void) | null>(null);
   const markReadFiredRef = useRef(false);
   const teamDirectory = useMemo(() => Object.fromEntries(teams.map((team) => [team.id, team])), [teams]);
   const selectedTeam = column.teamId ? teamDirectory[column.teamId] : undefined;
@@ -7782,7 +7783,16 @@ function ChannelWatchColumn({
     >
       <header className="deck-column-header">
         <div className="deck-column-heading">
-          <PaneTitle title={selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch)}>
+          <PaneTitle title={selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch)}
+            disclosure={mode === "channel" ? {
+              ref: controlsToggleRef,
+              expanded: showControls,
+              controlsId: paneSettingsDomId(column.id),
+              onToggle: () => setShowControls(current => !current),
+              chevron: <ChevronIcon expanded={showControls} />,
+            } : undefined}
+            renameAction={mode === "channel" ? renameChannelPaneRef : undefined}
+            beforeRename={mode === "channel" ? () => setShowControls(false) : undefined}>
             <span className="deck-title-with-icon">
               <ColumnTypeBadge type={column.type} />
               <span>{selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch)}</span>
@@ -7811,7 +7821,7 @@ function ChannelWatchColumn({
         <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
           <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
-          <button
+          {mode === "dm" && <button
             type="button"
             className="deck-icon-button deck-icon-button--ghost"
             ref={controlsToggleRef}
@@ -7827,14 +7837,15 @@ function ChannelWatchColumn({
             }
           >
             <ChevronIcon expanded={showControls} />
-          </button>
+          </button>}
         </div>
       </header>
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
 
       {showControls ? (
-        <PaneSettingsPopover paneName={hasConfiguredTarget ? selectedChannelLabel ?? undefined : undefined} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} maxWidth={mode === "channel" ? 320 : undefined} onClose={() => setShowControls(false)}>
+        <PaneSettingsPopover anchorAtHeading={mode === "channel"} onRename={mode === "channel" ? () => renameChannelPaneRef.current?.() : undefined}
+          paneName={hasConfiguredTarget ? selectedChannelLabel ?? undefined : undefined} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} maxWidth={mode === "channel" ? 320 : undefined} onClose={() => setShowControls(false)}>
       {canWatchCurrentChannel ? (
         <div className="deck-watch-current-section">
           <small className="deck-watch-current-target" id={currentWatchTargetId}>

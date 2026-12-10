@@ -3533,6 +3533,25 @@ ${tooltipCss}
   .deck-pane-settings::backdrop { background: transparent; pointer-events: none; }
   .deck-pane-settings-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .deck-pane-settings-title { margin: 0; font-size: 14px; line-height: 1.4; }
+  .deck-pane-rename-action {
+    margin-inline-start: auto; padding: 4px 3px; color: var(--deck-accent);
+    background: transparent; border: 0; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .deck-pane-rename-action:hover { text-decoration: underline; }
+  .deck-column--channel > .deck-column-header { flex-wrap: nowrap; gap: 6px; }
+  .deck-column--channel > .deck-column-header .deck-column-heading { flex: 1 1 0; min-width: 0; }
+  .deck-column--channel > .deck-column-header .deck-column-actions { flex: none; flex-wrap: nowrap; }
+  .deck-channel-title-trigger {
+    display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%;
+    padding: 3px 4px; margin-inline-start: -4px; border: 0; border-radius: 5px;
+    color: inherit; background: transparent; font: inherit; text-align: start; cursor: pointer;
+  }
+  .deck-channel-title-trigger > svg { flex: none; width: 13px; height: 13px; }
+  .deck-channel-title-trigger > .deck-title-with-icon { min-width: 0; overflow: hidden; }
+  .deck-channel-title-trigger:is(:hover, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-panel));
+  }
+  .deck-channel-title-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   .deck-pane-more { position: relative; flex: none; }
   .deck-pane-more-toggle {
     display: grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0;

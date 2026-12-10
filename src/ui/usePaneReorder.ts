@@ -10,8 +10,10 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
     destination: DeckRow | null;
     rows: HTMLElement[]; panes: HTMLElement[][];
     startX: number; startY: number; active: boolean; target: HTMLElement | null; after: boolean;
+    interactiveTrigger: HTMLButtonElement | null;
   } | null>(null);
   const animation = useRef<number | null>(null);
+  const draggedTrigger = useRef<HTMLButtonElement | null>(null);
   const clear = () => {
     if (animation.current !== null) cancelAnimationFrame(animation.current);
     animation.current = null;
@@ -93,20 +95,22 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
     tabIndex: -1,
     onPointerDownCapture: event => {
       if (!enabled || event.button !== 0 || !event.isPrimary || drag.current) return;
+      draggedTrigger.current = null;
       const target = event.target as HTMLElement;
-      if (!target.closest(".deck-column-heading h2") || target.closest("button, a, input, [contenteditable=true]")) return;
+      const heading = target.closest<HTMLElement>(".deck-column-heading h2");
+      const interactiveTrigger = target.closest<HTMLButtonElement>("button[data-pane-reorder-trigger]");
+      if (!heading || (!interactiveTrigger && target.closest("button, a, input, [contenteditable=true]"))) return;
       const source = target.closest<HTMLElement>(".deck-pane-frame");
       if (!source?.dataset.paneId) return;
-      event.preventDefault(); event.stopPropagation();
-      const heading = target.closest<HTMLElement>("h2");
-      if (heading) {
+      if (!interactiveTrigger) {
+        event.preventDefault(); event.stopPropagation();
         // Chrome can carry :focus-visible to a programmatically focused heading.
         heading.dataset.pointerFocus = "true";
         heading.focus({ preventScroll: true });
       }
       const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(".deck-row-scroll")];
       drag.current = { destination: null, restoreScroll: preservePaneScroll(event.currentTarget), rows, panes: rows.map(row => [...row.querySelectorAll<HTMLElement>(".deck-pane-frame")]), root: event.currentTarget, source, id: event.pointerId, x: event.clientX, y: event.clientY,
-        startX: event.clientX, startY: event.clientY, active: false, target: null, after: false, placeholder: null, ghost: null };
+        startX: event.clientX, startY: event.clientY, active: false, target: null, after: false, placeholder: null, ghost: null, interactiveTrigger };
     },
     onPointerMove: event => {
       const current = drag.current;
@@ -115,6 +119,7 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
       if (!current.active && Math.hypot(current.x - current.startX, current.y - current.startY) >= 6) {
         current.root.setPointerCapture(event.pointerId);
         current.active = true;
+        draggedTrigger.current = current.interactiveTrigger;
         const placeholder = document.createElement("div");
         placeholder.className = "deck-drop-placeholder";
         placeholder.style.width = current.source.getBoundingClientRect().width + "px";
@@ -148,6 +153,15 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
       clear();
       if (current.active && !current.ghost?.classList.contains("deck-drag-ghost--outside") && current.destination !== null) {
         onMove(source, target ?? null, after, current.root.classList.contains("deck-columns--two-rows") ? current.destination : undefined);
+      }
+    },
+    onClickCapture: event => {
+      // A canceled drag can still yield a click on the original button.
+      const trigger = draggedTrigger.current;
+      if (event.detail !== 0 && trigger?.contains(event.target as Node)) {
+        event.preventDefault();
+        event.stopPropagation();
+        draggedTrigger.current = null;
       }
     },
     onPointerLeave: () => { if (drag.current && !drag.current.active) clear(); },

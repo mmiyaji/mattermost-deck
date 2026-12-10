@@ -31,8 +31,9 @@ export function paneSettingsDomId(id: string): string {
   return `mattermost-deck-pane-settings-${id}`;
 }
 
-export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, maxWidth = 290, children }: React.PropsWithChildren<{
-  id: string; label: string; paneName?: string; onClose: () => void; onRemove: () => void; maxWidth?: number;
+export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, onRename, anchorAtHeading = false, maxWidth = 290, children }: React.PropsWithChildren<{
+  id: string; label: string; paneName?: string; onClose: () => void; onRemove: () => void;
+  onRename?: () => void; anchorAtHeading?: boolean; maxWidth?: number;
 }>): React.JSX.Element {
   const { t } = useTranslation();
   const { customTitle } = useContext(PaneTitleContext);
@@ -95,7 +96,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, ma
     const pane = panel?.closest(".deck-column");
     const shell = pane?.closest(".deck-shell");
     if (!panel || !pane || !shell) return;
-    const getTrigger = () => pane.querySelector<HTMLButtonElement>(".deck-column-actions > [data-pane-settings-toggle]");
+    const getTrigger = () => pane.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]");
     const row = pane.closest(".deck-row-scroll, .deck-columns--row");
     const doc = panel.ownerDocument;
     const win = doc.defaultView ?? window;
@@ -144,7 +145,8 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, ma
       }
       const width = Math.min(maxWidthRef.current, right - left);
       panel.style.width = `${width}px`;
-      const below = Math.max(0, bottom - anchor.bottom - gap);
+      const bottomEdge = anchorAtHeading ? (trigger.closest(".deck-column-header")?.getBoundingClientRect().bottom ?? anchor.bottom) : anchor.bottom;
+      const below = Math.max(0, bottom - bottomEdge - gap);
       const above = Math.max(0, anchor.top - gap - margin);
       const desired = panel.scrollHeight + 2;
       const flip = desired > below && above > below;
@@ -154,8 +156,8 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, ma
         return;
       }
       panel.style.maxHeight = `${maxHeight}px`;
-      panel.style.top = `${flip ? Math.max(margin, anchor.top - gap - panel.offsetHeight) : anchor.bottom + gap}px`;
-      panel.style.left = `${Math.max(left, Math.min(right - width, anchor.right - width))}px`;
+      panel.style.top = `${flip ? Math.max(margin, anchor.top - gap - panel.offsetHeight) : bottomEdge + gap}px`;
+      panel.style.left = `${Math.max(left, Math.min(right - width, anchorAtHeading ? anchor.left : anchor.right - width))}px`;
       panel.style.visibility = "visible";
       if (!initiallyPositioned) {
         initiallyPositioned = true;
@@ -240,13 +242,14 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, ma
       if (panel.matches(":popover-open")) panel.hidePopover();
       if (returnFocus) getTrigger()?.focus({ preventScroll: true });
     };
-  }, [id]);
+  }, [id, anchorAtHeading]);
 
   return <>
     <div ref={ref} id={paneSettingsDomId(id)} popover="manual" role="dialog" aria-label={label}
       tabIndex={-1} className="deck-stack deck-stack--controls deck-pane-settings">
       <div className="deck-pane-settings-header">
         <strong className="deck-pane-settings-title">{label}</strong>
+        {onRename && <button type="button" className="deck-pane-rename-action" onClick={onRename}>{t("deck.renamePane")}</button>}
         <div className="deck-pane-more" ref={moreRef}>
           <button ref={moreButtonRef} type="button" className="deck-pane-more-toggle"
             aria-label={t("deck.paneMoreActions")} data-deck-tooltip={t("deck.paneMoreActions")}

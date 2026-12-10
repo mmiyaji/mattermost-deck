@@ -1,12 +1,24 @@
-import React, { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import i18n from "./i18n";
 import { usePointerTooltip } from "./usePointerTooltip";
 import { MAX_PANE_TITLE_LENGTH, normalisePaneTitle } from "./paneTitleValue";
 
 export const PaneTitleContext = createContext<{ customTitle?: string; onRename: (title: string | undefined) => void }>({ onRename: () => {} });
 
+type TitleDisclosure = {
+  ref: React.RefObject<HTMLButtonElement | null>;
+  expanded: boolean;
+  controlsId: string;
+  onToggle: () => void;
+  chevron: React.ReactNode;
+};
+
 /** Keep title dragging intact; editing lives in the top layer, outside pane clipping. */
-export function PaneTitle({ children, title, ...props }: React.HTMLAttributes<HTMLHeadingElement>): React.JSX.Element {
+export function PaneTitle({ children, title, disclosure, renameAction, beforeRename, ...props }: React.HTMLAttributes<HTMLHeadingElement> & {
+  disclosure?: TitleDisclosure;
+  renameAction?: React.Ref<() => void>;
+  beforeRename?: () => void;
+}): React.JSX.Element {
   const { customTitle, onRename } = useContext(PaneTitleContext);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -15,9 +27,13 @@ export function PaneTitle({ children, title, ...props }: React.HTMLAttributes<HT
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
   const tooltip = usePointerTooltip();
-  const renameHint = i18n.t("deck.renamePaneHint");
-  const open = () => { tooltip.dismiss(); setDraft(customTitle ?? ""); setEditing(true); };
-  const close = () => { setEditing(false); heading.current?.focus({ preventScroll: true }); };
+  const renameHint = i18n.t(disclosure ? "deck.paneSettings" : "deck.renamePaneHint");
+  const open = () => { beforeRename?.(); tooltip.dismiss(); setDraft(customTitle ?? ""); setEditing(true); };
+  useImperativeHandle(renameAction, () => open);
+  const close = () => {
+    setEditing(false);
+    queueMicrotask(() => (disclosure?.ref.current ?? heading.current)?.focus({ preventScroll: true }));
+  };
   useEffect(() => {
     if (!editing) return;
     dialog.current?.showModal();
@@ -29,8 +45,8 @@ export function PaneTitle({ children, title, ...props }: React.HTMLAttributes<HT
     ? React.cloneElement(children, {}, React.Children.toArray(children.props.children)[0], <span>{customTitle}</span>)
     : children;
   return <>
-    <h2 {...props} ref={heading} tabIndex={0}
-      aria-description={renameHint}
+    <h2 {...props} ref={heading} tabIndex={disclosure ? undefined : 0}
+      aria-description={disclosure ? undefined : renameHint}
       onPointerEnter={event => {
         if (editing) return;
         const anchor = event.currentTarget;
@@ -42,12 +58,21 @@ export function PaneTitle({ children, title, ...props }: React.HTMLAttributes<HT
       onPointerLeave={tooltip.dismiss}
       onPointerDown={event => { event.currentTarget.dataset.pointerFocus = "true"; }}
       onBlur={event => { delete event.currentTarget.dataset.pointerFocus; props.onBlur?.(event); }}
-      onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); open(); }}
+      onDoubleClick={disclosure ? undefined : event => { event.preventDefault(); event.stopPropagation(); open(); }}
       onContextMenu={event => { event.preventDefault(); event.stopPropagation(); open(); }}
       onKeyDown={event => {
         delete event.currentTarget.dataset.pointerFocus;
         if (event.key === "F2") { event.preventDefault(); event.stopPropagation(); open(); }
-      }}>{content}</h2>
+      }}>{disclosure ? (
+        <button type="button" className="deck-channel-title-trigger" ref={disclosure.ref}
+          data-pane-settings-toggle="" data-pane-reorder-trigger=""
+          aria-haspopup="dialog" aria-expanded={disclosure.expanded}
+          aria-controls={disclosure.expanded ? disclosure.controlsId : undefined}
+          aria-description={renameHint}
+          onClick={event => { if (event.detail <= 1) { tooltip.dismiss(); disclosure.onToggle(); } }}>
+          {content}{disclosure.chevron}
+        </button>
+      ) : content}</h2>
     {tooltip.node}
     {editing && <dialog ref={dialog} className="deck-rename-dialog" aria-labelledby={id}
       onCancel={event => { event.preventDefault(); close(); }}
