@@ -389,7 +389,8 @@ test("applies preferred width changes until the user creates a manual override",
     const deckBox = await page.locator("#mattermost-deck-root").boundingBox();
     expect(deckBox).not.toBeNull();
     const targetRailWidth = 740;
-    const resizeHandleX = (deckBox?.x ?? 0) + 7;
+    // The grip is centered on the seam; click just inside Deck's side.
+    const resizeHandleX = (deckBox?.x ?? 0) + 3;
     const resizeTargetX = resizeHandleX - (targetRailWidth - (deckBox?.width ?? 0));
     await page.mouse.move(resizeHandleX, 450);
     await page.mouse.down();
@@ -421,7 +422,7 @@ test("applies preferred width changes until the user creates a manual override",
     const expandedTargetRailWidth = 900;
     const currentBox = await page.locator("#mattermost-deck-root").boundingBox();
     expect(currentBox).not.toBeNull();
-    const handleX = (currentBox?.x ?? 0) + 7;
+    const handleX = (currentBox?.x ?? 0) + 3;
     await page.mouse.move(handleX, 450);
     await page.mouse.down();
     await page.mouse.move(handleX - (expandedTargetRailWidth - targetRailWidth), 450, { steps: 6 });

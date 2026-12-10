@@ -310,8 +310,8 @@ async function dragDeckToWidth(page: Page, targetWidth: number): Promise<void> {
     throw new Error("Deck or viewport bounds are unavailable for the resize gesture");
   }
 
-  // The resize button spans the first 14px inside the closed shadow root.
-  const handleX = deckBox.x + 7;
+  // The grip is centered on the seam; click just inside Deck's side.
+  const handleX = deckBox.x + 3;
   const handleY = deckBox.y + deckBox.height / 2;
   await page.mouse.move(handleX, handleY);
   await page.mouse.down();
@@ -805,7 +805,7 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
       throw new Error("Compact Deck bounds are unavailable");
     }
     await page.mouse.click(
-      narrowCompactDeckBox.x + 7,
+      narrowCompactDeckBox.x + 3,
       narrowCompactDeckBox.y + narrowCompactDeckBox.height / 2,
     );
     await page.keyboard.press("ArrowLeft");
@@ -874,8 +874,8 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     if (!compactDeckBox) {
       throw new Error("Deck bounds are unavailable for the resize gesture");
     }
-    // The resize button spans the first 14px inside the closed shadow root.
-    const resizeHandleX = compactDeckBox.x + 7;
+    // The grip is centered on the seam; click just inside Deck's side.
+    const resizeHandleX = compactDeckBox.x + 3;
     const resizeHandleY = compactDeckBox.y + compactDeckBox.height / 2;
 
     // Pointer jitter below the drag threshold must not create a manual
