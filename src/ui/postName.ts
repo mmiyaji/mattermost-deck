@@ -4,6 +4,6 @@ import { formatTeammateName, type TeammateNameFormat } from "../mattermost/displ
 
 export const PostNameContext = createContext<TeammateNameFormat>("username");
 
-export function getUserLabel(user: MattermostUser | undefined, fallbackId: string, format: TeammateNameFormat): string {
-  return user ? formatTeammateName(user, format, true) : fallbackId.slice(0, 8);
+export function getUserLabel(user: MattermostUser | undefined, fallbackId: string, format: TeammateNameFormat, withAt = false): string {
+  return user ? formatTeammateName(user, format, withAt) : fallbackId.slice(0, 8);
 }

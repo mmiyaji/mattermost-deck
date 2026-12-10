@@ -236,7 +236,7 @@ test("channel header preserves one line and requests channel details only when n
     await page.keyboard.press("Enter");
     const pinCard = pinView + " [data-deck-post-id='" + post.id + "']";
     const pinBody = pinCard + " .deck-post-disclosure-content";
-    await expect.poll(async () => (await find(pinCard + " .deck-card-author-label"))?.text).toBe("@qauser");
+    await expect.poll(async () => (await find(pinCard + " .deck-card-author-label"))?.text).toBe("qauser");
     expect((await find(pinCard + " .deck-card-header > strong"))?.text).toMatch(/\d{1,2}:\d{2}/);
     expect((await find(pinBody + " strong"))?.text).toBe("Pinned");
     const toggle = pinCard + " .deck-post-disclosure-toggle";

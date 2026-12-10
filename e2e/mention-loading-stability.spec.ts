@@ -90,7 +90,7 @@ test("cached unread mentions stay mounted and stationary through progressive tea
     await expect.poll(async()=> (await inside("inspect"))?.rows).toBeGreaterThan(0);
     await expect.poll(()=>held.length).toBeGreaterThan(0);
     // Confirm cached labels resolve while the full mention search is held.
-    await expect.poll(async()=> (await inside("inspect"))?.author).toBe("@author");
+    await expect.poll(async()=> (await inside("inspect"))?.author).toBe("author");
     await expect.poll(async()=> (await inside("inspect"))?.meta).toContain("Town 0");
     const rowGeometry=await inside("inspect");
     await page.screenshot({path:info.outputPath("mention-loading-row.png")});

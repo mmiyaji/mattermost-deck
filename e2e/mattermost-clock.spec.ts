@@ -108,7 +108,7 @@ test("Deck follows or overrides Mattermost names, clocks and date boundaries wit
     await expect.poll(read).toMatchObject({ times: [expect.stringMatching(/15:05$/), expect.stringMatching(/14:55$/)], separators: [] });
     nameFormat = "username";
     emit!("preference_changed", { preference: JSON.stringify(namePreference()) });
-    await expect.poll(read).toMatchObject({ names: ["@tester", "@tester"] });
+    await expect.poll(read).toMatchObject({ names: ["tester", "tester"] });
 
     await options.bringToFront();
     await options.reload();

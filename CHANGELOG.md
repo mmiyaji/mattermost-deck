@@ -43,6 +43,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep the spacing around Reorder panes even between the dividers in pane settings.
 - Keep the native Mattermost announcement's close button reachable when Deck is open or collapsed.
 - Match complete mentions consistently in Markdown and plain-text posts without highlighting parts of usernames or addresses.
+- Match Mattermost's username labels in post headers and direct-message panes, without adding an @ prefix to names.
 - Keep scrolling back through long posts responsive without changing their previews.
 - Keep the Deck resize handle usable while a pane’s settings are open.
 - Reaction counts stay readable when the Mattermost sidebar and posts use different colors.

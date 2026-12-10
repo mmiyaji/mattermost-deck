@@ -224,7 +224,7 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
             const users = namesLoading || reactors?.lookupKey !== lookupKey ? undefined : reactors.users;
             const names = group.userIds.flatMap(userId => {
               const user = users?.get(userId);
-              return user ? [{ userId, label: getUserLabel(user, userId, nameFormat) }] : [];
+              return user ? [{ userId, label: getUserLabel(user, userId, nameFormat, true) }] : [];
             });
             const unavailable = group.count - names.length;
             const countId = id + "-count-" + group.name;
