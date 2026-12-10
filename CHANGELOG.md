@@ -7,11 +7,11 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.6.0] - Release candidate
+## [1.6.0] - 2026-12-10
 
 ### Added
 
-- Show a Deck header banner when the browser goes offline, Mattermost cannot be reached, or an established live connection is retrying. Loaded posts stay visible.
+- Show a Deck header banner when the browser goes offline, Mattermost cannot be reached, or an established live connection is retrying. Loaded posts stay visible. Use **Reconnect** to retry without reloading the page.
 - Open settings from any pane title, while title dragging still reorders panes. Channel panes also show the member count and have channel info, pinned posts in the pane body, and a shortcut to the original Mattermost channel.
 - See when a pane’s periodic refresh is paused, and open a member’s direct message in Mattermost from the channel roster.
 - Show the signed-in user and Mattermost profile images in the channel roster. The header uses a single-person member icon.
@@ -19,9 +19,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show pinned messages as regular posts in the pane, including author, time, and attachments.
 - Find the optional Chrome Web Store review link in settings.
 - Find panes with new posts in Views and jump to the latest post in the selected pane. The notice and divider can be turned off in Behavior.
-
 - See emoji reactions and their counts on posts in Deck, including custom Mattermost emoji. Open the reaction summary to see who reacted without leaving the pane. Add or remove your own reaction to an existing emoji directly from the details, without opening an emoji picker. The display is on by default and can be turned off in Appearance.
-
 - Expand long posts in place with Read more in Mattermost-style panes. The preview uses three lines at most and expanding restores the author's line breaks.
 
 ### Changed

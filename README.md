@@ -22,11 +22,11 @@ least-privilege `CLOUDFLARE_API_TOKEN` with Cloudflare Pages edit access.
 
 ## Screenshots
 
-Light theme:
+Mattermost-style posts with the host's light theme:
 
 ![Mattermost Deck overview](./docs/assets/readme-overview.png)
 
-Dark theme:
+Mattermost-style posts with the host's dark theme:
 
 ![Mattermost Deck overview dark](./docs/assets/readme-overview-dark.png)
 
@@ -36,12 +36,13 @@ Example: a two-row layout with custom pane titles:
 
 ## Features
 
-- Expand long posts with **Read more**. In Mattermost-style, hover over a consecutive post or focus an action to see its time in the avatar column. Deck follows Mattermost’s clock format and time zone; without a preference it uses a 24-hour clock and the browser’s time zone.
-- Use the chevron in a pane header to open its settings without moving the posts. Settings start closed on first launch and when restoring a saved view. Adding a channel, DM, or search pane without a target opens that pane’s settings automatically.
+- Expand long posts with **Read more**. In Mattermost-style, hover over a consecutive post or focus an action to see its time in the avatar column. Posts can display bold, italics, inline code, and fenced code blocks.
+- Select a pane title to open its settings. Settings start closed on first launch and when restoring a saved view. Adding a channel, DM, or search pane without a target opens that pane’s settings automatically.
 - Use the expand button to temporarily fill Deck with one pane. Press it again or press Esc to restore the layout and scroll position.
 - To remove a pane, choose **Remove from Deck** at the bottom of its settings and confirm. This does not delete Mattermost posts.
 - The Diagnostics pane shows connection status and update mode first. Recent sync logs and performance metrics can be opened separately.
-- Click a pane title to open its settings. Drag the title to reorder, or rename the pane from settings, by right-clicking the title, or with F2. Save an empty title to restore the original. Aliases are kept in saved sets and layout exports. Channel panes also have a separate member count and list, and channel info, pinned posts, and a shortcut to Mattermost in settings. Pinned posts open in the pane; Back keeps your reading position. Select a person in the member list to open their direct message in Mattermost. The title shows a small pause icon when periodic refresh is off.
+- Rename a pane from its settings, by right-clicking its title, or with F2. Save an empty title to restore the original. Aliases are kept in saved sets and layout exports. The title shows a small pause icon when periodic refresh is off.
+- In a channel pane, select the member count to see the roster or open a person's DM in Mattermost. Pane settings include channel information, pinned posts, and a shortcut to the original channel. Pinned posts open in the pane; **Back to channel** restores the reading position.
 - Drag a pane title to change its position, including between rows. A filled, dashed placeholder shows the destination; release to save, or press Escape to cancel.
 - Each row scrolls horizontally on its own. Drag the divider to adjust the split in two rows. With three or four rows, drag a row’s bottom edge to adjust only that row. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
 - Resize each pane by dragging its right edge (200–800 px). Double-click or press Home on the resize handle to restore the default width; arrow keys adjust it. Saved sets and layout exports retain the widths and arrangement.
@@ -65,9 +66,11 @@ Example: a two-row layout with custom pane titles:
 - Hide posts by author or conversation with exclusions shared by normal and review mentions and saved per server/account.
 - Optional per-server profiles for switching between multiple saved setting sets
 - Mattermost-aware colors, optional pane accents, and three post displays: Standard (cards), Compact, and Mattermost-style.
+- Select a reaction summary to see who reacted, including custom Mattermost emoji. You can add your own reaction to an existing emoji or remove it in the details. Reaction display is optional in Appearance.
 - Inline URL detection and truncation for long tokens in post bodies
 - Mentions, watched channels, and DMs load new posts automatically. By default, reading older posts keeps your position; select the floating count when you want to jump to the latest.
 - Open **Views** for panes with new posts and jump to the latest post in the selected pane. The New divider shows where the additions start. Other panes and Mattermost read state stay unchanged. Turn the badge, pane list, and divider off under **Settings → Behavior → Show Deck new posts**. In a narrow header, the list is under **More actions**.
+- The Deck header shows when updates are interrupted. Loaded posts stay visible, and **Reconnect** retries without reloading the page. If only the live connection is interrupted, periodic refresh continues.
 - Reply post indicator and reply-aware navigation that opens standalone replies in Mattermost thread view
 - Diagnostics pane with lightweight recent sync hints, plus a Performance tab with API endpoint summary, recent trace logs, and JSONL export
 - Japanese, English, German, Chinese (Simplified), French, Russian, Ukrainian, Spanish, and Korean UI
@@ -76,7 +79,7 @@ Example: a two-row layout with custom pane titles:
 
 ## Arrange and save your workspace
 
-Choose **Reorder panes** from pane settings for drag handles or arrow-key moves. **Done** saves the new layout; **Cancel** or Esc leaves the original layout. **Remove from Deck** is at the bottom of pane settings and never deletes Mattermost posts.
+Choose **Reorder panes** from pane settings or **Views** to drag panes or move them with the arrow keys. **Done** or a click outside the panes saves the new layout; **Cancel** or Esc leaves the original layout. **Remove from Deck** is at the bottom of pane settings and never deletes Mattermost posts.
 
 Open **Views** to switch between **Single row** and **Stacked rows**. The first stacked layout uses two rows; use **Add a row below** to expand to four. In the header **Add** menu, choose **Add pane to the right** or **Add a row below**, then choose the pane type. The pane-area shortcuts also let you add panes or rows directly.
 
@@ -146,6 +149,7 @@ Remote servers must use HTTPS; HTTP remains available only for localhost and loo
 - Google Chrome version 120 or later
 - The full Docker-backed E2E suite runs on Mattermost 9.5.4
 - Every pull request and release also gates core route, team-switch, thread-layout, and responsive behavior on Mattermost 9.5.11, 10.11.22, and 11.8.2
+- Deck 1.6.0 also received targeted UI checks on Mattermost 9.11.18, 10.12.4, 11.11.5, and 12.1.1, including the three post displays, banner dismissal, and manual reconnect
 
 Other Mattermost patch releases and Chromium-based browsers are not part of the release-gated support matrix. Validate the extension in a staging environment before deploying it to a business-critical Mattermost instance.
 

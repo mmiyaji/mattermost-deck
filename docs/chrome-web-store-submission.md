@@ -154,6 +154,8 @@ Mattermost Deck adds a multi-pane viewing and search workspace to Mattermost Web
 
 Mattermost Deck adds monitoring-oriented panes to the right side of Mattermost Web. Users can arrange mentions, channels, direct messages, search results with keyword highlighting, and saved posts side by side. Mattermost remains the primary interface for login, posting, editing, team navigation, and thread views.
 
+Save named layouts and follow your Mattermost theme, name display, and clock settings. Check channel members and pinned posts in place, and add or remove your own reaction to emoji already on a post. When updates stop, Deck keeps loaded posts visible and lets you retry the connection without reloading the page.
+
 ## Localized detailed descriptions
 
 The extension name and the short description shown under the title come from
