@@ -1,11 +1,52 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatReadablePost, shouldShowPostEllipsis, type ReadablePostPart } from "./postDisclosureText";
+import { createPostPreviewMemory } from "./postPreviewMemory";
 
 const PREVIEW_LINES = 3;
 const MAX_REMEMBERED_EXPANSIONS = 64;
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const TOGGLE_CLASS = "deck-post-disclosure-toggle";
+interface PreviewEnvironment {
+  fontRevision: number;
+  listeners: Set<() => void>;
+}
+const previewEnvironments = new WeakMap<Document, PreviewEnvironment>();
+
+function previewEnvironment(doc: Document): PreviewEnvironment {
+  const existing = previewEnvironments.get(doc);
+  if (existing) return existing;
+  const state: PreviewEnvironment = { fontRevision: 0, listeners: new Set() };
+  const { fonts, defaultView: view } = doc;
+  let frame: number | undefined;
+  const notify = () => {
+    if (!view || frame !== undefined || !state.listeners.size) return;
+    frame = view.requestAnimationFrame(() => {
+      frame = undefined;
+      for (const listener of state.listeners) listener();
+    });
+  };
+  fonts?.addEventListener("loading", () => { state.fontRevision++; });
+  const fontsSettled = () => {
+    state.fontRevision++;
+    // A new face can change the cut without changing the row's height.
+    notify();
+  };
+  fonts?.addEventListener("loadingdone", fontsSettled);
+  fonts?.addEventListener("loadingerror", fontsSettled);
+  const zoomKey = () => `${view?.devicePixelRatio}:${view?.visualViewport?.scale}`;
+  let zoom = zoomKey();
+  const onViewportChange = () => {
+    const next = zoomKey();
+    if (zoom === next) return;
+    zoom = next;
+    notify();
+  };
+  view?.addEventListener("resize", onViewportChange);
+  view?.visualViewport?.addEventListener("resize", onViewportChange);
+  previewEnvironments.set(doc, state);
+  return state;
+}
 
 export function createPostDisclosureMemory(scope: string) {
   // Only explicitly expanded rows need an entry. A collapse goes back to
@@ -13,6 +54,7 @@ export function createPostDisclosureMemory(scope: string) {
   const expanded = new Map<string, { message: string; editedAt: number }>();
   return {
     scope,
+    previews: createPostPreviewMemory(),
     has(postId: string, message: string, editedAt: number) {
       const previous = expanded.get(postId);
       return previous?.message === message && previous.editedAt === editedAt;
@@ -132,6 +174,7 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   const less = t("deck.postShowLess");
   const contentId = useId();
   const formatted = useMemo(() => formatReadablePost(message, terms), [message, terms]);
+  const termsKey = useMemo(() => JSON.stringify(terms), [terms]);
   const [expanded, setExpanded] = useState(() => memory.has(postId, message, editedAt));
   const [previewEnd, setPreviewEnd] = useState<number | null>(null);
   const bodyRef = useRef<HTMLParagraphElement>(null);
@@ -144,27 +187,49 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
     const body = bodyRef.current;
     const probe = probeRef.current;
     if (!body || !probe) return;
+    const environment = previewEnvironment(body.ownerDocument);
     let signature = "";
     const measure = () => {
       const { width, height } = body.getBoundingClientRect();
       if (width === 0) return;
-      const { fontFamily, fontSize, fontWeight, lineHeight, letterSpacing } = getComputedStyle(body);
-      const nextSignature = [width, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing].join("|");
+      const { fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, fontStyle, wordSpacing } = getComputedStyle(body);
+      const { fonts, defaultView } = body.ownerDocument;
+      const fontStatus = fonts?.status;
+      const nextSignature = JSON.stringify([width, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, fontStyle,
+        wordSpacing, defaultView?.devicePixelRatio, defaultView?.visualViewport?.scale, fonts?.size,
+        environment.fontRevision, fontStatus, termsKey, more]);
       if (signature === nextSignature) return;
       signature = nextSignature;
+      const key = { message, editedAt, signature: nextSignature };
+      const canCache = fontStatus !== "loading";
+      const cached = canCache ? memory.previews.get(postId, key) : undefined;
+      if (cached !== undefined) {
+        textFitsNaturally.current = cached === null;
+        setPreviewEnd(cached);
+        return;
+      }
       // Untruncated short posts already have their final DOM. Don't force
       // extra layouts or state updates for the common case while scrolling.
-      if (textFitsNaturally.current && height <= parseFloat(lineHeight) * PREVIEW_LINES + 0.5) return;
+      if (textFitsNaturally.current && height <= parseFloat(lineHeight) * PREVIEW_LINES + 0.5) {
+        if (canCache) memory.previews.set(postId, key, null);
+        return;
+      }
       probe.style.width = width + "px";
       const cut = getPreviewEnd(probe, formatted, more);
       textFitsNaturally.current = cut === formatted.text.length;
-      setPreviewEnd(textFitsNaturally.current ? null : cut);
+      const end = textFitsNaturally.current ? null : cut;
+      if (canCache) memory.previews.set(postId, key, end);
+      setPreviewEnd(end);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(body);
-    return () => observer.disconnect();
-  }, [formatted, more]);
+    environment.listeners.add(measure);
+    return () => {
+      environment.listeners.delete(measure);
+      observer.disconnect();
+    };
+  }, [editedAt, formatted, memory, message, more, postId, termsKey]);
 
   useLayoutEffect(() => {
     const adjustment = scrollAdjustment.current;

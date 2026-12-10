@@ -62,7 +62,7 @@ for (const { lang, theme, width, zoom } of [
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const origin = "http://127.0.0.1:" + (server.address() as { port: number }).port;
     const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-disclosure-"));
-    const extension = path.resolve("dist");
+    const extension = path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "dist");
     let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
     try {
       context = await chromium.launchPersistentContext(profile, {
@@ -94,7 +94,7 @@ for (const { lang, theme, width, zoom } of [
         const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
         if (tab?.id === undefined) return null;
         const [{ result }] = await chrome.scripting.executeScript({
-          target: { tabId: tab.id }, args: [id, shortId, paragraphId, action], func: (id, shortId, paragraphId, action) => {
+          target: { tabId: tab.id }, args: [id, shortId, paragraphId, action], func: async (id, shortId, paragraphId, action) => {
             const host = document.getElementById("mattermost-deck-root");
             const root = host && chrome.dom.openOrClosedShadowRoot(host);
             const column = root?.querySelector<HTMLElement>('[data-pane-id="watch"]');
@@ -108,7 +108,20 @@ for (const { lang, theme, width, zoom } of [
             const link = full?.querySelector("a");
             if (action === "focusToggle") toggle?.focus({ preventScroll: true });
             if (action === "focusOpener") opener?.focus({ preventScroll: true });
+            if (action === "focusWidth") column.querySelector<HTMLElement>(".deck-column-resize")?.focus({ preventScroll: true });
             if (action === "closeDialog") root.querySelector<HTMLDialogElement>(".deck-post-open-dialog")?.close();
+            if (action === "useLateFont" && body) {
+              const style = document.createElement("style");
+              style.textContent = '[data-deck-post-id="' + id + '"] .deck-post-disclosure-body { font-family: "DeckFixtureLateFont", ' +
+                getComputedStyle(body).fontFamily + '; }';
+              root.append(style);
+            }
+            if (action === "loadLateFont") {
+              const face = new FontFace("DeckFixtureLateFont", 'local("Courier New"), local("Liberation Mono"), local("DejaVu Sans Mono")');
+              document.fonts.add(face);
+              await face.load();
+              await document.fonts.ready;
+            }
             const pos = (node: Element) => {
               const r = node.getBoundingClientRect();
               return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
@@ -257,9 +270,43 @@ for (const { lang, theme, width, zoom } of [
       expect((await inDeck())?.active).toBe(true);
       expect((await inDeck())?.openDialog).toBe(false);
       expect((await inDeck())?.text).toBe(before.text);
+      if (lang === "en") {
+        // Use the same CSS font family before and after the face actually
+        // loads. Only its metrics change, even if the row stays three lines.
+        await inDeck("useLateFont");
+        const beforeLoad = (await inDeck())!;
+        expect(beforeLoad.text).toBe(before.text);
+        await inDeck("loadLateFont");
+        let afterLoad: typeof beforeLoad | undefined;
+        await expect.poll(async () => {
+          const current = await inDeck();
+          if (!current?.text || current.text === beforeLoad.text) return false;
+          afterLoad = current;
+          return true;
+        }).toBe(true);
+        expect(afterLoad).toBeDefined();
+        expect(afterLoad!.expanded).toBe("false");
+        expect(afterLoad!.body!.height).toBeCloseTo(beforeLoad.body!.height, 0);
+        expect(afterLoad!.body!.height).toBeLessThanOrEqual(afterLoad!.lineHeight! * 3 + 1);
+      }
       if (zoom === 1) {
         await recycleFeaturedPost("false");
         expect((await inDeck())?.text).toBe(before.text);
+        const resizePane = async (direction: "Left" | "Right", expectedWidth: number) => {
+          await inDeck("focusWidth");
+          await page.keyboard.press("Shift+Arrow" + direction);
+          await expect.poll(async () => (await inDeck())?.pane.width).toBe(expectedWidth);
+        };
+        // A revisit may use the remembered preview, but resizing must use the
+        // new geometry. Restoring the original width restores the exact cut.
+        await resizePane("Left", 280);
+        await resizePane("Left", 240);
+        await expect.poll(async () => (await inDeck())?.text?.length ?? Infinity).toBeLessThan(before.text!.length);
+        await recycleFeaturedPost("false");
+        expect((await inDeck())!.text!.length).toBeLessThan(before.text!.length);
+        await resizePane("Right", 280);
+        await resizePane("Right", 320);
+        await expect.poll(async () => (await inDeck())?.text).toBe(before.text);
         const { x, y } = (await inDeck())!.body!;
         await page.mouse.click(x + 8, y + 8);
         await expect.poll(async () => (await inDeck())?.openDialog).toBe(true);
