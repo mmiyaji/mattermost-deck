@@ -235,7 +235,7 @@ export function ChannelPinnedPostsView({ accountId, channelId, onBack, renderPos
       onBack();
     }}>
     <div className="deck-channel-pins-heading">
-      <button ref={back} type="button" className="deck-button deck-button--secondary deck-channel-pins-back"
+      <button ref={back} type="button" className="deck-button deck-channel-pins-back"
         data-channel-pins-back="" onClick={onBack}
         onKeyDown={event => {
           if ((event.key !== "Enter" && event.key !== " ") || event.nativeEvent.isComposing ||

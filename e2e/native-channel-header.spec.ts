@@ -134,6 +134,7 @@ test("channel header preserves one line and requests channel details only when n
             description: element.getAttribute("aria-description"), checked: element.getAttribute("aria-checked"),
             href: element.getAttribute("href"), imageWidth: element instanceof HTMLImageElement ? element.naturalWidth : undefined,
             inert: element.inert, scrollTop: element.scrollTop,
+            primaryButton: element.matches(".deck-button:not(.deck-button--secondary)"),
             focused: root.activeElement === element, left: rect.left, top: rect.top, width: rect.width, height: rect.height,
             bottom: rect.bottom, right: rect.right, clipped: element.scrollWidth > element.clientWidth,
           };
@@ -248,7 +249,7 @@ test("channel header preserves one line and requests channel details only when n
     expect(await find(pinBody + " pre mark")).toBeNull();
     expect((await find(pinView + " .deck-list-viewport"))?.clipped).toBe(false);
     await find(pinView + " [data-channel-pins-back]", "focus");
-    await expect.poll(() => find(pinView + " [data-channel-pins-back]")).toMatchObject({ focused: true });
+    await expect.poll(() => find(pinView + " [data-channel-pins-back]")).toMatchObject({ focused: true, primaryButton: true });
     expect(await find(settings)).toBeNull();
     expect(await find(pane1 + " [data-channel-pins-view]")).toBeNull();
     expect((await find(pane0 + " .deck-channel-feed"))?.inert).toBe(true);

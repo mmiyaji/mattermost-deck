@@ -3651,7 +3651,7 @@ ${tooltipCss}
   .deck-channel-pins-back svg { width: 13px; height: 13px; flex: none; }
   .deck-channel-pins-back span { min-width: 0; overflow-wrap: anywhere; }
   .deck-channel-pins-back:focus-visible {
-    outline: 2px solid var(--deck-accent); outline-offset: -2px;
+    outline: 2px solid var(--deck-accent); outline-offset: 2px;
   }
   .deck-channel-pins-scroll {
     flex: 1 1 auto; min-height: 0; min-width: 0;
