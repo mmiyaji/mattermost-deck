@@ -45,8 +45,10 @@ export const railCssText = `
     overflow: hidden;
   }
 
-  .deck-shell[data-theme="light"] {
+  :is(.deck-shell, .deck-resizer)[data-theme="light"] {
     ${deckBaseLightTokens}
+  }
+  .deck-shell[data-theme="light"] {
     background: var(--deck-bg);
     color: var(--deck-text);
     border-left-color: var(--deck-border);
@@ -2570,17 +2572,25 @@ export const railCssText = `
   .deck-resizer {
     position: absolute;
     top: 0;
-    left: 0;
+    left: -7px;
     width: 14px;
     height: 100%;
     padding: 0;
     background: transparent;
     border: 0;
     cursor: col-resize;
+    touch-action: none;
+    /* Only the handle's neighborhood straddles the seam. Keep the rest of
+       the drag strip on Deck's side, away from native Mattermost controls. */
+    --deck-grip-hit-top: max(52px, calc(50% - 28px));
+    --deck-grip-hit-bottom: max(52px, calc(50% + 28px));
+    clip-path: polygon(50% 0, 100% 0, 100% 100%, 50% 100%,
+      50% var(--deck-grip-hit-bottom), 0 var(--deck-grip-hit-bottom),
+      0 var(--deck-grip-hit-top), 50% var(--deck-grip-hit-top));
     z-index: 2;
   }
 
-  .deck-resizer:disabled { cursor: default; }
+  .deck-resizer:disabled { pointer-events: none; }
 
   .deck-drawer-toggle {
     position: absolute;

@@ -10652,7 +10652,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   }, [isResizing]);
 
   const handleResizeStart = (event: React.PointerEvent<HTMLButtonElement>) => {
-    if (!canResizeRail) {
+    if (!canResizeRail || !event.isPrimary || event.button !== 0) {
       return;
     }
 
@@ -11534,6 +11534,13 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const isInitialLoading =
     state.status === "loading" ||
     (columns === null && state.status !== "error");
+  const theme = isDeckThemePreset(deckSettings.theme) ? "preset" : resolveTheme(deckSettings.theme);
+  const handleReorderEscape = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (!activeReorder || event.key !== "Escape" || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    finishReorder(false);
+  };
 
   return (
     <ShadowRootContext.Provider value={shadowRoot}>
@@ -11546,18 +11553,37 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <PaneArrivalsContext.Provider value={arrivalRegistry}>
     <DeckTooltipLayer root={shadowRoot} />
     <FavoritesProvider key={`${getMattermostUrl("/")}:${state.userId ?? ""}`} server={getMattermostUrl("/")} userId={state.userId} deletedPostIds={deletedPostIds}>
+    <button
+      type="button"
+      className={`deck-resizer${isResizing ? " deck-resizer--active" : ""}`}
+      lang={deckSettings.language}
+      data-theme={theme}
+      style={shellStyle}
+      onPointerDown={event => { railTooltip.dismiss(); handleResizeStart(event); }}
+      onPointerEnter={event => { if (canResizeRail) railTooltip.show(event, event.currentTarget, text.resizeDrag); }}
+      onPointerLeave={railTooltip.dismiss}
+      onKeyDownCapture={handleReorderEscape}
+      onKeyDown={handleResizeKeyDown}
+      disabled={!canResizeRail}
+      role="separator"
+      aria-orientation="vertical"
+      aria-valuemin={Math.min(MIN_USABLE_COMPACT_RAIL_WIDTH, railWidth)}
+      aria-valuemax={Math.max(railWidth, maximumInteractiveRailWidth)}
+      aria-valuenow={railWidth}
+      aria-label={text.resizeLabel}
+      aria-keyshortcuts="ArrowLeft ArrowRight"
+      aria-description={text.resizeDrag}
+    >
+      <span />
+    </button>
+    {canResizeRail && railTooltip.node}
     <aside
       ref={shellRef}
       className={`deck-shell${effectiveDrawerOpen ? "" : " deck-shell--collapsed"}`}
       aria-label="Mattermost Deck"
-      onKeyDownCapture={event => {
-        if (!activeReorder || event.key !== "Escape" || event.nativeEvent.isComposing) return;
-        event.preventDefault();
-        event.stopPropagation();
-        finishReorder(false);
-      }}
+      onKeyDownCapture={handleReorderEscape}
       lang={deckSettings.language}
-      data-theme={isDeckThemePreset(deckSettings.theme) ? "preset" : resolveTheme(deckSettings.theme)}
+      data-theme={theme}
       data-theme-preset={isDeckThemePreset(deckSettings.theme) ? deckSettings.theme : undefined}
       data-post-style={deckSettings.postDisplayStyle}
       data-column-color-enabled={deckSettings.columnColorEnabled ? "true" : "false"}
@@ -11643,27 +11669,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       <div className="deck-sr-only" aria-live="polite" aria-atomic="true">
         {threadLayoutAnnouncement}
       </div>
-      <button
-        type="button"
-        className={`deck-resizer${isResizing ? " deck-resizer--active" : ""}`}
-        onPointerDown={event => { railTooltip.dismiss(); handleResizeStart(event); }}
-        onPointerEnter={event => { if (canResizeRail) railTooltip.show(event, event.currentTarget, text.resizeDrag); }}
-        onPointerLeave={railTooltip.dismiss}
-        onKeyDown={handleResizeKeyDown}
-        disabled={!canResizeRail}
-        role="separator"
-        aria-orientation="vertical"
-        aria-valuemin={Math.min(MIN_USABLE_COMPACT_RAIL_WIDTH, railWidth)}
-        aria-valuemax={Math.max(railWidth, maximumInteractiveRailWidth)}
-        aria-valuenow={railWidth}
-        aria-label={text.resizeLabel}
-        aria-keyshortcuts="ArrowLeft ArrowRight"
-        aria-description={text.resizeDrag}
-      >
-        <span />
-      </button>
-      {canResizeRail && railTooltip.node}
-
       <button
         ref={drawerToggleRef}
         type="button"

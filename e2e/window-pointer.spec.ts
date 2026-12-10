@@ -87,6 +87,25 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
           const point = selector ? [...root.querySelectorAll<HTMLElement>(selector)].map(hit).find(Boolean) : undefined;
           const box = list.getBoundingClientRect();
           const rail = root.querySelector(".deck-resizer");
+          const gripRect = rail?.firstElementChild?.getBoundingClientRect();
+          const hostEdge = host?.getBoundingClientRect().left ?? 0;
+          const nativeEdge = document.querySelector("#root")?.getBoundingClientRect().right ?? 0;
+          const gripY = gripRect ? gripRect.top + gripRect.height / 2 : 0;
+          const hitsRail = (x: number, y: number) =>
+            document.elementFromPoint(x, y) === host && root.elementFromPoint(x, y) === rail;
+          const split = gripRect && {
+            x: hostEdge, y: gripY,
+            gripOffset: Math.abs(gripRect.left + gripRect.width / 2 - hostEdge),
+            nativeOffset: Math.abs(nativeEdge - hostEdge),
+            hostNearGrip: hitsRail(hostEdge - 4, gripY),
+            onSeam: hitsRail(hostEdge, gripY),
+            deckNearGrip: hitsRail(hostEdge + 4, gripY),
+            nativeEdgeOutside: hitsRail(hostEdge - 9, gripY),
+            nativeTop: hitsRail(hostEdge - 4, 28),
+            nativeBottom: hitsRail(hostEdge - 4, window.innerHeight - 20),
+            deckTop: hitsRail(hostEdge + 4, 28),
+            hasKeyboardFocus: root.activeElement === rail,
+          };
           const dialog = root.querySelector(".deck-post-open-dialog[open]");
           const shellRect = root.querySelector(".deck-shell")?.getBoundingClientRect();
           const dialogRect = dialog?.getBoundingClientRect();
@@ -106,7 +125,7 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
             postCount: list.querySelectorAll("[data-deck-post-id]").length,
             search: Boolean(pane.querySelector(".deck-pane-search-row input")),
             dialog: !!dialog, dialogPlacement,
-            point, pointActive: Boolean(point),
+            point, pointActive: Boolean(point), split,
           };
         },
       });
@@ -118,13 +137,25 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
       const { x, y } = (await read(tab, selector))!.point!;
       await tab.mouse.click(x, y);
     };
-    const drag = async (selector: string, dx: number) => {
-      await expect.poll(async () => (await read(page, selector))?.pointActive).toBe(true);
-      const { x, y } = (await read(page, selector))!.point!;
+    const dragAt = async ({ x, y }: { x: number; y: number }, dx: number) => {
       await page.mouse.move(x, y);
       await page.mouse.down();
       try { await page.mouse.move(x + dx, y, { steps: 6 }); }
       finally { await page.mouse.up(); }
+    };
+    const drag = async (selector: string, dx: number) => {
+      await expect.poll(async () => (await read(page, selector))?.pointActive).toBe(true);
+      await dragAt((await read(page, selector))!.point!, dx);
+    };
+    const checkSplitter = async (tab = page) => {
+      await expect.poll(async () => (await read(tab))?.split).toMatchObject({
+        hostNearGrip: true, onSeam: true, deckNearGrip: true, nativeEdgeOutside: false,
+        nativeTop: false, nativeBottom: false, deckTop: true,
+      });
+      const split = (await read(tab))!.split!;
+      expect(split.gripOffset).toBeLessThan(0.5);
+      expect(split.nativeOffset).toBeLessThan(1);
+      return split;
     };
     await waitForPosts(page);
     const nativeBanner = page.locator("#root > .announcement-bar");
@@ -132,11 +163,32 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
     const nativeBannerFits = () => nativeClose.evaluate(button => {
       const b = button.getBoundingClientRect();
       const host = document.getElementById("mattermost-deck-root")?.getBoundingClientRect();
-      return !!host && b.right <= host.left + 1 && button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+      return !!host && b.right <= host.left + 1 &&
+        button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) &&
+        button.contains(document.elementFromPoint(Math.min(host.left, b.right) - 1, b.y + b.height / 2));
     });
     await expect.poll(nativeBannerFits).toBe(true);
     const before = (await read(page))!;
-    await drag(".deck-resizer", -35);
+    const wide = await checkSplitter();
+    await dragAt({ x: wide.x - 4, y: wide.y }, -35);
+    await expect.poll(async () => (await read(page))?.rail).toBe(before.rail + 35);
+    expect((await checkSplitter()).hasKeyboardFocus).toBe(true);
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(async () => (await read(page))?.rail).toBe(before.rail + 67);
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => (await read(page))?.rail).toBe(before.rail + 35);
+    const touchPoint = await checkSplitter();
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    try {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: touchPoint.x + 4, y: touchPoint.y }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: touchPoint.x - 24, y: touchPoint.y }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect.poll(async () => (await read(page))?.rail).toBe(before.rail + 63);
+    } finally {
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    }
+    const afterTouch = await checkSplitter();
+    await dragAt({ x: afterTouch.x + 4, y: afterTouch.y }, 28);
     await expect.poll(async () => (await read(page))?.rail).toBe(before.rail + 35);
     await expect.poll(nativeBannerFits).toBe(true);
     await nativeClose.click();
@@ -165,11 +217,13 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
     };
     await changeWindow({ width: 980, height: 730 });
     await expect.poll(async () => page.evaluate(() => innerWidth)).toBeLessThan(1000);
+    await checkSplitter();
     await changeWindow({ windowState: "maximized" });
     await changeWindow({ windowState: "normal" });
     await changeWindow({ width: 1600, height: 920 });
     await waitForPosts(page);
     await expect.poll(async () => (await read(page))?.rail).toBe(before.rail + 35);
+    await checkSplitter();
     await mouseClick(page, '[data-pane-id="pane0"] .deck-post-disclosure-body:not(.deck-post-disclosure-probe)');
     const inDeck = { centered: true, inside: true, offWindowCenter: true, scopedBackdrop: true, cancelFocused: true };
     await expect.poll(async () => (await read(page))?.dialogPlacement).toEqual(inDeck);
@@ -184,6 +238,7 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
     const second = await secondReady;
     second.on("pageerror", error => errors.push(error.message));
     await waitForPosts(second);
+    await checkSplitter(second);
     const secondCdp = await context.newCDPSession(second);
     const ownWindow = (await secondCdp.send("Browser.getWindowForTarget")).windowId;
     expect(ownWindow).not.toBe(windowId);

@@ -43,9 +43,10 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
   const address = server.address() as { port: number };
   const origin = `http://127.0.0.1:${address.port}`;
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-favorites-ui-"));
+  const extensionPath = path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "dist");
   const context = await chromium.launchPersistentContext(profile, {
     channel: "chromium", headless: true, viewport: { width: 1600, height: 900 },
-    args: [`--disable-extensions-except=${path.resolve("dist")}`, `--load-extension=${path.resolve("dist")}`],
+    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
   });
   try {
     const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
@@ -295,7 +296,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await touch.send('Emulation.setTouchEmulationEnabled', {enabled: false});
     await touch.detach();
     const railGrip = (await inspect(".deck-resizer"))!;
-    await page.mouse.move((railGrip.left + railGrip.right)/2, railGrip.top + 92);
+    await page.mouse.move((railGrip.left + railGrip.right) / 2 + 3, railGrip.top + 92);
     await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toMatch(/drag/i);
     await page.mouse.move(12, 12);
     await expect.poll(() => inspect(".deck-pointer-tooltip")).toBeNull();
