@@ -129,7 +129,10 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, ma
       const shellRect = shell.getBoundingClientRect();
       const clip = row?.getBoundingClientRect() ?? shellRect;
       const anchor = trigger.getBoundingClientRect();
-      const left = Math.max(margin, shellRect.left + margin);
+      // A popover is in the top layer, regardless of the resize handle's
+      // z-index. Keep its hit area clear even when the pane is scrolled left.
+      const resizeHandle = shell.querySelector(".deck-resizer:not(:disabled)")?.getBoundingClientRect();
+      const left = Math.max(margin, shellRect.left + margin, (resizeHandle?.right ?? 0) + 4);
       const right = Math.min(doc.documentElement.clientWidth - margin, shellRect.right - margin);
       const bottom = doc.documentElement.clientHeight - margin;
       const visible = right > left && anchor.right > Math.max(left, clip.left) &&
