@@ -112,8 +112,12 @@ for (const { lang, theme, width, zoom } of [
             if (action === "closeDialog") root.querySelector<HTMLDialogElement>(".deck-post-open-dialog")?.close();
             if (action === "useLateFont" && body) {
               const style = document.createElement("style");
-              style.textContent = '[data-deck-post-id="' + id + '"] .deck-post-disclosure-body { font-family: "DeckFixtureLateFont", ' +
-                getComputedStyle(body).fontFamily + '; }';
+              const selector = '[data-deck-post-id="' + id + '"] .deck-post-disclosure-body';
+              const typography = getComputedStyle(body);
+              // Hold the visible box size fixed; the hidden measurement probe
+              // stays auto-sized. A ResizeObserver alone cannot flag this change.
+              style.textContent = selector + ' { font-family: "DeckFixtureLateFont", ' + typography.fontFamily + '; }' +
+                selector + ':not(.deck-post-disclosure-probe) { height: ' + typography.height + '; }';
               root.append(style);
             }
             if (action === "loadLateFont") {
