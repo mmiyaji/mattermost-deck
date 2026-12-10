@@ -412,6 +412,14 @@ function ensureStyle(): void {
       transition: none !important;
     }
 
+    /* Mattermost's native announcement can keep a viewport-wide width even
+       after the host shrinks. Keep its original dismiss control in the host. */
+    body.${BODY_CLASS} :is(#root, #root .channel-view) > .announcement-bar {
+      inline-size: calc(100vw - var(${OFFSET_WIDTH_VAR})) !important;
+      max-inline-size: 100% !important;
+      box-sizing: border-box;
+    }
+
     body.mattermost-deck-right-pane-viewport-sync #root #sidebar-right,
     body.mattermost-deck-right-pane-viewport-sync #root .sidebar--right--width-holder,
     body.mattermost-deck-right-pane-viewport-sync #root .rhs-root[role="complementary"] {

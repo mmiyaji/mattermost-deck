@@ -19,7 +19,10 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
     const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
     if (!pathname.startsWith("/api/v4/")) {
       res.setHeader("Content-Type", "text/html");
-      res.end('<!doctype html><html lang="en"><body class="app__body"><main id="root" class="app__content">Window QA</main></body></html>');
+      res.end(`<!doctype html><html lang="en"><head><style>body{margin:0}.announcement-bar{position:relative;display:flex;width:100vw;align-items:center;justify-content:center;height:40px}.announcement-bar__close{position:absolute;right:0}</style></head>
+        <body class="app__body"><main id="root" class="channel-view app__content"><div class="announcement-bar">
+        Native Mattermost notice <button class="announcement-bar__close" onclick="this.parentElement.remove()">Close native notice</button>
+        </div>Window QA</main></body></html>`);
       return;
     }
     let data: unknown = [];
@@ -124,9 +127,21 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
       finally { await page.mouse.up(); }
     };
     await waitForPosts(page);
+    const nativeBanner = page.locator("#root > .announcement-bar");
+    const nativeClose = nativeBanner.getByRole("button", { name: "Close native notice" });
+    const nativeBannerFits = () => nativeClose.evaluate(button => {
+      const b = button.getBoundingClientRect();
+      const host = document.getElementById("mattermost-deck-root")?.getBoundingClientRect();
+      return !!host && b.right <= host.left + 1 && button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+    });
+    await expect.poll(nativeBannerFits).toBe(true);
     const before = (await read(page))!;
     await drag(".deck-resizer", -35);
     await expect.poll(async () => (await read(page))?.rail).toBe(before.rail + 35);
+    await expect.poll(nativeBannerFits).toBe(true);
+    await nativeClose.click();
+    await expect(nativeBanner).toHaveCount(0);
+    expect((await read(page))?.panes).toBe(before.panes);
     await drag('[data-pane-id="pane0"] .deck-column-resize', 45);
     await expect.poll(async () => (await read(page))?.paneWidth ?? 0).toBeGreaterThan(before.paneWidth + 30);
     const list = (await read(page))!.viewport;
