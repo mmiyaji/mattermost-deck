@@ -13,8 +13,12 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 - React to existing emoji and see who reacted, including on custom emoji.
 - Jump to the latest post in a pane with new messages from Views. Turn off these indicators in Behavior if you prefer.
 - Expand long posts in place and see the time of consecutive posts on hover in Mattermost-style. Names, clock format, and time zone follow Mattermost by default and can be set independently in Deck.
-- Open compact pane settings, temporarily expand a pane, and work with clearer selectors and highlights.
-- Attachments, scrolling and saved-post navigation are more reliable. No additional permissions.
+- Open settings from a pane title, drag to reorder panes, and see channel participants, pinned posts and channel information in Deck.
+- Read bold, italics, inline code and code blocks. Search results use more of the pane width.
+- See when posts stop updating and retry the connection without reloading. Native Mattermost announcements remain dismissible next to Deck.
+- Attachments, scrolling and saved-post navigation are more reliable. No additional extension permissions.
+
+If you manually roll back to 1.5.0 after saving a persistent token in 1.6.0, re-enter it in the older version to resume token-based real-time updates.
 
 ## v1.5.0 release notes
 

@@ -43,6 +43,8 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Give pane tools and favorite buttons a hover surface only on the control being pointed at or focused.
 - Give posts and search results more usable width in both layouts with tighter timeline padding and a thinner, stable scrollbar gutter. Header controls stay in place.
 - Keep the spacing around Reorder panes even between the dividers in pane settings.
+- Keep the native Mattermost announcement's close button reachable when Deck is open or collapsed.
+- Match complete mentions consistently in Markdown and plain-text posts without highlighting parts of usernames or addresses.
 - Keep scrolling back through long posts responsive without changing their previews.
 - Keep the Deck resize handle usable while a pane’s settings are open.
 - Reaction counts stay readable when the Mattermost sidebar and posts use different colors.

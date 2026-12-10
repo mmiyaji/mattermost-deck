@@ -2,7 +2,7 @@
 
 Mattermost Deck processes user data only as needed to provide its single purpose: adding a multi-pane workspace to Mattermost Web.
 
-Last updated: 2026-07-30
+Last updated: 2026-12-10
 
 The canonical public version of this policy is available at:
 https://mattermost-deck.ruhenheim.org/privacy/
@@ -21,6 +21,8 @@ Diagnostic trace logs contain request purpose, path, status, duration, queue wai
 
 ## What data the extension processes
 To display mentions, watched channels, DMs, search results, saved items, and related Mattermost content, the extension processes data made available from the configured Mattermost server, such as Mattermost user identifiers, usernames, display names, avatars, team and channel information, message lists, search queries entered by the user, custom mention keys, user and group membership, thread notification preferences, and unread or mention state. Edited, deleted, inaccessible, and retention-deleted post state may also be processed to reconcile the visible mention feed.
+
+The extension can read channel participant lists, pinned posts, emoji reactions, and the account's display preferences for names, clock format, and time zone. When you explicitly add or remove your own reaction in Deck, Deck sends that action to the configured Mattermost server.
 
 ## How data is used
 The extension uses this data only to provide the user-facing features of Mattermost Deck inside the user’s browser. The developer does not use this data for analytics, advertising, profiling, or resale.
