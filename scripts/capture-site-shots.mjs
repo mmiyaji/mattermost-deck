@@ -11,6 +11,7 @@
  *
  * Usage: MM95_STATE_FILE=<isolated synthetic fixture> node scripts/capture-site-shots.mjs
  *        [--langs ja,en] [--out mock/shots] [--store-out ./store-screens] [--no-options]
+ *        [--wait-for-playbooks] when the fixture has the native shortcut enabled.
  * Use a disposable fixture: the script replaces showcase messages and changes
  * sample preferences. --release-fixture also assigns sample account names.
  */
@@ -391,7 +392,8 @@ async function applyMattermostTheme(state, theme) {
     method: "PUT",
     body: JSON.stringify([
       { user_id: state.bridgeUser.id, category: "theme", name: "", value: JSON.stringify(nativeThemes[theme]) },
-      { user_id: state.bridgeUser.id, category: "display_settings", name: "name_format", value: "full_name" },
+      // Use the same username and @mention labels in Mattermost and Deck.
+      { user_id: state.bridgeUser.id, category: "display_settings", name: "name_format", value: "username" },
       { user_id: state.bridgeUser.id, category: "display_settings", name: "use_military_time", value: "true" },
     ]),
   });
@@ -478,6 +480,7 @@ async function configureExtension(page, extensionId, baseUrl, team, showcaseChan
         "mattermostDeck.healthCheckPath.v1": "/api/v4/users/me",
         "mattermostDeck.theme.v1": "mattermost",
         "mattermostDeck.postDisplayStyle.v1": "mattermost",
+        "mattermostDeck.teammateNamePreference.v1": "mattermost",
         "mattermostDeck.language.v1": deckLanguage,
         "mattermostDeck.pollingIntervalSeconds.v1": "45",
         "mattermostDeck.fontScalePercent.v1": "100",
@@ -685,6 +688,11 @@ async function captureShowcase(language) {
       const load = async () => {
         await page.goto(channelUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
         await prepareDeckView(page);
+        if (process.argv.includes("--wait-for-playbooks")) {
+          const shortcut = page.locator("#app-bar-icon-playbooks img");
+          await shortcut.waitFor({ state: "visible", timeout: 30_000 });
+          await shortcut.evaluate(icon => icon.decode());
+        }
         await page.waitForTimeout(600);
       };
 
