@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-test("panel reorder mode previews, discards and saves without bright Denim separators", async () => {
+test("panel reorder mode previews, discards and saves without visible Denim separators", async () => {
   const user = { id: "u".repeat(26), username: "qauser", notify_props: {} };
   const partner = { id: "p".repeat(26), username: "partner" };
   const team = { id: "t".repeat(26), name: "deckqa", display_name: "Deck QA" };
@@ -111,7 +111,7 @@ test("panel reorder mode previews, discards and saves without bright Denim separ
     };
     await expect.poll(() => inspect()).toMatchObject({ rows: original, dividerMatches: true });
     const rgb = (await inspect())!.divider;
-    expect(Math.max(...rgb.slice(0, 3))).toBeLessThan(125);
+    expect(rgb).toEqual([0, 0, 0, 0]);
     const readOrder = async () => (await inspect())?.rows;
     await enter();
     await page.keyboard.press("ArrowRight");

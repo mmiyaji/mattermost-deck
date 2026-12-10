@@ -104,9 +104,10 @@ export const railCssText = `
     border-left-color: var(--deck-border);
   }
 
-  /* Preset and mirrored Mattermost palettes have a separate header surface. */
+  /* Let the Mattermost rail surfaces meet without a rule. Keep the border boxes
+     for stable header/rail geometry; the resize handle remains independent. */
   .deck-shell:is([data-theme="preset"], [data-theme="mattermost"]) {
-    --deck-shell-divider: color-mix(in srgb, var(--deck-topbar-text) 11%, var(--deck-bg-elevated));
+    --deck-shell-divider: transparent;
   }
   .deck-shell--collapsed {
     border-left-color: var(--deck-shell-divider, var(--deck-border-strong));
