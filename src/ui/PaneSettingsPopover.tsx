@@ -31,9 +31,9 @@ export function paneSettingsDomId(id: string): string {
   return `mattermost-deck-pane-settings-${id}`;
 }
 
-export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, onRename, anchorAtHeading = false, maxWidth = 290, children }: React.PropsWithChildren<{
-  id: string; label: string; paneName?: string; onClose: () => void; onRemove: () => void;
-  onRename?: () => void; anchorAtHeading?: boolean; maxWidth?: number;
+export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, onRename, anchorAtHeading = false, kind = "settings", maxWidth = 290, children }: React.PropsWithChildren<{
+  id: string; label: string; paneName?: string; onClose: () => void; onRemove?: () => void;
+  onRename?: () => void; anchorAtHeading?: boolean; kind?: "settings" | "members"; maxWidth?: number;
 }>): React.JSX.Element {
   const { t } = useTranslation();
   const { customTitle } = useContext(PaneTitleContext);
@@ -87,7 +87,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
     confirmRef.current.close();
     setConfirmName(null);
     onClose();
-    onRemove();
+    onRemove?.();
     requestAnimationFrame(() => shell?.querySelector<HTMLButtonElement>(".deck-settings-button")?.focus({ preventScroll: true }));
   }
 
@@ -96,7 +96,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
     const pane = panel?.closest(".deck-column");
     const shell = pane?.closest(".deck-shell");
     if (!panel || !pane || !shell) return;
-    const getTrigger = () => pane.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]");
+    const getTrigger = () => pane.querySelector<HTMLButtonElement>(kind === "members" ? "[data-pane-members-toggle]" : "[data-pane-settings-toggle]");
     const row = pane.closest(".deck-row-scroll, .deck-columns--row");
     const doc = panel.ownerDocument;
     const win = doc.defaultView ?? window;
@@ -242,15 +242,20 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       if (panel.matches(":popover-open")) panel.hidePopover();
       if (returnFocus) getTrigger()?.focus({ preventScroll: true });
     };
-  }, [id, anchorAtHeading]);
+  }, [id, anchorAtHeading, kind]);
 
   return <>
     <div ref={ref} id={paneSettingsDomId(id)} popover="manual" role="dialog" aria-label={label}
-      tabIndex={-1} className="deck-stack deck-stack--controls deck-pane-settings">
+      tabIndex={-1} className={"deck-stack deck-stack--controls deck-pane-settings" + (kind === "members" ? " deck-pane-members" : "")}>
       <div className="deck-pane-settings-header">
         <strong className="deck-pane-settings-title">{label}</strong>
         {onRename && <button type="button" className="deck-pane-rename-action" onClick={onRename}>{t("deck.renamePane")}</button>}
-        <div className="deck-pane-more" ref={moreRef}>
+        {kind === "members" && <button type="button" className="deck-pane-more-toggle" onClick={onClose} aria-label={t("deck.close")}>
+          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="m4 4 8 8m0-8-8 8" />
+          </svg>
+        </button>}
+        {onRemove && <div className="deck-pane-more" ref={moreRef}>
           <button ref={moreButtonRef} type="button" className="deck-pane-more-toggle"
             aria-label={t("deck.paneMoreActions")} data-deck-tooltip={t("deck.paneMoreActions")}
             aria-expanded={moreOpen} aria-controls={moreOpen ? menuId : undefined}
@@ -264,7 +269,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
               {t("deck.paneRemoveFromDeck")}
             </button>
           </div>}
-        </div>
+        </div>}
       </div>
       {children}
     </div>

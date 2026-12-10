@@ -62,14 +62,22 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
       onContextMenu={event => { event.preventDefault(); event.stopPropagation(); open(); }}
       onKeyDown={event => {
         delete event.currentTarget.dataset.pointerFocus;
-        if (event.key === "F2") { event.preventDefault(); event.stopPropagation(); open(); }
+        if (event.key === "F2") { event.preventDefault(); event.stopPropagation(); open(); return; }
+        if (disclosure && (event.key === " " || event.key === "Enter") &&
+            !event.nativeEvent.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+          // Mattermost's host shortcuts may cancel native button activation from
+          // the shadow tree. Own the keyboard gesture and prevent a second click.
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) { tooltip.dismiss(); disclosure.onToggle(); }
+        }
       }}>{disclosure ? (
         <button type="button" className="deck-channel-title-trigger" ref={disclosure.ref}
           data-pane-settings-toggle="" data-pane-reorder-trigger=""
           aria-haspopup="dialog" aria-expanded={disclosure.expanded}
           aria-controls={disclosure.expanded ? disclosure.controlsId : undefined}
           aria-description={renameHint}
-          onClick={event => { if (event.detail <= 1) { tooltip.dismiss(); disclosure.onToggle(); } }}>
+          onClick={() => { tooltip.dismiss(); disclosure.onToggle(); }}>
           {content}{disclosure.chevron}
         </button>
       ) : content}</h2>

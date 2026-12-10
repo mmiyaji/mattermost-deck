@@ -1,0 +1,223 @@
+import { chromium, expect, test } from "@playwright/test";
+import { createServer } from "node:http";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
+
+test("channel header preserves one line and requests channel details only when needed", async ({}, info) => {
+  const user = { id: "u".repeat(26), username: "qauser" };
+  const team = { id: "t".repeat(26), name: "deckqa", display_name: "Deck QA" };
+  const first = { id: "a".repeat(26), name: "town-square", display_name: "A long title for the Deck channel header", team_id: team.id, type: "O", purpose: "Read-only fixture channel", header: "**Pinned notes** for Deck QA <i>literal</i>" };
+  const second = { id: "b".repeat(26), name: "private-qa", display_name: "Private QA", team_id: team.id, type: "P" };
+  const members = Array.from({ length: 31 }, (_, index) => ({
+    id: "m" + String(index).padStart(25, "0"), username: "member" + index, nickname: "Fixture " + index,
+  }));
+  const post = { id: "p".repeat(26), channel_id: first.id, user_id: user.id, message: "Pinned verification item", create_at: Date.now() - 1000 };
+  const requestBatches: string[][] = [];
+  const rosterQueries: { channel: string | null; page: string | null; size: string | null }[] = [];
+  let denyCount = false;
+  let denyRoster = false;
+  let pins = 0;
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const p = url.pathname.replace(/^\/api\/v4/, "");
+    if (!url.pathname.startsWith("/api/v4/")) {
+      res.setHeader("Content-Type", "text/html");
+      res.end('<!doctype html><html><body class="app__body"><main id="root" class="app__content">Synthetic channel fixture</main></body></html>');
+      return;
+    }
+    let data: unknown = [];
+    if (p === "/system/ping") data = { status: "OK" };
+    else if (p === "/users/me") data = user;
+    else if (p === "/users/ids") data = [user];
+    else if (p === "/users/me/teams") data = [team];
+    else if (p.startsWith("/config/client")) data = { CollapsedThreads: "disabled", TeammateNameDisplay: "username" };
+    else if (p.endsWith("/preferences")) data = [{ user_id: user.id, category: "display_settings", name: "name_format", value: "nickname_full_name" }];
+    else if (p === "/channels/stats/member_count") {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      requestBatches.push(JSON.parse(body));
+      if (denyCount) { res.statusCode = 403; data = {}; }
+      else data = { [first.id]: 31, [second.id]: 0 };
+    } else if (p === "/users" && url.searchParams.has("in_channel")) {
+      const channel = url.searchParams.get("in_channel");
+      const page = url.searchParams.get("page");
+      const size = url.searchParams.get("per_page");
+      rosterQueries.push({ channel, page, size });
+      if (denyRoster) { res.statusCode = 403; data = {}; }
+      else data = channel === first.id ? members.slice(Number(page) * Number(size), (Number(page) + 1) * Number(size)) : [];
+    } else if (p.endsWith("/pinned")) {
+      pins++;
+      data = { order: [post.id], posts: { [post.id]: post } };
+    } else if (p.endsWith("/channels/members")) data = [first, second].map(channel => ({ channel_id: channel.id, user_id: user.id }));
+    else if (p === "/channels/ids" || p.endsWith("/channels")) data = [first, second];
+    else if (p.includes("/channels/name/") || p === "/channels/" + first.id) data = first;
+    else if (p === "/channels/" + second.id) data = second;
+    else if (p.endsWith("/posts")) data = { order: [], posts: {} };
+    else if (p.endsWith("/members/" + user.id)) data = { user_id: user.id, channel_id: first.id, last_viewed_at: 0 };
+    else if (p.includes("/threads")) data = { total: 0, threads: [] };
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(data));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const url = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-native-header-test-"));
+  const ext = path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "dist");
+  let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
+  try {
+    context = await chromium.launchPersistentContext(profile, {
+      channel: "chromium", headless: true, viewport: { width: 1440, height: 900 },
+      args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext],
+    });
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await (await waitForInstalledOptions(context, worker)).close();
+    await worker.evaluate(({ url, team, first, second }) => chrome.storage.local.set({
+      "mattermostDeck.serverUrl.v1": url, "mattermostDeck.language.v1": "en",
+      "mattermostDeck.theme.v1": "dark", "mattermostDeck.postDisplayStyle.v1": "mattermost",
+      "mattermostDeck.pollingIntervalSeconds.v1": "300", "mattermostDeck.drawerOpen.v1": 1,
+      "mattermostDeck.preferredRailWidth.v1": "820",
+      "mattermostDeck.layout.v1": [first, first, second].map((channel, index) => ({
+        id: "pane" + index, type: "channelWatch", teamId: team.id, channelId: channel.id, width: index === 2 ? 340 : 200,
+      })),
+    }), { url, team, first, second });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(url + "/deckqa/channels/town-square");
+    const find = (selector: string, action?: "focus" | "click") => worker.evaluate(async ({ url, selector, action }) => {
+      const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(url + "/deckqa/"));
+      if (!tab?.id) return null;
+      const [script] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [selector, action ?? ""],
+        func: (selector, action) => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host);
+          const element = root?.querySelector<HTMLElement>(selector);
+          if (!root || !element) return null;
+          if (action === "focus") element.focus();
+          if (action === "click") element.click();
+          const rect = element.getBoundingClientRect();
+          return {
+            text: element.textContent?.trim(), label: element.getAttribute("aria-label"), expanded: element.getAttribute("aria-expanded"),
+            focused: root.activeElement === element, left: rect.left, top: rect.top, width: rect.width, height: rect.height,
+            bottom: rect.bottom, right: rect.right, clipped: element.scrollWidth > element.clientWidth,
+          };
+        },
+      });
+      return script.result;
+    }, { url, selector, action });
+    const pane0 = '[data-pane-id="pane0"]';
+    const pane1 = '[data-pane-id="pane1"]';
+    const pane2 = '[data-pane-id="pane2"]';
+    const title = pane0 + " [data-pane-settings-toggle]";
+    const member = pane0 + " [data-pane-members-toggle]";
+    const settings = pane0 + " .deck-pane-settings:not(.deck-pane-members)";
+    const roster = pane0 + " .deck-pane-members";
+    const click = async (selector: string) => {
+      const point = (await find(selector))!;
+      await page.mouse.click(point.left + point.width / 2, point.top + point.height / 2);
+    };
+    await expect.poll(() => find(member)).toMatchObject({ text: "31", label: "Members (31)" });
+    await expect.poll(async () => (await find(pane1 + " [data-pane-members-toggle]"))?.text).toBe("31");
+    await expect.poll(async () => (await find(pane2 + " [data-pane-members-toggle]"))?.text).toBe("0");
+    expect(requestBatches).toEqual([[first.id, second.id]]);
+    expect(rosterQueries).toEqual([]);
+    expect(pins).toBe(0);
+    const narrowLabel = (await find(pane0 + " .deck-title-with-icon > span:last-child"))!;
+    expect(narrowLabel.clipped).toBe(true);
+    expect(narrowLabel.width).toBeGreaterThanOrEqual(40);
+    const wideTitle = await find(pane2 + " .deck-title-with-icon > span:last-child");
+    expect(wideTitle).toMatchObject({ text: second.display_name, clipped: false });
+    expect((await find(pane2))?.width).toBe(340);
+    const box = (await find(pane0))!;
+    expect(box.width).toBe(200);
+    expect((await find(member))!.right).toBeLessThanOrEqual((await find(pane0 + " .deck-pane-search-toggle"))!.left);
+    expect((await find(pane0 + " [data-pane-control=focus]"))!.right).toBeLessThanOrEqual(box.right);
+    await page.screenshot({ path: info.outputPath("200px-normal-dark.png") });
+
+    await find(title, "focus");
+    await page.keyboard.press("Space");
+    await expect.poll(async () => (await find(title))?.expanded).toBe("true");
+    expect((await find(settings))!.top).toBeGreaterThan((await find(pane0 + " .deck-column-header"))!.bottom);
+    await page.screenshot({ path: info.outputPath("200px-settings-dark.png") });
+    await page.keyboard.press("Escape");
+    await expect.poll(() => find(title)).toMatchObject({ expanded: "false", focused: true });
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await find(title))?.expanded).toBe("true");
+    await find(pane0 + " [data-channel-info]", "click");
+    await expect.poll(async () => (await find(pane0 + " .deck-channel-info-body"))?.text).toContain(first.purpose);
+    const clipboard = (mode: "install" | "deny" | "read") => worker.evaluate(async ({ url, mode }) => {
+      const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(url + "/deckqa/"));
+      if (!tab?.id) return null;
+      const [response] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [mode], func: mode => {
+          // Use an extension-world stub, not the workstation's real clipboard.
+          const win = globalThis as typeof globalThis & { __headerTestClipboard?: string };
+          if (mode === "read") return win.__headerTestClipboard ?? null;
+          Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+            writeText: async (value: string) => {
+              if (mode === "deny") throw Error("fixture: clipboard denied");
+              win.__headerTestClipboard = value;
+            },
+          } });
+          return null;
+        },
+      });
+      return response.result;
+    }, { url, mode });
+    await clipboard("install");
+    await find(pane0 + " .deck-channel-info-body button", "click");
+    await expect.poll(() => clipboard("read")).toBe(url + "/deckqa/channels/" + first.name);
+    await clipboard("deny");
+    await find(pane0 + " .deck-channel-info-body button", "click");
+    await expect.poll(() => find(pane0 + " .deck-channel-copy-fallback")).not.toBeNull();
+    expect(pins).toBe(0);
+    expect((await find(pane0 + " .deck-channel-info-body dd strong"))?.text).toBe("Pinned notes");
+    expect((await find(pane0 + " .deck-channel-info-body"))?.text).toContain("<i>literal</i>");
+    expect(await find(pane0 + " .deck-channel-info-body dd i")).toBeNull();
+    await find(pane0 + " [data-channel-pins]", "click");
+    await expect.poll(async () => (await find(pane0 + " .deck-channel-pin-list"))?.text).toContain(post.message);
+    expect(pins).toBe(1);
+    await page.keyboard.press("Escape");
+
+    await find(member, "focus");
+    await page.keyboard.press("Space");
+    await expect.poll(async () => (await find(roster))?.text).toContain("Fixture 0");
+    expect(await find(settings)).toBeNull();
+    expect(rosterQueries).toEqual([{ channel: first.id, page: "0", size: "30" }]);
+    await page.screenshot({ path: info.outputPath("200px-roster-dark.png") });
+    await find(roster + " .deck-channel-pagination button:last-child", "click");
+    await expect.poll(async () => (await find(roster))?.text).toContain("Fixture 30");
+    expect(rosterQueries.at(-1)).toEqual({ channel: first.id, page: "1", size: "30" });
+    await page.keyboard.press("Escape");
+    await expect.poll(() => find(member)).toMatchObject({ expanded: "false", focused: true });
+    await click(title);
+    await expect.poll(async () => (await find(title))?.expanded).toBe("true");
+    await find(settings + " .deck-pane-more-toggle", "click");
+    await find(settings + " .deck-pane-remove", "click");
+    await expect.poll(() => find(".deck-pane-remove-dialog[open]")).not.toBeNull();
+    await page.keyboard.press("Escape");
+    await expect.poll(() => find(".deck-pane-remove-dialog[open]")).toBeNull();
+    expect(await find(pane0)).not.toBeNull();
+
+    denyCount = true;
+    await page.keyboard.press("Escape");
+    if (!(await find(settings))) await click(title);
+    await find(settings + " .deck-pane-update-controls button:last-child", "click");
+    await expect.poll(() => requestBatches.length).toBe(2);
+    await expect.poll(() => find(member)).toMatchObject({ text: "", label: "Members" });
+    await expect.poll(() => find(pane1 + " [data-pane-members-toggle]")).toMatchObject({ text: "", label: "Members" });
+    if (await find(settings)) await page.keyboard.press("Escape");
+    denyRoster = true;
+    await click(member);
+    await expect.poll(async () => (await find(roster))?.text).toContain("Could not load");
+    expect((await find(roster))?.text).not.toContain("Fixture");
+    expect(requestBatches).toEqual([[first.id, second.id], [first.id]]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context?.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await fs.rm(profile, { recursive: true, force: true });
+  }
+});

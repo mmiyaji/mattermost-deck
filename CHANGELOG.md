@@ -11,6 +11,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Open a channel pane’s settings from its title, or click the member count to see the roster. Channel info, pinned posts, and the shortcut to the original Mattermost channel are available in the settings popover.
 - Find the optional Chrome Web Store review link in settings.
 - Find panes with new posts in Views and jump to the latest post in the selected pane. The notice and divider can be turned off in Behavior.
 

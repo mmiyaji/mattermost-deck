@@ -30,6 +30,7 @@ import { normaliseRowSplit } from "./rowSplit";
 import { RowHeightHandle } from "./RowHeightHandle";
 import { MIN_DECK_ROW_HEIGHT, normaliseDeckRowHeights } from "./rowHeights";
 import { PaneTitle } from "./PaneTitle";
+import { ChannelMembersPopover, ChannelPaneDetails, ChannelPaneGlyph, readChannelMemberNameFormat, type ChannelMemberNameFormat } from "./ChannelPaneDetails";
 import { PaneFrame } from "./PaneFrame";
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -43,6 +44,10 @@ import {
   fetchPostFileInfos,
   getChannelByName,
   getChannelMembers,
+  getWatchedChannelMemberCount,
+  invalidateWatchedChannelMemberCount,
+  observeWatchedChannelMemberCount,
+  readWatchedChannelMemberCount,
   getChannelsByIds,
   getChannelMembersForCurrentUser,
   getChannelsForCurrentUser,
@@ -256,6 +261,7 @@ interface AppState {
   username: string | null;
   currentUser: MattermostUser | null;
   postClockHour12: boolean;
+  channelMemberNameFormat?: ChannelMemberNameFormat;
   postClockTimeZone?: string;
   teams: MattermostTeam[];
   unreads: TeamUnread[];
@@ -1071,7 +1077,7 @@ async function loadAppState(freshPreferences: boolean): Promise<LoadedAppState> 
     getTeamUnread(baseUser.id),
     getMentionGroupsForUser(baseUser.id).catch(() => []),
     getUserPreferences(baseUser.id, { fresh: freshPreferences }).catch(() => []),
-    getMattermostClientConfig().catch(() => ({ CollapsedThreads: undefined })),
+    getMattermostClientConfig().catch(() => null),
   ]);
   const collapsedThreadsPreference = (Array.isArray(preferences) ? preferences : []).find(
     (preference) =>
@@ -1084,7 +1090,7 @@ async function loadAppState(freshPreferences: boolean): Promise<LoadedAppState> 
       .map((group) => group.name?.trim())
       .filter((name): name is string => Boolean(name)),
     collapsed_reply_threads: isCollapsedThreadsEnabled(
-      clientConfig.CollapsedThreads,
+      clientConfig?.CollapsedThreads,
       collapsedThreadsPreference,
     ),
   };
@@ -1098,6 +1104,7 @@ async function loadAppState(freshPreferences: boolean): Promise<LoadedAppState> 
       username: user.username,
       currentUser: user,
       postClockHour12: readMattermostHour12(preferences, user.id),
+      channelMemberNameFormat: readChannelMemberNameFormat(clientConfig, preferences, user.id),
       postClockTimeZone: readMattermostTimeZone(user.timezone),
       teams,
       unreads,
@@ -7266,6 +7273,7 @@ function ChannelWatchColumn({
   column,
   mode,
   currentUserId,
+  memberNameFormat = "username",
   currentTeamId,
   currentChannelId,
   currentTeamLabel,
@@ -7300,6 +7308,7 @@ function ChannelWatchColumn({
   column: DeckColumn;
   mode: "channel" | "dm";
   currentUserId: string | null;
+  memberNameFormat?: ChannelMemberNameFormat;
   currentTeamId?: string;
   currentChannelId?: string;
   currentTeamLabel?: string | null;
@@ -7332,7 +7341,7 @@ function ChannelWatchColumn({
   onToggleFocus: (id: string) => void;
 }): React.JSX.Element {
   const text = useAppText();
-  const channelDirectoryScope = `${mode}|${column.teamId ?? ""}`;
+  const channelDirectoryScope = JSON.stringify([getMattermostUrl("/"), currentUserId, mode, column.teamId]);
   const [channelState, setChannelState] = useState<ChannelState & { scope?: string }>({ status: "idle", channels: [], error: null });
   const deletedPostIdsRef = useRef(deletedPostIds);
   deletedPostIdsRef.current = deletedPostIds;
@@ -7365,6 +7374,9 @@ function ChannelWatchColumn({
     !hasCompletedInitialLoad;
   const isPaneVisible = useElementVisibility(sectionNode, { rootMargin: "600px 0px", defaultVisible: true });
   const [showControls, setShowControls] = usePaneSettingsState(column.id);
+  const membersPopoverId = "members:" + column.id;
+  const [showMembers, setShowMembers] = usePaneSettingsState(membersPopoverId);
+  const [openedMemberScope, setOpenedMemberScope] = useState<string | null>(null);
   const currentWatchTargetId = React.useId();
   const targetChannelLabelId = React.useId();
   const controlsToggleRef = useRef<HTMLButtonElement>(null);
@@ -7389,8 +7401,9 @@ function ChannelWatchColumn({
   useEffect(() => {
     if (isFocusedPane) {
       setShowControls(false);
+      setShowMembers(false);
     }
-  }, [isFocusedPane]);
+  }, [isFocusedPane, setShowControls, setShowMembers]);
 
   useEffect(() => {
     if (hasConfiguredTarget) setShowControls(false);
@@ -7474,6 +7487,7 @@ function ChannelWatchColumn({
   }, [
     column.id,
     column.teamId,
+    channelDirectoryScope,
     ensureUsers,
     finishRefresh,
     mode,
@@ -7541,9 +7555,35 @@ function ChannelWatchColumn({
   );
 
   const selectedChannel = useMemo(
-    () => channelState.channels.find((entry) => entry.id === column.channelId),
-    [channelState.channels, column.channelId],
+    () => channelState.scope === channelDirectoryScope
+      ? channelState.channels.find((entry) => entry.id === column.channelId)
+      : undefined,
+    [channelState.channels, channelState.scope, channelDirectoryScope, column.channelId],
   );
+  const memberChannel = mode === "channel" && currentUserId && channelState.status === "ready"
+    && selectedChannel && selectedTeam && isStandardChannel(selectedChannel) ? selectedChannel : undefined;
+  const memberScope = memberChannel ? JSON.stringify([channelDirectoryScope, memberChannel.id, refreshNonce]) : null;
+  const memberChannelId = memberChannel?.id;
+  const observeCount = useCallback((notify: () => void) =>
+    memberChannelId ? observeWatchedChannelMemberCount(memberChannelId, notify) : () => {}, [memberChannelId]);
+  const readCount = useCallback(() => currentUserId && memberChannelId
+    ? readWatchedChannelMemberCount(currentUserId, memberChannelId) : null, [currentUserId, memberChannelId, memberScope]);
+  const memberCount = React.useSyncExternalStore(observeCount, readCount);
+  const memberPopoverOpen = showMembers && memberScope !== null && openedMemberScope === memberScope;
+  const toggleMembers = () => {
+    setOpenedMemberScope(memberScope);
+    setShowMembers(current => !current);
+  };
+
+  useEffect(() => {
+    if (memberScope && memberChannelId && currentUserId) {
+      void getWatchedChannelMemberCount(currentUserId, memberChannelId);
+    }
+  }, [currentUserId, memberChannelId, memberScope]);
+
+  useEffect(() => {
+    if (showMembers && !memberPopoverOpen) setShowMembers(false);
+  }, [memberPopoverOpen, setShowMembers, showMembers]);
   const selectedChannelLabel = selectedChannel
     ? getChannelLabel(selectedChannel, userDirectory, memberDirectory, currentUserId)
     : column.channelId ? column.channelLabel : undefined;
@@ -7746,9 +7786,10 @@ function ChannelWatchColumn({
   };
 
   const triggerRefresh = useCallback(() => {
+    if (memberChannel && currentUserId) invalidateWatchedChannelMemberCount(currentUserId, memberChannel.id);
     startRefresh();
     setRefreshNonce((current) => current + 1);
-  }, [startRefresh]);
+  }, [currentUserId, memberChannel?.id, startRefresh]);
 
   useEffect(() => {
     if (!__MATTERMOST_DECK_E2E_DEBUG__ || !isDebugEnabled()) {
@@ -7783,7 +7824,8 @@ function ChannelWatchColumn({
     >
       <header className="deck-column-header">
         <div className="deck-column-heading">
-          <PaneTitle title={selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch)}
+          <div className={mode === "channel" ? "deck-channel-heading-line" : undefined}>
+            <PaneTitle title={selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch)}
             disclosure={mode === "channel" ? {
               ref: controlsToggleRef,
               expanded: showControls,
@@ -7792,12 +7834,32 @@ function ChannelWatchColumn({
               chevron: <ChevronIcon expanded={showControls} />,
             } : undefined}
             renameAction={mode === "channel" ? renameChannelPaneRef : undefined}
-            beforeRename={mode === "channel" ? () => setShowControls(false) : undefined}>
+            beforeRename={mode === "channel" ? () => { setShowControls(false); setShowMembers(false); } : undefined}>
             <span className="deck-title-with-icon">
-              <ColumnTypeBadge type={column.type} />
+              {mode === "channel" && memberChannel?.type === "P"
+                ? <span className="deck-title-type-glyph"><ChannelPaneGlyph name="lock" /></span>
+                : <ColumnTypeBadge type={column.type} />}
               <span>{selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch)}</span>
             </span>
           </PaneTitle>
+            {memberChannel && <button type="button" className="deck-channel-members-trigger"
+              data-pane-members-toggle="" aria-haspopup="dialog" aria-expanded={memberPopoverOpen}
+              aria-controls={memberPopoverOpen ? paneSettingsDomId(membersPopoverId) : undefined}
+              aria-label={memberCount === null ? i18n.t("deck.channelRoster") : i18n.t("deck.channelRosterWithCount", {
+                formattedCount: new Intl.NumberFormat(language).format(memberCount),
+              })}
+              onClick={toggleMembers}
+              onKeyDown={event => {
+                if ((event.key === " " || event.key === "Enter") && !event.nativeEvent.isComposing &&
+                    !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                  event.preventDefault(); event.stopPropagation();
+                  if (!event.repeat) toggleMembers();
+                }
+              }}>
+              <ChannelPaneGlyph name="members" />
+              {memberCount !== null && <span>{memberCount > 999 ? "999+" : new Intl.NumberFormat(language).format(memberCount)}</span>}
+            </button>}
+          </div>
           <p
             data-deck-tooltip={
               selectedChannel
@@ -7842,6 +7904,9 @@ function ChannelWatchColumn({
       </header>
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
+      {memberPopoverOpen && memberChannel && currentUserId && <ChannelMembersPopover
+        key={memberScope} id={membersPopoverId} accountId={currentUserId} channelId={memberChannel.id}
+        nameFormat={memberNameFormat} count={memberCount} onClose={() => setShowMembers(false)} />}
 
       {showControls ? (
         <PaneSettingsPopover anchorAtHeading={mode === "channel"} onRename={mode === "channel" ? () => renameChannelPaneRef.current?.() : undefined}
@@ -7924,6 +7989,9 @@ function ChannelWatchColumn({
               }}
             />
           ) : null}
+
+          {memberChannel && currentUserId && selectedTeam && <ChannelPaneDetails key={memberScope}
+            channel={memberChannel} accountId={currentUserId} teamName={selectedTeam.name} onOpen={() => setShowControls(false)} />}
 
           <PaneUpdateControls paused={paused} onPause={() => {
             setPaused(current => !current);
@@ -11879,6 +11947,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           column={column}
                           mode="channel"
                           currentUserId={state.userId}
+                          memberNameFormat={state.channelMemberNameFormat}
                           currentTeamId={state.currentTeamId}
                           currentChannelId={state.currentChannelId}
                           currentTeamLabel={state.currentTeamLabel}

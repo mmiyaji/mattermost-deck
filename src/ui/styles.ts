@@ -3450,7 +3450,7 @@ export const railCssText = `
     .deck-column-actions { flex-wrap: nowrap; width: auto; max-width: none; }
     /* Opacity keeps the controls reachable by Tab without changing the title's width. */
     .deck-column-actions > button { opacity: 0; pointer-events: none; }
-    .deck-column:hover > .deck-column-header:not(:has(.deck-column-heading h2:focus-visible:not([data-pointer-focus]))) > .deck-column-actions > button,
+    .deck-column:hover > .deck-column-header:not(:has(.deck-column-heading h2:focus-visible:not([data-pointer-focus]), .deck-channel-title-trigger:focus-visible)) > .deck-column-actions > button,
     .deck-column-actions:has(> button:focus-visible) > button,
     /* Keep only the active popover trigger or the way back from a focused pane.
        The search field has its own close button; typing must not pin the header. */
@@ -3542,16 +3542,81 @@ ${tooltipCss}
   .deck-column--channel > .deck-column-header .deck-column-heading { flex: 1 1 0; min-width: 0; }
   .deck-column--channel > .deck-column-header .deck-column-actions { flex: none; flex-wrap: nowrap; }
   .deck-channel-title-trigger {
-    display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%;
+    display: inline-flex; align-items: center; gap: 3px; min-width: 0; flex: 1 1 auto;
     padding: 3px 4px; margin-inline-start: -4px; border: 0; border-radius: 5px;
     color: inherit; background: transparent; font: inherit; text-align: start; cursor: pointer;
   }
   .deck-channel-title-trigger > svg { flex: none; width: 13px; height: 13px; }
-  .deck-channel-title-trigger > .deck-title-with-icon { min-width: 0; overflow: hidden; }
+  .deck-column--channel .deck-channel-title-trigger > .deck-title-with-icon { min-width: 0; max-width: none; overflow: hidden; }
   .deck-channel-title-trigger:is(:hover, [aria-expanded="true"]) {
     background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-panel));
   }
   .deck-channel-title-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+  .deck-channel-heading-line { display: flex; align-items: center; gap: 3px; min-width: 0; height: 30px; }
+  .deck-channel-heading-line > h2 { min-width: 0; flex: 0 1 max-content; }
+  .deck-channel-members-trigger {
+    display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    min-width: 29px; height: 28px; padding: 0 4px; flex: none; border: 0; border-radius: 5px;
+    background: transparent; color: var(--deck-text); font: inherit; font-size: 11px; font-variant-numeric: tabular-nums;
+    cursor: pointer; white-space: nowrap;
+  }
+  .deck-channel-members-trigger > svg { flex: none; }
+  .deck-channel-members-trigger:is(:hover, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-panel));
+  }
+  .deck-channel-members-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+  @container (max-width: 240px) {
+    .deck-column--channel > .deck-column-header { margin-inline: -5px; gap: 3px; }
+    .deck-column--channel > .deck-column-header .deck-column-actions { gap: 2px; }
+    .deck-column--channel > .deck-column-header .deck-column-actions .deck-icon-button {
+      width: 24px; min-width: 24px;
+    }
+    .deck-channel-heading-line { gap: 1px; }
+    .deck-channel-heading-line > h2 { font-size: calc(14px * var(--deck-font-scale)); padding-inline: 2px; }
+    .deck-channel-title-trigger { padding-inline: 2px; margin-inline-start: -2px; gap: 2px; }
+    .deck-channel-title-trigger > .deck-title-with-icon { gap: 3px; }
+    .deck-channel-members-trigger { padding-inline: 3px; gap: 2px; }
+  }
+
+  .deck-channel-details-actions { border-block: 1px solid var(--deck-border); padding: 4px 0; }
+  .deck-channel-details-action {
+    display: flex; align-items: center; gap: 7px; inline-size: 100%; box-sizing: border-box;
+    min-height: 28px; padding: 3px 5px; border: 0; border-radius: 5px;
+    color: var(--deck-text); background: transparent; text-decoration: none; text-align: start; font: inherit;
+    font-size: 12px; cursor: pointer;
+  }
+  .deck-channel-details-action > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .deck-channel-details-action > svg { flex: none; }
+  .deck-channel-details-action[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
+  .deck-channel-details-action:is(:hover, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--deck-accent) 11%, var(--deck-panel));
+  }
+  .deck-channel-info-body { padding: 5px 8px 8px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+  .deck-channel-info-body dl { margin: 0 0 7px; }
+  .deck-channel-info-body dt { font-weight: 650; margin-top: 4px; }
+  .deck-channel-info-body dd { margin: 1px 0 4px; white-space: pre-wrap; }
+  .deck-channel-copy-fallback { display: block; width: 100%; margin-top: 4px; }
+  .deck-channel-details-status { margin: 3px 0; font-size: 12px; }
+  .deck-channel-details-message { padding: 4px; font-size: 12px; }
+  .deck-channel-details-message p { margin: 0 0 6px; }
+  .deck-channel-member-list, .deck-channel-pin-list { padding: 0; margin: 0; list-style: none; }
+  .deck-channel-member-row, .deck-channel-pin-list li { border-block-start: 1px solid var(--deck-border); }
+  .deck-channel-member-row { display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 5px 2px; }
+  .deck-channel-member-avatar {
+    display: grid; place-items: center; width: 27px; height: 27px; flex: none; border-radius: 50%;
+    background: color-mix(in srgb, var(--deck-accent) 17%, var(--deck-panel));
+    color: var(--deck-text); font-weight: 700; font-size: 12px;
+  }
+  .deck-channel-member-row > div { min-width: 0; }
+  .deck-channel-member-row strong, .deck-channel-member-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .deck-channel-member-row small { font-size: 11px; }
+  .deck-channel-pin-list li > :is(a, span) {
+    display: block; padding: 5px 7px; overflow-wrap: anywhere; font-size: 12px;
+  }
+  .deck-channel-pin-list a { color: var(--deck-accent); text-decoration: none; }
+  .deck-channel-pin-list a:hover { text-decoration: underline; }
+  .deck-channel-pagination { display: flex; justify-content: space-between; gap: 5px; }
+
   .deck-pane-more { position: relative; flex: none; }
   .deck-pane-more-toggle {
     display: grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0;

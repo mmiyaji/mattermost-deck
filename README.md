@@ -41,7 +41,7 @@ Example: a two-row layout with custom pane titles:
 - Use the expand button to temporarily fill Deck with one pane. Press it again or press Esc to restore the layout and scroll position.
 - To remove a pane, use **… → Remove from Deck** in its settings and confirm. This does not delete Mattermost posts.
 - The Diagnostics pane shows connection status and update mode first. Recent sync logs and performance metrics can be opened separately.
-- Give each pane a custom title: double-click or right-click its title, or focus it and press F2. Save an empty title to restore the original. Aliases are retained in saved sets and layout exports.
+- Click a channel pane title to open its settings, including Rename pane, channel info, pinned posts, and a shortcut to Mattermost. Drag the title to reorder as before. Click the member count to see a paginated list. Press F2 to rename any pane; right-click the title or, for non-channel panes, double-click it for the same action. Save an empty title to restore the original. Aliases are retained in saved sets and layout exports.
 - Drag a pane title to change its position, including between rows. A filled, dashed placeholder shows the destination; release to save, or press Escape to cancel.
 - Each row scrolls horizontally on its own. Drag the divider to adjust the split in two rows. With three or four rows, drag a row’s bottom edge to adjust only that row. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
 - Resize each pane by dragging its right edge (200–800 px). Double-click or press Home on the resize handle to restore the default width; arrow keys adjust it. Saved sets and layout exports retain the widths and arrangement.

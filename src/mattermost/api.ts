@@ -3,6 +3,7 @@ import { bodyCacheIdentity, clearBodyCaches, expireBodyCacheSession, isBodyAcces
 import { AdaptiveConcurrencyController } from "./adaptiveConcurrency";
 import { addTraceEntry } from "../traceLog";
 import { createPostReactionFallbackBatcher } from "./postReactionFallback";
+import { createChannelMemberCountBatcher } from "./channelMemberCounts";
 import { createPostReactionWriteStore, type PostReactionWriteState } from "./postReactionWrites";
 import { ApiRequestTimeoutError, MattermostApiError, MattermostTransportError } from "./errors";
 import { PERFORMANCE_DEFAULTS, normalizePerformanceSettings, type PerformanceSettings } from "../performanceSettings";
@@ -50,6 +51,8 @@ export interface MattermostPreference {
 
 export interface MattermostClientConfig {
   CollapsedThreads?: string;
+  TeammateNameDisplay?: string;
+  LockTeammateNameDisplay?: string;
 }
 
 export interface MattermostTeam {
@@ -63,6 +66,8 @@ export interface MattermostChannel {
   name: string;
   display_name: string;
   type: string;
+  purpose?: string;
+  header?: string;
   team_id?: string;
   delete_at?: number;
   last_post_at?: number;
@@ -248,6 +253,9 @@ let configuredMattermostAccount: string | null | undefined;
 const ABANDONED_REACTION_READ = new Error("Post reaction fallback is no longer visible");
 const postReactionFallback = createPostReactionFallbackBatcher(getPostReactionsBatch);
 const postReactionWriteStore = createPostReactionWriteStore();
+const channelMemberCounts = createChannelMemberCountBatcher(ids => apiPost<unknown>(
+  "/channels/stats/member_count", ids, { reason: "channel-member-count" },
+));
 
 
 export function configureMattermostBaseUrl(serverUrl: string): void {
@@ -324,6 +332,9 @@ function describeApiPath(pathname: string, method: "GET" | "POST" | "DELETE"): s
   if (normalized === "/posts/ids/reactions" && method === "POST") {
     return "Batch post reaction lookup";
   }
+  if (normalized === "/channels/stats/member_count" && method === "POST") return "Batch channel member count";
+  if (normalized === "/users" && pathname.includes("?in_channel=")) return "Channel member roster";
+  if (/^\/channels\/[^/]+\/pinned$/.test(normalized)) return "Channel pinned posts";
   if (normalized === "/users/ids" && method === "POST") {
     return "Batch user lookup";
   }
@@ -576,6 +587,7 @@ function clearMattermostResponseCaches(includePostLookups = true): void {
 }
 
 function clearMattermostApiCaches(): void {
+  channelMemberCounts.clear();
   postReactionWriteStore.clear();
   postReactionFallback.clear();
   for (const controller of activeRequestControllers) {
@@ -1359,6 +1371,49 @@ export async function getDirectChannelsForCurrentUser(): Promise<MattermostChann
 
 export async function getChannelMembers(channelId: string): Promise<MattermostChannelMember[]> {
   return await apiGet<MattermostChannelMember[]>(`/channels/${encodeURIComponent(channelId)}/members`);
+}
+
+export function getWatchedChannelMemberCount(accountId: string, channelId: string): Promise<number | null> {
+  return accountId && accountId === configuredMattermostAccount ? channelMemberCounts.get(channelId) : Promise.resolve(null);
+}
+
+export function readWatchedChannelMemberCount(accountId: string, channelId: string): number | null {
+  return accountId && accountId === configuredMattermostAccount ? channelMemberCounts.snapshot(channelId) : null;
+}
+
+export function observeWatchedChannelMemberCount(channelId: string, notify: () => void): () => void {
+  return channelMemberCounts.subscribe(channelId, notify);
+}
+
+export function invalidateWatchedChannelMemberCount(accountId: string, channelId: string): void {
+  if (accountId && accountId === configuredMattermostAccount) channelMemberCounts.invalidate(channelId);
+}
+
+export const WATCHED_CHANNEL_MEMBER_PAGE_SIZE = 30;
+
+export async function getWatchedChannelMemberPage(accountId: string, channelId: string, page: number): Promise<MattermostUser[]> {
+  const generation = apiServerConfigurationGeneration;
+  if (!accountId || accountId !== configuredMattermostAccount) throw new ApiServerChangedError();
+  const query = new URLSearchParams({
+    in_channel: channelId, page: String(page), per_page: String(WATCHED_CHANNEL_MEMBER_PAGE_SIZE),
+  });
+  const users = await apiGet<MattermostUser[]>("/users?" + query, { fresh: true, priority: "interactive", reason: "channel-member-roster" });
+  assertApiServerConfiguration(generation);
+  if (!Array.isArray(users)) throw new Error("invalid_channel_member_list");
+  return users.slice(0, WATCHED_CHANNEL_MEMBER_PAGE_SIZE)
+    .filter(user => user && typeof user.id === "string" && typeof user.username === "string")
+    .map(({ id, username, nickname, first_name, last_name }) => ({ id, username, nickname, first_name, last_name }));
+}
+
+export async function getWatchedChannelPinnedPosts(accountId: string, channelId: string): Promise<MattermostPost[]> {
+  const generation = apiServerConfigurationGeneration;
+  if (!accountId || accountId !== configuredMattermostAccount) throw new ApiServerChangedError();
+  const result = await apiGet<MattermostPostList>("/channels/" + encodeURIComponent(channelId) + "/pinned",
+    { fresh: true, priority: "interactive", reason: "channel-pinned-posts" });
+  assertApiServerConfiguration(generation);
+  if (!Array.isArray(result?.order) || !result.posts) throw new Error("invalid_channel_pinned_posts");
+  return result.order.map(id => result.posts[id]).filter((post): post is MattermostPost =>
+    Boolean(post && post.channel_id === channelId && !post.delete_at && typeof post.message === "string"));
 }
 
 export async function getChannel(channelId: string, priority: ApiRequestPriority = "normal"): Promise<MattermostChannel> {
