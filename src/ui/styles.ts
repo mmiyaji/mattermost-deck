@@ -3450,11 +3450,11 @@ export const railCssText = `
     .deck-column-actions { flex-wrap: nowrap; width: auto; max-width: none; }
     /* Opacity keeps the controls reachable by Tab without changing the title's width. */
     .deck-column-actions > button { opacity: 0; pointer-events: none; }
-    .deck-column:hover > .deck-column-header:not(:has(.deck-column-heading h2:focus-visible:not([data-pointer-focus]), .deck-channel-title-trigger:focus-visible)) > .deck-column-actions > button,
+    .deck-column:hover > .deck-column-header:not(:has(.deck-column-heading h2:focus-visible:not([data-pointer-focus]), .deck-pane-title-trigger:focus-visible)) > .deck-column-actions > button,
     .deck-column-actions:has(> button:focus-visible) > button,
     /* Keep only the active popover trigger or the way back from a focused pane.
        The search field has its own close button; typing must not pin the header. */
-    .deck-column-actions > :is([data-pane-settings-toggle][aria-expanded="true"], [data-pane-control="focus"][aria-pressed="true"]) {
+    .deck-column-actions > [data-pane-control="focus"][aria-pressed="true"] {
       opacity: 1; pointer-events: auto;
     }
     .deck-column-header > .deck-badge { flex: none; }
@@ -3538,20 +3538,21 @@ ${tooltipCss}
     background: transparent; border: 0; font: inherit; font-size: 12px; cursor: pointer;
   }
   .deck-pane-rename-action:hover { text-decoration: underline; }
-  .deck-column--channel > .deck-column-header { flex-wrap: nowrap; gap: 6px; }
-  .deck-column--channel > .deck-column-header .deck-column-heading { flex: 1 1 0; min-width: 0; }
-  .deck-column--channel > .deck-column-header .deck-column-actions { flex: none; flex-wrap: nowrap; }
-  .deck-channel-title-trigger {
+  .deck-column-header { flex-wrap: nowrap; gap: 6px; }
+  .deck-column-heading { flex: 1 1 0; min-width: 0; }
+  .deck-column-heading h2 { inline-size: max-content; max-inline-size: 100%; }
+  .deck-column-header > .deck-column-actions { flex: none; flex-wrap: nowrap; }
+  .deck-pane-title-trigger {
     display: inline-flex; align-items: center; gap: 3px; min-width: 0; flex: 1 1 auto;
     padding: 3px 4px; margin-inline-start: -4px; border: 0; border-radius: 5px;
     color: inherit; background: transparent; font: inherit; text-align: start; cursor: pointer;
   }
-  .deck-channel-title-trigger > svg { flex: none; width: 13px; height: 13px; }
-  .deck-column--channel .deck-channel-title-trigger > .deck-title-with-icon { min-width: 0; max-width: none; overflow: hidden; }
-  .deck-channel-title-trigger:is(:hover, [aria-expanded="true"]) {
+  .deck-pane-title-trigger > svg { flex: none; width: 13px; height: 13px; }
+  .deck-column-heading .deck-pane-title-trigger > .deck-title-with-icon { min-width: 0; max-width: none; overflow: hidden; }
+  .deck-pane-title-trigger:is(:hover, [aria-expanded="true"]) {
     background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-panel));
   }
-  .deck-channel-title-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+  .deck-pane-title-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   .deck-channel-heading-line { display: flex; align-items: center; gap: 3px; min-width: 0; height: 30px; }
   .deck-channel-heading-line > h2 { min-width: 0; flex: 0 1 max-content; }
   .deck-channel-members-trigger {
@@ -3566,15 +3567,15 @@ ${tooltipCss}
   }
   .deck-channel-members-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   @container (max-width: 240px) {
-    .deck-column--channel > .deck-column-header { margin-inline: -5px; gap: 3px; }
-    .deck-column--channel > .deck-column-header .deck-column-actions { gap: 2px; }
-    .deck-column--channel > .deck-column-header .deck-column-actions .deck-icon-button {
+    .deck-column-header { margin-inline: -5px; gap: 3px; }
+    .deck-column-header > .deck-column-actions { gap: 2px; }
+    .deck-column-header > .deck-column-actions .deck-icon-button {
       width: 24px; min-width: 24px;
     }
     .deck-channel-heading-line { gap: 1px; }
-    .deck-channel-heading-line > h2 { font-size: calc(14px * var(--deck-font-scale)); padding-inline: 2px; }
-    .deck-channel-title-trigger { padding-inline: 2px; margin-inline-start: -2px; gap: 2px; }
-    .deck-channel-title-trigger > .deck-title-with-icon { gap: 3px; }
+    .deck-column-heading h2 { font-size: calc(14px * var(--deck-font-scale)); padding-inline: 2px; }
+    .deck-pane-title-trigger { padding-inline: 2px; margin-inline-start: -2px; gap: 2px; }
+    .deck-pane-title-trigger > .deck-title-with-icon { gap: 3px; }
     .deck-channel-members-trigger { padding-inline: 3px; gap: 2px; }
   }
 
@@ -3756,9 +3757,6 @@ ${tooltipCss}
   .deck-pane-move-controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 5px; }
   .deck-pane-settings :is(button[data-pane-control], summary):focus-visible { outline: 2px solid var(--deck-accent, #2f6fed); outline-offset: 1px; }
   .deck-pane-setup-empty { padding: 14px 2px; }
-  .deck-column-actions > [data-pane-settings-toggle][aria-expanded="true"] {
-    color: var(--deck-accent, #2f6fed); background: color-mix(in srgb, var(--deck-accent, #2f6fed) 12%, transparent);
-  }
   .deck-column-actions > [data-pane-control="focus"] .deck-focus-icon { width: 15px; height: 15px; }
   ${diagnosticsPaneBodyCss}
 `;

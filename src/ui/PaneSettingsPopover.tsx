@@ -31,9 +31,9 @@ export function paneSettingsDomId(id: string): string {
   return `mattermost-deck-pane-settings-${id}`;
 }
 
-export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, onRename, anchorAtHeading = false, kind = "settings", maxWidth = 290, children }: React.PropsWithChildren<{
+export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, onRename, kind = "settings", maxWidth = 290, children }: React.PropsWithChildren<{
   id: string; label: string; paneName?: string; onClose: () => void; onRemove?: () => void;
-  onRename?: () => void; anchorAtHeading?: boolean; kind?: "settings" | "members"; maxWidth?: number;
+  onRename?: () => void; kind?: "settings" | "members"; maxWidth?: number;
 }>): React.JSX.Element {
   const { t } = useTranslation();
   const { customTitle } = useContext(PaneTitleContext);
@@ -145,7 +145,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       }
       const width = Math.min(maxWidthRef.current, right - left);
       panel.style.width = `${width}px`;
-      const bottomEdge = anchorAtHeading ? (trigger.closest(".deck-column-header")?.getBoundingClientRect().bottom ?? anchor.bottom) : anchor.bottom;
+      const bottomEdge = trigger.closest(".deck-column-header")?.getBoundingClientRect().bottom ?? anchor.bottom;
       const below = Math.max(0, bottom - bottomEdge - gap);
       const above = Math.max(0, anchor.top - gap - margin);
       const desired = panel.scrollHeight + 2;
@@ -157,7 +157,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       }
       panel.style.maxHeight = `${maxHeight}px`;
       panel.style.top = `${flip ? Math.max(margin, anchor.top - gap - panel.offsetHeight) : bottomEdge + gap}px`;
-      panel.style.left = `${Math.max(left, Math.min(right - width, anchorAtHeading ? anchor.left : anchor.right - width))}px`;
+      panel.style.left = `${Math.max(left, Math.min(right - width, anchor.left))}px`;
       panel.style.visibility = "visible";
       if (!initiallyPositioned) {
         initiallyPositioned = true;
@@ -242,7 +242,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       if (panel.matches(":popover-open")) panel.hidePopover();
       if (returnFocus) getTrigger()?.focus({ preventScroll: true });
     };
-  }, [id, anchorAtHeading, kind]);
+  }, [id, kind]);
 
   return <>
     <div ref={ref} id={paneSettingsDomId(id)} popover="manual" role="dialog" aria-label={label}

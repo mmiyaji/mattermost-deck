@@ -755,6 +755,25 @@ function isSelectableChannel(channel: MattermostChannel): boolean {
   return true;
 }
 
+/** Keep the settings trigger, rename and dialog focus contract the same in every pane. */
+function usePaneHeaderSettings(id: string) {
+  const [showControls, setShowControls] = usePaneSettingsState(id);
+  const controlsToggleRef = useRef<HTMLButtonElement>(null);
+  const renameAction = useRef<(() => void) | null>(null);
+  const close = () => setShowControls(false);
+  return {
+    showControls, setShowControls, controlsToggleRef,
+    titleProps: {
+      disclosure: {
+        ref: controlsToggleRef, expanded: showControls, controlsId: paneSettingsDomId(id),
+        onToggle: () => setShowControls(current => !current), chevron: <ChevronIcon expanded={showControls} />,
+      },
+      renameAction, beforeRename: close,
+    },
+    popoverProps: { id, label: i18n.t("deck.paneSettings"), onClose: close, onRename: () => renameAction.current?.() },
+  };
+}
+
 function isStandardChannel(channel: MattermostChannel): boolean {
   return isSelectableChannel(channel) && (channel.type === "O" || channel.type === "P");
 }
@@ -4005,7 +4024,8 @@ function MentionsColumn({
   const [refreshNonce, setRefreshNonce] = useSharedMentionState(feedContext, "refreshNonce", 0);
   const { isRefreshing, startRefresh, finishRefresh } = useRefreshIndicator();
   const [hasCompletedInitialLoad, setHasCompletedInitialLoad] = useSharedMentionState(feedContext, "hasCompletedInitialLoad", false);
-  const [showControls, setShowControls] = usePaneSettingsState(column.id);
+  const paneHeader = usePaneHeaderSettings(column.id);
+  const { showControls, setShowControls } = paneHeader;
   const [paused, setPaused] = useSharedMentionState(feedContext, "paused", false);
   useEffect(() => {
     setShowControls(false);
@@ -6923,8 +6943,8 @@ function MentionsColumn({
         <div className="deck-column-heading">
           <PaneTitle
             title={column.mentionReview ? reviewText.title : text.addMentions}
-            tabIndex={-1}
-            data-deck-mention-apply-focus="true"
+            {...paneHeader.titleProps}
+            focusAfterMentionApply
           >
             <span className="deck-title-with-icon">
               <ColumnTypeBadge type="mentions" />
@@ -6938,18 +6958,6 @@ function MentionsColumn({
         <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
           <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
-          <button
-            type="button"
-            className="deck-icon-button deck-icon-button--ghost"
-            onClick={() => setShowControls((current) => !current)}
-            data-pane-settings-toggle=""
-            aria-haspopup="dialog"
-            aria-expanded={showControls}
-            aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}
-            aria-label={showControls ? text.collapseControls("mentions") : text.expandControls("mentions")}
-          >
-            <ChevronIcon expanded={showControls} />
-          </button>
         </div>
         <div className="deck-mention-subtitle">
           {mentionLoadProgress.active ? (
@@ -7041,7 +7049,7 @@ function MentionsColumn({
       {exclusions.error ? <div className="deck-exclusion-error" role="alert"><span>{language === "ja" ? "表示の除外を読み込み・保存できませんでした" : "Could not load or save display exclusions"}: {exclusions.error}</span><button type="button" className="deck-exclusion-link" onClick={() => void exclusions.retry()}>{language === "ja" ? "再試行" : "Retry"}</button></div> : null}
       {exclusionFeedback ? <div className="deck-exclusion-feedback" role="status"><span>{exclusionFeedback.text}</span><button type="button" className="deck-exclusion-link" disabled={exclusionUndoBusy} onClick={async () => { setExclusionUndoBusy(true); try { await exclusionFeedback.undo(); setExclusionFeedback(null); } catch { /* Shared store exposes the failure. */ } finally { setExclusionUndoBusy(false); } }}>{language === "ja" ? "取り消す" : "Undo"}</button></div> : null}
       {showControls ? (
-        <PaneSettingsPopover paneName={column.mentionReview ? reviewText.title : text.addMentions} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} onClose={() => setShowControls(false)}>
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={column.mentionReview ? reviewText.title : text.addMentions} onRemove={() => onRemove(column.id)}>
           {!column.mentionReview ? <details className="deck-controls-disclosure deck-review-mode-disclosure">
             <summary>{language === "ja" ? "タブの作成・切替" : "Create or switch tabs"}</summary>
             <div className="deck-review-mode-actions">
@@ -7373,14 +7381,14 @@ function ChannelWatchColumn({
     (postState.status === "idle" || postState.status === "loading") &&
     !hasCompletedInitialLoad;
   const isPaneVisible = useElementVisibility(sectionNode, { rootMargin: "600px 0px", defaultVisible: true });
-  const [showControls, setShowControls] = usePaneSettingsState(column.id);
+  const paneHeader = usePaneHeaderSettings(column.id);
+  const { showControls, setShowControls } = paneHeader;
   const membersPopoverId = "members:" + column.id;
   const [showMembers, setShowMembers] = usePaneSettingsState(membersPopoverId);
   const [openedMemberScope, setOpenedMemberScope] = useState<string | null>(null);
   const currentWatchTargetId = React.useId();
   const targetChannelLabelId = React.useId();
-  const controlsToggleRef = useRef<HTMLButtonElement>(null);
-  const renameChannelPaneRef = useRef<(() => void) | null>(null);
+  const { controlsToggleRef } = paneHeader;
   const markReadFiredRef = useRef(false);
   const teamDirectory = useMemo(() => Object.fromEntries(teams.map((team) => [team.id, team])), [teams]);
   const selectedTeam = column.teamId ? teamDirectory[column.teamId] : undefined;
@@ -7826,15 +7834,8 @@ function ChannelWatchColumn({
         <div className="deck-column-heading">
           <div className={mode === "channel" ? "deck-channel-heading-line" : undefined}>
             <PaneTitle title={selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch)}
-            disclosure={mode === "channel" ? {
-              ref: controlsToggleRef,
-              expanded: showControls,
-              controlsId: paneSettingsDomId(column.id),
-              onToggle: () => setShowControls(current => !current),
-              chevron: <ChevronIcon expanded={showControls} />,
-            } : undefined}
-            renameAction={mode === "channel" ? renameChannelPaneRef : undefined}
-            beforeRename={mode === "channel" ? () => { setShowControls(false); setShowMembers(false); } : undefined}>
+              {...paneHeader.titleProps}
+              beforeRename={() => { paneHeader.titleProps.beforeRename(); setShowMembers(false); }}>
             <span className="deck-title-with-icon">
               {mode === "channel" && memberChannel?.type === "P"
                 ? <span className="deck-title-type-glyph"><ChannelPaneGlyph name="lock" /></span>
@@ -7883,23 +7884,6 @@ function ChannelWatchColumn({
         <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
           <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
-          {mode === "dm" && <button
-            type="button"
-            className="deck-icon-button deck-icon-button--ghost"
-            ref={controlsToggleRef}
-            onClick={() => setShowControls((current) => !current)}
-            data-pane-settings-toggle=""
-            aria-haspopup="dialog"
-            aria-expanded={showControls}
-            aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}
-            aria-label={
-              showControls
-                ? text.collapseControls(selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch))
-                : text.expandControls(selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch))
-            }
-          >
-            <ChevronIcon expanded={showControls} />
-          </button>}
         </div>
       </header>
       <div className="deck-column-body">
@@ -7909,8 +7893,8 @@ function ChannelWatchColumn({
         nameFormat={memberNameFormat} count={memberCount} onClose={() => setShowMembers(false)} />}
 
       {showControls ? (
-        <PaneSettingsPopover anchorAtHeading={mode === "channel"} onRename={mode === "channel" ? () => renameChannelPaneRef.current?.() : undefined}
-          paneName={hasConfiguredTarget ? selectedChannelLabel ?? undefined : undefined} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} maxWidth={mode === "channel" ? 320 : undefined} onClose={() => setShowControls(false)}>
+        <PaneSettingsPopover {...paneHeader.popoverProps}
+          paneName={hasConfiguredTarget ? selectedChannelLabel ?? undefined : undefined} onRemove={() => onRemove(column.id)} maxWidth={mode === "channel" ? 320 : undefined}>
       {canWatchCurrentChannel ? (
         <div className="deck-watch-current-section">
           <small className="deck-watch-current-target" id={currentWatchTargetId}>
@@ -8267,7 +8251,8 @@ function SearchLikeColumn({
   const { isRefreshing, startRefresh, finishRefresh } = useRefreshIndicator();
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [showControls, setShowControls] = usePaneSettingsState(column.id);
+  const paneHeader = usePaneHeaderSettings(column.id);
+  const { showControls, setShowControls } = paneHeader;
   const [draftQuery, setDraftQuery] = useState(column.query ?? "");
   const [savedSearches, setSavedSearches] = useState<string[]>([]);
   const searchesLoadedRef = useRef(false);
@@ -8514,7 +8499,7 @@ function SearchLikeColumn({
     >
       <header className="deck-column-header">
         <div className="deck-column-heading">
-          <PaneTitle title={title}>
+          <PaneTitle title={title} {...paneHeader.titleProps}>
             <span className="deck-title-with-icon">
               <ColumnTypeBadge type={column.type} />
               <span>{title}</span>
@@ -8527,25 +8512,13 @@ function SearchLikeColumn({
         <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
           <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
-          <button
-            type="button"
-            className="deck-icon-button deck-icon-button--ghost"
-            onClick={() => setShowControls((current) => !current)}
-            data-pane-settings-toggle=""
-            aria-haspopup="dialog"
-            aria-expanded={showControls}
-            aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}
-            aria-label={showControls ? text.collapseControls(title) : text.expandControls(title)}
-          >
-            <ChevronIcon expanded={showControls} />
-          </button>
         </div>
       </header>
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
 
       {showControls ? (
-        <PaneSettingsPopover paneName={ready ? title : undefined} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} onClose={() => setShowControls(false)}>
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={ready ? title : undefined} onRemove={() => onRemove(column.id)}>
           <div className="deck-controls">
             <div className="deck-pane-targets">
               <TeamSelect paneTarget teams={teams} teamId={column.teamId} onChange={(teamId) => onUpdate(column.id, { teamId: teamId || undefined })} language={language} />
@@ -8698,7 +8671,8 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
   const unavailable = favorites.entries.filter(f => !f.post);
   const channels = useChannelDirectory(posts, currentUserId);
   const [paused, setPaused] = useState(false);
-  const [showControls, setShowControls] = usePaneSettingsState(column.id);
+  const paneHeader = usePaneHeaderSettings(column.id);
+  const { showControls } = paneHeader;
   useEffect(() => { void ensureUsers(posts.map(p => p.user_id)).catch(() => undefined); }, [ensureUsers, posts]);
 
   useEffect(() => {
@@ -8710,26 +8684,17 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
   return <section className={`deck-column deck-column--favorites${props.isFocusedPane ? " deck-column--pane-focused" : ""}`}
     style={getColumnAccentStyle("favorites", columnColors)}>
     <header className="deck-column-header">
-      <div className="deck-column-heading"><PaneTitle><span className="deck-title-with-icon"><ColumnTypeBadge type="favorites" />{text.addFavorites}</span></PaneTitle>
+      <div className="deck-column-heading"><PaneTitle title={text.addFavorites} {...paneHeader.titleProps}><span className="deck-title-with-icon"><ColumnTypeBadge type="favorites" /><span>{text.addFavorites}</span></span></PaneTitle>
         <p>{i18n.t("deck.favoritesDescription")}</p></div>
       <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
         <PaneFocusButton active={props.isFocusedPane} onClick={() => props.onToggleFocus(column.id)} />
-        <button type="button" className="deck-icon-button deck-icon-button--ghost"
-          onClick={() => setShowControls(current => !current)}
-          data-deck-tooltip={showControls ? text.collapseControls(text.addFavorites) : text.expandControls(text.addFavorites)}
-          aria-label={showControls ? text.collapseControls(text.addFavorites) : text.expandControls(text.addFavorites)}
-          data-pane-settings-toggle=""
-            aria-haspopup="dialog"
-            aria-expanded={showControls} aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}>
-          <ChevronIcon expanded={showControls} />
-        </button>
       </div>
     </header>
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
     {showControls ? (
-        <PaneSettingsPopover paneName={text.addFavorites} onRemove={() => props.onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} onClose={() => setShowControls(false)}>
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.addFavorites} onRemove={() => props.onRemove(column.id)}>
     <p className="deck-favorites-status" role="status">{favorites.refreshing ? text.loading : i18n.t("deck.favoritesCacheHint")}</p>
 
           <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
@@ -8820,7 +8785,8 @@ function SavedPostsColumn({
   const { isRefreshing, startRefresh, finishRefresh } = useRefreshIndicator();
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [showControls, setShowControls] = usePaneSettingsState(column.id);
+  const paneHeader = usePaneHeaderSettings(column.id);
+  const { showControls } = paneHeader;
   const [hasCompletedInitialLoad, setHasCompletedInitialLoad] = useState(false);
   const [sectionNode, setSectionNode] = useState<HTMLElement | null>(null);
   const shouldShowLoadingState =
@@ -8971,39 +8937,18 @@ function SavedPostsColumn({
     >
       <header className="deck-column-header">
         <div className="deck-column-heading">
-          <PaneTitle><span className="deck-title-with-icon"><ColumnTypeBadge type="saved" /><span>{text.addSaved}</span></span></PaneTitle>
+          <PaneTitle title={text.addSaved} {...paneHeader.titleProps}><span className="deck-title-with-icon"><ColumnTypeBadge type="saved" /><span>{text.addSaved}</span></span></PaneTitle>
           <p>{text.flaggedPosts}</p>
         </div>
         <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
           <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
-          <button
-            type="button"
-            className="deck-icon-button deck-icon-button--ghost"
-            onClick={() => setShowControls((current) => !current)}
-            data-deck-tooltip={
-              showControls
-                ? text.collapseControls(text.addSaved)
-                : text.expandControls(text.addSaved)
-            }
-            aria-label={
-              showControls
-                ? text.collapseControls(text.addSaved)
-                : text.expandControls(text.addSaved)
-            }
-            data-pane-settings-toggle=""
-            aria-haspopup="dialog"
-            aria-expanded={showControls}
-            aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}
-          >
-            <ChevronIcon expanded={showControls} />
-          </button>
         </div>
       </header>
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
       {showControls ? (
-        <PaneSettingsPopover paneName={text.addSaved} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} onClose={() => setShowControls(false)}>
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.addSaved} onRemove={() => onRemove(column.id)}>
 
           <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
             onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} />
@@ -9092,7 +9037,8 @@ function DiagnosticsColumn({
   const [showPerformance, setShowPerformance] = useState(false);
   const runtimeMetrics = useRuntimePerformanceSnapshot(isVisible && showPerformance);
   const text = useAppText();
-  const [showControls, setShowControls] = usePaneSettingsState(column.id);
+  const paneHeader = usePaneHeaderSettings(column.id);
+  const { showControls, setShowControls } = paneHeader;
   const syncLogs = useSyncLogs(syncLogStore);
   const diagnosticsLogs = useMemo(() => buildDiagnosticsLogEntries(syncLogs), [syncLogs]);
   useEffect(() => {
@@ -9105,37 +9051,16 @@ function DiagnosticsColumn({
     <section ref={setSectionNode} className={`deck-column deck-column--diagnostics${isFocusedPane ? " deck-column--pane-focused" : ""}`} style={getColumnAccentStyle(column.type, columnColors)}>
       <header className="deck-column-header">
         <div className="deck-column-heading">
-          <PaneTitle><span className="deck-title-with-icon"><ColumnTypeBadge type="diagnostics" /><span>{text.diagnosticsTitle}</span></span></PaneTitle>
+          <PaneTitle title={text.diagnosticsTitle} {...paneHeader.titleProps}><span className="deck-title-with-icon"><ColumnTypeBadge type="diagnostics" /><span>{text.diagnosticsTitle}</span></span></PaneTitle>
           <p>{text.diagnosticsDesc}</p>
         </div>
         <div className="deck-column-actions">
           <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
-          <button
-            type="button"
-            className="deck-icon-button deck-icon-button--ghost"
-            onClick={() => setShowControls((current) => !current)}
-            data-deck-tooltip={
-              showControls
-                ? text.collapseControls(text.diagnosticsTitle)
-                : text.expandControls(text.diagnosticsTitle)
-            }
-            aria-label={
-              showControls
-                ? text.collapseControls(text.diagnosticsTitle)
-                : text.expandControls(text.diagnosticsTitle)
-            }
-            data-pane-settings-toggle=""
-            aria-haspopup="dialog"
-            aria-expanded={showControls}
-            aria-controls={showControls ? paneSettingsDomId(column.id) : undefined}
-          >
-            <ChevronIcon expanded={showControls} />
-          </button>
         </div>
       </header>
       <div className="deck-column-body">
       {showControls ? (
-        <PaneSettingsPopover paneName={text.diagnosticsTitle} onRemove={() => onRemove(column.id)} id={column.id} label={i18n.t("deck.paneSettings")} onClose={() => setShowControls(false)}>
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.diagnosticsTitle} onRemove={() => onRemove(column.id)}>
           <button type="button" className="deck-button deck-button--secondary deck-pane-refresh" aria-label={text.settingsButton} data-deck-tooltip={text.settingsButton} onClick={onOpenSettings}>
             <SettingsIcon />{text.settingsButton}
           </button>

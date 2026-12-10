@@ -88,7 +88,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
       const [{ result }] = await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{
         const host = document.getElementById("mattermost-deck-root");
         const root = host && (chrome as any).dom.openOrClosedShadowRoot(host);
-        const title = root?.querySelector('[data-pane-id="watch"] .deck-channel-title-trigger') as HTMLElement | null;
+        const title = root?.querySelector('[data-pane-id="watch"] .deck-pane-title-trigger') as HTMLElement | null;
         const subtitle = title?.closest(".deck-column-heading")?.querySelector("p");
         if (!title || !subtitle) return null;
         const r = title.getBoundingClientRect();
@@ -204,7 +204,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
         return { headerHeight:pane.querySelector('.deck-column-header').getBoundingClientRect().height,
           controlHeight:pane.querySelector('.deck-pane-settings .deck-pane-update-controls').getBoundingClientRect().height,
           sameHeaderRow:Math.abs(heading.top-actions.top)<2,
-          titleContained:heading.right <= pane.querySelector(".deck-column-header").getBoundingClientRect().right, titleDescription:pane.querySelector(".deck-channel-title-trigger").getAttribute("aria-description"), buttonRows:new Set(buttons.map((b:any)=>Math.round(b.top))).size,
+          titleContained:heading.right <= pane.querySelector(".deck-column-header").getBoundingClientRect().right, titleDescription:pane.querySelector(".deck-pane-title-trigger").getAttribute("aria-description"), buttonRows:new Set(buttons.map((b:any)=>Math.round(b.top))).size,
           buttonCount:buttons.length, minButtonWidth:Math.min(...buttons.map((b:any)=>b.width)) };
       }}); return result.result!;
     }, origin);
@@ -803,7 +803,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(async () => (await inspect('[data-pane-id="watch2"] h2'))?.text).toContain('Review queue');
     await expect.poll(async () => (await rowLayout()).map(row => row.length)).toEqual([1,4]);
     await rowScroll('reset');
-    await inspect('[data-pane-id="favorites"] .deck-column-actions > button:last-child', true);
+    await inspect('[data-pane-id="favorites"] [data-pane-settings-toggle]', true);
     await inspect('[data-pane-id="favorites"] [data-pane-control="focus"]', true);
     await expect.poll(async () => (await inspect('[data-pane-id="favorites"]'))?.width).toBeGreaterThan(800);
     await inspect('[data-pane-id="favorites"] .deck-column-header [data-pane-control="focus"][aria-pressed="true"]', true);

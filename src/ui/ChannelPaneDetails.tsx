@@ -68,7 +68,7 @@ export function ChannelMembersPopover({ id, accountId, channelId, nameFormat, co
     return () => { active = false; };
   }, [accountId, channelId, page, retry]);
 
-  return <PaneSettingsPopover id={id} label={title} onClose={onClose} kind="members" maxWidth={236} anchorAtHeading>
+  return <PaneSettingsPopover id={id} label={title} onClose={onClose} kind="members" maxWidth={236}>
     {!current ? <p className="deck-channel-details-status" role="status">{t("deck.loadingMore")}</p>
       : current.rows === null ? <div className="deck-channel-details-message">
         <p role="status">{t("deck.channelDetailsUnavailable")}</p>

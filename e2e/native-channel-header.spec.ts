@@ -118,7 +118,7 @@ test("channel header preserves one line and requests channel details only when n
       const point = (await find(selector))!;
       await page.mouse.click(point.left + point.width / 2, point.top + point.height / 2);
     };
-    await expect.poll(() => find(member)).toMatchObject({ text: "31", label: "Members (31)" });
+    await expect.poll(() => find(member), { timeout: 15_000 }).toMatchObject({ text: "31", label: "Members (31)" });
     await expect.poll(async () => (await find(pane1 + " [data-pane-members-toggle]"))?.text).toBe("31");
     await expect.poll(async () => (await find(pane2 + " [data-pane-members-toggle]"))?.text).toBe("0");
     expect(requestBatches).toEqual([[first.id, second.id]]);

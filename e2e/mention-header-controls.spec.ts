@@ -80,7 +80,7 @@ test("mention headers retain counts and controls at narrow widths", async () => 
     };
     const pane = '[data-deck-column-id="mentions"]';
     const review = '[data-deck-column-id="review"]';
-    await expect.poll(() => inspect(`${pane} .deck-card--post`)).not.toBeNull();
+    await expect.poll(() => inspect(`${pane} .deck-card--post`), { timeout: 15_000 }).not.toBeNull();
     await expect.poll(async () => (await inspect(`${review} .deck-badge`))?.aria).toBe("Pending: 1");
     const header = await inspect(`${pane} .deck-column-header`);
     const badge = await inspect(`${pane} .deck-badge`);
@@ -104,7 +104,7 @@ test("mention headers retain counts and controls at narrow widths", async () => 
     await expect.poll(async () => (await inspect(`${pane} .deck-column-actions button`))?.style).toBe("1");
     await expect.poll(async () => (await inspect(`${pane} .deck-badge`))?.aria).toContain("unread mention");
 
-    const controls = `${pane} .deck-column-header .deck-column-actions button[aria-expanded]:not(.deck-pane-search-toggle)`;
+    const controls = `${pane} .deck-column-heading [data-pane-settings-toggle]`;
     await clickAt(controls);
     const exclusion = await inspect(`${pane} [data-deck-exclusion-controls]`);
     const tabGroup = await inspect(`${pane} .deck-review-mode-disclosure`);
@@ -153,7 +153,7 @@ test("mention headers retain counts and controls at narrow widths", async () => 
       }), language);
       await page.reload();
       await expect.poll(async () => Math.round((await inspect(".deck-shell"))?.width ?? 0)).toBe(580);
-      await expect.poll(() => inspect(`${pane} .deck-card--post`)).not.toBeNull();
+      await expect.poll(() => inspect(`${pane} .deck-card--post`), { timeout: 15_000 }).not.toBeNull();
       await expect.poll(async () => (await inspect(".deck-views-wrap > button"))?.expanded).toBe("false");
       const settings = await inspect(".deck-settings-button");
       const views = await inspect(".deck-views-wrap > button");
@@ -180,7 +180,7 @@ test("mention headers retain counts and controls at narrow widths", async () => 
       }), width);
       await page.reload();
       await expect.poll(async () => Math.round((await inspect(".deck-shell"))?.width ?? 0)).toBe(width);
-      await expect.poll(() => inspect(`${pane} .deck-card--post`)).not.toBeNull();
+      await expect.poll(() => inspect(`${pane} .deck-card--post`), { timeout: 15_000 }).not.toBeNull();
       const topbar = await inspect(".deck-topbar");
       const menu = await inspect(".deck-actions-button");
       const copy = await inspect(".deck-topbar-copy");

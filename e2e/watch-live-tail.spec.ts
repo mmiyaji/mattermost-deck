@@ -82,7 +82,7 @@ for (const { reversed, mode } of [
             const pane = root?.querySelector<HTMLElement>('[data-pane-id="watch"]');
             const viewport = pane?.querySelector<HTMLDivElement>(".deck-list-viewport");
             if (!pane || !viewport) return null;
-            const toggle = pane.querySelector<HTMLButtonElement>(".deck-column-actions [aria-expanded]:last-child");
+            const toggle = pane.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]");
             if (command === "toggleControls") toggle?.click();
             if (command === "jump") pane.querySelector<HTMLButtonElement>(".deck-list-floating-action--notice .deck-new-posts-button")?.click();
             const v = viewport.getBoundingClientRect(), b = pane.getBoundingClientRect();
