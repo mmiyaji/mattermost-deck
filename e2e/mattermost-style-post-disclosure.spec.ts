@@ -109,7 +109,6 @@ for (const { lang, theme, width, zoom } of [
             if (action === "focusToggle") toggle?.focus({ preventScroll: true });
             if (action === "focusOpener") opener?.focus({ preventScroll: true });
             if (action === "focusWidth") column.querySelector<HTMLElement>(".deck-column-resize")?.focus({ preventScroll: true });
-            if (action === "closeDialog") root.querySelector<HTMLDialogElement>(".deck-post-open-dialog")?.close();
             if (action === "useLateFont" && body) {
               const style = document.createElement("style");
               const selector = '[data-deck-post-id="' + id + '"] .deck-post-disclosure-body';
@@ -149,6 +148,7 @@ for (const { lang, theme, width, zoom } of [
               paragraphLabel: paragraph?.textContent, gap: list.scrollHeight - list.clientHeight - list.scrollTop,
               horizontal: list.scrollWidth - list.clientWidth, list: rect, pane: pos(column), top: full?.getBoundingClientRect().top,
               openDialog: Boolean(root.querySelector(".deck-post-open-dialog[open]")), active: root.activeElement === toggle,
+              openerFocused: !!opener && root.activeElement === opener,
               role: card.getAttribute("role"), hiddenProbeFocusables: card.querySelector(".deck-post-disclosure-probe")?.children.length,
             };
           },
@@ -314,9 +314,10 @@ for (const { lang, theme, width, zoom } of [
         const { x, y } = (await inDeck())!.body!;
         await page.mouse.click(x + 8, y + 8);
         await expect.poll(async () => (await inDeck())?.openDialog).toBe(true);
-        await inDeck("closeDialog");
+        await page.keyboard.press("Escape");
+        await expect.poll(async () => (await inDeck())?.openDialog).toBe(false);
       }
-      await inDeck("focusOpener");
+      await expect.poll(async () => (await inDeck("focusOpener"))?.openerFocused).toBe(true);
       await page.keyboard.press("Enter");
       await expect.poll(async () => (await inDeck())?.openDialog).toBe(true);
     } finally {

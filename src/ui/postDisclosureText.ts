@@ -1,5 +1,5 @@
 import { replaceEmojiShortcodes } from "./emoji";
-import { tokenizePostText } from "./postText";
+import { buildHighlightPattern, tokenizePostText } from "./postText";
 import { parsePostMarkdown, type PostMarkdownRun } from "./postMarkdown";
 
 export interface ReadablePostPart {
@@ -15,9 +15,6 @@ export function formatReadablePost(message: string, terms: string[]): { text: st
   const parts: ReadablePostPart[] = [];
   let text = "";
   let pending: string[] = [];
-  const escaped = [...new Set(terms.map(replaceEmojiShortcodes).filter(Boolean))]
-    .map(term => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const highlights = escaped.length ? new RegExp(escaped.join("|"), "gi") : null;
   const add = (value: string, options: Omit<ReadablePostPart, "start" | "value"> = {}) => {
     if (!value) return;
     parts.push({ start: text.length, value, ...options });
@@ -26,18 +23,7 @@ export function formatReadablePost(message: string, terms: string[]): { text: st
   const flushText = (tags?: PostMarkdownRun["tags"]) => {
     const value = replaceEmojiShortcodes(pending.join(""));
     pending = [];
-    const style = tags ? { tags } : {};
-    if (!highlights) {
-      add(value, style);
-      return;
-    }
-    let cursor = 0;
-    for (const match of value.matchAll(highlights)) {
-      add(value.slice(cursor, match.index), style);
-      add(match[0], { ...style, highlighted: true });
-      cursor = match.index + match[0].length;
-    }
-    add(value.slice(cursor), style);
+    add(value, tags ? { tags } : {});
   };
   for (const run of parsePostMarkdown(message.replace(/\r\n?/g, "\n"))) {
     if (run.code) {
@@ -55,7 +41,43 @@ export function formatReadablePost(message: string, terms: string[]): { text: st
     }
     flushText(run.tags);
   }
-  return { text, parts };
+  const pattern = buildHighlightPattern(terms.map(replaceEmojiShortcodes));
+  if (!pattern) return { text, parts };
+
+  // Test boundaries on the displayed message: an inline formatting change
+  // does not turn a username prefix into a standalone mention.
+  const protectedParts = parts.filter(part => part.href || part.code);
+  const ranges: Array<{ start: number; end: number }> = [];
+  let protectedIndex = 0;
+  for (const match of text.matchAll(pattern)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    while (protectedIndex < protectedParts.length &&
+      protectedParts[protectedIndex].start + protectedParts[protectedIndex].value.length <= start) protectedIndex++;
+    if (protectedIndex === protectedParts.length || protectedParts[protectedIndex].start >= end) ranges.push({ start, end });
+  }
+  if (!ranges.length) return { text, parts };
+
+  let rangeIndex = 0;
+  const highlightedParts = parts.flatMap(part => {
+    const end = part.start + part.value.length;
+    while (rangeIndex < ranges.length && ranges[rangeIndex].end <= part.start) rangeIndex++;
+    if (rangeIndex === ranges.length || ranges[rangeIndex].start >= end) return [part];
+    const slices: ReadablePostPart[] = [];
+    const slice = (start: number, stop: number, highlighted = false) => {
+      if (start < stop) slices.push({ ...part, start, value: part.value.slice(start - part.start, stop - part.start), ...(highlighted ? { highlighted } : {}) });
+    };
+    let cursor = part.start;
+    for (let i = rangeIndex; i < ranges.length && ranges[i].start < end; i++) {
+      const start = Math.max(cursor, ranges[i].start);
+      slice(cursor, start);
+      cursor = Math.min(end, ranges[i].end);
+      slice(start, cursor, true);
+    }
+    slice(cursor, end);
+    return slices;
+  });
+  return { text, parts: highlightedParts };
 }
 
 export function shouldShowPostEllipsis(text: string, end: number): boolean {

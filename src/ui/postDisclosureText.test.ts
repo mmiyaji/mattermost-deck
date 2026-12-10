@@ -20,6 +20,16 @@ describe("readable post text", () => {
     expect(formatted.parts.filter(part => part.href)).toEqual([{ value: url, start: 7, href: url }]);
   });
 
+  it("highlights only complete mentions, including across inline formatting boundaries", () => {
+    const text = "@allison @all-hands @here.example ops@here.example @all**ison**. **@HERE**, @all. **release**!";
+    const result = formatReadablePost(text, ["@all", "@here", "release"]);
+    expect(result.text).toBe("@allison @all-hands @here.example ops@here.example @allison. @HERE, @all. release!");
+    expect(result.parts.filter(part => part.highlighted).map(({ value, tags }) => [value, tags])).toEqual([
+      ["@HERE", ["strong"]], ["@all", undefined], ["release", ["strong"]],
+    ]);
+    expect(result.parts.map(part => part.value).join("")).toBe(result.text);
+  });
+
   it("renders supported formatting while keeping all code verbatim", () => {
     const fence = "`".repeat(3);
     const message = "A **bold and _nested_** line, with `@all :smile: https://example.invalid`.\n" +

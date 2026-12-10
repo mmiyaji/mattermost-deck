@@ -26,6 +26,20 @@ export function extractHighlightKeywords(value: string): string[] {
     .filter(Boolean);
 }
 
+export function buildHighlightPattern(terms: string[]): RegExp | null {
+  const unique = [...new Set(terms.filter(Boolean))];
+  if (!unique.length) return null;
+  const alternatives = unique.sort((a, b) => b.length - a.length).map(term => {
+    const literal = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // A mention is neither a prefix of a longer username nor part of an address.
+    // A sentence period is a boundary, but a period within a username is not.
+    return /^@[a-z0-9][a-z0-9._-]*$/i.test(term)
+      ? `(?<![a-z0-9._@-])${literal}(?![a-z0-9_-]|\\.[a-z0-9._-])`
+      : literal;
+  });
+  return new RegExp(`(${alternatives.join("|")})`, "gi");
+}
+
 function tokenizeNonUrlText(value: string): PostTextToken[] {
   const tokens: PostTextToken[] = [];
   let tokenMatch: RegExpExecArray | null;

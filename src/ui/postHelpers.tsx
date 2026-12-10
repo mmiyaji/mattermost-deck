@@ -5,7 +5,7 @@ import { replaceEmojiShortcodes } from "./emoji";
 import React from "react";
 import { getMattermostUrl, type MattermostPost, type MattermostUser } from "../mattermost/api";
 import type { createPostClock } from "./postClock";
-import { extractHighlightKeywords, tokenizePostText, truncateDisplayToken, type PostTextToken } from "./postText";
+import { buildHighlightPattern, extractHighlightKeywords, tokenizePostText, truncateDisplayToken, type PostTextToken } from "./postText";
 
 const COMPACT_AUTHOR_COLORS = [
   "#57c7ff",
@@ -99,10 +99,6 @@ export function summarisePost(message: string): string {
   return normalized.length > 120 ? `${normalized.slice(0, 117)}...` : normalized;
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 export function extractSearchTerms(query: string): string[] {
   return query.match(/"([^"]+)"|(\S+)/g)?.map((part) => part.replace(/^"|"$/g, "").trim()).filter((part) => part.length > 0) ?? [];
 }
@@ -159,19 +155,6 @@ export function resolveHighlightTerms(
     ...(highlightBroadcastMentions ? BROADCAST_MENTION_TERMS : []),
     ...extractHighlightKeywords(highlightKeywords),
   ]);
-}
-
-function buildHighlightPattern(terms: string[]): RegExp | null {
-  if (!terms.length) return null;
-  const alternatives = [...terms].sort((a, b) => b.length - a.length).map(term => {
-    const literal = escapeRegExp(term);
-    // @all must not match @allister, @all-hands, or an e-mail address.
-    // A trailing sentence period is fine, but not a dotted username.
-    return /^@[a-z0-9][a-z0-9._-]*$/i.test(term)
-      ? `(?<![a-z0-9._@-])${literal}(?![a-z0-9_-]|\\.[a-z0-9._-])`
-      : literal;
-  });
-  return new RegExp(`(${alternatives.join("|")})`, "gi");
 }
 
 function renderTextHighlights(text: string, pattern: RegExp | null): React.ReactNode {
