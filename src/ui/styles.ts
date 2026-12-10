@@ -2893,6 +2893,24 @@ export const railCssText = `
     padding: 8px 8px 4px var(--deck-native-gutter);
   }
   .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--post-grouped { padding-top: 0; }
+  .deck-grouped-post-time {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: calc(var(--deck-native-gutter) - 11px);
+    color: var(--deck-text-soft);
+    font-size: calc(10px * var(--deck-font-scale));
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+    overflow-wrap: anywhere;
+    opacity: 0;
+    pointer-events: none;
+  }
+  @media (any-hover: hover) {
+    .deck-card--post-grouped:hover > .deck-grouped-post-time { opacity: 1; }
+  }
+  .deck-card--post-grouped:is(:focus-visible, :has(:focus-visible)) > .deck-grouped-post-time { opacity: 1; }
   .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--clickable:hover {
     background: color-mix(in srgb, var(--deck-text) 5%, var(--deck-panel));
   }

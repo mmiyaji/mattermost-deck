@@ -3241,6 +3241,11 @@ function PostListItem({
           </span>
         </div>
       ) : null}
+      {mattermostPostStyle && groupedWithPrevious ? (
+        <time className="deck-grouped-post-time" dateTime={new Date(post.create_at).toISOString()}>
+          {clock.time(post.create_at).replace(/[\u00a0\u202f]/g, " ")}
+        </time>
+      ) : null}
       {renderMeta ? <div className="deck-card-meta">{renderMeta(post)}</div> : null}
       {(!isEmpty || !hasFiles) ? (
         compactMode ? (
