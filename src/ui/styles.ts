@@ -271,15 +271,15 @@ export const railCssText = `
     text-align: left;
   }
 
-  .deck-view-menu-icon {
+  .deck-view-menu-icon, .deck-layout-action > svg {
     flex: 0 0 16px;
   }
 
-  .deck-add-item:has(> .deck-view-menu-icon) {
+  .deck-add-item:has(> .deck-view-menu-icon), .deck-add-item.deck-layout-action {
     gap: 8px;
   }
 
-  .deck-add-item:is(.deck-fit-pane-widths, .deck-reset-pane-widths, .deck-balance-rows, .deck-reset-row-heights, .deck-save-current-set) {
+  .deck-add-item:is(.deck-layout-action, .deck-save-current-set) {
     justify-content: flex-start;
   }
 
@@ -293,20 +293,20 @@ export const railCssText = `
     font-weight: 600;
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove) {
+  .deck-add-menu :is(.deck-layout-action, .deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove) {
     transition: background-color 120ms ease, border-color 120ms ease;
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):hover:not(:disabled) {
+  .deck-add-menu :is(.deck-layout-action, .deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):hover:not(:disabled) {
     background: color-mix(in srgb, var(--deck-text) 9%, var(--deck-panel));
     border-color: var(--deck-border-strong);
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):active:not(:disabled) {
+  .deck-add-menu :is(.deck-layout-action, .deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):active:not(:disabled) {
     background: color-mix(in srgb, var(--deck-text) 15%, var(--deck-panel));
   }
 
-  .deck-add-menu :is(.deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):focus-visible {
+  .deck-add-menu :is(.deck-layout-action, .deck-save-current-set, .deck-saved-set-load, .deck-saved-set-remove):focus-visible {
     outline: 2px solid var(--deck-accent);
     outline-offset: -2px;
   }

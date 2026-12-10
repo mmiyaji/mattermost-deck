@@ -95,7 +95,23 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
             distinct: getComputedStyle(done).backgroundColor !== getComputedStyle(cancel).backgroundColor,
             sameHeight: done.getBoundingClientRect().height === cancel.getBoundingClientRect().height,
           };
-          return { rows, navButtons, gripCount: root.querySelectorAll("[data-pane-order-grip]").length,
+          const layoutAction = element?.matches(".deck-layout-action") && box ? (() => {
+            const row = getComputedStyle(element);
+            const icon = element.querySelector(":scope > svg");
+            const label = element.querySelector(":scope > span");
+            const iconBox = icon?.getBoundingClientRect();
+            const labelBox = label?.getBoundingClientRect();
+            return iconBox && labelBox ? {
+              alignment: row.justifyContent, iconStart: iconBox.x - box.x, labelStart: labelBox.x - box.x,
+              iconSize: iconBox.width, gap: Math.round(labelBox.x - iconBox.right),
+              height: box.height, radius: row.borderRadius, rightBorder: row.borderRightWidth,
+              font: row.fontSize, foreground: row.color, surface: row.backgroundColor, border: row.borderColor,
+              hasChevron: !!element.querySelector(".deck-chevron"), childCount: element.children.length,
+              hovered: element.matches(":hover"),
+              transitioning: element.getAnimations().some(animation => animation.playState === "running"),
+            } : null;
+          })() : null;
+          return { rows, navButtons, layoutAction, gripCount: root.querySelectorAll("[data-pane-order-grip]").length,
             mode: root.querySelector(".deck-columns")?.hasAttribute("data-pane-reordering"),
             dividerMatches: getComputedStyle(rail).borderLeftColor === getComputedStyle(top).borderBottomColor,
             divider: pixel, focused: !!element && root.activeElement === element,
@@ -193,6 +209,26 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     const viewEntry = "[data-view-pane-reorder]";
     const enterFromViews = async (launcher = views) => {
       await click(launcher);
+      const fitEntry = ".deck-fit-pane-widths";
+      const fitStyle = (await inspect(fitEntry))?.layoutAction;
+      expect(fitStyle).toMatchObject({
+        alignment: "flex-start", iconSize: 16, gap: 8, hasChevron: false, childCount: 2,
+      });
+      expect((await inspect(viewEntry))?.layoutAction).toEqual(fitStyle);
+      if (launcher === views) {
+        const hover = async (selector: string) => {
+          const rect = await pos(selector);
+          await page.mouse.move(rect.x + rect.w / 2, rect.y + rect.h / 2);
+        };
+        await hover(fitEntry);
+        await expect.poll(async () => {
+          const state = (await inspect(fitEntry))?.layoutAction;
+          return Boolean(state?.hovered && !state.transitioning && state.surface !== fitStyle!.surface);
+        }).toBe(true);
+        const fitHover = (await inspect(fitEntry))?.layoutAction;
+        await hover(viewEntry);
+        await expect.poll(async () => (await inspect(viewEntry))?.layoutAction).toEqual(fitHover);
+      }
       await click(viewEntry);
       await expect.poll(() => inspect()).toMatchObject({
         mode: true, gripCount: 5, navButtons: { shared: true, neutral: true, distinct: true, sameHeight: true },

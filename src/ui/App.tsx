@@ -9321,23 +9321,23 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       className="deck-add-item" disabled={!layoutModeReady} aria-pressed={layoutMode === mode}
       onClick={() => changeLayoutMode(mode)}><ViewMenuIcon kind={mode === "row" ? "row" : "stack"} /><span>{i18n.t(mode === "row" ? "deck.layoutRow" : "deck.layoutTwoRows")}</span></button>)}
   </div>
-    <button type="button" className="deck-add-item" data-view-pane-reorder="" disabled={!reorderEntry.enabled}
+    <button type="button" className="deck-add-item deck-layout-action" data-view-pane-reorder="" disabled={!reorderEntry.enabled}
       onClick={() => reorderEntry.start(undefined, launcher)}>
       <PaneReorderGripIcon /><span>{i18n.t("deck.paneReorder")}</span>
     </button>
-    <button type="button" className="deck-add-item deck-fit-pane-widths" disabled={!columns?.length || !layoutModeReady || !!focusedColumnId}
+    <button type="button" className="deck-add-item deck-layout-action deck-fit-pane-widths" disabled={!columns?.length || !layoutModeReady || !!focusedColumnId}
       data-deck-tooltip={i18n.t("deck.fitPaneWidthsHint")} aria-description={i18n.t("deck.fitPaneWidthsHint")}
       onClick={handleFitPaneWidths}><ViewMenuIcon kind="width" /><span>{i18n.t("deck.fitPaneWidths")}</span></button>
-    <button type="button" className="deck-add-item deck-reset-pane-widths" disabled={!layoutModeReady || !columns?.some(column => column.width !== undefined)}
+    <button type="button" className="deck-add-item deck-layout-action deck-reset-pane-widths" disabled={!layoutModeReady || !columns?.some(column => column.width !== undefined)}
       data-deck-tooltip={i18n.t("deck.resetPaneWidthsHint")} aria-description={i18n.t("deck.resetPaneWidthsHint")}
       onClick={() => replaceColumns((columns ?? []).map(column => column.width === undefined ? column : { ...column, width: undefined }))}>
       <ViewMenuIcon kind="reset" /><span>{i18n.t("deck.resetPaneWidths")}</span>
     </button>
     {layoutMode === "twoRows" && <>
-      <button type="button" className="deck-add-item deck-balance-rows" disabled={!columns?.length || !layoutModeReady}
+      <button type="button" className="deck-add-item deck-layout-action deck-balance-rows" disabled={!columns?.length || !layoutModeReady}
         data-deck-tooltip={i18n.t("deck.balanceRowsHint")} aria-description={i18n.t("deck.balanceRowsHint")}
         onClick={() => replaceColumns(balancePaneRows(columns ?? []))}><ViewMenuIcon kind="stack" /><span>{i18n.t("deck.balanceRows")}</span></button>
-      <button type="button" className="deck-add-item deck-reset-row-heights"
+      <button type="button" className="deck-add-item deck-layout-action deck-reset-row-heights"
         data-deck-tooltip={i18n.t("deck.resetRowHeightsHint")} aria-description={i18n.t("deck.resetRowHeightsHint")}
         disabled={!layoutModeReady || (rowSplit === 50 && !rowHeights.length)}
         onClick={() => { changeRowSplit(50); changeRowHeights([]); }}><ViewMenuIcon kind="height" /><span>{i18n.t("deck.resetRowHeights")}</span></button>
