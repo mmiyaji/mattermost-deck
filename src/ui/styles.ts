@@ -3155,7 +3155,10 @@ export const railCssText = `
     --deck-post-overlay-size: 26px;
   }
   /* The pane/card reveals its controls; only the pointed or focused control gets a surface. */
-  .deck-column { --deck-overlay-action-hover: color-mix(in srgb, var(--deck-text) 12%, var(--deck-panel)); }
+  .deck-column {
+    --deck-overlay-action-hover: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-panel));
+    --deck-overlay-action-radius: 5px;
+  }
   .deck-column .deck-pane-search-toggle {
     min-width: 28px;
     width: 28px;
@@ -3570,13 +3573,13 @@ ${tooltipCss}
   .deck-channel-heading-line > h2 { min-width: 0; flex: 0 1 max-content; }
   .deck-channel-members-trigger {
     display: inline-flex; align-items: center; justify-content: center; gap: 3px;
-    min-width: 29px; height: 28px; padding: 0 4px; flex: none; border: 0; border-radius: 5px;
+    min-width: 29px; height: 28px; padding: 0 4px; flex: none; border: 0; border-radius: var(--deck-overlay-action-radius);
     background: transparent; color: var(--deck-text); font: inherit; font-size: 11px; font-variant-numeric: tabular-nums;
     cursor: pointer; white-space: nowrap;
   }
   .deck-channel-members-trigger > svg { flex: none; }
   .deck-channel-members-trigger:is(:hover, [aria-expanded="true"]) {
-    background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-panel));
+    background: var(--deck-overlay-action-hover);
   }
   .deck-channel-members-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   @container (max-width: 240px) {
@@ -3818,7 +3821,7 @@ ${tooltipCss}
   .deck-column .deck-post-item .deck-favorite-button {
     background: transparent;
     border-color: transparent;
-    border-radius: 6px;
+    border-radius: var(--deck-overlay-action-radius);
   }
   .deck-column .deck-column-actions > [data-pane-control="focus"][aria-pressed="true"] {
     color: var(--deck-accent);
