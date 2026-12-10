@@ -33,6 +33,7 @@ export function CustomSelect({
   ariaLabel,
   ariaLabelledBy,
   ariaDescribedBy,
+  formatOptionLabel,
   onChange,
 }: {
   options: CustomSelectOption[];
@@ -44,6 +45,8 @@ export function CustomSelect({
   ariaLabel?: string;
   ariaLabelledBy?: string;
   ariaDescribedBy?: string;
+  /** Expensive labels are resolved for the selected value and for the open list only. */
+  formatOptionLabel?: (option: CustomSelectOption) => string;
   onChange: (value: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -60,16 +63,20 @@ export function CustomSelect({
   const optionRefs = useRef<(HTMLDivElement | null)[]>([]);
   const shadowRoot = useContext(ShadowRootContext);
   const selected = options.find((option) => option.value === value);
+  const selectedLabel = selected && (formatOptionLabel?.(selected) ?? selected.label);
+  const listedOptions = useMemo(() => open && formatOptionLabel
+    ? options.map(option => ({ ...option, label: formatOptionLabel(option) })) : options,
+    [formatOptionLabel, open, options]);
   const reactId = useId().replace(/:/g, "");
   const listboxId = `mm-custom-select-${reactId}-listbox`;
 
   const filteredOptions = useMemo(() => {
     if (!search.trim()) {
-      return options;
+      return listedOptions;
     }
     const lower = search.trim().toLowerCase();
-    return options.filter((o) => o.label.toLowerCase().includes(lower) || o.group?.toLowerCase().includes(lower));
-  }, [options, search]);
+    return listedOptions.filter((o) => o.label.toLowerCase().includes(lower) || o.group?.toLowerCase().includes(lower));
+  }, [listedOptions, search]);
 
   const allItems = useMemo(() => {
     const items = filteredOptions.map((option, index) => ({
@@ -263,7 +270,7 @@ export function CustomSelect({
         }}
       >
         <span className={`mm-custom-select-label${selected ? "" : " mm-custom-select-label--placeholder"}`}>
-          {selected?.label ?? placeholder}
+          {selectedLabel ?? placeholder}
         </span>
         {!!selected?.swatches?.length && <ColorSwatches colors={selected.swatches} />}
         <svg className={`mm-custom-select-chevron${open ? " mm-custom-select-chevron--expanded" : ""}`} viewBox="0 0 12 12" aria-hidden="true">
@@ -275,7 +282,7 @@ export function CustomSelect({
           {!paneTarget ? <>
           <div className="mm-custom-select-current" aria-hidden="true">
             <span className={`mm-custom-select-current-label${selected ? "" : " mm-custom-select-current-label--placeholder"}`}>
-              {selected?.label ?? placeholder}
+              {selectedLabel ?? placeholder}
             </span>
           </div>
           <div className="mm-custom-select-divider" aria-hidden="true" />

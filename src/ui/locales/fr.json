@@ -541,7 +541,7 @@
     "clockDisplay24h": "24 heures (16:00)",
     "clockDisplayHint": "Sans r\u00e9glage Mattermost, le format 24 heures est utilis\u00e9.",
     "timezoneDisplayLabel": "Fuseau horaire",
-    "timezoneDisplayHint": "Recherchez par r\u00e9gion ou par ville, par exemple Asia/Tokyo. Sans r\u00e9glage Mattermost, le fuseau horaire de l\u2019appareil est utilis\u00e9.",
+    "timezoneDisplayHint": "Recherchez par r\u00e9gion, par ville ou par d\u00e9calage UTC actuel. Sans r\u00e9glage Mattermost, le fuseau horaire de l\u2019appareil est utilis\u00e9.",
     "postDisplayStyleLabel": "Affichage des messages",
     "postDisplayStyleDeck": "Standard (cartes)",
     "postDisplayStyleCompact": "Compact",

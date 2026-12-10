@@ -529,7 +529,7 @@
     "clockDisplay24h": "24 \u5c0f\u65f6\u5236\uff0816:00\uff09",
     "clockDisplayHint": "\u65e0\u6cd5\u83b7\u53d6 Mattermost \u8bbe\u7f6e\u65f6\uff0c\u4f7f\u7528 24 \u5c0f\u65f6\u5236\u3002",
     "timezoneDisplayLabel": "\u65f6\u533a",
-    "timezoneDisplayHint": "\u53ef\u6309\u5730\u533a\u6216\u57ce\u5e02\u641c\u7d22\uff0c\u4f8b\u5982 Asia/Tokyo\u3002\u82e5\u6ca1\u6709 Mattermost \u8bbe\u7f6e\uff0c\u5219\u4f7f\u7528\u8bbe\u5907\u65f6\u533a\u3002",
+    "timezoneDisplayHint": "\u53ef\u6309\u5730\u533a\u3001\u57ce\u5e02\u6216\u5f53\u524d UTC \u504f\u79fb\u641c\u7d22\u3002\u82e5\u6ca1\u6709 Mattermost \u8bbe\u7f6e\uff0c\u5219\u4f7f\u7528\u8bbe\u5907\u65f6\u533a\u3002",
     "postDisplayStyleLabel": "帖子显示样式",
     "postDisplayStyleDeck": "\u5e38\u89c4\uff08\u5361\u7247\uff09",
     "postDisplayStyleCompact": "\u7d27\u51d1",

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { normaliseTeammateNamePreference } from "../mattermost/displayNamePreferences";
+import { formatTimeZoneOptionLabel } from "./timeZoneLabels";
 import { CustomSelect, type CustomSelectOption } from "../ui/CustomSelect";
 import { normalisePostClockPreference, normalisePostTimeZonePreference, type DeckSettings } from "../ui/settings";
 
@@ -14,18 +15,32 @@ export function DisplayPreferenceControls({ settings, onChange }: {
   const follow = { value: "mattermost", label: t("options.displayFollowMattermost") };
   const zones = useMemo(() => {
     const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return new Set(["UTC", ...(local ? [local] : []), ...Intl.supportedValuesOf("timeZone")]);
+    const values = new Set(["UTC", ...(local ? [local] : []), ...Intl.supportedValuesOf("timeZone")]);
+    return Array.from(values, value => ({ value, label: value.replace(/_/g, " ") }));
   }, []);
-  const tzOptions = useMemo(() => {
-    const available = new Set(zones);
-    if (settings.postTimeZonePreference !== "mattermost") available.add(settings.postTimeZonePreference);
-    return Array.from(available, value => ({ value, label: value.replace(/_/g, " ") }));
-  }, [zones, settings.postTimeZonePreference]);
+  const formatZoneLabel = useMemo(() => {
+    const instant = new Date();
+    const labels = new Map<string, string>();
+    return (option: CustomSelectOption) => {
+      if (option.value === "mattermost") return option.label;
+      let label = labels.get(option.value);
+      if (label === undefined) {
+        label = formatTimeZoneOptionLabel(option.value, instant);
+        labels.set(option.value, label);
+      }
+      return label;
+    };
+  }, []);
+  const selectedZone = settings.postTimeZonePreference;
+  const tzOptions = useMemo(() => selectedZone === "mattermost" || zones.some(zone => zone.value === selectedZone)
+    ? zones : [...zones, { value: selectedZone, label: selectedZone.replace(/_/g, " ") }],
+    [zones, selectedZone]);
 
-  const field = (id: string, label: string, hint: string, options: CustomSelectOption[], value: string, update: (value: string) => void) => (
+  const field = (id: string, label: string, hint: string, options: CustomSelectOption[], value: string, update: (value: string) => void,
+    formatOptionLabel?: (option: CustomSelectOption) => string) => (
     <div className="options-field">
       <span id={id + "-label"} className="options-label">{label}</span>
-      <CustomSelect options={[follow, ...options]} value={value} onChange={update}
+      <CustomSelect options={[follow, ...options]} value={value} onChange={update} formatOptionLabel={formatOptionLabel}
         ariaLabelledBy={id + "-label"} ariaDescribedBy={id + "-hint"} allowClear={false} placeholder={follow.label} />
       <span id={id + "-hint"} className="options-hint">{hint}</span>
     </div>
@@ -41,6 +56,6 @@ export function DisplayPreferenceControls({ settings, onChange }: {
       { value: "24h", label: t("options.clockDisplay24h") },
     ], settings.postClockPreference, value => onChange({ postClockPreference: normalisePostClockPreference(value) }))}
     {field("timezone-display", t("options.timezoneDisplayLabel"), t("options.timezoneDisplayHint"),
-      tzOptions, settings.postTimeZonePreference, value => onChange({ postTimeZonePreference: normalisePostTimeZonePreference(value) }))}
+      tzOptions, settings.postTimeZonePreference, value => onChange({ postTimeZonePreference: normalisePostTimeZonePreference(value) }), formatZoneLabel)}
   </>;
 }

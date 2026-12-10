@@ -124,7 +124,7 @@ test("Deck follows or overrides Mattermost names, clocks and date boundaries wit
     for (const key of keys) await expect(control(key)).toContainText("Follow Mattermost");
     await select(keys[0], "First and last name");
     await select(keys[1], "12-hour (4:00 PM)");
-    await select(keys[2], "Asia/Tokyo", "Tokyo");
+    await select(keys[2], "(UTC+09:00) Asia/Tokyo", "UTC+09:00");
     await options.getByTestId("options-save").click();
     await page.bringToFront();
     await expect.poll(read).toMatchObject({ times: ["12:05 AM", expect.stringMatching(/11:55 PM$/)],
@@ -142,7 +142,7 @@ test("Deck follows or overrides Mattermost names, clocks and date boundaries wit
     await options.bringToFront();
     await options.reload();
     await options.getByTestId("options-nav-appearance").click();
-    await expect(control(keys[2])).toContainText("Asia/Tokyo");
+    await expect(control(keys[2])).toContainText("(UTC+09:00) Asia/Tokyo");
     for (const key of keys) await select(key, "Follow Mattermost");
     await options.getByTestId("options-save").click();
     await page.bringToFront();

@@ -535,7 +535,7 @@
     "clockDisplay24h": "24 Stunden (16:00)",
     "clockDisplayHint": "Ohne Mattermost-Einstellung gilt das 24-Stunden-Format.",
     "timezoneDisplayLabel": "Zeitzone",
-    "timezoneDisplayHint": "Nach Region oder Stadt suchen, etwa Asia/Tokyo. Ohne Mattermost-Einstellung gilt die Zeitzone des Ger\u00e4ts.",
+    "timezoneDisplayHint": "Nach Region, Stadt oder aktueller UTC-Abweichung suchen. Ohne Mattermost-Einstellung gilt die Zeitzone des Ger\u00e4ts.",
     "postDisplayStyleLabel": "Beitragsdarstellung",
     "postDisplayStyleDeck": "Standard (Karten)",
     "postDisplayStyleCompact": "Kompakt",

@@ -541,7 +541,7 @@
     "clockDisplay24h": "24 horas (16:00)",
     "clockDisplayHint": "Si Mattermost no tiene un ajuste, se usa el formato de 24 horas.",
     "timezoneDisplayLabel": "Zona horaria",
-    "timezoneDisplayHint": "Busca por regi\u00f3n o ciudad, como Asia/Tokyo. Si Mattermost no tiene un ajuste, se usa la zona horaria del dispositivo.",
+    "timezoneDisplayHint": "Busca por regi\u00f3n, ciudad o desfase actual respecto de UTC. Si Mattermost no tiene un ajuste, se usa la zona horaria del dispositivo.",
     "postDisplayStyleLabel": "Vista de publicaciones",
     "postDisplayStyleDeck": "Normal (tarjetas)",
     "postDisplayStyleCompact": "Compacto",

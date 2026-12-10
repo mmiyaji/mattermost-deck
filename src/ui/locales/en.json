@@ -535,7 +535,7 @@
     "clockDisplay24h": "24-hour (16:00)",
     "clockDisplayHint": "Uses 24-hour time if no Mattermost setting is available.",
     "timezoneDisplayLabel": "Time zone",
-    "timezoneDisplayHint": "Search by region or city, such as Asia/Tokyo. If Mattermost has no setting, Deck uses your device\u2019s time zone.",
+    "timezoneDisplayHint": "Search by region, city, or current UTC offset. If Mattermost has no setting, Deck uses your device\u2019s time zone.",
     "postDisplayStyleLabel": "Post display",
     "postDisplayStyleDeck": "Standard (cards)",
     "postDisplayStyleCompact": "Compact",
