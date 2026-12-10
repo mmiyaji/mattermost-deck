@@ -124,8 +124,8 @@ test(`opening a reply during ${phase} preserves every mention pane`, async ({}, 
       await expect.poll(() => inspect('[data-deck-column-id="mentions"] [role="progressbar"]')).toBeNull();
       const beforeRefreshSearches = searchRequests;
       holdSearch = true;
-      await inspect('[data-deck-column-id="mentions"] .deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)', true);
-      await inspect('[data-deck-column-id="mentions"] button[aria-label="Refresh"]', true);
+      await inspect('[data-deck-column-id="mentions"] [data-pane-settings-toggle]', true);
+      await inspect('[data-deck-column-id="mentions"] button[data-pane-control="refresh"]', true);
       await expect.poll(() => searchRequests, { timeout: 15000 }).toBeGreaterThan(beforeRefreshSearches);
     }
     if (phase !== 'ready') {

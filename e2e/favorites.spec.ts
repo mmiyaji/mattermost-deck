@@ -31,7 +31,7 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
   };
   // Use Chrome's supported closed-shadow-root API in the content script world
   // so the shipped DOM and click handlers are exercised without opening it.
-  const deck = async (tabUrl: string, action: "read" | "star" | "refresh" | "remove" | "controls" | "search" | "focusSearch", pane = "favorites") => {
+  const deck = async (tabUrl: string, action: "read" | "star" | "refresh" | "remove" | "openControls" | "closeControls" | "search" | "focusSearch", pane = "favorites") => {
     return worker.evaluate(async ({ tabUrl, action, pane, marker }) => {
       const tabs = await chrome.tabs.query({});
       const tab = tabs.find(t => t.url === tabUrl);
@@ -56,15 +56,16 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
             (section?.querySelector('.deck-pane-search-toggle') as HTMLElement | null)?.click();
           } else if (action === "focusSearch") {
             (section?.querySelector('.deck-pane-search input') as HTMLElement | null)?.focus();
-          } else if (action === "controls") {
-            (section?.querySelector('.deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)') as HTMLElement | null)?.click();
+          } else if (action === "openControls" || action === "closeControls") {
+            const toggle = section?.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]");
+            if (toggle && (toggle.getAttribute("aria-expanded") === "true") !== (action === "openControls")) toggle.click();
           } else if (action === "refresh") {
-            const button = section?.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]');
+            const button = section?.querySelector<HTMLButtonElement>('button[data-pane-control="refresh"]');
             if (button && !button.disabled) { button.click(); clicked = true; }
           } else if (action === "remove") {
             (section?.querySelector(".deck-favorites-unavailable button") as HTMLElement | null)?.click();
           }
-          return { ready, starEnabled, starPressed, clicked, text: section?.textContent ?? "", searchValue: (section?.querySelector(".deck-pane-search input") as HTMLInputElement | null)?.value, searchOpen: section?.querySelector('.deck-pane-search-toggle')?.getAttribute("aria-expanded"), controls: section?.querySelector('.deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)')?.getAttribute("aria-expanded"), count: section?.querySelectorAll(".deck-card--post").length ?? 0,
+          return { ready, starEnabled, starPressed, clicked, text: section?.textContent ?? "", searchValue: (section?.querySelector(".deck-pane-search input") as HTMLInputElement | null)?.value, searchOpen: section?.querySelector('.deck-pane-search-toggle')?.getAttribute("aria-expanded"), controls: section?.querySelector('[data-pane-settings-toggle]')?.getAttribute("aria-expanded"), count: section?.querySelectorAll(".deck-card--post").length ?? 0,
             error: root?.querySelector('[role="alert"]')?.textContent ?? "" };
         }, args: [action, pane, marker],
       });
@@ -175,8 +176,10 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
     // Load both panes first, then simulate a connection drop without blocking
     // the Mattermost page itself or touching production network settings.
     await restored.goto(url);
-    await expect.poll(async () => (await deck(url, "read"))?.text).toContain(marker);
-    await expect.poll(async () => (await deck(url, "read", "channel"))?.text).toContain(marker);
+    await waitForPane(url);
+    await waitForPane(url, "channel");
+    await expect.poll(async () => (await deck(url, "read"))?.text, { timeout: 15_000, message: "favorites restore after restart" }).toContain(marker);
+    await expect.poll(async () => (await deck(url, "read", "channel"))?.text, { timeout: 15_000, message: "channel history restores after restart" }).toContain(marker);
     let channelFailures = 0;
     const channelPostsUrl = (url: URL) => url.pathname === "/api/v4/channels/" + channel.id + "/posts";
     await restored.route(channelPostsUrl, async route => {
@@ -185,12 +188,15 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
     });
     await restored.route("**/api/v4/posts/ids", route => route.abort("internetdisconnected"));
     // Force the stale favorite lookup so the test does not merely read a fresh cache.
-    await deck(url, "controls");
+    await deck(url, "openControls");
     await expect.poll(async () => (await deck(url, "read"))?.controls).toBe("true");
-    const favoriteFailure = restored.waitForEvent("requestfailed", request => request.url().endsWith("/api/v4/posts/ids"));
-    await deck(url, "refresh");
-    await favoriteFailure;
-    await deck(url, "controls", "channel");
+    let favoriteFailures = 0;
+    restored.on("requestfailed", request => { if (request.url().endsWith("/api/v4/posts/ids")) favoriteFailures++; });
+    await expect.poll(async () => {
+      if (favoriteFailures === 0) await deck(url, "refresh");
+      return favoriteFailures;
+    }, { timeout: 20_000, intervals: [1_200], message: "favorite refresh reaches the offline route" }).toBeGreaterThan(0);
+    await deck(url, "openControls", "channel");
     await expect.poll(async () => (await deck(url, "read", "channel"))?.controls).toBe("true");
     // A refresh within the one-second read coalescing window can reuse the
     // previous result. Require an actual failed network request, not a click.
@@ -198,7 +204,7 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
       if (channelFailures === 0) await deck(url, "refresh", "channel");
       return channelFailures;
     }, { timeout: 20_000, intervals: [1_200] }).toBeGreaterThan(0);
-    await deck(url, "controls", "channel");
+    await deck(url, "closeControls", "channel");
     await expect.poll(async () => ({
       favorite: (await deck(url, "read"))?.text?.includes(marker),
       channel: (await deck(url, "read", "channel"))?.text?.includes(marker),
@@ -207,9 +213,9 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
     await restored.screenshot({ path: testInfo.outputPath("favorites-disconnected.png"), fullPage: true });
     await restored.unroute(channelPostsUrl);
     await restored.unroute("**/api/v4/posts/ids");
-    await deck(url, "controls");
-    expect((await deck(url, "read"))?.controls).toBe("false");
-    await deck(url, "controls");
+    // Opening Channel settings already closed the Favorites popover.
+    await expect.poll(async () => (await deck(url, "read"))?.controls).toBe("false");
+    await deck(url, "openControls");
     await expect.poll(async () => (await deck(url, "read"))?.controls).toBe("true");
     await api("PUT", `/posts/${post.id}/patch`, { message: `${marker} edited` });
     await deck(url, "refresh");
@@ -239,12 +245,12 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
     await restored.keyboard.press("Enter");
     expect(await composerValues()).toEqual(originalComposerValues);
     await expect.poll(async () => (await deck(url, "read"))?.count).toBe(1);
-    await deck(url, "controls");
+    await deck(url, "closeControls");
     await expect.poll(async () => (await deck(url, "read"))?.controls).toBe("false");
     await restored.screenshot({ path: testInfo.outputPath("pane-search.png"), fullPage: true });
     await restored.keyboard.press("Escape");
     await expect.poll(async () => (await deck(url, "read"))?.searchOpen).toBe("false");
-    await deck(url, "controls");
+    await deck(url, "openControls");
     await expect.poll(async () => (await deck(url, "read"))?.controls).toBe("true");
     await api("DELETE", `/posts/${post.id}`);
     await deck(url, "refresh");

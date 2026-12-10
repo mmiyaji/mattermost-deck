@@ -189,7 +189,7 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
     const star = favoriteCard!.favorite;
     if (postStyle === "mattermost") {
       // Space for the avatar is on the left, not reserved for the star.
-      expect(favoriteCard!.paddingRight).toBe("8px");
+      expect(favoriteCard!.paddingRight).toBe("3px");
       expect(Number.parseFloat(favoriteCard!.paddingLeft)).toBeGreaterThan(30);
       expect(star!.top - favoriteCard!.top).toBeCloseTo(4, 0);
       expect(favoriteCard!.right - star!.right).toBeCloseTo(star!.top - favoriteCard!.top, 0);

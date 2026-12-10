@@ -206,7 +206,9 @@ for (const scenario of scenarios) {
             attachmentRows: new Set(cards.map(card => Math.round(card.top))).size,
             thumbnailNames: thumbs.map(thumb => thumb.alt),
             fileNameShortened: !!fileName && fileName.scrollWidth > fileName.clientWidth,
-            excerpt: newest?.querySelector("p")?.textContent,
+            excerpt: newest?.querySelector(".deck-post-disclosure-content")?.textContent,
+            disclosure: newest?.querySelector(".deck-post-disclosure-body button[aria-expanded]")?.getAttribute("aria-label"),
+            disclosureExpanded: newest?.querySelector(".deck-post-disclosure-body button[aria-expanded]")?.getAttribute("aria-expanded"),
             ids: rows.map(row => row.dataset.deckPostId),
             lastHeight: last?.getBoundingClientRect().height,
             lastClip: last ? Math.max(0, last.getBoundingClientRect().bottom - box.bottom) : null,
@@ -308,7 +310,9 @@ for (const scenario of scenarios) {
       if (narrow) {
         expect(withoutFiles.paneRect?.width).toBeCloseTo(width, 0);
         expect(withoutFiles.horizontalOverflow).toBe(0);
-        expect(withoutFiles.excerpt).toMatch(/… Read more$/);
+        expect(withoutFiles.disclosure).toBe("Read more");
+        expect(withoutFiles.disclosureExpanded).toBe("false");
+        expect(withoutFiles.excerpt).toBeTruthy();
         expect(withoutFiles.excerpt).not.toContain("UNABRIDGED_TAIL");
       }
       await expect.poll(() => attachmentRequested).toBe(true);

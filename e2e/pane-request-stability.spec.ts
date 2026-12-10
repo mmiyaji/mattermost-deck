@@ -147,14 +147,14 @@ test("navigation and unrelated deletions do not refetch fixed panes; held respon
       await chrome.scripting.executeScript({ target: { tabId: tab!.id! }, func: () => {
         const root = (chrome as any).dom.openOrClosedShadowRoot(document.getElementById("mattermost-deck-root"));
         const pane = root.querySelector('[data-pane-id="watch"]');
-        pane.querySelector('.deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)')?.click();
+        pane.querySelector('[data-pane-settings-toggle]')?.click();
       } });
     }, origin);
     await expect.poll(() => worker.evaluate(async origin => {
       const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin));
       const [result] = await chrome.scripting.executeScript({ target: { tabId: tab!.id! }, func: () => {
         const root = (chrome as any).dom.openOrClosedShadowRoot(document.getElementById("mattermost-deck-root"));
-        const button = root.querySelector('[data-pane-id="watch"] button[aria-label="Refresh"]') as HTMLButtonElement | null;
+        const button = root.querySelector('[data-pane-id="watch"] button[data-pane-control="refresh"]') as HTMLButtonElement | null;
         if (!button || button.disabled) return false;
         button.click();
         return true;

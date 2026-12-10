@@ -130,7 +130,7 @@ test("mention exclusions share author/thread rules, survive browser restart and 
     return result.result;
   }, { origin, action, payload });
   const openControls = async (pane: string) => {
-    const toggle = `${pane} .deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)`;
+    const toggle = `${pane} [data-pane-settings-toggle]`;
     if ((await inspect(toggle))?.expanded !== "true") await inspect(toggle, "click");
     const exclusions = `${pane} [data-deck-exclusion-controls]`;
     if (!(await inspect(exclusions))?.open) await inspect(`${exclusions} > summary`, "click");
@@ -255,7 +255,9 @@ test("mention exclusions share author/thread rules, survive browser restart and 
     await expectAbsentBoth(root.id);
     await expectAbsentBoth(reply.id);
     await expectPresentBoth(unrelated.id);
+    await openControls(review);
     await inspect(`${review} [data-deck-show-excluded]`, "check");
+    await expect.poll(async () => (await inspect(`${review} [data-deck-show-excluded]`))?.checked).toBe(true);
     await revealPost(review, root.id);
     await revealPost(review, reply.id);
     expect((await columnState(normal))?.visiblePostIds).not.toContain(root.id);
@@ -263,8 +265,9 @@ test("mention exclusions share author/thread rules, survive browser restart and 
     await inspect(`${review} [data-deck-show-excluded]`, "uncheck");
     await expectAbsentBoth(root.id);
     posts = [future, ...posts];
+    await openControls(review);
     const beforeRefresh = searchRequests;
-    await inspect(`${review} button[aria-label="Refresh"]`, "click");
+    await inspect(`${review} button[data-pane-control="refresh"]`, "click");
     await expect.poll(() => searchRequests).toBeGreaterThan(beforeRefresh);
     // Do not restart the browser until the refresh has actually incorporated
     // the excluded reply. A search request starting does not mean its response
@@ -287,6 +290,7 @@ test("mention exclusions share author/thread rules, survive browser restart and 
     await expectPresentBoth(reply.id);
     await expectPresentBoth(future.id);
     // Search can add a user who has not authored a loaded post.
+    await openControls(normal);
     await inspect(`${normal} [data-deck-exclusion-user-search]`, "focus");
     await page.keyboard.type("carol");
     await expect.poll(() => inspect(`${normal} [data-deck-exclusion-user-result="${carol.id}"]`)).not.toBeNull();
@@ -302,6 +306,7 @@ test("mention exclusions share author/thread rules, survive browser restart and 
     await inspect(`${normal} [data-deck-exclude-thread]`, "click");
     await expectAbsentBoth(root.id);
     await sw.evaluate(() => chrome.storage.local.set({ "mattermostDeck.language.v1": "ja" }));
+    await openControls(review);
     await expect.poll(async () => (await inspect(`${review} [data-deck-exclusion-controls]`))?.text).toContain("表示の除外");
     await page.screenshot({ path: testInfo.outputPath("mention-exclusions.png"), fullPage: true });
     const touch = await context.newCDPSession(page);

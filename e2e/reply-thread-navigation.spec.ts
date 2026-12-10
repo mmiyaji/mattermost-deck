@@ -267,7 +267,7 @@ for (const style of ["standard", "mattermost"] as const) test("post clicks open 
         const control = card.querySelector<HTMLElement>(".deck-post-keyboard-open") ?? (card.matches("[role=button]") ? card as HTMLElement : null);
         if (!control) return null;
         if (focus) control.focus();
-        const body = card.querySelector("p");
+        const body = card.querySelector(".deck-post-disclosure-content, p");
         if (!body) return null;
         const rect = body.getBoundingClientRect();
         const x = rect.left + 12;

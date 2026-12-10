@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 test("review mentions share collection, persist confirmation and survive source removal", async ({}, testInfo) => {
   const user = { id: "u".repeat(26), username: "reviewuser", notify_props: { mention_keys: "reviewuser", channel: "true" } };
@@ -49,6 +50,7 @@ test("review mentions share collection, persist confirmation and survive source 
   });
   try {
     const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await waitForInstalledOptions(context, sw);
     await sw.evaluate(({ origin }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light",
       "mattermostDeck.pollingIntervalSeconds.v1": 3600,
@@ -75,11 +77,12 @@ test("review mentions share collection, persist confirmation and survive source 
     }, { origin, selector, click });
     const source = '[data-deck-column-id="mentions"]';
     const review = '[data-deck-mention-review="true"]';
-    const toggle = `${source} .deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)`;
-    const controlsToggle = (pane: string) => `${pane} .deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)`;
+    const toggle = `${source} [data-pane-settings-toggle]`;
+    const controlsToggle = (pane: string) => `${pane} [data-pane-settings-toggle]`;
     const openControls = async (pane: string) => {
       const selector = controlsToggle(pane);
       if ((await inspect(selector))?.expanded !== "true") await inspect(selector, true);
+      await expect.poll(async () => (await inspect(selector))?.expanded).toBe("true");
       const disclosure = `${pane} .deck-review-mode-disclosure`;
       if ((await inspect(disclosure))?.expanded !== "true") {
         const summary = await inspect(`${disclosure} > summary`);
@@ -97,7 +100,7 @@ test("review mentions share collection, persist confirmation and survive source 
       console.log("Review fixture diagnostic", await inspect(".deck-shell"), await inspect(source), searchRequests, requests);
       throw error;
     });
-    await inspect(toggle, true);
+    await openControls(source);
     const baseline = searchRequests;
     await inspect(`${source} [data-deck-review-info="duplicate"]`, true);
     await expect.poll(async () => (await inspect(`${source} [data-deck-review-help]`))?.text).toContain("original");
@@ -107,10 +110,12 @@ test("review mentions share collection, persist confirmation and survive source 
     await inspect(`${source} [data-deck-review-info="duplicate"]`, true);
     await page.keyboard.press("Escape");
     await expect.poll(() => inspect(`${source} [data-deck-review-help]`)).toBeNull();
+    await openControls(source);
     await inspect(`${source} [data-deck-review-info="convert"]`, true);
     await expect.poll(async () => (await inspect(`${source} [data-deck-review-help]`))?.text).toContain("current");
-    await inspect(`${source} .deck-column-heading`, true);
+    await inspect(toggle, true);
     await expect.poll(() => inspect(`${source} [data-deck-review-help]`)).toBeNull();
+    await openControls(source);
     await inspect(`${source} [data-deck-convert-review]`, true);
     await expect.poll(() => inspect(`${source}[data-deck-mention-review="true"]`)).not.toBeNull();
     expect((await inspect(review))?.count).toBe(1);
@@ -122,38 +127,45 @@ test("review mentions share collection, persist confirmation and survive source 
     await page.screenshot({ path: testInfo.outputPath("mention-review-collapsed.png"), fullPage: true });
     await inspect(`${source} [data-deck-review-confirm="${post.id}"]`, true);
     await expect.poll(() => inspect(`${source} .deck-card--post`)).toBeNull();
-    await inspect(toggle, true);
+    await openControls(source);
     expect(await inspect(`${source} .deck-review-note`)).not.toBeNull();
     expect(await inspect(`${source} [data-deck-review-history]`)).not.toBeNull();
     await inspect(`${source} [data-deck-exit-review]`, true);
     await expect.poll(() => inspect(review)).toBeNull();
     await expect.poll(async () => (await inspect(`${source} .deck-card--post`))?.text).toContain("Review fixture");
-    if ((await inspect(toggle))?.expanded !== "true") await inspect(toggle, true);
+    await openControls(source);
     await inspect(`${source} [data-deck-convert-review]`, true);
     await expect.poll(() => inspect(`${source}[data-deck-mention-review="true"]`)).not.toBeNull();
     await toggleHistory(source);
     await expect.poll(async () => (await inspect(`${source} .deck-card--post`))?.text).toContain("Review fixture");
     await inspect(`${source} [data-deck-review-restore="${post.id}"]`, true);
-    if ((await inspect(toggle))?.expanded !== "true") await inspect(toggle, true);
+    await openControls(source);
     await inspect(`${source} [data-deck-exit-review]`, true);
-    if ((await inspect(toggle))?.expanded !== "true") await inspect(toggle, true);
+    await openControls(source);
     await inspect(`${source} [data-deck-create-review]`, true);
     await expect.poll(async () => (await inspect(`${review} .deck-card--post`))?.text).toContain("Review fixture");
     expect(searchRequests).toBe(baseline);
+    await openControls(source);
     await inspect(`${source} [data-deck-create-review]`, true);
     await expect.poll(async () => (await inspect(`${review} .deck-card--post`))?.count).toBe(2);
     expect(searchRequests).toBe(baseline);
     await expect.poll(() => inspect('.deck-pane-frame[style*="translate"]')).toBeNull();
     const beforeDrag = (await inspect(source))!.order;
-    const fromTitle = (await inspect(`${source} .deck-column-heading h2`))!;
+    await openControls(source);
+    await inspect(`${source} [data-pane-control="reorder"]`, true);
+    const grip = '[data-pane-id="mentions"] [data-pane-order-grip]';
+    await expect.poll(async () => (await inspect(grip))?.right ?? 0).toBeGreaterThan(0);
+    const fromGrab = (await inspect(grip))!;
     const targetPane = (await inspect(review))!;
     const requestsBeforeDrag = searchRequests;
-    await page.mouse.move(fromTitle.left + 35, fromTitle.top + 8);
+    await page.mouse.move(fromGrab.left + 35, fromGrab.top + 45);
     await page.mouse.down();
     await page.mouse.move(targetPane.right - 30, targetPane.top + 30, { steps: 12 });
-    await expect.poll(() => inspect(".deck-drag-ghost")).not.toBeNull();
+    await expect.poll(() => inspect(".deck-drop-placeholder")).not.toBeNull();
     await page.mouse.up();
     await expect.poll(async () => (await inspect(source))!.order).not.toEqual(beforeDrag);
+    await inspect("[data-pane-order-done]", true);
+    await expect.poll(() => inspect(grip)).toBeNull();
     // Give any unintended polling restart time to issue its first request.
     await page.waitForTimeout(500);
     expect(searchRequests).toBe(requestsBeforeDrag);
@@ -184,12 +196,14 @@ test("review mentions share collection, persist confirmation and survive source 
     await toggleHistory(review);
     await expect.poll(async () => (await inspect(`${review} .deck-card--post`))?.text).toContain("Review fixture");
     await openControls(source);
-    await inspect(`${source} button[aria-label="Remove pane"]`, true);
+    await inspect(`${source} .deck-pane-remove`, true);
+    await expect.poll(() => inspect(".deck-pane-remove-dialog[open]")).not.toBeNull();
+    await inspect(".deck-pane-remove-dialog[open] .deck-pane-remove-confirm", true);
     // The elected collection owner can disappear while the review pane remains.
     await expect.poll(() => inspect(source)).toBeNull();
     posts = [{ ...post, id: "q".repeat(26), message: "@all New mention after source removal", create_at: Date.now() + 1 }, post];
     await openControls(review);
-    await inspect(`${review} button[aria-label="Refresh"]`, true);
+    await inspect(`${review} button[data-pane-control="refresh"]`, true);
     await expect.poll(async () => (await inspect(review))?.text).toContain("New mention after source removal");
     expect(pageErrors).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath("mention-review.png"), fullPage: true });

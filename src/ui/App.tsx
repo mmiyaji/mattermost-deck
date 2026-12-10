@@ -11325,37 +11325,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         const columnScope = getDebugColumnScope(payload.id);
         const control = String(payload.control ?? "");
         let button: Element | null = null;
-        if (control === "expandControls") {
-          const controls = columnScope?.querySelector(
-            ".deck-stack--controls",
-          );
-          if (controls) {
+        if (["expandControls", "collapseControls", "toggleControls"].includes(control)) {
+          const toggle = columnScope?.querySelector("[data-pane-settings-toggle]");
+          const isOpen = toggle?.getAttribute("aria-expanded") === "true";
+          if (toggle && ((control === "expandControls" && isOpen) || (control === "collapseControls" && !isOpen))) {
             result = true;
           } else {
-            const headerButtons = columnScope?.querySelectorAll(
-              ".deck-column-actions > button",
-            );
-            button =
-              headerButtons?.[headerButtons.length - 1] ?? null;
+            button = toggle ?? null;
           }
-        } else if (control === "collapseControls") {
-          const controls = columnScope?.querySelector(
-            ".deck-stack--controls",
-          );
-          if (!controls) {
-            result = true;
-          } else {
-            const headerButtons = columnScope?.querySelectorAll(
-              ".deck-column-actions > button",
-            );
-            button =
-              headerButtons?.[headerButtons.length - 1] ?? null;
-          }
-        } else if (control === "toggleControls") {
-          const headerButtons = columnScope?.querySelectorAll(
-            ".deck-column-actions > button",
-          );
-          button = headerButtons?.[headerButtons.length - 1] ?? null;
         } else if (control === "applyUpdates") {
           button = columnScope?.querySelector(
             ".deck-mention-updates-button",

@@ -70,12 +70,16 @@ test("diagnostics stop sampling out of view and resume without accumulating work
         if (action === "offscreen" || action === "onscreen") {
           (pane.closest(".deck-pane-frame") as HTMLElement).style.display = action === "offscreen" ? "none" : "";
         }
-        return { samples: state.__idleProbe?.samples ?? 0, hidden: document.hidden };
+        const performanceDetails = pane.querySelector<HTMLDetailsElement>("details:has(.deck-diagnostics-metrics)");
+        if (action === "openPerformance" && !performanceDetails?.open) performanceDetails?.querySelector("summary")?.click();
+        return { samples: state.__idleProbe?.samples ?? 0, hidden: document.hidden, performanceOpen: performanceDetails?.open };
       }});
       return result.result;
     }, { origin, action });
     await expect.poll(() => probe("read")).not.toBeNull();
     await probe("install");
+    // Performance sampling is opt-in; exercise the actual disclosure.
+    await expect.poll(() => probe("openPerformance")).toMatchObject({ performanceOpen: true });
     const cdp = await context.newCDPSession(page);
     await cdp.send("Performance.enable");
     const sample = async () => {

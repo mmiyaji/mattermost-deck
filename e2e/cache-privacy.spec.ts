@@ -29,8 +29,21 @@ async function launch(profile: string, freshInstall = true): Promise<{ context: 
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
   });
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
-  const page = freshInstall ? await waitForInstalledOptions(context, worker) : await context.newPage();
-  if (!freshInstall) await page.goto(new URL("options.html", worker.url()).href);
+  const optionsUrl = new URL("options.html", worker.url()).href;
+  const existing = context.pages().find(tab => tab.url() === optionsUrl);
+  const page = freshInstall ? await waitForInstalledOptions(context, worker) : existing ?? await context.newPage();
+  if (!freshInstall && !existing) {
+    try {
+      await page.goto(optionsUrl);
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes("is interrupted by another navigation to") ||
+          !error.message.includes('another navigation to "' + optionsUrl + '"')) throw error;
+      // Chromium can restore the same Options URL during persistent-profile startup.
+      await page.waitForURL(optionsUrl, { waitUntil: "load", timeout: 15_000 });
+    }
+  } else {
+    await page.waitForLoadState("load");
+  }
   await page.evaluate(() => chrome.storage.local.set({ "mattermostDeck.language.v1": "en" }));
   await page.reload();
   await expect(page.locator(".options-app")).toHaveAttribute("data-loaded", "true");
@@ -376,8 +389,8 @@ test("real Mattermost session expiry, logout and post-access 403 clear bodies wh
           const host = document.getElementById("mattermost-deck-root");
           const root = host && (chrome as any).dom.openOrClosedShadowRoot(host);
           const pane = root?.querySelector('[data-pane-id="privacy-watch"]');
-          if (control === "expand" && pane?.querySelector(".deck-stack--controls")) return true;
-          const button = pane?.querySelector(control === "expand" ? "[data-pane-settings-toggle]" : '.deck-stack--controls button[aria-label="Refresh"]') as HTMLButtonElement | null;
+          if (control === "expand" && pane?.querySelector(".deck-pane-settings:popover-open")) return true;
+          const button = pane?.querySelector(control === "expand" ? "[data-pane-settings-toggle]" : '.deck-pane-settings:popover-open button[data-pane-control="refresh"]') as HTMLButtonElement | null;
           if (!button || button.disabled) return false;
           button.click();
           return true;

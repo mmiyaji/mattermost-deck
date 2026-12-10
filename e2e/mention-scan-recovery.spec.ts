@@ -94,31 +94,31 @@ for (const scenario of ["search failure", "cancellation"] as const) {
       if (scenario === "cancellation") {
         // The first two teams have completed; the third team's search is held.
         await expect.poll(() => searches).toBe(3);
-        await inspect(`${pane} .deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)`, true);
-        await inspect(`${pane} button[aria-label="Pause polling"]`, true);
-        await expect.poll(() => inspect(`${pane} button[aria-label="Resume polling"]`)).not.toBeNull();
+        await inspect(`${pane} [data-pane-settings-toggle]`, true);
+        await inspect(`${pane} button[data-pane-control="pause"][aria-checked="true"]`, true);
+        await expect.poll(() => inspect(`${pane} button[data-pane-control="pause"][aria-checked="false"]`)).not.toBeNull();
       }
       releaseSearch!();
       if (scenario === "search failure") {
         await expect.poll(() => inspect(`${pane} [role="alert"]`)).not.toBeNull();
-        await inspect(`${pane} .deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)`, true);
-        await inspect(`${pane} button[aria-label="Pause polling"]`, true);
-        await expect.poll(() => inspect(`${pane} button[aria-label="Resume polling"]`)).not.toBeNull();
+        await inspect(`${pane} [data-pane-settings-toggle]`, true);
+        await inspect(`${pane} button[data-pane-control="pause"][aria-checked="true"]`, true);
+        await expect.poll(() => inspect(`${pane} button[data-pane-control="pause"][aria-checked="false"]`)).not.toBeNull();
       }
       // Resume starts a new poll without invalidating the scan cache, unlike Refresh.
       // Let the independent 1-second GET burst cache expire, so this measures
       // the scan-signature cache rather than a cached channel API response.
       await expect.poll(() => Date.now() - lastScanAt).toBeGreaterThan(1100);
-      await inspect(`${pane} button[aria-label="Resume polling"]`, true);
+      await inspect(`${pane} button[data-pane-control="pause"][aria-checked="false"]`, true);
       await expect.poll(() => searches).toBe(teams.length * 2);
       await expect.poll(() => scans).toBe(2);
       await expect.poll(() => inspect(`${pane} .deck-card--post`)).toContain("Scan recovery fixture");
       // A successful run still enables the optimization for subsequent polls.
       await expect.poll(() => inspect(`${pane} [role="progressbar"]`)).toBeNull();
-      await inspect(`${pane} button[aria-label="Pause polling"]`, true);
-      await expect.poll(() => inspect(`${pane} button[aria-label="Resume polling"]`)).not.toBeNull();
+      await inspect(`${pane} button[data-pane-control="pause"][aria-checked="true"]`, true);
+      await expect.poll(() => inspect(`${pane} button[data-pane-control="pause"][aria-checked="false"]`)).not.toBeNull();
       await expect.poll(() => Date.now() - lastScanAt).toBeGreaterThan(1100);
-      await inspect(`${pane} button[aria-label="Resume polling"]`, true);
+      await inspect(`${pane} button[data-pane-control="pause"][aria-checked="false"]`, true);
       // The known, unchanged team now reuses its successful complete snapshot.
       // Teams omitted from TeamUnread must still search because zero is unknown.
       await expect.poll(() => searches).toBe(teams.length * 3 - 1);

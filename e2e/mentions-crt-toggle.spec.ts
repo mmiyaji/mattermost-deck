@@ -136,10 +136,10 @@ test("turning CRT off immediately ignores retained realtime thread markers", asy
     socket!.send(JSON.stringify({ event: "thread_read_changed", data: { thread_id: root.id, last_viewed_at: 250 }, broadcast: { user_id: user.id } }));
     await expect.poll(() => inspect(card), { timeout: 10_000 }).toContain("unread reply");
     await expect.poll(async () => (await debugColumn())?.threadLastViewedAt?.[root.id]).toBe(250);
-    const headerToggle = '[data-deck-column-id="mentions"] .deck-column-header [aria-expanded]:not(.deck-pane-search-toggle)';
+    const headerToggle = '[data-deck-column-id="mentions"] [data-pane-settings-toggle]';
     if (await inspect(headerToggle) !== "true") await clickInShadow(headerToggle);
     holdSearch = true;
-    await clickInShadow('[data-deck-column-id="mentions"] button[aria-label="Refresh"]');
+    await clickInShadow('[data-deck-column-id="mentions"] button[data-pane-control="refresh"]');
     await expect.poll(() => Boolean(releaseSearch), { timeout: 10_000 }).toBe(true);
     crtOn = false;
     socket!.send(JSON.stringify({

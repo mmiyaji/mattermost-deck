@@ -482,7 +482,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
     await page.screenshot({ path: testInfo.outputPath('layout-only-views.png') });
     expect(await inspect('.deck-menu-row--view')).toBeNull();
-    expect((await inspect('#mattermost-deck-views-menu'))?.text).not.toContain('Reorder panes');
+    expect((await inspect('#mattermost-deck-views-menu'))?.text).toContain('Reorder panes');
     await inspect('.deck-reset-row-heights', true);
     await expect.poll(async () => (await inspect(divider))?.value).toBe('50');
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
