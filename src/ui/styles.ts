@@ -326,6 +326,20 @@ export const railCssText = `
     min-width: 0;
   }
 
+  .deck-add-pane-item .deck-title-type-glyph {
+    display: inline-grid; place-items: center; inline-size: 14px; flex: 0 0 14px;
+  }
+  .deck-add-pane-item .deck-menu-label > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  .deck-add-pane-item:hover { background: color-mix(in srgb, var(--deck-text) 9%, var(--deck-panel)); }
+  .deck-add-pane-item:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+  .deck-add-pane-current {
+    background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-card));
+    border-color: color-mix(in srgb, var(--deck-accent) 36%, var(--deck-border));
+    font-weight: 600;
+  }
+  .deck-add-pane-current:hover { background: color-mix(in srgb, var(--deck-accent) 20%, var(--deck-card)); }
+  .deck-current-channel-icon { color: var(--deck-accent); }
+
   .deck-add-item--recent {
     flex-direction: column;
     align-items: flex-start;

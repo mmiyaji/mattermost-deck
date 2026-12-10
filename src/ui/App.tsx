@@ -1049,13 +1049,50 @@ function ColumnTypeBadge({ type }: { type: DeckColumnType }): React.JSX.Element 
   );
 }
 
-function ColumnMenuLabel({ type, label }: { type: DeckColumnType; label: string }): React.JSX.Element {
+function ColumnMenuLabel({ type, label }: { type: DeckColumnType | "currentChannel"; label: string }): React.JSX.Element {
   return (
     <span className="deck-menu-label">
-      <ColumnTypeBadge type={type} />
+      {type === "currentChannel" ?
+        <span className="deck-title-type-glyph">
+          <svg className="deck-type-icon deck-current-channel-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="4.8" />
+            <path d="M8 1.4v2.2m0 8.8v2.2M1.4 8h2.2m8.8 0h2.2" />
+            <circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" />
+          </svg>
+        </span> : <ColumnTypeBadge type={type} />}
       <span>{label}</span>
     </span>
   );
+}
+
+const ADD_PANE_MENU_ENTRIES = [
+  ["mentions", "deck.addMentions", "options.paneTypeMentionsDesc"],
+  ["channelWatch", "deck.addChannelWatch", "options.paneTypeChannelWatchDesc"],
+  ["currentChannel", "deck.watchCurrentChannel", "deck.watchCurrentChannelHint"],
+  ["dmWatch", "deck.addDmWatch", "deck.addPaneDmHint"],
+  ["search", "deck.addSearch", "options.paneTypeSearchDesc"],
+  ["favorites", "deck.addFavorites", "deck.addPaneFavoritesHint"],
+  ["saved", "deck.addSaved", "options.paneTypeSavedDesc"],
+  ["diagnostics", "deck.addDiagnostics", "deck.recommendedDiagnosticsDesc"],
+] as const;
+
+function AddPaneMenuActions({ canWatchCurrent, onAdd, onWatchCurrent }: {
+  canWatchCurrent: boolean;
+  onAdd: (type: DeckColumnType) => void;
+  onWatchCurrent: () => void;
+}) {
+  const { t } = useTranslation();
+  return <>{ADD_PANE_MENU_ENTRIES.map(([type, label, hint]) => {
+    const current = type === "currentChannel";
+    if (current && !canWatchCurrent) return null;
+    const description = t(hint);
+    return <button key={type} type="button" data-pane-add-kind={type}
+      className={current ? "deck-add-item deck-add-pane-item deck-add-pane-current" : "deck-add-item deck-add-pane-item"}
+      aria-description={description} data-deck-tooltip={description}
+      onClick={current ? onWatchCurrent : () => onAdd(type)}>
+      <ColumnMenuLabel type={type} label={t(label)} />
+    </button>;
+  })}</>;
 }
 
 function getSyncInterval(
@@ -11673,32 +11710,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   <div id={ADD_MENU_ID} className="deck-add-menu">
                     {headerAddPlacementControl}
                     <div className="deck-add-menu-title">{text.choosePane}</div>
-                    <button type="button" className="deck-add-item" onClick={() => handleAddColumn("mentions")}>
-                      <ColumnMenuLabel type="mentions" label={text.addMentions} />
-                    </button>
-                    <button type="button" className="deck-add-item" onClick={() => handleAddColumn("channelWatch")}>
-                      <ColumnMenuLabel type="channelWatch" label={text.addChannelWatch} />
-                    </button>
-                    {state.currentChannelId ? (
-                      <button type="button" className="deck-add-item deck-add-item--secondary" onClick={handleAddCurrentChannelWatch}>
-                        <span>{text.watchCurrentChannel}</span>
-                      </button>
-                    ) : null}
-                    <button type="button" className="deck-add-item" onClick={() => handleAddColumn("dmWatch")}>
-                      <ColumnMenuLabel type="dmWatch" label={text.addDmWatch} />
-                    </button>
-                    <button type="button" className="deck-add-item" onClick={() => handleAddColumn("search")}>
-                      <ColumnMenuLabel type="search" label={text.addSearch} />
-                    </button>
-                    <button type="button" className="deck-add-item" onClick={() => handleAddColumn("favorites")}>
-                      <ColumnMenuLabel type="favorites" label={text.addFavorites} />
-                    </button>
-                    <button type="button" className="deck-add-item" onClick={() => handleAddColumn("saved")}>
-                      <ColumnMenuLabel type="saved" label={text.addSaved} />
-                    </button>
-                    <button type="button" className="deck-add-item" onClick={() => handleAddColumn("diagnostics")}>
-                      <ColumnMenuLabel type="diagnostics" label={text.addDiagnostics} />
-                    </button>
+                    <AddPaneMenuActions canWatchCurrent={Boolean(state.currentChannelId)}
+                      onAdd={handleAddColumn} onWatchCurrent={handleAddCurrentChannelWatch} />
                     {recentTargets.length > 0 ? (
                       <>
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.recentLabel}</div>
@@ -11759,32 +11772,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                         {renderSavedViewControls()}
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.choosePane}</div>
                         {headerAddPlacementControl}
-                        <button type="button" className="deck-add-item" onClick={() => handleAddColumn("mentions")}>
-                          <ColumnMenuLabel type="mentions" label={text.addMentions} />
-                        </button>
-                        <button type="button" className="deck-add-item" onClick={() => handleAddColumn("channelWatch")}>
-                          <ColumnMenuLabel type="channelWatch" label={text.addChannelWatch} />
-                        </button>
-                        {state.currentChannelId ? (
-                          <button type="button" className="deck-add-item deck-add-item--secondary" onClick={handleAddCurrentChannelWatch}>
-                            <span>{text.watchCurrentChannel}</span>
-                          </button>
-                        ) : null}
-                        <button type="button" className="deck-add-item" onClick={() => handleAddColumn("dmWatch")}>
-                          <ColumnMenuLabel type="dmWatch" label={text.addDmWatch} />
-                        </button>
-                        <button type="button" className="deck-add-item" onClick={() => handleAddColumn("search")}>
-                          <ColumnMenuLabel type="search" label={text.addSearch} />
-                        </button>
-                        <button type="button" className="deck-add-item" onClick={() => handleAddColumn("favorites")}>
-                          <ColumnMenuLabel type="favorites" label={text.addFavorites} />
-                        </button>
-                        <button type="button" className="deck-add-item" onClick={() => handleAddColumn("saved")}>
-                          <ColumnMenuLabel type="saved" label={text.addSaved} />
-                        </button>
-                        <button type="button" className="deck-add-item" onClick={() => handleAddColumn("diagnostics")}>
-                          <ColumnMenuLabel type="diagnostics" label={text.addDiagnostics} />
-                        </button>
+                        <AddPaneMenuActions canWatchCurrent={Boolean(state.currentChannelId)}
+                          onAdd={handleAddColumn} onWatchCurrent={handleAddCurrentChannelWatch} />
                         {recentTargets.length > 0 ? (
                           <>
                             <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.recentLabel}</div>
@@ -12222,32 +12211,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               style={{ top: `${railAddMenuPosition.top}px`, right: `${railAddMenuPosition.right}px` }}
             >
               <div className="deck-add-menu-title">{railAddButtonRef.current?.dataset.addNewRow === "true" ? i18n.t("deck.addRow") : text.choosePane}</div>
-              <button type="button" className="deck-add-item" onClick={() => handleAddColumn("mentions")}>
-                <ColumnMenuLabel type="mentions" label={text.addMentions} />
-              </button>
-              <button type="button" className="deck-add-item" onClick={() => handleAddColumn("channelWatch")}>
-                <ColumnMenuLabel type="channelWatch" label={text.addChannelWatch} />
-              </button>
-              {state.currentChannelId ? (
-                <button type="button" className="deck-add-item deck-add-item--secondary" onClick={handleAddCurrentChannelWatch}>
-                  <span>{text.watchCurrentChannel}</span>
-                </button>
-              ) : null}
-              <button type="button" className="deck-add-item" onClick={() => handleAddColumn("dmWatch")}>
-                <ColumnMenuLabel type="dmWatch" label={text.addDmWatch} />
-              </button>
-              <button type="button" className="deck-add-item" onClick={() => handleAddColumn("search")}>
-                <ColumnMenuLabel type="search" label={text.addSearch} />
-              </button>
-              <button type="button" className="deck-add-item" onClick={() => handleAddColumn("favorites")}>
-                <ColumnMenuLabel type="favorites" label={text.addFavorites} />
-              </button>
-              <button type="button" className="deck-add-item" onClick={() => handleAddColumn("saved")}>
-                <ColumnMenuLabel type="saved" label={text.addSaved} />
-              </button>
-              <button type="button" className="deck-add-item" onClick={() => handleAddColumn("diagnostics")}>
-                <ColumnMenuLabel type="diagnostics" label={text.addDiagnostics} />
-              </button>
+              <AddPaneMenuActions canWatchCurrent={Boolean(state.currentChannelId)}
+                onAdd={handleAddColumn} onWatchCurrent={handleAddCurrentChannelWatch} />
             </div>
           ) : null}
         </div>
