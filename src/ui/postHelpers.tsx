@@ -1,3 +1,6 @@
+import { mayHavePostMarkdown } from "./postMarkdown";
+import { formatReadablePost, type ReadablePostPart } from "./postDisclosureText";
+import { renderReadablePostParts } from "./postDisclosureRendering";
 import { replaceEmojiShortcodes } from "./emoji";
 import React from "react";
 import { getMattermostUrl, type MattermostPost, type MattermostUser } from "../mattermost/api";
@@ -189,10 +192,7 @@ export function renderHighlightedTextFromTerms(text: string, terms: string[]): R
   return renderHighlightedTokens(tokenizePostText(text), terms);
 }
 
-/** Determine links from the complete message before shortening their labels. */
-export function renderPostSnippet(message: string, terms: string[], query?: string): React.ReactNode {
-  const normalized = message.replace(/\s+/g, " ").trim();
-  if (!normalized) return "(empty message)";
+function getSnippetRange(normalized: string, query?: string) {
   const limit = query === undefined ? 120 : 160;
   let start = 0;
   let end = normalized.length > limit ? limit - 3 : normalized.length;
@@ -205,6 +205,31 @@ export function renderPostSnippet(message: string, terms: string[], query?: stri
       start = Math.max(0, end - limit);
     }
   }
+  return { start, end };
+}
+
+function renderMarkdownSnippet(message: string, terms: string[], query?: string) {
+  const parts: ReadablePostPart[] = [];
+  let normalized = "";
+  for (const part of formatReadablePost(message, terms).parts) {
+    let value = part.value.replace(/\s+/g, " ");
+    if (!normalized || normalized.endsWith(" ")) value = value.trimStart();
+    if (!value) continue;
+    parts.push({ ...part, value, start: normalized.length });
+    normalized += value;
+  }
+  normalized = normalized.trimEnd();
+  if (!normalized) return "(empty message)";
+  const { start, end } = getSnippetRange(normalized, query);
+  return <>{start > 0 ? "..." : null}{renderReadablePostParts(parts, end, true, start)}{end < normalized.length ? "..." : null}</>;
+}
+
+/** Determine links from the complete message before shortening their labels. */
+export function renderPostSnippet(message: string, terms: string[], query?: string): React.ReactNode {
+  if (mayHavePostMarkdown(message)) return renderMarkdownSnippet(message, terms, query);
+  const normalized = message.replace(/\s+/g, " ").trim();
+  if (!normalized) return "(empty message)";
+  const { start, end } = getSnippetRange(normalized, query);
   const visible: PostTextToken[] = [];
   if (start > 0) visible.push({ type: "text", raw: "...", display: "..." });
   let offset = 0;

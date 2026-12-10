@@ -20,6 +20,30 @@ describe("readable post text", () => {
     expect(formatted.parts.filter(part => part.href)).toEqual([{ value: url, start: 7, href: url }]);
   });
 
+  it("renders supported formatting while keeping all code verbatim", () => {
+    const fence = "`".repeat(3);
+    const message = "A **bold and _nested_** line, with `@all :smile: https://example.invalid`.\n" +
+      fence + "js\n  **literal**\n  <img src=x>\n" + fence + "\nAfter";
+    const rendered = formatReadablePost(message, ["bold", "@all"]);
+    expect(rendered.text).toBe("A bold and nested line, with @all :smile: https://example.invalid.\n  **literal**\n  <img src=x>\nAfter");
+    expect(rendered.parts.filter(part => part.code).map(part => ({ value: part.value, code: part.code }))).toEqual([
+      { value: "@all :smile: https://example.invalid", code: "inline" },
+      { value: "  **literal**\n  <img src=x>", code: "block" },
+    ]);
+    expect(rendered.parts.find(part => part.value === "nested")?.tags).toEqual(["strong", "em"]);
+    expect(rendered.parts.filter(part => part.highlighted).map(part => part.value)).toEqual(["bold"]);
+    expect(rendered.parts.filter(part => part.href)).toHaveLength(0);
+  });
+
+  it("treats unsupported links, images and HTML as text", () => {
+    const message = "[label](javascript:alert(1)) ![picture](data:text/html,demo) <img src=x> \\*escaped*";
+    const rendered = formatReadablePost(message, []);
+    expect(rendered.text).toBe(message.replace("\\*", "*"));
+    expect(rendered.parts.some(part => part.href || part.tags || part.code)).toBe(false);
+    const giant = "**" + "x".repeat(33000) + "**";
+    expect(formatReadablePost(giant, []).text).toBe(giant);
+  });
+
   it("uses an ellipsis only if the last visible authored line continues", () => {
     expect(shouldShowPostEllipsis("第一行残り\n次の行", 3)).toBe(true);
     expect(shouldShowPostEllipsis("確認しました。  \n\n次の段落", 8)).toBe(false);

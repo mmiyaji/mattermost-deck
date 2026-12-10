@@ -1,11 +1,14 @@
 import { replaceEmojiShortcodes } from "./emoji";
 import { tokenizePostText } from "./postText";
+import { parsePostMarkdown, type PostMarkdownRun } from "./postMarkdown";
 
 export interface ReadablePostPart {
   start: number;
   value: string;
   href?: string;
   highlighted?: boolean;
+  tags?: PostMarkdownRun["tags"];
+  code?: PostMarkdownRun["code"];
 }
 
 export function formatReadablePost(message: string, terms: string[]): { text: string; parts: ReadablePostPart[] } {
@@ -15,35 +18,43 @@ export function formatReadablePost(message: string, terms: string[]): { text: st
   const escaped = [...new Set(terms.map(replaceEmojiShortcodes).filter(Boolean))]
     .map(term => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const highlights = escaped.length ? new RegExp(escaped.join("|"), "gi") : null;
-  const add = (value: string, options: Pick<ReadablePostPart, "href" | "highlighted"> = {}) => {
+  const add = (value: string, options: Omit<ReadablePostPart, "start" | "value"> = {}) => {
     if (!value) return;
     parts.push({ start: text.length, value, ...options });
     text += value;
   };
-  const flushText = () => {
+  const flushText = (tags?: PostMarkdownRun["tags"]) => {
     const value = replaceEmojiShortcodes(pending.join(""));
     pending = [];
+    const style = tags ? { tags } : {};
     if (!highlights) {
-      add(value);
+      add(value, style);
       return;
     }
     let cursor = 0;
     for (const match of value.matchAll(highlights)) {
-      add(value.slice(cursor, match.index));
-      add(match[0], { highlighted: true });
+      add(value.slice(cursor, match.index), style);
+      add(match[0], { ...style, highlighted: true });
       cursor = match.index + match[0].length;
     }
-    add(value.slice(cursor));
+    add(value.slice(cursor), style);
   };
-  for (const token of tokenizePostText(message.replace(/\r\n?/g, "\n"))) {
-    if (token.type === "url" && token.href) {
-      flushText();
-      add(token.raw, { href: token.href });
-    } else {
-      pending.push(token.raw);
+  for (const run of parsePostMarkdown(message.replace(/\r\n?/g, "\n"))) {
+    if (run.code) {
+      // Code must remain verbatim: no autolink, emoji or mention substitution.
+      add(run.text, { code: run.code, ...(run.tags ? { tags: run.tags } : {}) });
+      continue;
     }
+    for (const token of tokenizePostText(run.text)) {
+      if (token.type === "url" && token.href) {
+        flushText(run.tags);
+        add(token.raw, { href: token.href, ...(run.tags ? { tags: run.tags } : {}) });
+      } else {
+        pending.push(token.raw);
+      }
+    }
+    flushText(run.tags);
   }
-  flushText();
   return { text, parts };
 }
 

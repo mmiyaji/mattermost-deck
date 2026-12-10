@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatReadablePost, shouldShowPostEllipsis, type ReadablePostPart } from "./postDisclosureText";
+import { formatReadablePost, shouldShowPostEllipsis } from "./postDisclosureText";
+import { createReadablePostProbeParts, renderReadablePostParts } from "./postDisclosureRendering";
 import { createPostPreviewMemory } from "./postPreviewMemory";
 
 const PREVIEW_LINES = 3;
@@ -72,7 +73,7 @@ export function createPostDisclosureMemory(scope: string) {
 }
 
 function getPreviewEnd(
-  probe: HTMLParagraphElement,
+  probe: HTMLDivElement,
   { text, parts }: ReturnType<typeof formatReadablePost>,
   label: string,
 ): number {
@@ -83,19 +84,7 @@ function getPreviewEnd(
   toggle.tabIndex = -1;
   toggle.className = TOGGLE_CLASS;
   const measure = (end: number, disclosed: boolean) => {
-    const children: Array<Node> = [];
-    for (const part of parts) {
-      if (part.start >= end) break;
-      const value = part.value.slice(0, end - part.start);
-      if (part.href || part.highlighted) {
-        const span = document.createElement(part.highlighted ? "mark" : "span");
-        span.className = part.href ? "deck-inline-link" : "search-highlight";
-        span.textContent = value;
-        children.push(span);
-      } else {
-        children.push(document.createTextNode(value));
-      }
-    }
+    const children = createReadablePostProbeParts(probe.ownerDocument, parts, end);
     if (disclosed) {
       toggle.textContent = (shouldShowPostEllipsis(text, end) ? "… " : "") + label;
       children.push(toggle);
@@ -148,19 +137,6 @@ function getPreviewEnd(
   }
 }
 
-function renderParts(parts: ReadablePostPart[], end: number) {
-  const nodes: React.ReactNode[] = [];
-  for (const { start, value, href, highlighted } of parts) {
-    if (start >= end) break;
-    const visible = value.slice(0, end - start);
-    nodes.push(href
-      ? <a key={start} className="deck-inline-link" href={href} data-deck-tooltip={href}
-          target="_blank" rel="noreferrer" onClick={event => event.stopPropagation()}>{visible}</a>
-      : highlighted ? <mark key={start} className="search-highlight">{visible}</mark> : visible);
-  }
-  return nodes;
-}
-
 export function PostDisclosure({ postId, message, editedAt, terms, viewport, memory }: {
   postId: string;
   message: string;
@@ -177,8 +153,8 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   const termsKey = useMemo(() => JSON.stringify(terms), [terms]);
   const [expanded, setExpanded] = useState(() => memory.has(postId, message, editedAt));
   const [previewEnd, setPreviewEnd] = useState<number | null>(null);
-  const bodyRef = useRef<HTMLParagraphElement>(null);
-  const probeRef = useRef<HTMLParagraphElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const scrollAdjustment = useRef<{ bodyOffset: number } | "show-toggle" | null>(null);
   const textFitsNaturally = useRef(true);
@@ -274,8 +250,8 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   const end = expanded ? formatted.text.length : previewEnd ?? formatted.text.length;
   const showEllipsis = !expanded && shouldShowPostEllipsis(formatted.text, end);
   return <div className="deck-post-disclosure">
-    <p ref={bodyRef} tabIndex={-1} className="deck-post-disclosure-body">
-      <span id={contentId}>{renderParts(formatted.parts, end)}</span>
+    <div ref={bodyRef} tabIndex={-1} className="deck-post-disclosure-body">
+      <div className="deck-post-disclosure-content" id={contentId}>{renderReadablePostParts(formatted.parts, end)}</div>
       {hasMore && <button ref={toggleRef} type="button" className={TOGGLE_CLASS}
         aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? less : more}
         onClick={event => {
@@ -293,7 +269,7 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
         }}>
         {showEllipsis && <span aria-hidden="true">… </span>}{expanded ? less : more}
       </button>}
-    </p>
-    <p aria-hidden="true" ref={probeRef} className="deck-post-disclosure-body deck-post-disclosure-probe" />
+    </div>
+    <div aria-hidden="true" ref={probeRef} className="deck-post-disclosure-body deck-post-disclosure-probe" />
   </div>;
 }
