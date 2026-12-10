@@ -30,7 +30,7 @@ import { normaliseRowSplit } from "./rowSplit";
 import { RowHeightHandle } from "./RowHeightHandle";
 import { MIN_DECK_ROW_HEIGHT, normaliseDeckRowHeights } from "./rowHeights";
 import { PaneTitle } from "./PaneTitle";
-import { ChannelMembersPopover, ChannelPaneDetails, ChannelPaneGlyph, ChannelPinnedPostsView, readChannelMemberNameFormat, type ChannelMemberNameFormat } from "./ChannelPaneDetails";
+import { ChannelMembersPopover, ChannelPaneDetails, ChannelPaneGlyph, ChannelPinnedPostsView } from "./ChannelPaneDetails";
 import { PaneFrame } from "./PaneFrame";
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -90,6 +90,8 @@ import {
   type TeamUnread,
 } from "../mattermost/api";
 import { readMattermostHour12, readMattermostTimeZone } from "../mattermost/clockPreferences";
+import { readMattermostNameSettings, resolveTeammateNameFormat, type TeammateNameFormat } from "../mattermost/displayNamePreferences";
+import { getUserLabel, PostNameContext } from "./postName";
 import { PostClockContext, usePostClock, usePostClockValue } from "./postClock";
 import {
   appendPostedEvent,
@@ -149,6 +151,7 @@ import {
   type DeckTheme,
   type PostClickAction,
   type PostDisplayStyle,
+  type DeckSettings,
 } from "./settings";
 import {
   buildPostListEntries,
@@ -157,7 +160,6 @@ import {
   extractSearchTerms,
   getCompactAuthorColor,
   getUserAvatarUrl,
-  getUserLabel,
   insertArrivalSeparator,
   mergePosts,
   renderPostSnippet,
@@ -261,7 +263,7 @@ interface AppState {
   username: string | null;
   currentUser: MattermostUser | null;
   postClockHour12: boolean;
-  channelMemberNameFormat?: ChannelMemberNameFormat;
+  mattermostNameSettings?: ReturnType<typeof readMattermostNameSettings>;
   postClockTimeZone?: string;
   teams: MattermostTeam[];
   unreads: TeamUnread[];
@@ -786,7 +788,8 @@ function getChannelLabel(
   channel: MattermostChannel,
   userDirectory: Record<string, MattermostUser>,
   memberDirectory: Record<string, string[]>,
-  currentUserId?: string | null,
+  currentUserId: string | null | undefined,
+  nameFormat: TeammateNameFormat,
 ): string {
   if (channel.type !== "D" && channel.type !== "G") {
     return channel.display_name?.trim() || channel.name;
@@ -801,7 +804,7 @@ function getChannelLabel(
       : allMemberIds;
 
   const labels = memberIds.map((userId) => {
-    const label = getUserLabel(userDirectory[userId], userId);
+    const label = getUserLabel(userDirectory[userId], userId, nameFormat);
     return userId === currentUserId ? `${label} (${i18n.t("deck.currentUser")})` : label;
   });
   const resolvedLabels = labels.filter(Boolean);
@@ -831,7 +834,8 @@ function getChannelKindLabel(channel: MattermostChannel | undefined): string | n
 function getRecentTargetLabel(
   label: string,
   userDirectory: Record<string, MattermostUser>,
-  currentUserId?: string | null,
+  currentUserId: string | null | undefined,
+  nameFormat: TeammateNameFormat,
 ): string {
   const parts = label
     .split("__")
@@ -850,7 +854,7 @@ function getRecentTargetLabel(
   const source = visibleParts.length > 0 ? visibleParts : parts;
   return source
     .map((userId) => {
-      const resolved = getUserLabel(userDirectory[userId], userId);
+      const resolved = getUserLabel(userDirectory[userId], userId, nameFormat);
       return source.length === 1 && userId === currentUserId ? `${resolved} (${i18n.t("deck.currentUser")})` : resolved;
     })
     .join(", ");
@@ -1123,7 +1127,7 @@ async function loadAppState(freshPreferences: boolean): Promise<LoadedAppState> 
       username: user.username,
       currentUser: user,
       postClockHour12: readMattermostHour12(preferences, user.id),
-      channelMemberNameFormat: readChannelMemberNameFormat(clientConfig, preferences, user.id),
+      mattermostNameSettings: readMattermostNameSettings(clientConfig, preferences, user.id),
       postClockTimeZone: readMattermostTimeZone(user.timezone),
       teams,
       unreads,
@@ -1262,6 +1266,7 @@ function useDeckState(
                 userId: null,
                 username: null,
                 currentUser: null,
+                mattermostNameSettings: undefined,
                 postClockHour12: false,
                 postClockTimeZone: undefined,
                 teams: [],
@@ -1579,6 +1584,9 @@ function useDeckSettingsState(): {
   preferredColumnWidth: number;
   healthCheckPath: string;
   postDisplayStyle: PostDisplayStyle;
+  teammateNamePreference: DeckSettings["teammateNamePreference"];
+  postClockPreference: DeckSettings["postClockPreference"];
+  postTimeZonePreference: DeckSettings["postTimeZonePreference"];
   columnColorEnabled: boolean;
   postClickAction: PostClickAction;
   highlightKeywords: string;
@@ -1606,6 +1614,9 @@ function useDeckSettingsState(): {
     preferredColumnWidth: number;
     healthCheckPath: string;
     postDisplayStyle: PostDisplayStyle;
+    teammateNamePreference: DeckSettings["teammateNamePreference"];
+    postClockPreference: DeckSettings["postClockPreference"];
+    postTimeZonePreference: DeckSettings["postTimeZonePreference"];
     columnColorEnabled: boolean;
     postClickAction: PostClickAction;
     highlightKeywords: string;
@@ -1632,6 +1643,9 @@ function useDeckSettingsState(): {
     preferredColumnWidth: DEFAULT_SETTINGS.preferredColumnWidth,
     healthCheckPath: DEFAULT_SETTINGS.healthCheckPath,
     postDisplayStyle: DEFAULT_SETTINGS.postDisplayStyle,
+    teammateNamePreference: DEFAULT_SETTINGS.teammateNamePreference,
+    postClockPreference: DEFAULT_SETTINGS.postClockPreference,
+    postTimeZonePreference: DEFAULT_SETTINGS.postTimeZonePreference,
     columnColorEnabled: DEFAULT_SETTINGS.columnColorEnabled,
     postClickAction: DEFAULT_SETTINGS.postClickAction,
     highlightKeywords: DEFAULT_SETTINGS.highlightKeywords,
@@ -3131,6 +3145,7 @@ function PostListItem({
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const dragDetectedRef = useRef(false);
   const { post } = entry;
+  const nameFormat = useContext(PostNameContext);
   const { clock, today } = usePostClock();
   const previousEntry = displayEntries[entryIndex - 1];
   const groupedWithPrevious = !compactMode && previousEntry?.type === "post" && shouldGroupAdjacentPosts(previousEntry.post, post);
@@ -3164,7 +3179,7 @@ function PostListItem({
       key={entry.key}
       role={canOpenPost && !separateKeyboardOpen ? "button" : undefined}
       tabIndex={canOpenPost && !separateKeyboardOpen ? 0 : undefined}
-      aria-label={!renderDetails ? `${getUserLabel(userDirectory[post.user_id], post.user_id)}: ${summarisePost(post.message)}` : undefined}
+      aria-label={!renderDetails ? `${getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}: ${summarisePost(post.message)}` : undefined}
       style={!renderDetails ? { height: measuredHeightRef.current ?? (compactMode ? 34 : 120), boxSizing: "border-box" } : undefined}
       data-deck-post-excluded={isPostExcluded?.(post) ? "true" : undefined}
       className={`deck-card deck-card--post${renderActions ? " deck-card--mention-actions" : ""}${isPostExcluded?.(post) ? " deck-card--excluded" : ""}${compactMode ? " deck-card--post-compact" : ""}${groupedWithPrevious ? " deck-card--post-grouped" : ""}${isReplyPost ? " deck-card--reply" : ""}${onOpenPost && postClickAction !== "none" ? " deck-card--clickable" : ""}`}
@@ -3262,7 +3277,7 @@ function PostListItem({
             <span className="deck-card-author-label">
               {deferRemoteContent && !userDirectory[post.user_id]
                 ? "…"
-                : getUserLabel(userDirectory[post.user_id], post.user_id)}
+                : getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}
             </span>
           </span>
         </div>
@@ -3278,7 +3293,7 @@ function PostListItem({
           <p className="deck-post-compact-line">
             <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>
             <span className="deck-post-compact-author" style={{ color: getCompactAuthorColor(post.user_id, currentUserId) }}>
-              {getUserLabel(userDirectory[post.user_id], post.user_id)}:
+              {getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}:
             </span>
             <span className="deck-post-compact-body">{body}</span>
           </p>
@@ -6644,6 +6659,7 @@ function MentionsColumn({
     };
   }, [channelDirectory, ensureUsers, postState.posts, mentionCacheActiveForContext, mentionCacheState.posts, feedOwner, feedHasReview, review.entries]);
 
+  const nameFormat = useContext(PostNameContext);
   const renderPostMeta = useCallback(
     (post: MattermostPost) => {
       const channel = channelDirectory[post.channel_id];
@@ -6654,7 +6670,7 @@ function MentionsColumn({
         return <PendingPostMeta />;
       }
 
-      const channelLabel = getChannelLabel(channel, userDirectory, memberDirectory, null);
+      const channelLabel = getChannelLabel(channel, userDirectory, memberDirectory, null, nameFormat);
       if (channel.type === "D" || channel.type === "G") {
         const kindLabel = getChannelKindLabel(channel);
         return channel.type === "G" ? `${text.groupDirectMessage} / ${channelLabel}` : `${text.directMessage} / ${channelLabel}`;
@@ -6663,7 +6679,7 @@ function MentionsColumn({
       const teamLabel = channel.team_id ? teamDirectory[channel.team_id]?.display_name || teamDirectory[channel.team_id]?.name : null;
       return teamLabel ? `${channelLabel} / ${teamLabel}` : channelLabel;
     },
-    [channelDirectory, memberDirectory, teamDirectory, userDirectory],
+    [channelDirectory, memberDirectory, teamDirectory, userDirectory, nameFormat],
   );
 
   const handleLoadMore = async () => {
@@ -6914,7 +6930,7 @@ function MentionsColumn({
     column.mentionReview, mentionPaneQuery, mentionDisplaySnapshot, mentionLoadProgress.active,
     hasCompletedInitialLoad, pendingMentionUpdateCount, sectionNode, reversedPostOrder, alwaysFollowNewPosts, pendingMentionChanges.additionCount,
   ]);
-  const exclusionChannelLabels = useMemo(() => Object.fromEntries(Object.values(channelDirectory).map(channel => [channel.id, getChannelLabel(channel, userDirectory, memberDirectory, null)])), [channelDirectory, userDirectory, memberDirectory]);
+  const exclusionChannelLabels = useMemo(() => Object.fromEntries(Object.values(channelDirectory).map(channel => [channel.id, getChannelLabel(channel, userDirectory, memberDirectory, null, nameFormat)])), [channelDirectory, userDirectory, memberDirectory, nameFormat]);
   const mentionPostDirectory = useMemo(() => new Map([...postState.posts, ...mentionCacheState.posts, ...review.entries.map(entry => entry.post)].map(post => [post.id, post])), [postState.posts, mentionCacheState.posts, review.entries]);
 
   useEffect(() => {
@@ -7271,7 +7287,6 @@ function ChannelWatchColumn({
   column,
   mode,
   currentUserId,
-  memberNameFormat = "username",
   currentTeamId,
   currentChannelId,
   currentTeamLabel,
@@ -7303,7 +7318,6 @@ function ChannelWatchColumn({
   column: DeckColumn;
   mode: "channel" | "dm";
   currentUserId: string | null;
-  memberNameFormat?: ChannelMemberNameFormat;
   currentTeamId?: string;
   currentChannelId?: string;
   currentTeamLabel?: string | null;
@@ -7548,13 +7562,14 @@ function ChannelWatchColumn({
     })();
   }, [column.channelId]);
 
+  const nameFormat = useContext(PostNameContext);
   const channelOptions = useMemo<CustomSelectOption[]>(
     () =>
       channelState.scope === channelDirectoryScope ? channelState.channels.map((channel) => ({
         value: channel.id,
-        label: getChannelLabel(channel, userDirectory, memberDirectory, currentUserId),
+        label: getChannelLabel(channel, userDirectory, memberDirectory, currentUserId, nameFormat),
       })) : [],
-    [channelDirectoryScope, channelState.scope, channelState.channels, currentUserId, memberDirectory, userDirectory],
+    [channelDirectoryScope, channelState.scope, channelState.channels, currentUserId, memberDirectory, userDirectory, nameFormat],
   );
 
   const selectedChannel = useMemo(
@@ -7588,7 +7603,7 @@ function ChannelWatchColumn({
     if (showMembers && !memberPopoverOpen) setShowMembers(false);
   }, [memberPopoverOpen, setShowMembers, showMembers]);
   const selectedChannelLabel = selectedChannel
-    ? getChannelLabel(selectedChannel, userDirectory, memberDirectory, currentUserId)
+    ? getChannelLabel(selectedChannel, userDirectory, memberDirectory, currentUserId, nameFormat)
     : column.channelId ? column.channelLabel : undefined;
   const selectedChannelKindLabel = getChannelKindLabel(selectedChannel);
   const selectedTeamLabel = selectedTeam ? selectedTeam.display_name || selectedTeam.name : column.teamId ? column.teamLabel : undefined;
@@ -7885,7 +7900,7 @@ function ChannelWatchColumn({
       <div className="deck-column-body">
       {memberPopoverOpen && memberChannel && currentUserId && <ChannelMembersPopover
         key={memberScope} id={membersPopoverId} accountId={currentUserId} channelId={memberChannel.id}
-        teamName={selectedTeam?.name} nameFormat={memberNameFormat} count={memberCount} onClose={() => setShowMembers(false)} />}
+        teamName={selectedTeam?.name} nameFormat={nameFormat} count={memberCount} onClose={() => setShowMembers(false)} />}
 
       {showControls ? (
         <PaneSettingsPopover {...paneHeader.popoverProps}
@@ -7950,7 +7965,7 @@ function ChannelWatchColumn({
                   const channel = channelState.channels.find((entry) => entry.id === channelId);
                   onUpdate(column.id, {
                     channelId: channelId || undefined,
-                    channelLabel: channel ? getChannelLabel(channel, userDirectory, memberDirectory, currentUserId) : undefined,
+                    channelLabel: channel ? getChannelLabel(channel, userDirectory, memberDirectory, currentUserId, nameFormat) : undefined,
                     teamLabel: selectedTeam ? selectedTeam.display_name || selectedTeam.name : undefined,
                   });
                 }}
@@ -9139,7 +9154,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     () => resolveHighlightTerms(highlightKeywords, state.username, { highlightOwnMentions, highlightBroadcastMentions }),
     [highlightKeywords, state.username, highlightOwnMentions, highlightBroadcastMentions],
   );
-  const postClockValue = usePostClockValue(deckSettings.language, state.postClockHour12, state.postClockTimeZone);
+  const postClockValue = usePostClockValue(
+    deckSettings.language,
+    deckSettings.postClockPreference === "mattermost" ? state.postClockHour12 : deckSettings.postClockPreference === "12h",
+    deckSettings.postTimeZonePreference === "mattermost" ? state.postClockTimeZone : deckSettings.postTimeZonePreference,
+  );
+  const nameFormat = resolveTeammateNameFormat(deckSettings.teammateNamePreference, state.mattermostNameSettings);
   const { directory: userDirectory, ensureUsers, updateUsers } = useUserDirectory(getMattermostUrl("/"), state.currentUser, mentionMetadataNonce);
   const updateUsersRef = useRef(updateUsers);
   useLayoutEffect(() => { updateUsersRef.current = updateUsers; }, [updateUsers]);
@@ -9667,8 +9687,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     return layoutText;
   }, [columns, state.error, state.sessionExpired, state.status, text]);
   const formatRecentTargetLabel = useCallback(
-    (target: RecentChannelTarget) => getRecentTargetLabel(target.channelLabel, userDirectory, state.userId),
-    [state.userId, userDirectory],
+    (target: RecentChannelTarget) => getRecentTargetLabel(target.channelLabel, userDirectory, state.userId, nameFormat),
+    [state.userId, userDirectory, nameFormat],
   );
   const connectionModeLabel = realtimeAuthError ? text.pollingRealtimeAuthFailed : effectiveRealtimeEnabled ? text.realtime : text.polling;
   const shouldSafeStop = shouldSafeStopDeckState(state);
@@ -10162,7 +10182,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         setDeletedPostIds(nextDeletedPostIds);
       },
       onUserUpdated: (user) => { updateUsersRef.current([user]); },
-      onClockPreferenceChanged: () => setStateRefreshNonce((current) => current + 1),
+      onDisplayPreferenceChanged: () => setStateRefreshNonce((current) => current + 1),
       onMentionMetadataChanged: () => {
         debugLog("app.ws.mention-metadata-refresh", {
           reason: "mention-definition-changed",
@@ -11300,6 +11320,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <PaneReorderEntryContext.Provider value={reorderEntry}>
     <PostStyleContext.Provider value={isMattermostPostStyle}>
     <PostClockContext.Provider value={postClockValue}>
+    <PostNameContext.Provider value={nameFormat}>
     <ShowPostReactionsContext.Provider value={deckSettings.loaded && deckSettings.showPostReactions}>
     <PaneArrivalsContext.Provider value={arrivalRegistry}>
     <DeckTooltipLayer root={shadowRoot} />
@@ -11915,7 +11936,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           column={column}
                           mode="channel"
                           currentUserId={state.userId}
-                          memberNameFormat={state.channelMemberNameFormat}
                           currentTeamId={state.currentTeamId}
                           currentChannelId={state.currentChannelId}
                           currentTeamLabel={state.currentTeamLabel}
@@ -12123,6 +12143,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     </FavoritesProvider>
     </PaneArrivalsContext.Provider>
     </ShowPostReactionsContext.Provider>
+    </PostNameContext.Provider>
     </PostClockContext.Provider>
     </PostStyleContext.Provider>
     </PaneReorderEntryContext.Provider>

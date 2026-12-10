@@ -12,7 +12,7 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 
 - React to existing emoji and see who reacted, including on custom emoji.
 - Jump to the latest post in a pane with new messages from Views. Turn off these indicators in Behavior if you prefer.
-- Expand long posts in place and see the time of consecutive posts on hover in Mattermost-style. Clock format and time zone follow Mattermost.
+- Expand long posts in place and see the time of consecutive posts on hover in Mattermost-style. Names, clock format, and time zone follow Mattermost by default and can be set independently in Deck.
 - Open compact pane settings, temporarily expand a pane, and work with clearer selectors and highlights.
 - Attachments, scrolling and saved-post navigation are more reliable. No additional permissions.
 

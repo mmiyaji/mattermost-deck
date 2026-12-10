@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   getFallbackPostReactions, getMattermostUrl, getPostReactions, getUsersByIds, subscribeFallbackPostReactions,
   getPostReactionWriteSnapshot, setExistingPostReaction, subscribePostReactionWriteState,
-  type MattermostPost,
+  type MattermostPost, type MattermostUser,
 } from "../mattermost/api";
+import { PostNameContext, getUserLabel } from "./postName";
 import { groupPostReactions, type ReactionGroup } from "./postReactionGroups";
 import { reactionDetailView, type CheckedReactionDetails, type ReactionDetailSource } from "./postReactionDetailView";
 
@@ -46,6 +47,7 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
   allowFetch?: boolean;
 }) {
   const { t } = useTranslation();
+  const nameFormat = useContext(PostNameContext);
   const id = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -55,7 +57,7 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
   const [failedRead, setFailedRead] = useState<ReactionDetailSource | null>(null);
   const [localWriteFailed, setLocalWriteFailed] = useState(false);
   const [refreshingDetails, setRefreshingDetails] = useState(false);
-  const [reactors, setReactors] = useState<{ lookupKey: string; users: ReadonlyMap<string, string> } | null>(null);
+  const [reactors, setReactors] = useState<{ lookupKey: string; users: ReadonlyMap<string, MattermostUser> } | null>(null);
   const refreshSequence = useRef(0);
   const shouldFetch = allowFetch && post.has_reactions === true && post.metadata?.reactions == null;
   const revision = post.update_at ?? post.create_at;
@@ -92,7 +94,7 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
     let current = true;
     const ids = lookupKey.split(",");
     void getUsersByIds(ids).then(users => {
-      if (current) setReactors({ lookupKey, users: new Map(users.filter(user => user.username).map(user => [user.id, "@" + user.username])) });
+      if (current) setReactors({ lookupKey, users: new Map(users.filter(user => user.username).map(user => [user.id, user])) });
     }).catch(() => {
       if (current) setReactors({ lookupKey, users: new Map() });
     });
@@ -105,7 +107,7 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
     const panel = panelRef.current;
     const trigger = triggerRef.current;
     if (open && panel?.matches(":popover-open") && trigger) placeReactionPopover(panel, trigger);
-  }, [open, groups, namesLoading, writePending, writeFailed, readStatus]);
+  }, [open, groups, namesLoading, nameFormat, writePending, writeFailed, readStatus]);
 
   useEffect(() => {
     if (!open) return;
@@ -221,8 +223,8 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
           {groups.map(group => {
             const users = namesLoading || reactors?.lookupKey !== lookupKey ? undefined : reactors.users;
             const names = group.userIds.flatMap(userId => {
-              const name = users?.get(userId);
-              return name ? [name] : [];
+              const user = users?.get(userId);
+              return user ? [{ userId, label: getUserLabel(user, userId, nameFormat) }] : [];
             });
             const unavailable = group.count - names.length;
             const countId = id + "-count-" + group.name;
@@ -245,7 +247,7 @@ export function PostReactions({ post, currentUserId, allowFetch = true }: {
                 <span className="deck-reaction-name">{group.name}</span>
               </div>
               {!namesLoading && <div className="deck-reaction-users">
-                {names.map(name => <bdi key={name}>{name}</bdi>)}
+                {names.map(({ userId, label }) => <bdi key={userId}>{label}</bdi>)}
                 {unavailable > 0 && <span>{t("deck.postReactionUsersUnavailable", { total: unavailable })}</span>}
               </div>}
             </li>;

@@ -56,6 +56,7 @@ import { settingsExperienceCss } from "./settingsExperienceStyles";
 import { settingsShellCss } from "./settingsShellStyles";
 import { SettingsThemeControl } from "./SettingsThemeControl";
 import { PostHighlightSettings } from "./PostHighlightSettings";
+import { DisplayPreferenceControls } from "./DisplayPreferenceControls";
 import { performanceDrilldownCss } from "./performanceDrilldownStyles";
 import { PERFORMANCE_DEFAULTS, PERFORMANCE_LIMITS, PERFORMANCE_PRESETS, matchPerformancePreset, normalizePerformanceSettings, type PerformancePresetId, type PerformanceSettings } from "../performanceSettings";
 
@@ -3730,6 +3731,8 @@ function OptionsApp(): React.JSX.Element {
                   />
                   <span id="reversed-post-order-hint" className="options-hint">{settings.postDisplayStyle === "mattermost" ? t("options.postDisplayStyleOrderHint") : text.reversedPostOrderHint}</span>
                 </div>
+
+                <DisplayPreferenceControls settings={settings} onChange={update => setSettings(s => ({ ...s, ...update }))} />
 
                 <div className="options-field">
                   <span id="post-reactions-label" className="options-label">{t("options.showPostReactionsLabel")}</span>

@@ -6,8 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-test("Deck follows Mattermost clock and date boundaries without per-post preference requests", async () => {
-  const user = { id: "u".repeat(26), username: "tester", timezone: {
+test("Deck follows or overrides Mattermost names, clocks and date boundaries without per-post preference requests", async () => {
+  const user = { id: "u".repeat(26), username: "tester", nickname: "Night Owl", first_name: "Ada", last_name: "Tester", timezone: {
     useAutomaticTimezone: "false", manualTimezone: "Asia/Tokyo",
   } };
   const team = { id: "t".repeat(26), name: "testteam", display_name: "Test Team" };
@@ -18,6 +18,9 @@ test("Deck follows Mattermost clock and date boundaries without per-post prefere
     message: "Fixture " + i, create_at: midnight + offset * 60_000 }));
   let hour24: string | null = "false";
   let preferenceReads = 0;
+  let preferenceWrites = 0;
+  let nameFormat = "nickname_full_name";
+  const namePreference = () => ({ user_id: user.id, category: "display_settings", name: "name_format", value: nameFormat });
   const preference = (value: string) => ({ user_id: user.id, category: "display_settings", name: "use_military_time", value });
   const server = createServer((req, res) => {
     const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
@@ -33,7 +36,8 @@ test("Deck follows Mattermost clock and date boundaries without per-post prefere
     else if (pathname === "/api/v4/system/ping") result = { status: "OK" };
     else if (pathname === `/api/v4/users/${user.id}/preferences`) {
       preferenceReads++;
-      result = hour24 === null ? [] : [preference(hour24)];
+      if (req.method !== "GET") preferenceWrites++;
+      result = [namePreference(), ...(hour24 === null ? [] : [preference(hour24)])];
     } else if (pathname === `/api/v4/channels/${channel.id}/posts`) {
       result = { order: posts.map(post => post.id), posts: Object.fromEntries(posts.map(post => [post.id, post])) };
     } else if (pathname.endsWith("/channels/name/town-square") || pathname.endsWith(`/channels/${channel.id}`)) result = channel;
@@ -76,7 +80,7 @@ test("Deck follows Mattermost clock and date boundaries without per-post prefere
     }), { origin, team, channel });
     const page = await context.newPage();
     await page.goto(origin + "/testteam/channels/town-square");
-    await options.close();
+
     await page.bringToFront();
     const read = () => worker.evaluate(async ({ origin, ids }) => {
       const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
@@ -88,12 +92,12 @@ test("Deck follows Mattermost clock and date boundaries without per-post prefere
         if (!pane) return null;
         const times = ids.map(id => pane.querySelector(`[data-deck-post-id="${id}"] .deck-card-header > strong`)?.textContent?.replace(/\s+/g," "));
         const separators = Array.from(pane.querySelectorAll(".deck-list-separator:not(.deck-list-separator--unread)"), node => node.textContent?.trim());
-        return { times, separators };
+        return { times, separators, names: ids.map(id => pane.querySelector(`[data-deck-post-id="${id}"] .deck-card-author-label`)?.textContent?.trim()) };
       } });
       return result;
     }, { origin, ids: posts.map(post => post.id) });
     await expect.poll(() => Boolean(emit)).toBe(true);
-    await expect.poll(read).toMatchObject({ times: ["12:05 AM", expect.stringMatching(/^\d{2}\/\d{2}.*11:55 PM/)], separators: ["Today"] });
+    await expect.poll(read).toMatchObject({ times: ["12:05 AM", expect.stringMatching(/^\d{2}\/\d{2}.*11:55 PM/)], separators: ["Today"], names: ["Night Owl", "Night Owl"] });
     const count = preferenceReads;
     hour24 = null;
     emit!("preferences_deleted", { preferences: JSON.stringify([preference("false")]) });
@@ -102,6 +106,49 @@ test("Deck follows Mattermost clock and date boundaries without per-post prefere
     user.timezone.manualTimezone = "UTC";
     emit!("user_updated", { user: JSON.stringify(user) });
     await expect.poll(read).toMatchObject({ times: [expect.stringMatching(/15:05$/), expect.stringMatching(/14:55$/)], separators: [] });
+    nameFormat = "username";
+    emit!("preference_changed", { preference: JSON.stringify(namePreference()) });
+    await expect.poll(read).toMatchObject({ names: ["@tester", "@tester"] });
+
+    await options.bringToFront();
+    await options.reload();
+    await options.getByTestId("options-nav-appearance").click();
+    const control = (key: string) => options.locator(`button[aria-labelledby="${key}-label"]`);
+    const select = async (key: string, label: string, query?: string) => {
+      await control(key).click();
+      const list = options.locator(`[role="listbox"][aria-labelledby="${key}-label"]`);
+      if (query) await options.getByRole("searchbox", { name: /filter/i }).fill(query, { timeout: 8_000 });
+      await list.getByRole("option", { name: label, exact: true }).click();
+    };
+    const keys = ["teammate-name-display", "clock-display", "timezone-display"];
+    for (const key of keys) await expect(control(key)).toContainText("Follow Mattermost");
+    await select(keys[0], "First and last name");
+    await select(keys[1], "12-hour (4:00 PM)");
+    await select(keys[2], "Asia/Tokyo", "Tokyo");
+    await options.getByTestId("options-save").click();
+    await page.bringToFront();
+    await expect.poll(read).toMatchObject({ times: ["12:05 AM", expect.stringMatching(/11:55 PM$/)],
+      separators: ["Today"], names: ["Ada Tester", "Ada Tester"] });
+
+    nameFormat = "nickname_full_name";
+    const fixedReadCount = preferenceReads;
+    emit!("preferences_changed", { preferences: JSON.stringify([namePreference()]) });
+    await expect.poll(() => preferenceReads).toBe(fixedReadCount + 1);
+    await expect.poll(read).toMatchObject({ names: ["Ada Tester", "Ada Tester"] });
+    await page.reload();
+    await expect.poll(read).toMatchObject({ times: ["12:05 AM", expect.stringMatching(/11:55 PM$/)],
+      separators: ["Today"], names: ["Ada Tester", "Ada Tester"] });
+
+    await options.bringToFront();
+    await options.reload();
+    await options.getByTestId("options-nav-appearance").click();
+    await expect(control(keys[2])).toContainText("Asia/Tokyo");
+    for (const key of keys) await select(key, "Follow Mattermost");
+    await options.getByTestId("options-save").click();
+    await page.bringToFront();
+    await expect.poll(read).toMatchObject({ times: [expect.stringMatching(/15:05$/), expect.stringMatching(/14:55$/)],
+      separators: [], names: ["Night Owl", "Night Owl"] });
+    expect(preferenceWrites).toBe(0);
   } finally {
     await context?.close();
     for (const client of sockets.clients) client.terminate();

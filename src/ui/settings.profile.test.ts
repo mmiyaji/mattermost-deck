@@ -181,6 +181,27 @@ describe("profile-aware settings", () => {
     expect((await loadDeckSettings(origin)).showPostReactions).toBe(false);
   });
 
+  it("defaults all three display preferences to Mattermost and keeps overrides scoped to the profile", async () => {
+    const origin = "https://mattermost.example.test";
+    const initial = await loadDeckSettings(origin);
+    const follow = { teammateNamePreference: "mattermost", postClockPreference: "mattermost", postTimeZonePreference: "mattermost" };
+    expect(initial).toMatchObject(follow);
+    const override = { teammateNamePreference: "full_name", postClockPreference: "12h", postTimeZonePreference: "Asia/Tokyo" } as const;
+    await saveDeckSettings({ ...initial, serverUrl: origin, ...override }, origin);
+    const { activeProfileId: firstProfile } = await loadDeckProfiles(origin);
+    expect(await loadDeckSettings(origin)).toMatchObject(override);
+    const copy = await duplicateDeckProfile(firstProfile);
+    expect(copy).not.toBeNull();
+    await switchDeckProfile(copy!.id);
+    expect(await loadDeckSettings(origin)).toMatchObject(override);
+    const empty = await createDeckProfile("Unconfigured", origin);
+    await switchDeckProfile(empty.id);
+    expect(await loadDeckSettings(origin)).toMatchObject(follow);
+    await switchDeckProfile(firstProfile);
+    await chrome.storage.local.set({ [getProfileStorageKey(firstProfile, SETTINGS_KEYS.postTimeZonePreference)]: "Not/AZone" });
+    expect(await loadDeckSettings(origin)).toMatchObject({ ...override, postTimeZonePreference: "mattermost" });
+  });
+
   it("enables persistent mention caching by default while preserving an explicit opt-out", async () => {
     const origin = "https://mattermost.example.test";
     expect(DEFAULT_SETTINGS.persistMentionCache).toBe(true);

@@ -22,7 +22,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Match Mattermost’s clock format and time zone. Fall back to a 24-hour clock and the browser time zone.
+- Follow Mattermost’s name display, clock format, and time zone by default, with separate overrides in Appearance. Fall back to a 24-hour clock and the browser time zone when the corresponding Mattermost setting is missing.
 - Switch personal and broadcast mentions on or off without losing your own keyword highlights.
 - In Mattermost-style posts, hover over a consecutive message to see its time in the avatar gutter. Keyboard focus also reveals it.
 - Timeline panes stay quiet at the newest post. The jump-to-latest button and new-post count appear when needed.

@@ -19,6 +19,8 @@ import {
   type DeckProfileSummary,
 } from "./profiles";
 import { normaliseDeckLanguagePreference, SYSTEM_DECK_LANGUAGE, type DeckLanguagePreference } from "./language";
+import { normaliseTeammateNamePreference, type TeammateNamePreference } from "../mattermost/displayNamePreferences";
+import { normaliseTimeZone } from "../mattermost/clockPreferences";
 import { PERFORMANCE_DEFAULTS, normalizePerformanceSettings, type PerformanceSettings } from "../performanceSettings";
 
 export type DeckTheme = "system" | "dark" | "light" | "mattermost" | DeckThemePresetId;
@@ -32,6 +34,13 @@ export function resolvePostDisplayStyle(value: unknown, legacyCompact: unknown, 
   if (normaliseBoolean(legacyCompact)) return "compact";
   const explicitLegacy = [legacyCompact, legacyMattermost].some(v => v === "false" || v === false || v === "0" || v === 0);
   return !explicitLegacy && freshDefault === "mattermost" ? "mattermost" : "standard";
+}
+export type PostClockPreference = "mattermost" | "12h" | "24h";
+export function normalisePostClockPreference(value: unknown): PostClockPreference {
+  return value === "12h" || value === "24h" ? value : "mattermost";
+}
+export function normalisePostTimeZonePreference(value: unknown): string {
+  return normaliseTimeZone(value) ?? "mattermost";
 }
 export type PostClickAction = "navigate" | "none" | "ask";
 export type ColumnColorKey =
@@ -61,6 +70,9 @@ export interface DeckSettings extends PerformanceSettings {
   autoAdjustThreadLayout: boolean;
   preferredColumnWidth: number;
   postDisplayStyle: PostDisplayStyle;
+  teammateNamePreference: TeammateNamePreference;
+  postClockPreference: PostClockPreference;
+  postTimeZonePreference: string;
   columnColorEnabled: boolean;
   postClickAction: PostClickAction;
   highlightKeywords: string;
@@ -96,6 +108,9 @@ export const SETTINGS_KEYS = {
   autoAdjustThreadLayout: "mattermostDeck.autoAdjustThreadLayout.v1",
   preferredColumnWidth: "mattermostDeck.preferredColumnWidth.v1",
   postDisplayStyle: "mattermostDeck.postDisplayStyle.v1",
+  teammateNamePreference: "mattermostDeck.teammateNamePreference.v1",
+  postClockPreference: "mattermostDeck.postClockPreference.v1",
+  postTimeZonePreference: "mattermostDeck.postTimeZonePreference.v1",
   // Read-only legacy keys for existing profiles.
   compactMode: "mattermostDeck.compactMode.v1",
   columnColorEnabled: "mattermostDeck.columnColorEnabled.v1",
@@ -142,6 +157,9 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   autoAdjustThreadLayout: true,
   preferredColumnWidth: DEFAULT_PREFERRED_COLUMN_WIDTH,
   postDisplayStyle: "mattermost",
+  teammateNamePreference: "mattermost",
+  postClockPreference: "mattermost",
+  postTimeZonePreference: "mattermost",
   columnColorEnabled: false,
   postClickAction: "ask",
   highlightKeywords: "",
@@ -491,6 +509,9 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
     preferredColumnWidth,
     compactMode,
     postDisplayStyle,
+    teammateNamePreference,
+    postClockPreference,
+    postTimeZonePreference,
     freshPostDisplayDefault,
     columnColorEnabled,
     columnIdentityMode,
@@ -524,6 +545,9 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
     loadScopedStoredString(SETTINGS_KEYS.preferredColumnWidth, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.compactMode, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.postDisplayStyle, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.teammateNamePreference, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.postClockPreference, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.postTimeZonePreference, "local", profile),
     loadStoredString(POST_DISPLAY_DEFAULT_STORAGE_KEY, "local"),
     loadScopedStoredString(SETTINGS_KEYS.columnColorEnabled, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.columnIdentityMode, "local", profile),
@@ -563,6 +587,9 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
     ),
     preferredColumnWidth: normalisePreferredColumnWidth(preferredColumnWidth),
     postDisplayStyle: resolvePostDisplayStyle(postDisplayStyle, compactMode, mattermostPostStyle, freshPostDisplayDefault),
+    teammateNamePreference: normaliseTeammateNamePreference(teammateNamePreference),
+    postClockPreference: normalisePostClockPreference(postClockPreference),
+    postTimeZonePreference: normalisePostTimeZonePreference(postTimeZonePreference),
     columnColorEnabled: normaliseColumnColorEnabled(columnColorEnabled, columnIdentityMode),
     postClickAction: normalisePostClickAction(postClickAction),
     highlightKeywords: normaliseHighlightKeywords(highlightKeywords),
@@ -654,6 +681,9 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string):
       [profileKey(SETTINGS_KEYS.autoAdjustThreadLayout)]: settings.autoAdjustThreadLayout ? "true" : "false",
       [profileKey(SETTINGS_KEYS.preferredColumnWidth)]: String(normalisePreferredColumnWidth(settings.preferredColumnWidth)),
       [profileKey(SETTINGS_KEYS.postDisplayStyle)]: settings.postDisplayStyle,
+      [profileKey(SETTINGS_KEYS.teammateNamePreference)]: normaliseTeammateNamePreference(settings.teammateNamePreference),
+      [profileKey(SETTINGS_KEYS.postClockPreference)]: normalisePostClockPreference(settings.postClockPreference),
+      [profileKey(SETTINGS_KEYS.postTimeZonePreference)]: normalisePostTimeZonePreference(settings.postTimeZonePreference),
       [profileKey(SETTINGS_KEYS.columnColorEnabled)]: settings.columnColorEnabled ? "true" : "false",
       [profileKey(SETTINGS_KEYS.columnIdentityMode)]: settings.columnColorEnabled ? "color" : "icon",
       [profileKey(SETTINGS_KEYS.postClickAction)]: normalisePostClickAction(settings.postClickAction),

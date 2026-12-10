@@ -2,7 +2,7 @@ import { getMattermostConnectionGeneration, getWebSocketUrl, type MattermostPost
 import { recordWebSocketReconnectAttempt } from "../diagnostics";
 import { addTraceEntry } from "../traceLog";
 import { hasMattermostMention } from "./mentions";
-import { isMattermostClockPreference } from "./clockPreferences";
+import { isMattermostDisplayPreference } from "./clockPreferences";
 
 export interface PostedEvent {
   eventType: "posted" | "post_edited";
@@ -49,7 +49,7 @@ interface HookOptions {
   onPosted: (event: PostedEvent) => void;
   onPostDeleted?: (postId: string) => void;
   onMentionMetadataChanged?: () => void;
-  onClockPreferenceChanged?: () => void;
+  onDisplayPreferenceChanged?: () => void;
   onUserUpdated?: (user: MattermostUser) => void;
   onUnreadChanged?: (change: UnreadStateChange) => void;
   onAuthFailure: (message: string) => void;
@@ -255,12 +255,13 @@ export function parseUpdatedUser(data?: Record<string, unknown>): MattermostUser
     ? user as unknown as MattermostUser : null;
 }
 
-export function isClockPreferenceEvent(event: string | undefined, data: Record<string, unknown> | undefined,
+export function isDisplayPreferenceEvent(event: string | undefined, data: Record<string, unknown> | undefined,
   userId: string | null, broadcastUserId?: string): boolean {
   if (!userId || (broadcastUserId && broadcastUserId !== userId) ||
     (event !== "preference_changed" && event !== "preferences_changed" && event !== "preferences_deleted")) return false;
   const value = parseEventValue(data?.preferences ?? data?.preference);
-  return (Array.isArray(value) ? value : [value]).some(row => isMattermostClockPreference(row, userId, broadcastUserId));
+  return (Array.isArray(value) ? value : [value]).some(row => isMattermostDisplayPreference(row, userId, "use_military_time", broadcastUserId)
+    || isMattermostDisplayPreference(row, userId, "name_format", broadcastUserId));
 }
 
 export function isMentionMetadataEvent(
@@ -705,8 +706,8 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
           const user = parseUpdatedUser(payload.data);
           if (user) options.onUserUpdated?.(user);
         }
-        if (isClockPreferenceEvent(payload.event, payload.data, options.userId, payload.broadcast?.user_id)) {
-          options.onClockPreferenceChanged?.();
+        if (isDisplayPreferenceEvent(payload.event, payload.data, options.userId, payload.broadcast?.user_id)) {
+          options.onDisplayPreferenceChanged?.();
         }
         const posted = parsePostedEvent(payload, options.username, options.userId);
         const deletedPostId = getDeletedPostId(

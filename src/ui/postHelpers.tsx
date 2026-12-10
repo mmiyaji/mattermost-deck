@@ -252,17 +252,6 @@ function renderHighlightedTokens(tokens: PostTextToken[], terms: string[]): Reac
   return nodes;
 }
 
-export function getUserLabel(user: MattermostUser | undefined, fallbackId: string): string {
-  if (!user) {
-    return fallbackId.slice(0, 8);
-  }
-  const displayName = [user.first_name, user.last_name].filter(Boolean).join(" ").trim();
-  if (displayName) {
-    return displayName;
-  }
-  return user.nickname?.trim() || `@${user.username}`;
-}
-
 export function getUserAvatarUrl(userId: string): string {
   return getMattermostUrl(`/api/v4/users/${encodeURIComponent(userId)}/image`);
 }

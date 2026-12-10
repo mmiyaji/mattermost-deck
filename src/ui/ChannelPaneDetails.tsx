@@ -2,9 +2,10 @@ import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } f
 import { useTranslation } from "react-i18next";
 import {
   getMattermostUrl, getWatchedChannelMemberPage, getWatchedChannelPinnedPosts,
-  WATCHED_CHANNEL_MEMBER_PAGE_SIZE, type MattermostChannel, type MattermostClientConfig, type MattermostPost,
-  type MattermostPreference, type MattermostUser,
+  WATCHED_CHANNEL_MEMBER_PAGE_SIZE, type MattermostChannel, type MattermostPost,
+  type MattermostUser,
 } from "../mattermost/api";
+import { formatTeammateName, type TeammateNameFormat } from "../mattermost/displayNamePreferences";
 import { PaneSettingsPopover } from "./PaneSettingsPopover";
 import { ArrowIcon } from "./icons";
 
@@ -23,28 +24,8 @@ export function ChannelPaneGlyph({ name }: { name: ChannelGlyph }) {
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{channelGlyphPaths[name]}</svg>;
 }
 
-export type ChannelMemberNameFormat = "username" | "nickname_full_name" | "full_name";
-
-export function readChannelMemberNameFormat(
-  config: MattermostClientConfig | null, preferences: MattermostPreference[], accountId: string,
-): ChannelMemberNameFormat {
-  if (!config) return "username";
-  const preference = Array.isArray(preferences) ? preferences.find(entry =>
-    entry?.user_id === accountId && entry.category === "display_settings" && entry.name === "name_format",
-  )?.value : undefined;
-  const setting = config.LockTeammateNameDisplay === "true" ? config.TeammateNameDisplay : preference ?? config.TeammateNameDisplay;
-  return setting === "nickname_full_name" || setting === "full_name" ? setting : "username";
-}
-
-function displayMember(user: MattermostUser, format: ChannelMemberNameFormat): string {
-  if (format === "username") return user.username;
-  const nickname = typeof user.nickname === "string" ? user.nickname.trim() : "";
-  const fullName = [user.first_name, user.last_name].filter(name => typeof name === "string" && name.trim()).join(" ").trim();
-  return (format === "nickname_full_name" ? nickname : "") || fullName || user.username;
-}
-
 export function ChannelMembersPopover({ id, accountId, channelId, teamName, nameFormat, count, onClose }: {
-  id: string; accountId: string; channelId: string; nameFormat: ChannelMemberNameFormat;
+  id: string; accountId: string; channelId: string; nameFormat: TeammateNameFormat;
   teamName?: string; count: number | null; onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -86,7 +67,7 @@ export function ChannelMembersPopover({ id, accountId, channelId, teamName, name
       : !rows.length ? <p className="deck-channel-details-status">{t("deck.channelRosterEmpty")}</p>
       : <ul className="deck-channel-member-list">
         {rows.map(user => {
-          const name = displayMember(user, nameFormat);
+          const name = formatTeammateName(user, nameFormat);
           const dmUrl = user.id !== accountId && teamName &&
             /^[a-z0-9_-]+$/i.test(teamName) && /^[a-z0-9_.-]+$/i.test(user.username)
             ? getMattermostUrl("/" + teamName + "/messages/@" + user.username) : null;

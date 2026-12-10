@@ -4,7 +4,7 @@ import {
   getDeletedPostId,
   hasMentionForDeck,
   isChannelReadStateEvent,
-  isClockPreferenceEvent,
+  isDisplayPreferenceEvent,
   isMentionMetadataEvent,
   isUnreadStateEvent,
   mentionsPayloadIncludesUser,
@@ -15,22 +15,23 @@ import {
   type PostedEvent,
 } from "./websocket";
 
-describe("isClockPreferenceEvent", () => {
+describe("isDisplayPreferenceEvent", () => {
   const clock = { user_id: "me", category: "display_settings", name: "use_military_time", value: "false" };
   it("recognizes scoped native save and deletion events without refreshing mentions", () => {
     const data = { preferences: JSON.stringify([clock]) };
-    expect(isClockPreferenceEvent("preferences_changed", data, "me", "me")).toBe(true);
-    expect(isClockPreferenceEvent("preferences_deleted", data, "me")).toBe(true);
-    expect(isClockPreferenceEvent("preference_changed", { preference: { ...clock, user_id: undefined } }, "me", "me")).toBe(true);
+    expect(isDisplayPreferenceEvent("preferences_changed", data, "me", "me")).toBe(true);
+    expect(isDisplayPreferenceEvent("preferences_deleted", data, "me")).toBe(true);
+    expect(isDisplayPreferenceEvent("preference_changed", { preference: { ...clock, user_id: undefined } }, "me", "me")).toBe(true);
+    expect(isDisplayPreferenceEvent("preferences_changed", { preferences: [{ ...clock, name: "name_format" }] }, "me", "me")).toBe(true);
     expect(isMentionMetadataEvent("preferences_changed", data, "me", "me")).toBe(false);
   });
 
   it("ignores other accounts, settings and malformed payloads", () => {
     const data = { preferences: [clock] };
-    expect(isClockPreferenceEvent("preferences_changed", data, "other", "me")).toBe(false);
-    expect(isClockPreferenceEvent("preferences_changed", data, "other", "other")).toBe(false);
-    expect(isClockPreferenceEvent("preferences_changed", { preferences: "not json" }, "me", "me")).toBe(false);
-    expect(isClockPreferenceEvent("preferences_changed", { preferences: [{ ...clock, name: "collapsed_reply_threads" }] }, "me")).toBe(false);
+    expect(isDisplayPreferenceEvent("preferences_changed", data, "other", "me")).toBe(false);
+    expect(isDisplayPreferenceEvent("preferences_changed", data, "other", "other")).toBe(false);
+    expect(isDisplayPreferenceEvent("preferences_changed", { preferences: "not json" }, "me", "me")).toBe(false);
+    expect(isDisplayPreferenceEvent("preferences_changed", { preferences: [{ ...clock, name: "collapsed_reply_threads" }] }, "me")).toBe(false);
   });
 });
 
