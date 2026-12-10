@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
+import { APP_VERSION } from "../src/version";
 
 const user = { id: "u".repeat(26), username: "tester", notify_props: { mention_keys: "tester" } };
 const other = { id: "v".repeat(26), username: "other", notify_props: { mention_keys: "other" } };
@@ -99,7 +100,7 @@ async function firstUseFixture(legacyBuild?: string) {
     const origin = `http://127.0.0.1:${serverPort}`;
     const alternateOrigin = `http://localhost:${serverPort}`;
     profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-first-use-test-"));
-    const currentBuild = path.resolve("dist");
+    const currentBuild = path.resolve(process.env.DECK_CURRENT_BUILD ?? "dist");
     const extension = legacyBuild ? path.join(profile, "qa-extension") : currentBuild;
     if (legacyBuild) await fs.cp(path.resolve(legacyBuild), extension, { recursive: true });
     const launch = () => chromium.launchPersistentContext(profile!, {
@@ -201,7 +202,15 @@ async function inspect(worker: Worker, page: Page) {
         const removal = root.querySelector(".deck-delete-view-dialog[open]");
         const hoveredSet = root.querySelector(".deck-saved-set-load:hover");
         const paneRemoval = root.querySelector(".deck-pane-remove-dialog[open]");
+        const resizer = root.querySelector(".deck-resizer:not(:disabled)");
+        const resizerBox = resizer?.getBoundingClientRect();
+        const railHandle = resizerBox && resizer ? (() => {
+          const x = resizerBox.left + resizerBox.width / 2;
+          const y = resizerBox.top + resizerBox.height / 2;
+          return { x, y, active: resizer.contains(root.elementFromPoint(x, y)), width: Number(resizer.getAttribute("aria-valuenow")) };
+        })() : null;
         return {
+          railHandle,
           setMenu: menu ? {
             icons: menu.querySelectorAll(".deck-layout-mode .deck-view-menu-icon, .deck-fit-pane-widths .deck-view-menu-icon, .deck-save-current-set .deck-view-menu-icon").length,
             centered: savedViewRows.length > 0 && savedViewRows.every(row => Math.abs(centerY(row.children[0]) - centerY(row.children[1])) < 1),
@@ -432,6 +441,28 @@ test("pane settings overlay only opens automatically after adding an unconfigure
   } finally { await fixture.dispose(); }
 });
 
+test("an open settings popover leaves the Deck resize handle usable", async () => {
+  const fixture = await firstUseFixture();
+  try {
+    await fixture.page.setViewportSize({ width: 1600, height: 600 });
+    await fixture.set({ [layoutKey]: [{ id: "mentions", type: "mentions", width: 200 }],
+      "mattermostDeck.preferredRailWidth.v1": "420" });
+    await fixture.open();
+    await expect.poll(fixture.inspect, { timeout: 20_000 }).toMatchObject({ paneIds: ["mentions"] });
+    await fixture.click('[data-pane-id="mentions"] [data-pane-settings-toggle]');
+    await expect.poll(fixture.inspect).toMatchObject({
+      paneSettings: [{ paneId: "mentions", visible: true, onTop: true }],
+      railHandle: { active: true },
+    });
+    const { x, y, width } = (await fixture.inspect())!.railHandle!;
+    await fixture.page.mouse.move(x, y);
+    await fixture.page.mouse.down();
+    await fixture.page.mouse.move(x - 40, y, { steps: 4 });
+    await fixture.page.mouse.up();
+    await expect.poll(fixture.inspect).toMatchObject({ paneSettings: [], railHandle: { width: width + 40 } });
+  } finally { await fixture.dispose(); }
+});
+
 test("removing a named pane requires confirmation and preserves other panes", async () => {
   const fixture = await firstUseFixture();
   const watch = '[data-pane-id="watch"]';
@@ -464,7 +495,7 @@ test("removing a named pane requires confirmation and preserves other panes", as
   } finally { await fixture.dispose(); }
 });
 
-for (const version of ["1.4.4", "1.3.2"] as const) {
+for (const version of ["1.5.0", "1.4.4", "1.3.2"] as const) {
   const legacyBuild = process.env["DECK_LEGACY_" + version.replaceAll(".", "_")];
   test(`preserves panes, row size and saved sets across a same-profile ${version} upgrade`, async () => {
     test.skip(!legacyBuild, "Set DECK_LEGACY_" + version.replaceAll(".", "_") + " to a build of the tagged release");
@@ -478,31 +509,35 @@ for (const version of ["1.4.4", "1.3.2"] as const) {
     ];
     const saved = [{ id: "preset-a", name: "Older setup", columns: paneConfig, layoutMode: "twoRows", rowSplit: 63 }];
     try {
+      await fixture.page.setViewportSize({ width: 1800, height: 950 });
       expect(await fixture.version()).toBe(version);
-      await fixture.set({ [layoutKey]: paneConfig, [viewsKey]: saved, [modeKey]: "twoRows", [splitKey]: 63 });
+      const retained = { [layoutKey]: paneConfig, [viewsKey]: saved, [modeKey]: "twoRows", [splitKey]: 63,
+        "mattermostDeck.postDisplayStyle.v1": "compact", "mattermostDeck.theme.v1": "dark" };
+      await fixture.set(retained);
       await fixture.open();
-      await expect.poll(fixture.inspect).toMatchObject({
+      await expect.poll(fixture.inspect, { timeout: 25_000 }).toMatchObject({
         twoRows: true, titles: expect.arrayContaining(["Primary desk", "Keep for later"]),
       });
       const prior = await fixture.read();
       const extensionId = await fixture.upgrade();
-      expect(await fixture.version()).toBe("1.5.0");
+      expect(await fixture.version()).toBe(APP_VERSION);
+      await fixture.page.setViewportSize({ width: 1800, height: 950 });
       // Chromium does not dispatch the Store update notice for an unpacked version swap.
       // Assert the original extension identity and retained data instead.
       await fixture.open();
-      await expect.poll(fixture.inspect).toMatchObject({
+      await expect.poll(fixture.inspect, { timeout: 25_000 }).toMatchObject({
         twoRows: true, firstUseBanner: false, titles: expect.arrayContaining(["Primary desk", "Keep for later"]),
         paneIds: ["watch", "mentions", "favorites"], split: "63",
       });
       expect(extensionId.after).toBe(extensionId.before);
       const after = await fixture.read();
-      for (const key of [layoutKey, viewsKey, modeKey, splitKey]) expect(after[key]).toEqual(prior[key]);
+      for (const key of Object.keys(retained)) expect(after[key]).toEqual(prior[key]);
       expect(after[scopedLayout(fixture.origin)]).toBeUndefined();
     } finally { await fixture.dispose(); }
   });
 }
 
-test("1.4.4 and 1.5.0 share old-representable state across a same-profile rollback round trip", async () => {
+test("1.4.4 and the current build share old-representable state across a same-profile rollback round trip", async () => {
   const legacy = process.env.DECK_LEGACY_1_4_4;
   test.skip(!legacy, "Set DECK_LEGACY_1_4_4 to a build of the tagged release");
   test.setTimeout(120_000);
@@ -524,14 +559,14 @@ test("1.4.4 and 1.5.0 share old-representable state across a same-profile rollba
       "mattermostDeck.preferredRailWidth.v1": "850", "mattermostDeck.layoutMode.v1": "row" });
     expect(await fixture.review(prefix, decision)).toMatchObject({ success: true });
     await fixture.open();
-    await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", "mentions"] });
+    await expect.poll(fixture.inspect, { timeout: 25_000 }).toMatchObject({ paneIds: ["watch", "mentions"] });
 
     const up = await fixture.upgrade();
     await fixture.page.setViewportSize({ width: 1800, height: 950 });
     expect(up.after).toBe(up.before);
-    expect(await fixture.version()).toBe("1.5.0");
+    expect(await fixture.version()).toBe(APP_VERSION);
     await fixture.open();
-    await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", "mentions"] });
+    await expect.poll(fixture.inspect, { timeout: 25_000 }).toMatchObject({ paneIds: ["watch", "mentions"] });
     const views = '#mattermost-deck-views-menu';
     await fixture.click(`button[aria-controls="${views.slice(1)}"]`);
     await fixture.click(`${views} .deck-reset-pane-widths`);
@@ -539,12 +574,12 @@ test("1.4.4 and 1.5.0 share old-representable state across a same-profile rollba
     await fixture.page.reload();
     await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", "mentions"] });
 
-    for (const [build, version] of [[legacy, "1.4.4"], [undefined, "1.5.0"]] as const) {
+    for (const [build, version] of [[legacy, "1.4.4"], [undefined, APP_VERSION]] as const) {
       const next = await fixture.upgrade(build);
       expect(next.after).toBe(up.before);
       expect(await fixture.version()).toBe(version);
       await fixture.open();
-      await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", "mentions"] });
+      await expect.poll(fixture.inspect, { timeout: 25_000 }).toMatchObject({ paneIds: ["watch", "mentions"] });
       const retained = await fixture.read();
       expect(retained[layoutKey]).toEqual(columns.map(({ width, ...col }) => col));
       expect(retained[viewsKey]).toEqual(saved);

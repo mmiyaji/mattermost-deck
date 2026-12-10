@@ -8,6 +8,14 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 - Privacy policy URL: https://mattermost-deck.ruhenheim.org/privacy/
 - Store screenshot (1280 x 800): `docs/assets/readme-overview-dark-store.png`
 
+## v1.6.0 release notes
+
+- React to existing emoji and see who reacted, including on custom emoji.
+- Jump to the latest post in a pane with new messages from Views. Turn off these indicators in Behavior if you prefer.
+- Expand long posts in place and see the time of consecutive posts on hover in Mattermost-style. Clock format and time zone follow Mattermost.
+- Open compact pane settings, temporarily expand a pane, and work with clearer selectors and highlights.
+- Attachments, scrolling and saved-post navigation are more reliable. No additional permissions.
+
 ## v1.5.0 release notes
 
 - Follow the live Mattermost theme by default, or choose Light, Dark, System, or one of nine fixed color palettes.

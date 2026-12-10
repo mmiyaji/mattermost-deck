@@ -36,6 +36,7 @@ Cloudflare Pages 編集権限だけを持つ `CLOUDFLARE_API_TOKEN` が必要で
 
 ## 主な機能
 
+- 長文は「続きを読む」でその場で開けます。Mattermost風の連投は、ホバーするかキーボードで操作にフォーカスすると左に時刻が出ます。時刻表記とタイムゾーンはMattermostに従い、未設定の場合は24時間表記とブラウザーのタイムゾーンを使います。
 - 初回はメンションと開いているチャンネルが横一列に並びます。既存の配置は変わりません。
 - ペイン右上の「▼」で、そのペインの設定を投稿欄に重ねて表示します。初回起動や保存済みセットの復元では閉じたままです。対象が未設定のチャンネル監視・DM監視・検索を追加したときだけ開きます。
 - ペイン右上の拡大ボタンで選んだペインを一時的にDeckいっぱいに表示できます。同じボタンかEscで、元の配置とスクロール位置に戻ります。
@@ -247,7 +248,7 @@ npm run capture:readme
 
 ## リリース
 
-`v1.5.0` のような `v` 形式タグを push すると GitHub Actions が動作します。パッケージ、manifest、アプリ内表示、公式サイト、CHANGELOGの版番号とタグが一致しない場合、リリースジョブは停止します。
+`v1.6.0` のような `v` 形式タグを push すると GitHub Actions が動作します。パッケージ、manifest、アプリ内表示、公式サイト、CHANGELOGの版番号とタグが一致しない場合、リリースジョブは停止します。
 
 - 型チェック、単体テスト、Mattermost 9.5.4でのPlaywright全テスト、9.5.11・10.11.22・11.8.2でのリリース互換性テストを実行
 - `STORE_BUILD=true`でChrome Web Store用ZIPを生成し、そのZIPを展開した実物から未許可の初回状態と、Chrome標準の権限確認を自動承認できない場合の安全な拒否処理をスモークテスト
@@ -264,12 +265,12 @@ npm run build
 npm run mm95:start
 try { npm run test:e2e } finally { npm run mm95:stop }
 $env:STORE_BUILD = "true"
-$env:EXT_VERSION = "v1.5.0"
+$env:EXT_VERSION = "v1.6.0"
 npm run build
 npm run check:store
-Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.5.0.zip -Force
-$releaseHash = (Get-FileHash mattermost-deck-v1.5.0.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-"$releaseHash  mattermost-deck-v1.5.0.zip" | Set-Content mattermost-deck-v1.5.0.zip.sha256 -Encoding ascii
+Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.6.0.zip -Force
+$releaseHash = (Get-FileHash mattermost-deck-v1.6.0.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+"$releaseHash  mattermost-deck-v1.6.0.zip" | Set-Content mattermost-deck-v1.6.0.zip.sha256 -Encoding ascii
 ```
 
 ZIP直下に `manifest.json` が配置されていることを確認してください。Web Store用ビルドではlocalhost専用の静的content scriptを意図的に除外し、E2Eテスト用の通常ビルドでは残します。

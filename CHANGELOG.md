@@ -7,8 +7,11 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - Release candidate
+
 ### Added
 
+- Find the optional Chrome Web Store review link in settings.
 - Find panes with new posts in Views and jump to the latest post in the selected pane. The notice and divider can be turned off in Behavior.
 
 - See emoji reactions and their counts on posts in Deck, including custom Mattermost emoji. Open the reaction summary to see who reacted without leaving the pane. Add or remove your own reaction to an existing emoji directly from the details, without opening an emoji picker. The display is on by default and can be turned off in Appearance.
@@ -17,6 +20,8 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Match Mattermost’s clock format and time zone. Fall back to a 24-hour clock and the browser time zone.
+- Switch personal and broadcast mentions on or off without losing your own keyword highlights.
 - In Mattermost-style posts, hover over a consecutive message to see its time in the avatar gutter. Keyboard focus also reveals it.
 - Timeline panes stay quiet at the newest post. The jump-to-latest button and new-post count appear when needed.
 - Open pane settings in a compact popover. Temporarily expand a pane without changing the saved layout, and open diagnostics details only when needed.
@@ -25,6 +30,9 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the Deck resize handle usable while a pane’s settings are open.
+- Reaction counts stay readable when the Mattermost sidebar and posts use different colors.
+- Open saved replies in the right team and keep pane actions from sticking after search or image preview.
 - Expanded long posts stay open when you scroll away and return in the same pane.
 - When a server omits reaction details from its post list, Deck groups the missing reads instead of requesting each post separately.
 - Deck recognizes the Mattermost catalog of standard reaction names, including facial expressions and skin tones. Flags use the host's images so they display correctly on Windows.
