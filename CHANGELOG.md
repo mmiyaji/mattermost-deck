@@ -31,6 +31,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In Mattermost-style posts, hover over a consecutive message to see its time in the avatar gutter. Keyboard focus also reveals it.
 - Timeline panes stay quiet at the newest post. The jump-to-latest button and new-post count appear when needed.
 - Open pane settings in a compact popover. Temporarily expand a pane without changing the saved layout, and open diagnostics details only when needed.
+- Explain each Add pane choice with a tooltip. Highlight Watch current channel and Back to channel in the pinned view, and use matching filter fields in the pane selectors.
 - Remove a pane from the bottom of its settings without affecting Mattermost posts. Deck centers its pane rename and removal, open-post, and saved-layout dialogs on the Deck area.
 - Start pane reordering from a pane or the header's Views menu. Drag anywhere on a pane or use the arrow keys. Done or a click outside the panes saves the new layout; Cancel or Escape discards it.
 - Show feature announcements to eligible users even when they skip a release. Show only the newest undismissed announcement at a time and remember dismissals across versions. Returning to the version first installed after a rollback does not replay its announcements.

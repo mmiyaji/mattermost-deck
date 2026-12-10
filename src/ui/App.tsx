@@ -4483,6 +4483,7 @@ function MentionsColumn({
     });
   }, [sectionNode]);
 
+  const mentionsTeamLabelId = React.useId();
   const teamOptions = useMemo<CustomSelectOption[]>(
     () => [{ value: "", label: text.allTeams }, ...teams.map((team) => ({ value: team.id, label: team.display_name || team.name }))],
     [teams, text.allTeams],
@@ -7116,15 +7117,20 @@ function MentionsColumn({
             <p className="deck-review-note">{language === "ja" ? "取得範囲は通常のメンションと同じです。取得済みの投稿は、既読にしても明示的に確認するまで残ります。確認状態と履歴は通常メンションに戻しても保持します。" : "Uses the same retrieval range as Mentions. Collected posts remain pending until explicitly confirmed, even after reading. Switching back keeps confirmations and history."}</p>
           </details>}
           <div className="deck-controls">
-            <label className="deck-field">
-              <span>{text.teamLabel}</span>
-              <CustomSelect
-                options={teamOptions}
-                value={column.teamId ?? ""}
-                placeholder={text.allTeams}
-                onChange={(teamId) => onUpdate(column.id, { teamId: teamId || undefined })}
-              />
-            </label>
+            <div className="deck-pane-targets">
+              <div className="deck-field">
+                <span id={mentionsTeamLabelId}>{text.teamLabel}</span>
+                <CustomSelect
+                  options={teamOptions}
+                  value={column.teamId ?? ""}
+                  placeholder={text.allTeams}
+                  variant="pane-target"
+                  ariaLabelledBy={mentionsTeamLabelId}
+                  allowClear={false}
+                  onChange={(teamId) => onUpdate(column.id, { teamId: teamId || undefined })}
+                />
+              </div>
+            </div>
             {!column.mentionReview ? <label className="deck-toggle">
               <input
                 type="checkbox"

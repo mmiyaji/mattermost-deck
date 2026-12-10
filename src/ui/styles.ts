@@ -3736,8 +3736,13 @@ ${tooltipCss}
   }
   .mm-custom-select-menu--pane-target .mm-custom-select-filter-icon svg { inline-size: 100%; block-size: 100%; }
   .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-search-input {
-    min-height: 34px; padding-inline: 31px 9px;
+    display: block; inline-size: 100%; min-inline-size: 0; min-height: 36px;
+    padding: 7px 9px; padding-inline-start: 31px;
     background: var(--deck-card); color: var(--deck-text);
+    font: inherit; font-size: calc(13px * var(--deck-font-scale)); line-height: 1.4;
+  }
+  .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-search-input:focus {
+    outline: 2px solid var(--deck-accent); outline-offset: -2px; box-shadow: none;
   }
   .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-search-input::placeholder {
     color: var(--deck-text-soft); opacity: 1;
@@ -3772,6 +3777,9 @@ ${tooltipCss}
   }
   .mm-custom-select-clear-action svg { inline-size: 100%; block-size: 100%; }
   @media (hover: none), (pointer: coarse) {
+    .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-search-input {
+      min-height: 44px; font-size: max(16px, calc(13px * var(--deck-font-scale)));
+    }
     .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-option,
     .deck-shell .mm-custom-select-clear-action { min-height: 40px; }
   }
