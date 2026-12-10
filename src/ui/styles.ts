@@ -3596,6 +3596,8 @@ ${tooltipCss}
     padding: 3px 4px; margin-inline-start: -4px; border: 0; border-radius: 5px;
     color: inherit; background: transparent; font: inherit; text-align: start; cursor: pointer;
   }
+  /* The glyph wrapper must not add a text baseline below its SVG. */
+  .deck-pane-title-trigger .deck-title-type-glyph { display: inline-flex; align-items: center; flex: none; }
   .deck-pane-title-trigger > svg { flex: none; width: 13px; height: 13px; }
   .deck-pane-title-trigger > .deck-chevron { width: 12px; height: 12px; stroke-width: 1.15; }
   .deck-pane-title-trigger > .deck-pane-refresh-paused { color: var(--deck-text-soft); width: 12px; height: 12px; }
