@@ -3645,8 +3645,8 @@ ${tooltipCss}
   .deck-channel-details-status { margin: 3px 0; font-size: 12px; }
   .deck-channel-details-message { padding: 4px; font-size: 12px; }
   .deck-channel-details-message p { margin: 0 0 6px; }
-  .deck-channel-member-list, .deck-channel-pin-list { padding: 0; margin: 0; list-style: none; }
-  .deck-channel-member-row, .deck-channel-pin-list li { border-block-start: 1px solid var(--deck-border); }
+  .deck-channel-member-list { padding: 0; margin: 0; list-style: none; }
+  .deck-channel-member-row { border-block-start: 1px solid var(--deck-border); }
   .deck-channel-member-entry {
     display: flex; align-items: center; gap: 7px; min-height: 38px; inline-size: 100%;
     box-sizing: border-box; padding: 5px 2px; text-align: start;
@@ -3688,17 +3688,15 @@ ${tooltipCss}
   }
   .deck-channel-pins-back svg { width: 13px; height: 13px; flex: none; }
   .deck-channel-pins-back span { min-width: 0; overflow-wrap: anywhere; }
-  .deck-channel-pins-back:focus-visible, .deck-channel-pin-list a:focus-visible {
+  .deck-channel-pins-back:focus-visible {
     outline: 2px solid var(--deck-accent); outline-offset: -2px;
   }
-  .deck-channel-pins-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-  .deck-channel-pins-view .deck-channel-pin-list a { white-space: pre-wrap; }
-  .deck-channel-pin-list li > :is(a, span) {
-    display: block; padding: 5px 7px; overflow-wrap: anywhere; font-size: 12px;
+  .deck-channel-pins-scroll {
+    flex: 1 1 auto; min-height: 0; min-width: 0;
+    display: flex; flex-direction: column; gap: 5px; overflow: hidden;
   }
-  .deck-channel-pin-list a { color: var(--deck-accent); text-decoration: none; }
-  .deck-channel-pin-list a:hover { text-decoration: underline; }
-  .deck-channel-pagination { display: flex; justify-content: space-between; gap: 5px; }
+  .deck-channel-pins-scroll > .deck-post-list { flex: 1 1 auto; min-height: 0; }
+  .deck-channel-pagination { flex: none; display: flex; justify-content: space-between; gap: 5px; }
 
   .deck-pane-members-close {
     display: grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0; flex: none;

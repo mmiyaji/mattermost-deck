@@ -14,6 +14,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Open settings from any pane title, while title dragging still reorders panes. Channel panes also show the member count and have channel info, pinned posts in the pane body, and a shortcut to the original Mattermost channel.
 - See when a pane’s periodic refresh is paused, and open a member’s direct message in Mattermost from the channel roster.
 - Render bold, italic, inline code, and fenced code in posts.
+- Show pinned messages as regular posts in the pane, including author, time, and attachments.
 - Find the optional Chrome Web Store review link in settings.
 - Find panes with new posts in Views and jump to the latest post in the selected pane. The notice and divider can be turned off in Behavior.
 

@@ -7283,6 +7283,15 @@ function useRuntimePerformanceSnapshot(
   return snapshot;
 }
 
+function PinnedPostList({ posts, ensureUsers, ...list }: Pick<React.ComponentProps<typeof PostList>,
+  "posts" | "userDirectory" | "compactMode" | "onOpenPost" | "postClickAction" | "showImagePreviews" |
+  "language" | "highlightTerms" | "currentUserId" | "disclosureTarget"> & {
+  ensureUsers: (ids: string[]) => Promise<void>;
+}) {
+  useEffect(() => { void ensureUsers(posts.map(post => post.user_id)); }, [posts, ensureUsers]);
+  return <PostList {...list} posts={posts} suppressEndState suppressNewPostNotifications />;
+}
+
 function ChannelWatchColumn({
   column,
   mode,
@@ -8058,8 +8067,12 @@ function ChannelWatchColumn({
       )}
       </div>
       {pinsOpen && currentUserId && selectedTeam && column.channelId && <ChannelPinnedPostsView key={pinScope}
-        accountId={currentUserId} channelId={column.channelId} teamName={selectedTeam.name}
-        onBack={closePins} onOpenPost={() => setOpenedPinScope(null)} />}
+        accountId={currentUserId} channelId={column.channelId} onBack={closePins}
+        renderPosts={(posts, page) => <PinnedPostList key={page} posts={posts} userDirectory={userDirectory}
+          ensureUsers={ensureUsers} currentUserId={currentUserId} compactMode={compactMode} language={language}
+          postClickAction={postClickAction} showImagePreviews={showImagePreviews} highlightTerms={highlightTerms}
+          disclosureTarget={"pins:" + pinScope}
+          onOpenPost={post => onOpenPost(post, { teamName: selectedTeam.name, channelName: selectedChannel?.name })} />} />}
       </div>
     </section>
   );

@@ -131,14 +131,17 @@ function followMattermostLink(event: React.MouseEvent<HTMLAnchorElement>, onOpen
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
-function ChannelPins({ accountId, channelId, teamName, onOpen }: {
-  accountId: string; channelId: string; teamName: string; onOpen: () => void;
+type RenderPinnedPosts = (posts: MattermostPost[], page: number) => React.ReactNode;
+
+function ChannelPins({ accountId, channelId, renderPosts }: {
+  accountId: string; channelId: string; renderPosts: RenderPinnedPosts;
 }) {
   const { t } = useTranslation();
   const [posts, setPosts] = useState<MattermostPost[] | null>();
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState(0);
   const pageSize = 20;
+  const pagePosts = useMemo(() => posts?.slice(page * pageSize, (page + 1) * pageSize) ?? [], [posts, page]);
   useEffect(() => {
     let active = true;
     setPosts(undefined);
@@ -155,14 +158,8 @@ function ChannelPins({ accountId, channelId, teamName, onOpen }: {
     <button type="button" className="deck-button deck-button--secondary" onClick={() => setRetry(value => value + 1)}>{t("deck.retry")}</button>
   </div>;
   if (!posts.length) return <p className="deck-channel-details-status">{t("deck.channelPinsEmpty")}</p>;
-  return <><ul className="deck-channel-pin-list">
-    {posts.slice(page * pageSize, (page + 1) * pageSize).map(post => <li key={post.id}>
-      {(/^[a-z0-9_-]+$/i.test(teamName) && /^[a-z0-9]+$/i.test(post.id)) ?
-        <a href={getMattermostUrl("/" + teamName + "/pl/" + post.id)} onClick={event => followMattermostLink(event, onOpen)}>
-          {post.message.trim().slice(0, 220) || t("deck.channelOpenPinnedPost")}
-        </a> : <span>{post.message.trim().slice(0, 220)}</span>}
-    </li>)}
-  </ul>
+  return <>
+    {renderPosts(pagePosts, page)}
     {posts.length > pageSize && <div className="deck-channel-pagination">
       <button type="button" className="deck-button deck-button--secondary" disabled={page === 0}
         onClick={() => setPage(value => value - 1)}>{t("deck.channelPreviousPage")}</button>
@@ -173,8 +170,8 @@ function ChannelPins({ accountId, channelId, teamName, onOpen }: {
 }
 
 /** Keep the live channel timeline mounted beneath this temporary view. */
-export function ChannelPinnedPostsView({ accountId, channelId, teamName, onBack, onOpenPost }: {
-  accountId: string; channelId: string; teamName: string; onBack: () => void; onOpenPost: () => void;
+export function ChannelPinnedPostsView({ accountId, channelId, onBack, renderPosts }: {
+  accountId: string; channelId: string; onBack: () => void; renderPosts: RenderPinnedPosts;
 }) {
   const { t } = useTranslation();
   const region = useRef<HTMLElement>(null);
@@ -201,7 +198,8 @@ export function ChannelPinnedPostsView({ accountId, channelId, teamName, onBack,
 
   return <section ref={region} className="deck-channel-pins-view" aria-labelledby={headingId} data-channel-pins-view=""
     onKeyDown={event => {
-      if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing ||
+          !event.currentTarget.contains(event.target as Node)) return;
       event.preventDefault();
       event.stopPropagation();
       onBack();
@@ -221,7 +219,7 @@ export function ChannelPinnedPostsView({ accountId, channelId, teamName, onBack,
       <h3 id={headingId}>{t("deck.channelPins")}</h3>
     </div>
     <div className="deck-channel-pins-scroll">
-      <ChannelPins accountId={accountId} channelId={channelId} teamName={teamName} onOpen={onOpenPost} />
+      <ChannelPins accountId={accountId} channelId={channelId} renderPosts={renderPosts} />
     </div>
   </section>;
 }

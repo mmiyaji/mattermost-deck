@@ -15,7 +15,7 @@ test("channel header preserves one line and requests channel details only when n
   }));
   members[1] = { ...user, nickname: "Myself" };
   members[2] = { ...members[2], username: "invalid/route" };
-  const post = { id: "p".repeat(26), channel_id: first.id, user_id: user.id, message: "Pinned verification item", create_at: Date.now() - 1000 };
+  const post = { id: "p".repeat(26), channel_id: first.id, user_id: user.id, message: "**Pinned** *verification* `code`\n" + "`".repeat(3) + "\n  @all :smile:\n  " + "x".repeat(180) + "\n" + "`".repeat(3), create_at: Date.now() - 1000 };
   const timeline = Array.from({ length: 48 }, (_, index) => ({
     ...post, id: "w" + String(index).padStart(25, "0"),
     message: "Timeline post " + index + ": first line\nSecond line\nThird line",
@@ -216,12 +216,26 @@ test("channel header preserves one line and requests channel details only when n
     const initialScroll = (await find(timelineViewport))!.scrollTop;
     await find(pinTrigger, "focus");
     await page.keyboard.press("Enter");
-    await expect.poll(async () => (await find(pinView + " .deck-channel-pin-list a"))?.text).toContain(post.message);
+    const pinCard = pinView + " [data-deck-post-id='" + post.id + "']";
+    const pinBody = pinCard + " .deck-post-disclosure-content";
+    await expect.poll(async () => (await find(pinCard + " .deck-card-author-label"))?.text).toBe("@qauser");
+    expect((await find(pinCard + " .deck-card-header > strong"))?.text).toMatch(/\d{1,2}:\d{2}/);
+    expect((await find(pinBody + " strong"))?.text).toBe("Pinned");
+    const toggle = pinCard + " .deck-post-disclosure-toggle";
+    await expect.poll(() => find(toggle)).toMatchObject({ expanded: "false" });
+    await find(toggle, "click");
+    await expect.poll(() => find(toggle)).toMatchObject({ expanded: "true" });
+    expect((await find(pinBody + " em"))?.text).toBe("verification");
+    expect((await find(pinBody + " > code"))?.text).toBe("code");
+    expect((await find(pinBody + " pre > code"))?.text).toContain("@all :smile:");
+    expect(await find(pinBody + " pre mark")).toBeNull();
+    expect((await find(pinView + " .deck-list-viewport"))?.clipped).toBe(false);
+    await find(pinView + " [data-channel-pins-back]", "focus");
     await expect.poll(() => find(pinView + " [data-channel-pins-back]")).toMatchObject({ focused: true });
     expect(await find(settings)).toBeNull();
     expect(await find(pane1 + " [data-channel-pins-view]")).toBeNull();
     expect((await find(pane0 + " .deck-channel-feed"))?.inert).toBe(true);
-    expect((await find(pinView + " a"))?.href).toBe(url + "/deckqa/pl/" + post.id);
+    expect(await find(pinCard + " .deck-post-keyboard-open")).not.toBeNull();
     expect((await find(pinView))!.top).toBeGreaterThanOrEqual((await find(pane0 + " .deck-column-header"))!.bottom);
     expect((await find(pinView))!.right).toBeLessThanOrEqual((await find(pane0))!.right);
     expect(pins).toBe(1);
