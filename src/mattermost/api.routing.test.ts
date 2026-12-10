@@ -567,7 +567,9 @@ describe("Mattermost base path", () => {
   });
 
   it("preserves start spacing while mention metadata is invalidated", async () => {
+    vi.useFakeTimers();
     const api = await loadApi();
+    api.configureApiPerformanceSettings({ apiMinStartGapMs: 100 });
     let resolveFirstRequest!: (value: Response) => void;
     vi.mocked(fetch)
       .mockImplementationOnce(() => new Promise<Response>((resolve) => {
@@ -577,21 +579,30 @@ describe("Mattermost base path", () => {
       .mockResolvedValueOnce(response([]));
 
     const first = api.getCurrentUser();
-    await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
     const queuedBeforeInvalidation = api.getTeamByName("team");
     api.invalidateMentionMetadataCaches();
     const queuedAfterInvalidation = api.getDirectChannelsForCurrentUser();
+    const requests = Promise.all([first, queuedBeforeInvalidation, queuedAfterInvalidation]);
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
-
-    resolveFirstRequest(response({ id: "user-id", username: "alice" }));
-    await expect(Promise.all([
-      first,
-      queuedBeforeInvalidation,
-      queuedAfterInvalidation,
-    ])).resolves.toHaveLength(3);
-    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(3);
+    try {
+      await vi.advanceTimersByTimeAsync(99);
+      expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+      resolveFirstRequest(response({ id: "user-id", username: "alice" }));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(99);
+      expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(requests).resolves.toHaveLength(3);
+      expect(vi.mocked(fetch)).toHaveBeenCalledTimes(3);
+    } finally {
+      resolveFirstRequest(response({ id: "user-id", username: "alice" }));
+      await vi.advanceTimersByTimeAsync(300);
+      await requests.catch(() => undefined);
+      vi.useRealTimers();
+    }
   });
 
   it("loads and filters the current user's mentionable group handles", async () => {
