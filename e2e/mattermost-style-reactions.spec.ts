@@ -229,7 +229,13 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       expect(Math.min(...contrastValues)).toBeGreaterThanOrEqual(4.5);
       const before = (await read())!;
       expect(before.summaryTooltip).toBe("リアクション (6)");
-      expect(before.summary.at(-1)).toBe(width === 200 ? "+3" : "+1");
+      // The slimmer post insets can fit another chip at the same pane width.
+      // Assert the count of hidden emoji groups, not a specific wrap point.
+      const emojiGroups = new Set(posts.flatMap(post => "metadata" in post ? post.metadata.reactions.map(reaction => reaction.emoji_name) : [])).size;
+      const visibleGroups = before.summary.length - 1;
+      expect(visibleGroups).toBeGreaterThan(0);
+      expect(visibleGroups).toBeLessThan(emojiGroups);
+      expect(before.summary.at(-1)).toBe(`+${emojiGroups - visibleGroups}`);
       expect(before.plainHasReactions).toBe(false);
       expect(before.overflow).toBe(0);
       expect(fallbackReads).toEqual([[fallback.id]]);
@@ -266,8 +272,8 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         await expect(settings.getByTestId("appearance-preview-reactions")).toHaveCount(0);
         await settings.getByTestId("options-save").click();
         await expect.poll(() => saved("false")).toBe(true);
-        await expect.poll(settledWithoutReactions).toEqual({ rows: 3, reactions: 0 });
         await page.bringToFront();
+        await expect.poll(settledWithoutReactions).toEqual({ rows: 3, reactions: 0 });
         await page.reload();
         await expect.poll(settledWithoutReactions).toEqual({ rows: 3, reactions: 0 });
         expect(reads).toHaveLength(goOff);
