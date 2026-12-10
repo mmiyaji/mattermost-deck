@@ -200,9 +200,21 @@ async function inspect(worker: Worker, page: Page) {
         };
         const save = root.querySelector(".deck-save-current-set");
         const removal = root.querySelector(".deck-delete-view-dialog[open]");
+        const saveDialog = root.querySelector(".deck-save-view-dialog[open]");
         const hoveredSet = root.querySelector(".deck-saved-set-load:hover");
         const paneRemoval = root.querySelector(".deck-pane-remove-dialog[open]");
         const shellRect = root.querySelector(".deck-shell")?.getBoundingClientRect();
+        const inDeckCenter = (dialog: Element | null) => {
+          if (!dialog || !shellRect) return false;
+          const rect = dialog.getBoundingClientRect();
+          const backdrop = getComputedStyle(dialog, "::backdrop").clipPath;
+          const centerX = rect.left + rect.width / 2;
+          return Math.abs(centerX - (shellRect.left + shellRect.width / 2)) < 1 &&
+            Math.abs(centerX - window.innerWidth / 2) > 20 &&
+            Math.abs(centerY(dialog) - (shellRect.top + shellRect.height / 2)) < 1 &&
+            rect.left >= shellRect.left + 11 && rect.right <= shellRect.right - 11 &&
+            backdrop.startsWith("inset(") && backdrop !== "inset(50%)";
+        };
         const paneRemovalRect = paneRemoval?.getBoundingClientRect();
         const removeTrigger = root.querySelector(".deck-pane-settings-footer .deck-pane-remove");
         const resizer = root.querySelector(".deck-resizer:not(:disabled)");
@@ -222,7 +234,7 @@ async function inspect(worker: Worker, page: Page) {
             tooltip: root.querySelector(".deck-pointer-tooltip")?.textContent ?? null,
           } : null,
           setHover: !!hoveredSet && getComputedStyle(hoveredSet).backgroundColor !== getComputedStyle(root.querySelector(".deck-saved-set-load:not(:hover)") ?? hoveredSet).backgroundColor,
-          removal: removal ? { text: removal.textContent, cancelFocused: root.activeElement === removal.querySelector("button[type=button]") } : null,
+          removal: removal ? { text: removal.textContent, cancelFocused: root.activeElement === removal.querySelector("button[type=button]"), centeredInDeck: inDeckCenter(removal) } : null,
           paneRemoval: paneRemoval && paneRemovalRect && shellRect ? {
             text: paneRemoval.textContent, cancelFocused: root.activeElement === paneRemoval.querySelector("button"),
             centered: Math.abs((paneRemovalRect.left + paneRemovalRect.right) - (shellRect.left + shellRect.right)) < 2 &&
@@ -232,7 +244,9 @@ async function inspect(worker: Worker, page: Page) {
           hasPaneOverflow: !!root.querySelector(".deck-pane-settings-header [aria-expanded]"),
           hasBottomRemove: !!removeTrigger?.parentElement?.matches(".deck-pane-settings-footer:last-child"),
           removeTriggerFocused: !!removeTrigger && root.activeElement === removeTrigger,
-          saveDialog: !!root.querySelector(".deck-save-view-dialog[open]"),
+          saveDialog: !!saveDialog,
+          saveDialogCentered: inDeckCenter(saveDialog),
+          saveNameFocused: !!saveDialog && root.activeElement === saveDialog.querySelector("input"),
           paneShadow: pane ? getComputedStyle(root.querySelector(".deck-column")!).boxShadow : null,
           popup: menu ? {
             width: menuRect?.width,
@@ -270,7 +284,7 @@ async function inspect(worker: Worker, page: Page) {
             const { top, left, width } = frame.getBoundingClientRect();
             return { top, left, width };
           }),
-          titles: Array.from(root.querySelectorAll(".deck-column-heading > h2"), title => title.textContent),
+          titles: Array.from(root.querySelectorAll(".deck-column-heading [data-pane-settings-toggle]"), title => title.textContent),
         };
       },
     });
@@ -709,7 +723,7 @@ for (const compact of [false, true]) {
       expect((await fixture.read())[viewsKey]).toBeUndefined();
       await fixture.click(trigger);
       await fixture.click(save);
-      await expect.poll(async () => (await fixture.inspect())?.saveDialog).toBe(true);
+      await expect.poll(fixture.inspect).toMatchObject({ saveDialog: true, saveDialogCentered: true, saveNameFocused: true });
       await fixture.page.keyboard.insertText("  Morning layout  ");
       await fixture.page.screenshot({ path: testInfo.outputPath("save-layout-dialog.png"), animations: "disabled" });
       await fixture.page.keyboard.press("Enter");
@@ -762,7 +776,7 @@ for (const compact of [false, true]) {
       await fixture.hover(`#${menu} .deck-saved-set-load`);
       await expect.poll(async () => (await fixture.inspect())?.setHover).toBe(true);
       await fixture.click(remove);
-      await expect.poll(async () => (await fixture.inspect())?.removal).toMatchObject({ text: expect.stringContaining("Morning layout"), cancelFocused: true });
+      await expect.poll(async () => (await fixture.inspect())?.removal).toMatchObject({ text: expect.stringContaining("Morning layout"), cancelFocused: true, centeredInDeck: true });
       await fixture.page.screenshot({ path: testInfo.outputPath("saved-set-delete-confirmation.png"), animations: "disabled" });
       expect(await readSets()).toEqual(saved);
       await fixture.page.keyboard.press("Enter");

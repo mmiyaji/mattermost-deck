@@ -84,13 +84,25 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
           const point = selector ? [...root.querySelectorAll<HTMLElement>(selector)].map(hit).find(Boolean) : undefined;
           const box = list.getBoundingClientRect();
           const rail = root.querySelector(".deck-resizer");
+          const dialog = root.querySelector(".deck-post-open-dialog[open]");
+          const shellRect = root.querySelector(".deck-shell")?.getBoundingClientRect();
+          const dialogRect = dialog?.getBoundingClientRect();
+          const backdrop = dialog && getComputedStyle(dialog, "::backdrop").clipPath;
+          const dialogPlacement = shellRect && dialogRect && backdrop ? {
+            centered: Math.abs((dialogRect.left + dialogRect.right) - (shellRect.left + shellRect.right)) < 2 &&
+              Math.abs((dialogRect.top + dialogRect.bottom) - (shellRect.top + shellRect.bottom)) < 2,
+            inside: dialogRect.left >= shellRect.left + 11 && dialogRect.right <= shellRect.right - 11,
+            offWindowCenter: Math.abs(dialogRect.left + dialogRect.right - window.innerWidth) > 40,
+            scopedBackdrop: backdrop.startsWith("inset(") && backdrop !== "inset(50%)",
+            cancelFocused: root.activeElement === dialog?.querySelector("button:first-child"),
+          } : null;
           return { panes: root.querySelectorAll("[data-pane-id]").length,
             rail: Number(rail?.getAttribute("aria-valuenow")), paneWidth: Math.round(pane.getBoundingClientRect().width),
             viewport: { x: box.x + 60, y: box.y + Math.min(200, box.height / 2), top: list.scrollTop },
             horizontal: Math.max(0, ...[...root.querySelectorAll(".deck-scroll-wrap, .deck-row-scroll")].map(node => node.scrollLeft)),
             postCount: list.querySelectorAll("[data-deck-post-id]").length,
             search: Boolean(pane.querySelector(".deck-pane-search-row input")),
-            dialog: Boolean(root.querySelector(".deck-post-open-dialog[open]")),
+            dialog: !!dialog, dialogPlacement,
             point, pointActive: Boolean(point),
           };
         },
@@ -144,9 +156,14 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
     await waitForPosts(page);
     await expect.poll(async () => (await read(page))?.rail).toBe(before.rail + 35);
     await mouseClick(page, '[data-pane-id="pane0"] .deck-post-disclosure-body:not(.deck-post-disclosure-probe)');
-    await expect.poll(async () => (await read(page))?.dialog).toBe(true);
+    const inDeck = { centered: true, inside: true, offWindowCenter: true, scopedBackdrop: true, cancelFocused: true };
+    await expect.poll(async () => (await read(page))?.dialogPlacement).toEqual(inDeck);
+    await changeWindow({ width: 1240, height: 760 });
+    await expect.poll(async () => (await read(page))?.dialogPlacement).toEqual(inDeck);
     await page.keyboard.press("Escape");
     await expect.poll(async () => (await read(page))?.dialog).toBe(false);
+    expect(page.url()).toBe(pageUrl);
+    await changeWindow({ width: 1600, height: 920 });
     const secondReady = context.waitForEvent("page");
     const secondId = await worker.evaluate(async url => (await chrome.windows.create({ url, type: "normal", focused: true, width: 1240, height: 800 }))?.id, pageUrl + "?window=second");
     const second = await secondReady;

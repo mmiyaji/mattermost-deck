@@ -2100,11 +2100,7 @@ export const railCssText = `
   }
 
   .deck-post-open-dialog {
-    position: fixed;
-    inset: 0;
-    margin: auto;
     box-sizing: border-box;
-    width: min(360px, calc(100% - 32px));
     padding: 16px;
     color: var(--deck-text);
     background: var(--deck-panel);

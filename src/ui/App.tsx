@@ -34,8 +34,10 @@ import { ChannelMembersPopover, ChannelPaneDetails, ChannelPaneGlyph, ChannelPin
 import { PaneFrame } from "./PaneFrame";
 import React, { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { useDeckAreaDialog } from "./useDeckAreaDialog";
 import { ShadowRootContext } from "./ShadowRootContext";
 import i18n from "./i18n";
+import { useTranslation } from "react-i18next";
 import { FavoriteButton, FavoritesProvider, useFavorites } from "./FavoritesContext";
 import { FAVORITES_REFRESH_MS } from "./favorites";
 import { PaneSearchField, PaneSearchToggle, usePaneSearch, type PaneSearchState } from "./PaneSearch";
@@ -9366,12 +9368,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const removeViewDialogRef = useRef<HTMLDialogElement>(null);
   const removeViewTriggerRef = useRef<HTMLButtonElement | null>(null);
   const removeViewDialogOpen = pendingViewRemoval !== null;
-  useEffect(() => {
+  useDeckAreaDialog(removeViewDialogOpen, removeViewDialogRef, () => setPendingViewRemoval(null));
+  useLayoutEffect(() => {
     const dialog = removeViewDialogRef.current;
     if (removeViewDialogOpen && dialog && !dialog.open) dialog.showModal();
   }, [removeViewDialogOpen]);
   const saveViewDialogOpen = saveViewDraft !== null;
-  useEffect(() => {
+  useDeckAreaDialog(saveViewDialogOpen, saveViewDialogRef, () => setSaveViewDraft(null));
+  useLayoutEffect(() => {
     const dialog = saveViewDialogRef.current;
     if (saveViewDialogOpen && dialog && !dialog.open) dialog.showModal();
   }, [saveViewDialogOpen]);
@@ -9794,6 +9798,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const connectionModeLabel = realtimeAuthError ? text.pollingRealtimeAuthFailed : effectiveRealtimeEnabled ? text.realtime : text.polling;
   const shouldSafeStop = shouldSafeStopDeckState(state);
   const openPostDialogRef = useRef<HTMLDialogElement>(null);
+  const [openPostDialogOpen, setOpenPostDialogOpen] = useState(false);
   const pendingOpenPostRef = useRef<(() => void) | null>(null);
   const savedPostOpenRef = useRef<AbortController | null>(null);
   const [savedPostOpenStatus, setSavedPostOpenStatus] = useState<"opening" | "error" | null>(null);
@@ -9807,7 +9812,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       const targetTeam = target?.teamName ?? currentRoute.teamName;
       if (deckSettings.postClickAction === "none" || (!targetTeam && !target?.resolveOwningTeam)) return;
       const dialog = openPostDialogRef.current;
-      if (deckSettings.postClickAction === "ask" && (!dialog || dialog.open)) return;
+      if (deckSettings.postClickAction === "ask" && (!dialog || dialog.open || pendingOpenPostRef.current)) return;
       cancelSavedPostOpen();
       const sourceUrl = window.location.href;
       const navigate = (teamName: string | null) => {
@@ -9850,7 +9855,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       // silently dismiss a blocking window.confirm before the user sees it.
       if (dialog) {
         pendingOpenPostRef.current = open;
-        dialog.showModal();
+        setOpenPostDialogOpen(true);
       }
     },
     [cancelSavedPostOpen, currentRoute.channelName, currentRoute.teamName, deckSettings.postClickAction, state.teams],
@@ -9859,8 +9864,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     const open = pendingOpenPostRef.current;
     pendingOpenPostRef.current = null;
     openPostDialogRef.current?.close();
+    setOpenPostDialogOpen(false);
     if (accepted) open?.();
   }, []);
+  useDeckAreaDialog(openPostDialogOpen, openPostDialogRef, () => closePostDialog(false));
+  useLayoutEffect(() => {
+    const dialog = openPostDialogRef.current;
+    if (openPostDialogOpen && pendingOpenPostRef.current && dialog && !dialog.open) dialog.showModal();
+  }, [openPostDialogOpen]);
   useEffect(() => {
     cancelSavedPostOpen();
     closePostDialog(false);
@@ -11452,8 +11463,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     >
       <dialog
         ref={openPostDialogRef}
-        className="deck-post-open-dialog"
+        className="deck-post-open-dialog deck-area-dialog"
         aria-labelledby="deck-post-open-question"
+        onClose={event => { if (!event.currentTarget.open) closePostDialog(false); }}
         onCancel={(event) => {
           event.preventDefault();
           closePostDialog(false);
@@ -11466,7 +11478,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         </div>
       </dialog>
       {saveViewDraft !== null && (
-        <dialog className="deck-rename-dialog deck-save-view-dialog" ref={saveViewDialogRef}
+        <dialog className="deck-rename-dialog deck-area-dialog deck-save-view-dialog" ref={saveViewDialogRef}
           aria-labelledby="deck-save-view-title"
           onCancel={event => { event.preventDefault(); closeSaveCurrentView(); }}
           onKeyDown={event => {
@@ -11485,7 +11497,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         </dialog>
       )}
       {pendingViewRemoval && (
-        <dialog className="deck-rename-dialog deck-delete-view-dialog" ref={removeViewDialogRef}
+        <dialog className="deck-rename-dialog deck-area-dialog deck-delete-view-dialog" ref={removeViewDialogRef}
           aria-labelledby="deck-delete-view-title" aria-describedby="deck-delete-view-description"
           onCancel={event => { event.preventDefault(); closeRemoveSavedView(false); }}
           onKeyDown={event => event.stopPropagation()}>
