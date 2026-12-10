@@ -1,7 +1,7 @@
 export type MattermostApiMethod = "GET" | "POST" | "DELETE";
 
 export class ApiRequestTimeoutError extends Error {
-  constructor(stage: "queue" | "network", timeoutMs: number) {
+  constructor(readonly stage: "queue" | "network", timeoutMs: number) {
     super(`mattermost_api_timeout:${stage}:${timeoutMs}`);
     this.name = "ApiRequestTimeoutError";
   }

@@ -1,6 +1,7 @@
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { readHealthyIconColor } from "./connectionContrast";
+import { deckConnectionNoticeLabel, type DeckConnectionNotice } from "./ConnectionNotice";
 import { usePostClock } from "./postClock";
 
 export type ApiHealthStatus = "healthy" | "degraded" | "error";
@@ -26,8 +27,8 @@ function HealthIcon({ status }: { status: BadgeStatus }) {
 }
 
 export function ConnectionBadge({
-  health, modeLabel, compact, themeStyle, themeMode,
-}: { health: ApiHealth; modeLabel: string; compact: boolean; themeStyle?: object; themeMode?: string }) {
+  health, notice, modeLabel, compact, themeStyle, themeMode,
+}: { health: ApiHealth; notice?: DeckConnectionNotice | null; modeLabel: string; compact: boolean; themeStyle?: object; themeMode?: string }) {
   const { t } = useTranslation();
   const { clock } = usePostClock();
   const detailId = useId();
@@ -35,7 +36,8 @@ export function ConnectionBadge({
   const [focused, setFocused] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const status = health.checkedAt === null && health.status === "healthy" ? "pending" : health.status;
+  const status = notice === "offline" || notice === "unreachable" ? "error"
+    : notice || (health.checkedAt === null && health.status === "healthy") ? "pending" : health.status;
   const buttonRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const button = buttonRef.current;
@@ -44,7 +46,7 @@ export function ConnectionBadge({
     if (color) button.style.setProperty("--deck-health-icon-readable", color);
     return () => { button.style.removeProperty("--deck-health-icon-readable"); };
   }, [status, themeStyle, themeMode]);
-  const label = t(labels[status]);
+  const label = t(notice ? deckConnectionNoticeLabel[notice] : labels[status]);
   const visible = !dismissed && (hovered || focused || pinned);
   const time = health.checkedAt === null ? null : clock.time(health.checkedAt);
   return <div className="deck-connection"
@@ -63,9 +65,9 @@ export function ConnectionBadge({
         }
       }}>
       <HealthIcon status={status} />
-      {status === "degraded" || status === "error" ? <span className="deck-status-badge-copy">{label}</span> : null}
+      {!notice && (status === "degraded" || status === "error") ? <span className="deck-status-badge-copy">{label}</span> : null}
     </button>
-    <span className="deck-sr-only" role="status">{label}</span>
+    <span className="deck-sr-only" role="status">{notice ? "" : label}</span>
     {visible && <div id={detailId} className="deck-connection-tooltip deck-tooltip-surface" role="tooltip">
       <strong aria-hidden="true">{label}</strong>
       <span>{modeLabel}</span>

@@ -75,6 +75,17 @@ export const railCssText = `
     min-height: 52px;
   }
 
+  .deck-connection-notice:not([data-status]) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .deck-connection-notice[data-status] {
+    flex: none; min-height: 29px; display: flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 5px 10px; border-block-end: 1px solid color-mix(in srgb, var(--deck-warn) 28%, var(--deck-border));
+    color: var(--deck-text); background: color-mix(in srgb, var(--deck-warn) 17%, var(--deck-panel));
+    font-size: calc(12px * var(--deck-font-scale)); line-height: 1.4; overflow-wrap: anywhere;
+  }
+  .deck-connection-notice > svg { width: 14px; height: 14px; flex: 0 0 auto; }
+
   .deck-topbar--compact {
     gap: 10px;
     padding-right: 12px;

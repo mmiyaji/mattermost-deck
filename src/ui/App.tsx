@@ -1,4 +1,5 @@
 import { ConnectionBadge, type ApiHealth } from "./ConnectionBadge";
+import { ConnectionNotice, syncConnectionFailed, type DeckConnectionNotice } from "./ConnectionNotice";
 import { getDeckThemePresetStyle, isDeckThemePreset } from "./deckThemePresets";
 import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailWidth, useStoredBoolean } from "./deckStateHooks";
 import { useInitialLayout } from "./firstUse";
@@ -1217,7 +1218,8 @@ function useDeckState(
   refreshNonce: number,
   realtimeEnabled: boolean,
   pollingIntervalSeconds: number,
-): AppState {
+): { state: AppState; connectionNotice: DeckConnectionNotice | null } {
+  const [connectionNotice, setConnectionNotice] = useState<DeckConnectionNotice | null>(null);
   const [state, setState] = useState<AppState>({
     status: "loading",
     userId: null,
@@ -1245,8 +1247,13 @@ function useDeckState(
     }
 
     let cancelled = false;
+    let networkEpoch = 0;
+    let refreshAfterOnline = false;
+
+    const isCurrentNetwork = (epoch: number) => !cancelled && epoch === networkEpoch && navigator.onLine;
 
     const run = async (showLoading: boolean) => {
+      const epoch = networkEpoch;
       debugLog("app.deck-state.run", {
         showLoading,
         refreshNonce,
@@ -1264,6 +1271,7 @@ function useDeckState(
 
       try {
         const loaded = await loadAppState(showLoading);
+        if (isCurrentNetwork(epoch)) setConnectionNotice(null);
         if (!cancelled) {
           const routeChangedWhileLoading =
             loaded.routeIdentity !== getCurrentRouteIdentity();
@@ -1295,6 +1303,11 @@ function useDeckState(
         if (!cancelled) {
           const message = getLocalizedApiErrorMessage(error, i18n.t("deck.failedToLoad"));
           const sessionExpired = isMattermostSessionExpiredError(error);
+          const httpStatus = getMattermostApiErrorStatus(error);
+          if (isCurrentNetwork(epoch)) {
+            if (syncConnectionFailed(error)) setConnectionNotice("unreachable");
+            else if (httpStatus !== null) setConnectionNotice(null);
+          }
           debugLog("app.deck-state.error", {
             message,
             path: window.location.pathname,
@@ -1349,7 +1362,12 @@ function useDeckState(
         await run(showLoading);
       } finally {
         running = false;
-        schedule();
+        if (refreshAfterOnline && !cancelled && navigator.onLine) {
+          refreshAfterOnline = false;
+          void execute(false);
+        } else {
+          schedule();
+        }
       }
     };
 
@@ -1364,13 +1382,24 @@ function useDeckState(
       }
     };
     const handleOnline = () => {
-      if (running || cancelled) return;
+      if (cancelled) return;
+      networkEpoch++;
+      setConnectionNotice("reconnecting");
       if (timer !== null) window.clearTimeout(timer);
       timer = null;
-      void execute(false);
+      // A response begun before the outage cannot confirm the new connection.
+      if (running) refreshAfterOnline = true;
+      else void execute(false);
     };
+    const handleOffline = () => {
+      networkEpoch++;
+      refreshAfterOnline = false;
+      setConnectionNotice("offline");
+    };
+    if (!navigator.onLine) handleOffline();
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
 
     return () => {
       cancelled = true;
@@ -1379,6 +1408,7 @@ function useDeckState(
       }
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
     };
   }, [pollingIntervalSeconds, realtimeEnabled, refreshNonce, state.sessionExpired]);
 
@@ -1472,7 +1502,7 @@ function useDeckState(
     };
   }, [routeKey, state.sessionExpired, state.status, teamsSignature]);
 
-  return state;
+  return { state, connectionNotice };
 }
 
 function useCurrentRouteKey(initialRouteKey: string): string {
@@ -1546,13 +1576,17 @@ function useMentionsLastReadAt(): [number | null, (value: number | null) => void
   return [lastReadAt, updateLastReadAt];
 }
 
-function useWebSocketStatus(): WebSocketStatus {
-  const [status, setStatus] = useState<WebSocketStatus>("idle");
+function useWebSocketStatus(): { status: WebSocketStatus; wasConnected: boolean } {
+  const [state, setState] = useState<{ status: WebSocketStatus; wasConnected: boolean }>({ status: "idle", wasConnected: false });
 
   useEffect(() => {
     const handleStatus = (event: Event) => {
       const customEvent = event as CustomEvent<WebSocketStatus>;
-      setStatus(customEvent.detail);
+      const status = customEvent.detail;
+      setState(current => {
+        const wasConnected = status === "connected" || (status !== "idle" && status !== "auth_failed" && current.wasConnected);
+        return current.status === status && current.wasConnected === wasConnected ? current : { status, wasConnected };
+      });
     };
 
     window.addEventListener("mattermost-deck-ws-status", handleStatus as EventListener);
@@ -1561,7 +1595,7 @@ function useWebSocketStatus(): WebSocketStatus {
     };
   }, []);
 
-  return status;
+  return state;
 }
 
 function summariseSyncLogMessage(message: string): string {
@@ -9209,7 +9243,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const activeWebSocketScope = normaliseServerUrl(getMattermostUrl("/"));
   const effectiveRealtimeEnabled = Boolean(deckSettings.wsPat.trim() &&
     deckSettings.wsPatServerUrl === activeWebSocketScope && !realtimeAuthError);
-  const state = useDeckState(currentRouteKey, stateRefreshNonce, effectiveRealtimeEnabled, deckSettings.pollingIntervalSeconds);
+  const { state, connectionNotice } = useDeckState(currentRouteKey, stateRefreshNonce, effectiveRealtimeEnabled, deckSettings.pollingIntervalSeconds);
   const { highlightKeywords, highlightOwnMentions, highlightBroadcastMentions } = deckSettings;
   const displayHighlightTerms = useMemo(
     () => resolveHighlightTerms(highlightKeywords, state.username, { highlightOwnMentions, highlightBroadcastMentions }),
@@ -9682,7 +9716,20 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   } | null>(null);
   const resizeFrameRef = useRef<number | null>(null);
   const pendingWidthRef = useRef<number | null>(null);
-  const wsStatus = useWebSocketStatus();
+  const { status: wsStatus, wasConnected: wasRealtimeConnected } = useWebSocketStatus();
+  const retryingRealtime = effectiveRealtimeEnabled && wasRealtimeConnected && (wsStatus === "reconnecting" || wsStatus === "error");
+  const [showRealtimeRetry, setShowRealtimeRetry] = useState(false);
+  useEffect(() => {
+    if (!retryingRealtime) {
+      setShowRealtimeRetry(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowRealtimeRetry(true), 2_000);
+    return () => window.clearTimeout(timer);
+  }, [retryingRealtime]);
+  const headerConnectionNotice = state.userId && !state.sessionExpired
+    ? connectionNotice ?? (retryingRealtime && showRealtimeRetry ? "realtime-reconnecting" : null)
+    : null;
   const syncLogStore = useSyncLogStore();
   const mattermostThemeState = useMattermostThemeStyle(deckSettings.theme);
   const mattermostThemeStyle = mattermostThemeState.style;
@@ -11645,7 +11692,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               <button type="button" className="deck-button deck-button--secondary deck-topbar-button" data-pane-order-cancel="" onClick={() => finishReorder(false)}>{text.cancel}</button>
               <button type="button" className="deck-button deck-topbar-button" data-pane-order-done="" onClick={() => finishReorder(true)}>{i18n.t("deck.paneReorderDone")}</button>
             </div> : <div className="deck-topbar-actions">
-              <ConnectionBadge health={apiHealth} modeLabel={connectionModeLabel} compact={isCompactHeader} themeStyle={shellStyle} themeMode={resolveTheme(deckSettings.theme)} />
+              <ConnectionBadge health={apiHealth} notice={headerConnectionNotice} modeLabel={connectionModeLabel} compact={isCompactHeader} themeStyle={shellStyle} themeMode={resolveTheme(deckSettings.theme)} />
               <button
                 type="button"
                 className="deck-button deck-button--secondary deck-topbar-button deck-settings-button"
@@ -11828,6 +11875,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             </div>}
           </header>
 
+          <ConnectionNotice status={headerConnectionNotice} />
           {featureUpdateNotice?.id === POST_STYLE_FEATURE_NOTICE.id && (
             <PostStyleUpdateBar applied={isMattermostPostStyle} toggle={postStyleNotice.toggle} dismiss={postStyleNotice.dismiss} />
           )}

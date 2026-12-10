@@ -11,6 +11,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Show a Deck header banner when the browser goes offline, Mattermost cannot be reached, or an established live connection is retrying. Loaded posts stay visible.
 - Open settings from any pane title, while title dragging still reorders panes. Channel panes also show the member count and have channel info, pinned posts in the pane body, and a shortcut to the original Mattermost channel.
 - See when a pane’s periodic refresh is paused, and open a member’s direct message in Mattermost from the channel roster.
 - Show the signed-in user and Mattermost profile images in the channel roster. The header uses a single-person member icon.
