@@ -13,7 +13,8 @@ test("channel header preserves one line and requests channel details only when n
   const members = Array.from({ length: 31 }, (_, index) => ({
     id: "m" + String(index).padStart(25, "0"), username: "member" + index, nickname: "Fixture " + index,
   }));
-  members[1] = { ...user, nickname: "Myself" };
+  const viewerNickname = "The signed-in viewer with a particularly long display name";
+  members[1] = { ...user, nickname: viewerNickname };
   members[2] = { ...members[2], username: "invalid/route" };
   const post = { id: "p".repeat(26), channel_id: first.id, user_id: user.id, message: "**Pinned** *verification* `code`\n" + "`".repeat(3) + "\n  @all :smile:\n  " + "x".repeat(180) + "\n" + "`".repeat(3), create_at: Date.now() - 1000 };
   const timeline = Array.from({ length: 48 }, (_, index) => ({
@@ -23,6 +24,7 @@ test("channel header preserves one line and requests channel details only when n
   }));
   const timelinePosts = Object.fromEntries(timeline.map(row => [row.id, row]));
   const requestBatches: string[][] = [];
+  const rosterAvatarReads = new Set<string>();
   const rosterQueries: { channel: string | null; page: string | null; size: string | null }[] = [];
   let denyCount = false;
   let denyRoster = false;
@@ -35,6 +37,19 @@ test("channel header preserves one line and requests channel details only when n
     if (!url.pathname.startsWith("/api/v4/")) {
       res.setHeader("Content-Type", "text/html");
       res.end('<!doctype html><html><body class="app__body"><main id="root" class="app__content">Synthetic channel fixture</main></body></html>');
+      return;
+    }
+    const image = /^[/]users[/]([a-z0-9]{26})[/]image$/.exec(p);
+    if (image) {
+      const id = image[1];
+      if (id !== user.id) rosterAvatarReads.add(id);
+      if (id === members[2].id) {
+        res.statusCode = 404;
+        res.end();
+      } else {
+        res.setHeader("Content-Type", "image/gif");
+        res.end(Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"));
+      }
       return;
     }
     let data: unknown = [];
@@ -117,7 +132,8 @@ test("channel header preserves one line and requests channel details only when n
           return {
             text: element.textContent?.trim(), label: element.getAttribute("aria-label"), expanded: element.getAttribute("aria-expanded"),
             description: element.getAttribute("aria-description"), checked: element.getAttribute("aria-checked"),
-            href: element.getAttribute("href"), inert: element.inert, scrollTop: element.scrollTop,
+            href: element.getAttribute("href"), imageWidth: element instanceof HTMLImageElement ? element.naturalWidth : undefined,
+            inert: element.inert, scrollTop: element.scrollTop,
             focused: root.activeElement === element, left: rect.left, top: rect.top, width: rect.width, height: rect.height,
             bottom: rect.bottom, right: rect.right, clipped: element.scrollWidth > element.clientWidth,
           };
@@ -141,6 +157,7 @@ test("channel header preserves one line and requests channel details only when n
     await expect.poll(async () => (await find(pane2 + " [data-pane-members-toggle]"))?.text).toBe("0");
     expect(requestBatches).toEqual([[first.id, second.id]]);
     expect(rosterQueries).toEqual([]);
+    expect([...rosterAvatarReads]).toEqual([]);
     expect(pins).toBe(0);
     const narrowLabel = (await find(pane0 + " .deck-title-with-icon > span:last-child"))!;
     expect(narrowLabel.clipped).toBe(true);
@@ -251,6 +268,23 @@ test("channel header preserves one line and requests channel details only when n
     await expect.poll(async () => (await find(roster))?.text).toContain("Fixture 0");
     expect(await find(settings)).toBeNull();
     expect(rosterQueries).toEqual([{ channel: first.id, page: "0", size: "30" }]);
+    const viewerRow = roster + " .deck-channel-member-row:nth-child(2)";
+    const viewerName = await find(viewerRow + " .deck-channel-member-name-line > strong");
+    const viewerMarker = await find(viewerRow + " .deck-channel-member-self");
+    expect(viewerName).toMatchObject({ text: viewerNickname, clipped: true });
+    expect(viewerMarker).toMatchObject({ text: "me", clipped: false });
+    expect(viewerMarker!.left).toBeGreaterThan(viewerName!.right);
+    expect(viewerMarker!.right).toBeLessThanOrEqual((await find(viewerRow))!.right);
+    expect(viewerMarker!.bottom).toBeLessThanOrEqual(viewerName!.bottom + 1);
+    expect(await find(roster + " .deck-channel-member-row:not(:nth-child(2)) .deck-channel-member-self")).toBeNull();
+    const visibleAvatar = roster + " .deck-channel-member-row:first-child .deck-channel-member-avatar";
+    await expect.poll(() => find(visibleAvatar + " img")).toMatchObject({ imageWidth: 1 });
+    await expect.poll(() => find(visibleAvatar)).toMatchObject({ text: "" });
+    await expect.poll(() => rosterAvatarReads.has(members[2].id)).toBe(true);
+    const missingAvatar = roster + " .deck-channel-member-row:nth-child(3) .deck-channel-member-avatar";
+    await expect.poll(() => find(missingAvatar + " img")).toBeNull();
+    expect((await find(missingAvatar))?.text).toBe("F");
+    expect(rosterAvatarReads.has(members[29].id)).toBe(false);
     await page.screenshot({ path: info.outputPath("200px-roster-dark.png") });
     const dmLink = roster + " .deck-channel-member-actions a";
     const firstMember = roster + " .deck-channel-member-row:first-child button";
@@ -271,6 +305,7 @@ test("channel header preserves one line and requests channel details only when n
     await find(roster + " .deck-channel-pagination button:last-child", "click");
     await expect.poll(async () => (await find(roster))?.text).toContain("Fixture 30");
     expect(rosterQueries.at(-1)).toEqual({ channel: first.id, page: "1", size: "30" });
+    await expect.poll(() => rosterAvatarReads.has(members[30].id)).toBe(true);
     await page.keyboard.press("Escape");
     await expect.poll(() => find(member)).toMatchObject({ expanded: "false", focused: true });
     await click(title);

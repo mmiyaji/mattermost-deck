@@ -3665,11 +3665,22 @@ ${tooltipCss}
   .deck-channel-member-actions { padding: 0 0 4px 29px; }
   .deck-channel-member-actions a { color: var(--deck-accent); }
   .deck-channel-member-avatar {
-    display: grid; place-items: center; width: 27px; height: 27px; flex: none; border-radius: 50%;
+    display: grid; place-items: center; position: relative; width: 27px; height: 27px; flex: none; border-radius: 50%;
     background: color-mix(in srgb, var(--deck-accent) 17%, var(--deck-panel));
     color: var(--deck-text); font-weight: 700; font-size: 12px;
   }
+  .deck-channel-member-avatar > img {
+    position: absolute; inset: 0; display: block; width: 100%; height: 100%;
+    border-radius: inherit; object-fit: cover;
+  }
   .deck-channel-member-name { flex: 1; min-width: 0; }
+  .deck-channel-member-name-line { display: flex; align-items: baseline; gap: 5px; min-inline-size: 0; }
+  .deck-channel-member-name-line > strong { min-inline-size: 0; }
+  .deck-channel-member-self {
+    flex: none; white-space: nowrap; padding-inline: 4px; border-radius: 3px;
+    color: var(--deck-text-soft); background: color-mix(in srgb, var(--deck-text) 7%, transparent);
+    font-size: 10px; font-weight: 600; line-height: 1.3;
+  }
   .deck-channel-member-row strong, .deck-channel-member-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .deck-channel-member-row small { font-size: 11px; }
 

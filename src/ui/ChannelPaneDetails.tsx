@@ -8,10 +8,12 @@ import {
 import { formatTeammateName, type TeammateNameFormat } from "../mattermost/displayNamePreferences";
 import { PaneSettingsPopover } from "./PaneSettingsPopover";
 import { ArrowIcon } from "./icons";
+import { observeElementVisibility } from "./elementVisibility";
+import { getUserAvatarUrl } from "./postHelpers";
 
 type ChannelGlyph = "members" | "info" | "pin" | "open" | "lock" | "chevron";
 const channelGlyphPaths: Record<ChannelGlyph, React.ReactNode> = {
-    members: <><circle cx="9" cy="7" r="3" /><path d="M3 19v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-6a4 4 0 0 1 4 4v2m-5-15a3 3 0 0 1 0 6" /></>,
+    members: <><circle cx="12" cy="7" r="3.25" /><path d="M4.5 19v-1.5c0-2.2 3.4-4 7.5-4s7.5 1.8 7.5 4V19z" /></>,
     info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></>,
     pin: <path d="m16 3 5 5-3 1-3 3v4l-2 2-7-7 2-2h4l3-3zM9 15l-5 5" />,
     open: <path d="M13 4h7v7m0-7-9 9m-1-8H5v15h15v-5" />,
@@ -22,6 +24,26 @@ const channelGlyphPaths: Record<ChannelGlyph, React.ReactNode> = {
 export function ChannelPaneGlyph({ name }: { name: ChannelGlyph }) {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{channelGlyphPaths[name]}</svg>;
+}
+
+function ChannelMemberAvatar({ src, initial }: { src?: string; initial: string }) {
+  const avatar = useRef<HTMLSpanElement>(null);
+  const [loadImage, setLoadImage] = useState(false);
+  const [imageState, setImageState] = useState<"loading" | "loaded" | "failed">("loading");
+  useEffect(() => {
+    const node = avatar.current;
+    if (!src || !node || loadImage) return;
+    if (typeof IntersectionObserver === "undefined") { setLoadImage(true); return; }
+    // Observe the scrollable roster, not the whole browser viewport. In a
+    // full page of members, offscreen rows should not fetch profile images.
+    return observeElementVisibility(node, visible => { if (visible) setLoadImage(true); },
+      { root: node.closest(".deck-pane-members") });
+  }, [src, loadImage]);
+  return <span ref={avatar} className="deck-channel-member-avatar" aria-hidden="true">
+    {imageState !== "loaded" && initial}
+    {src && loadImage && imageState !== "failed" && <img src={src} alt="" loading="lazy" decoding="async"
+      referrerPolicy="no-referrer" onLoad={() => setImageState("loaded")} onError={() => setImageState("failed")} />}
+  </span>;
 }
 
 export function ChannelMembersPopover({ id, accountId, channelId, teamName, nameFormat, count, onClose }: {
@@ -68,13 +90,21 @@ export function ChannelMembersPopover({ id, accountId, channelId, teamName, name
       : <ul className="deck-channel-member-list">
         {rows.map(user => {
           const name = formatTeammateName(user, nameFormat);
-          const dmUrl = user.id !== accountId && teamName &&
+          const isViewer = user.id === accountId;
+          const dmUrl = !isViewer && teamName &&
             /^[a-z0-9_-]+$/i.test(teamName) && /^[a-z0-9_.-]+$/i.test(user.username)
             ? getMattermostUrl("/" + teamName + "/messages/@" + user.username) : null;
           const expanded = Boolean(dmUrl) && selectedMember === user.id;
+          const avatarUrl = /^[a-z0-9]{26}$/i.test(user.id) ? getUserAvatarUrl(user.id) : undefined;
           const identity = <>
-            <span className="deck-channel-member-avatar" aria-hidden="true">{Array.from(name)[0]?.toLocaleUpperCase(i18n.language)}</span>
-            <span className="deck-channel-member-name"><strong title={name}>{name}</strong>{name !== user.username && <small title={"@" + user.username}>@{user.username}</small>}</span>
+            <ChannelMemberAvatar key={avatarUrl} src={avatarUrl} initial={Array.from(name)[0]?.toLocaleUpperCase(i18n.language) ?? ""} />
+            <span className="deck-channel-member-name">
+              <span className="deck-channel-member-name-line">
+                <strong title={name}>{name}</strong>
+                {isViewer && <span className="deck-channel-member-self">{t("deck.currentUser")}</span>}
+              </span>
+              {name !== user.username && <small title={"@" + user.username}>@{user.username}</small>}
+            </span>
           </>;
           const toggle = () => setSelectedMember(current => current === user.id ? null : user.id);
           return <li key={user.id} className="deck-channel-member-row">
