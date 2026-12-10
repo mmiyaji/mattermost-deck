@@ -7,7 +7,7 @@ Chrome Web Store の「プライバシーへの取り組み」タブで使用す
 - 公式サイト: https://mattermost-deck.ruhenheim.org/
 - サポートURL: https://github.com/mmiyaji/mattermost-deck/issues
 - プライバシーポリシーURL: https://mattermost-deck.ruhenheim.org/privacy/
-- ストア用スクリーンショット（1280 x 800）: `docs/assets/readme-overview-dark-store.png`
+- ストア用スクリーンショット（1280 × 800）: [日本語](assets/webstore/screenshots/ja)・[英語](assets/webstore/screenshots/en)。概要、2段表示、ダークテーマの順に掲載します。
 
 ## v1.6.0 リリースノート
 

@@ -6,7 +6,7 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 - Official website: https://mattermost-deck.ruhenheim.org/
 - Support URL: https://github.com/mmiyaji/mattermost-deck/issues
 - Privacy policy URL: https://mattermost-deck.ruhenheim.org/privacy/
-- Store screenshot (1280 x 800): `docs/assets/readme-overview-dark-store.png`
+- Store screenshots (1280 × 800): [English](assets/webstore/screenshots/en) and [Japanese](assets/webstore/screenshots/ja). Upload in this order: overview, two-row layout, dark theme.
 
 ## v1.6.0 release notes
 
