@@ -621,11 +621,15 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     expect(await order()).toEqual(['favorites', 'watch2', 'watch', 'saved']);
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
     await inspect('.deck-layout-mode button:first-child', true);
+    // A layout change can persist before the physical row movement settles.
+    await expect.poll(() => inspect('.deck-columns--two-rows')).toBeNull();
+    await expect.poll(() => inspect('.deck-pane-frame[style*="translate"]')).toBeNull();
     const firstTitle = (await inspect('[data-pane-id="favorites"] h2'))!;
     const secondPane = (await inspect('[data-pane-id="watch2"]'))!;
-    await page.mouse.move(firstTitle.left + 25, firstTitle.top + 8);
+    await page.mouse.move(firstTitle.left + firstTitle.width / 2, firstTitle.top + firstTitle.height / 2);
     await page.mouse.down();
-    await page.mouse.move(secondPane.left + 280, secondPane.top + 35, {steps: 10});
+    await page.mouse.move(secondPane.left + secondPane.width * 0.75, secondPane.top + 35, {steps: 10});
+    await expect.poll(async () => (await inspect('[data-pane-id="watch2"][data-drop-side="after"]'))?.width).toBeGreaterThan(0);
     await page.mouse.up();
     await expect.poll(order).toEqual(['watch2', 'favorites', 'watch', 'saved']);
     await expect.poll(async () => await inspect('.deck-pane-frame[style*="translate"]')).toBeNull();
