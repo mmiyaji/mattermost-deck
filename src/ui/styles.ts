@@ -3827,6 +3827,9 @@ ${tooltipCss}
   }
   .deck-pane-reorder-toolbar { display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: 5px; color: var(--deck-topbar-text); }
   .deck-pane-reorder-status { font-size: 12px; font-weight: 550; }
+  .deck-pane-reorder-toolbar .deck-button { justify-content: center; min-height: 30px; height: auto; padding: 5px 10px; white-space: nowrap; }
+  .deck-pane-reorder-toolbar .deck-button--secondary:hover { background: color-mix(in srgb, var(--deck-text) 10%, var(--deck-panel)); }
+  .deck-pane-reorder-toolbar .deck-button:focus-visible { outline: 2px solid var(--deck-topbar-text); outline-offset: 2px; }
   .deck-topbar--compact .deck-pane-reorder-toolbar { max-width: 62%; }
   .deck-topbar--compact .deck-pane-reorder-status { display: none; }
   .deck-pane-order-grip {

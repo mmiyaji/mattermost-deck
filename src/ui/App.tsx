@@ -32,7 +32,7 @@ import { MIN_DECK_ROW_HEIGHT, normaliseDeckRowHeights } from "./rowHeights";
 import { PaneTitle } from "./PaneTitle";
 import { ChannelMembersPopover, ChannelPaneDetails, ChannelPaneGlyph, ChannelPinnedPostsView } from "./ChannelPaneDetails";
 import { PaneFrame } from "./PaneFrame";
-import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ShadowRootContext } from "./ShadowRootContext";
 import i18n from "./i18n";
@@ -9315,11 +9315,15 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     }));
   };
 
-  const renderLayoutModeControls = () => <><div className="deck-layout-mode" role="group" aria-label={i18n.t("deck.layoutMode")}>
+  const renderLayoutModeControls = (launcher: "views" | "actions") => <><div className="deck-layout-mode" role="group" aria-label={i18n.t("deck.layoutMode")}>
     {(["row", "twoRows"] as const).map(mode => <button key={mode} type="button"
       className="deck-add-item" disabled={!layoutModeReady} aria-pressed={layoutMode === mode}
       onClick={() => changeLayoutMode(mode)}><ViewMenuIcon kind={mode === "row" ? "row" : "stack"} /><span>{i18n.t(mode === "row" ? "deck.layoutRow" : "deck.layoutTwoRows")}</span></button>)}
   </div>
+    <button type="button" className="deck-add-item" data-view-pane-reorder="" disabled={!reorderEntry.enabled}
+      onClick={() => reorderEntry.start(undefined, launcher)}>
+      <PaneReorderGripIcon /><span>{i18n.t("deck.paneReorder")}</span>
+    </button>
     <button type="button" className="deck-add-item deck-fit-pane-widths" disabled={!columns?.length || !layoutModeReady || !!focusedColumnId}
       data-deck-tooltip={i18n.t("deck.fitPaneWidthsHint")} aria-description={i18n.t("deck.fitPaneWidthsHint")}
       onClick={handleFitPaneWidths}><ViewMenuIcon kind="width" /><span>{i18n.t("deck.fitPaneWidths")}</span></button>
@@ -9450,7 +9454,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [pendingScrollColumnId, setPendingScrollColumnId] = useState<string | null>(null);
   const [paneSettingsId, setPaneSettingsId] = useState<string | null>(null);
   const paneSettingsContext = useMemo(() => ({ id: paneSettingsId, setId: setPaneSettingsId }), [paneSettingsId]);
-  const [reorderDraft, setReorderDraft] = useState<{ key: string; from: string; columns: DeckColumn[] } | null>(null);
+  const [reorderDraft, setReorderDraft] = useState<{ key: string; from: string; returnTo: "pane" | "views" | "actions"; columns: DeckColumn[] } | null>(null);
+  const reorderReturnFocus = useRef<Pick<NonNullable<typeof reorderDraft>, "from" | "returnTo"> | null>(null);
   const reorderKey = JSON.stringify([initialLayout.layoutKey, layoutMode, (columns ?? []).map(column => [column.id, column.row])]);
   const activeReorder = reorderDraft?.key === reorderKey && effectiveDrawerOpen && !focusedColumnId ? reorderDraft : null;
   const displayedColumns = useMemo(() => {
@@ -9463,25 +9468,32 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   }, [activeReorder, columns]);
   const reorderEntry = {
     enabled: layoutModeReady && Boolean(columns && columns.length > 1),
-    start: (id: string) => {
+    start: (id?: string, returnTo: "pane" | "views" | "actions" = "pane") => {
       if (!columns || columns.length < 2 || !layoutModeReady) return;
+      const viewport = scrollWrapRef.current?.getBoundingClientRect();
+      const visible = viewport && columns.find(column => {
+        const pane = columnRefs.current[column.id]?.getBoundingClientRect();
+        return pane && pane.right > viewport.left && pane.left < viewport.right &&
+          pane.bottom > viewport.top && pane.top < viewport.bottom;
+      });
+      const from = id ?? visible?.id ?? columns[0].id;
       setPaneSettingsId(null);
       setFocusedColumnId(null);
       setShowAddMenu(false);
       setShowViewsMenu(false);
       setShowActionsMenu(false);
       setShowRailAddMenu(false);
-      setReorderDraft({ key: reorderKey, from: id, columns });
+      setReorderDraft({ key: reorderKey, from, returnTo, columns });
     },
   };
   const finishReorder = (save: boolean) => {
     if (!activeReorder) return;
-    const from = activeReorder.from;
+    const { from, returnTo } = activeReorder;
     const draftChanged = activeReorder.columns.some((column, index) =>
       column.id !== columns?.[index]?.id || column.row !== columns?.[index]?.row);
+    reorderReturnFocus.current = { from, returnTo };
     if (save && draftChanged) replaceColumns(displayedColumns);
     setReorderDraft(null);
-    requestAnimationFrame(() => columnRefs.current[from]?.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]")?.focus({ preventScroll: true }));
   };
   useEffect(() => {
     if (reorderDraft && (reorderDraft.key !== reorderKey || !effectiveDrawerOpen)) setReorderDraft(null);
@@ -9548,6 +9560,64 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const addMenuRef = useRef<HTMLDivElement | null>(null);
   const viewsMenuRef = useRef<HTMLDivElement | null>(null);
   const actionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const saveReorderFromOutside = useEffectEvent(() => finishReorder(true));
+  const isReorderingPanes = activeReorder !== null;
+  useLayoutEffect(() => {
+    if (isReorderingPanes || !reorderReturnFocus.current) return;
+    // A native outside click may not commit React state before the next frame.
+    // Wait for the launcher to be back in the DOM before restoring focus.
+    const { from, returnTo } = reorderReturnFocus.current;
+    reorderReturnFocus.current = null;
+    const frame = requestAnimationFrame(() => {
+      const pane = columnRefs.current[from]?.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]");
+      const views = viewsMenuRef.current?.querySelector<HTMLButtonElement>("button[aria-expanded]");
+      const actions = actionsMenuRef.current?.querySelector<HTMLButtonElement>(".deck-actions-button");
+      const preferred = returnTo === "views" ? views : returnTo === "actions" ? actions : pane;
+      const target = preferred?.getClientRects().length ? preferred : actions ?? pane;
+      target?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isReorderingPanes]);
+  useEffect(() => {
+    if (!isReorderingPanes || !shadowRoot) return;
+    let pressedOutside = false;
+    const isRetargeted = (event: Event, path: EventTarget[]) =>
+      event.currentTarget === document && path.includes(shadowRoot.host);
+    const isInsidePaneOrControls = (path: EventTarget[]) =>
+      path.some(node => node instanceof Element &&
+        node.matches(".deck-pane-frame, .deck-pane-reorder-toolbar") && shellRef.current?.contains(node));
+    const handlePointerDown = (event: Event) => {
+      const pointer = event as PointerEvent;
+      const path = pointer.composedPath();
+      if (!pointer.isPrimary || pointer.button !== 0 || isRetargeted(pointer, path)) return;
+      pressedOutside = !isInsidePaneOrControls(path);
+    };
+    const handleClick = (event: Event) => {
+      const click = event as MouseEvent;
+      const path = click.composedPath();
+      // Internal events need the unretargeted path from the closed Deck root.
+      if (isRetargeted(click, path) || click.detail === 0 || click.button !== 0) return;
+      const beganOutside = pressedOutside;
+      pressedOutside = false;
+      // A release after dragging may target the grid. Only a new press in
+      // the background should save. Keep Done and Cancel independent.
+      if (!beganOutside || isInsidePaneOrControls(path)) return;
+      click.preventDefault();
+      click.stopImmediatePropagation();
+      saveReorderFromOutside();
+    };
+    const targets = [document, shadowRoot];
+    for (const target of targets) {
+      target.addEventListener("pointerdown", handlePointerDown, true);
+      target.addEventListener("click", handleClick, true);
+    }
+    return () => {
+      for (const target of targets) {
+        target.removeEventListener("pointerdown", handlePointerDown, true);
+        target.removeEventListener("click", handleClick, true);
+      }
+    };
+  }, [isReorderingPanes, shadowRoot]);
   const railAddMenuRef = useRef<HTMLDivElement | null>(null);
   const railAddButtonRef = useRef<HTMLButtonElement | null>(null);
   const railAddOverlayMenuRef = useRef<HTMLDivElement | null>(null);
@@ -11501,8 +11571,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             </div>
             {activeReorder ? <div className="deck-pane-reorder-toolbar" role="group" aria-label={i18n.t("deck.paneReorderActive")}>
               <span role="status" className="deck-pane-reorder-status">{i18n.t("deck.paneReorderActive")}</span>
-              <button type="button" className="deck-topbar-button" data-pane-order-cancel="" onClick={() => finishReorder(false)}>{text.cancel}</button>
-              <button type="button" className="deck-topbar-button" data-pane-order-done="" onClick={() => finishReorder(true)}>{i18n.t("deck.paneReorderDone")}</button>
+              <button type="button" className="deck-button deck-button--secondary deck-topbar-button" data-pane-order-cancel="" onClick={() => finishReorder(false)}>{text.cancel}</button>
+              <button type="button" className="deck-button deck-topbar-button" data-pane-order-done="" onClick={() => finishReorder(true)}>{i18n.t("deck.paneReorderDone")}</button>
             </div> : <div className="deck-topbar-actions">
               <ConnectionBadge health={apiHealth} modeLabel={connectionModeLabel} compact={isCompactHeader} themeStyle={shellStyle} themeMode={resolveTheme(deckSettings.theme)} />
               <button
@@ -11543,7 +11613,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   <div id={VIEWS_MENU_ID} className="deck-add-menu deck-add-menu--views">
                     {renderPaneArrivals()}
                     <div className="deck-add-menu-title">{text.viewsLabel}</div>
-                    {renderLayoutModeControls()}
+                    {renderLayoutModeControls("views")}
                     {renderSavedViewControls()}
                   </div>
                 ) : null}
@@ -11657,7 +11727,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                       <>
                         {renderPaneArrivals()}
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.viewsLabel}</div>
-                        {renderLayoutModeControls()}
+                        {renderLayoutModeControls("actions")}
                         {renderSavedViewControls()}
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.choosePane}</div>
                         {headerAddPlacementControl}

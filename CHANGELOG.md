@@ -30,7 +30,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Timeline panes stay quiet at the newest post. The jump-to-latest button and new-post count appear when needed.
 - Open pane settings in a compact popover. Temporarily expand a pane without changing the saved layout, and open diagnostics details only when needed.
 - Remove a pane from the bottom of its settings. The confirmation and rename dialogs are centered within Deck. Mattermost posts are not affected.
-- Reorder panes by grabbing anywhere on each pane in reorder mode, or by using the arrow keys. Done saves the new layout and Escape cancels.
+- Start pane reordering from a pane or the header's Views menu. Drag anywhere on a pane or use the arrow keys. Done or a click outside the panes saves the new layout; Cancel or Escape discards it.
 - Show feature announcements to eligible users even when they skip a release. Show only the newest undismissed announcement at a time and remember dismissals across versions. Returning to the version first installed after a rollback does not replay its announcements.
 
 ### Fixed

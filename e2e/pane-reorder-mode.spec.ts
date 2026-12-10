@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-test("full-pane reorder overlays support mouse, touch and keyboard, and only Done saves", async () => {
+test("pane reordering supports both launchers, drag and outside-click confirmation", async () => {
   const user = { id: "u".repeat(26), username: "qauser", notify_props: {} };
   const partner = { id: "p".repeat(26), username: "partner" };
   const team = { id: "t".repeat(26), name: "deckqa", display_name: "Deck QA" };
@@ -22,7 +22,7 @@ test("full-pane reorder overlays support mouse, touch and keyboard, and only Don
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     if (!url.pathname.startsWith("/api/v4/")) {
       res.setHeader("Content-Type", "text/html;charset=utf-8");
-      res.end('<!doctype html><body class="app__body"><main id="root" class="app__content">Synthetic Deck test</main>');
+      res.end('<!doctype html><body class="app__body"><main id="root" class="app__content">Synthetic Deck test</main><button id="host-action" style="position:fixed;top:24px;left:16px" onclick="this.dataset.clicked=\'true\'">Host action</button>');
       return;
     }
     const p = url.pathname.slice(7);
@@ -87,7 +87,15 @@ test("full-pane reorder overlays support mouse, touch and keyboard, and only Don
           canvas.fillStyle = getComputedStyle(top).borderBottomColor;
           canvas.fillRect(0, 0, 1, 1);
           const pixel = [...canvas.getImageData(0, 0, 1, 1).data];
-          return { rows, gripCount: root.querySelectorAll("[data-pane-order-grip]").length,
+          const done = root.querySelector("[data-pane-order-done]");
+          const cancel = root.querySelector("[data-pane-order-cancel]");
+          const navButtons = done && cancel && {
+            shared: done.classList.contains("deck-button") && cancel.classList.contains("deck-button"),
+            neutral: cancel.classList.contains("deck-button--secondary"),
+            distinct: getComputedStyle(done).backgroundColor !== getComputedStyle(cancel).backgroundColor,
+            sameHeight: done.getBoundingClientRect().height === cancel.getBoundingClientRect().height,
+          };
+          return { rows, navButtons, gripCount: root.querySelectorAll("[data-pane-order-grip]").length,
             mode: root.querySelector(".deck-columns")?.hasAttribute("data-pane-reordering"),
             dividerMatches: getComputedStyle(rail).borderLeftColor === getComputedStyle(top).borderBottomColor,
             divider: pixel, focused: !!element && root.activeElement === element,
@@ -97,7 +105,7 @@ test("full-pane reorder overlays support mouse, touch and keyboard, and only Don
               dividerOnButton: getComputedStyle(element).borderBlockStartWidth,
               hasChevron: !!element.querySelector(".deck-chevron"), leadingIcon: element.firstElementChild?.tagName,
             } : null,
-            target: box && { x: box.x, y: box.y, w: box.width, h: box.height } };
+            target: box && { x: box.x, y: box.y, w: box.width, h: box.height, disabled: element?.matches(":disabled") ?? false } };
         },
       });
       return script.result ?? null;
@@ -109,7 +117,10 @@ test("full-pane reorder overlays support mouse, touch and keyboard, and only Don
     const pane = '[data-pane-id="mentions"].deck-pane-frame';
     const grip = pane + " [data-pane-order-grip]";
     const pos = async (selector: string) => {
-      await expect.poll(async () => (await inspect(selector))?.target?.w ?? 0).toBeGreaterThan(0);
+      await expect.poll(async () => {
+        const target = (await inspect(selector))?.target;
+        return target && !target.disabled ? target.w : 0;
+      }, { message: selector }).toBeGreaterThan(0);
       return (await inspect(selector))!.target!;
     };
     const click = async (selector: string) => {
@@ -177,6 +188,48 @@ test("full-pane reorder overlays support mouse, touch and keyboard, and only Don
     await page.keyboard.press("Escape");
     await expect.poll(() => inspect(title)).toMatchObject({ rows: reordered, mode: false, gripCount: 0, focused: true });
     await touch.detach();
+
+    const views = ".deck-views-wrap > button";
+    const viewEntry = "[data-view-pane-reorder]";
+    const enterFromViews = async (launcher = views) => {
+      await click(launcher);
+      await click(viewEntry);
+      await expect.poll(() => inspect()).toMatchObject({
+        mode: true, gripCount: 5, navButtons: { shared: true, neutral: true, distinct: true, sameHeight: true },
+      });
+    };
+    await enterFromViews();
+    await expect.poll(() => inspect('[data-pane-id="channel"] [data-pane-order-grip]')).toMatchObject({ focused: true });
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(readOrder).toEqual(original);
+    // A second click on a pane never ends the mode.
+    await click(grip);
+    await expect.poll(() => inspect()).toMatchObject({ rows: original, mode: true });
+    await click(".deck-topbar h1");
+    await expect.poll(() => inspect(views)).toMatchObject({ rows: original, mode: false, focused: true });
+    await page.reload();
+    await expect.poll(readOrder).toEqual(original);
+
+    await enterFromViews();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(readOrder).toEqual(reordered);
+    const hostAction = page.locator("#host-action");
+    await hostAction.click();
+    await expect.poll(() => inspect(views)).toMatchObject({ rows: reordered, mode: false, focused: true });
+    expect(await hostAction.getAttribute("data-clicked")).toBeNull();
+    await hostAction.click();
+    await expect(hostAction).toHaveAttribute("data-clicked", "true");
+    await page.reload();
+    await expect.poll(readOrder).toEqual(reordered);
+
+    // The collapsed header exposes the same Views section under More actions.
+    await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.railWidth.v1": 510 }));
+    await page.reload();
+    await expect.poll(() => inspect(".deck-topbar--collapsed")).toMatchObject({ target: expect.anything() });
+    const actions = ".deck-actions-wrap > button";
+    await enterFromViews(actions);
+    await click("[data-pane-order-cancel]");
+    await expect.poll(() => inspect(actions)).toMatchObject({ rows: reordered, mode: false, focused: true });
     expect(errors).toEqual([]);
   } finally {
     await context.close();
