@@ -123,15 +123,21 @@ for (const config of [
               card: box(grouped), body: body && box(body), peer: box(peer), pane: box(pane), ink,
               horizontal: list.scrollWidth - list.clientWidth, openerFocused: opener === root.activeElement,
               gutter: getComputedStyle(list).scrollbarGutter,
+              scrollbar: getComputedStyle(list).scrollbarWidth,
+              inlineStart: getComputedStyle(list).marginInlineStart,
               inlineEnd: getComputedStyle(list).marginInlineEnd,
               rowPaddingEnd: getComputedStyle(grouped).paddingInlineEnd,
               extraTextWidth: body ? (() => {
                 const width = body.getBoundingClientRect().width;
-                list.style.marginInlineEnd = "0px";
-                grouped.style.paddingInlineEnd = "8px";
+                const narrow = pane.getBoundingClientRect().width <= 300;
+                const bodyStart = Number.parseFloat(getComputedStyle(grouped).paddingInlineStart);
+                list.style.marginInline = narrow ? "0 -4px" : "0";
+                list.style.scrollbarWidth = "auto";
+                grouped.style.paddingInline = (bodyStart + 2) + "px " + (narrow ? 6 : 8) + "px";
                 const originalWidth = body.getBoundingClientRect().width;
-                list.style.removeProperty("margin-inline-end");
-                grouped.style.removeProperty("padding-inline-end");
+                list.style.removeProperty("margin-inline");
+                list.style.removeProperty("scrollbar-width");
+                grouped.style.removeProperty("padding-inline");
                 return width - originalWidth;
               })() : null,
               touchOnly: !matchMedia("(any-hover: hover)").matches,
@@ -145,8 +151,8 @@ for (const config of [
         time: config.text, dateTime: new Date(grouped.create_at).toISOString(), opacity: "0" });
       const idle = (await inspect())!;
       const narrow = config.width <= 300;
-      expect(idle).toMatchObject({ gutter: "stable", inlineEnd: narrow ? "-4px" : "0px", rowPaddingEnd: narrow ? "6px" : "8px" });
-      expect(idle.extraTextWidth).toBeCloseTo(narrow ? 6 : 0, 0);
+      expect(idle).toMatchObject({ gutter: "stable", scrollbar: "thin", inlineStart: "-4px", inlineEnd: "-8px", rowPaddingEnd: "6px" });
+      expect(idle.extraTextWidth).toBeGreaterThanOrEqual((narrow ? 10 : 16) - 0.5);
       expect(idle.horizontal).toBe((await inspect("without-label"))?.baselineHorizontal);
       const body = idle.body!;
       const x = body.x + body.width / 2;

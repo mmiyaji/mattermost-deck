@@ -2830,11 +2830,23 @@ export const railCssText = `
   /* Mattermost-style conversation rows use the host's adapted surface tokens. */
   .deck-shell[data-post-style="mattermost"] .deck-post-list {
     --deck-native-avatar: clamp(22px, calc(29px * var(--deck-font-scale)), 35px);
-    --deck-native-gutter: calc(var(--deck-native-avatar) + 15px);
+    --deck-native-gutter: calc(var(--deck-native-avatar) + 13px);
   }
   /* Keep post width steady as history starts to overflow. Virtuoso and the
      latest-edge handler own scroll anchoring for these variable-height rows. */
-  .deck-shell[data-post-style="mattermost"] .deck-list-viewport { scrollbar-gutter: stable; overflow-anchor: none; }
+  .deck-shell[data-post-style="mattermost"] .deck-list-viewport {
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    overflow-anchor: none;
+  }
+  /* Keep the header and controls in their existing positions. Only the
+     conversation can use some of the pane padding, at every pane width. */
+  .deck-shell[data-post-style="mattermost"] .deck-list-viewport:not(.deck-channel-pins-scroll *) {
+    margin-inline: -4px -8px;
+  }
+  @media (forced-colors: active) {
+    .deck-shell[data-post-style="mattermost"] .deck-list-viewport { scrollbar-width: auto; }
+  }
   .deck-shell[data-post-style="mattermost"] .deck-virtual-list [data-item-index] { padding-bottom: 0; }
   .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--post {
     position: relative;
@@ -2843,20 +2855,15 @@ export const railCssText = `
     border-radius: 0;
     background: transparent;
     box-shadow: none;
-    padding: 8px 8px 4px var(--deck-native-gutter);
-  }
-  @container (max-width: 300px) {
-    /* Reclaim a little pane padding for the timeline without moving the header
-       or consuming the stable scrollbar slot. */
-    .deck-shell[data-post-style="mattermost"] .deck-list-viewport { margin-inline-end: -4px; }
-    .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--post { padding-inline-end: 6px; }
+    padding-block: 8px 4px;
+    padding-inline: var(--deck-native-gutter) 6px;
   }
   .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--post-grouped { padding-top: 0; }
   .deck-grouped-post-time {
     position: absolute;
     inset-block-start: 2px;
     inset-inline-start: 2px;
-    inline-size: calc(var(--deck-native-gutter) - 11px);
+    inline-size: calc(var(--deck-native-gutter) - 9px);
     color: var(--deck-text-soft);
     font-size: calc(10px * var(--deck-font-scale));
     line-height: 1;

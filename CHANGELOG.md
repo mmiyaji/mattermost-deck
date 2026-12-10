@@ -39,7 +39,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Remove the visible rail-edge and header rules in Mattermost and preset themes without changing the resize handle.
 - Give pane tools and favorite buttons a hover surface only on the control being pointed at or focused.
-- Give posts six more pixels of space in narrow Mattermost-style panes without changing the scrollbar slot.
+- Give posts more usable width at all Mattermost-style pane sizes with tighter timeline padding and a thinner, stable scrollbar gutter. Header controls stay in place.
 - Keep scrolling back through long posts responsive without changing their previews.
 - Keep the Deck resize handle usable while a pane’s settings are open.
 - Reaction counts stay readable when the Mattermost sidebar and posts use different colors.
