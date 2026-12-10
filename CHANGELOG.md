@@ -11,7 +11,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Open settings from any pane title, while title dragging still reorders panes. Channel panes also show the member count and have channel info, pinned posts, and a shortcut to the original Mattermost channel.
+- Open settings from any pane title, while title dragging still reorders panes. Channel panes also show the member count and have channel info, pinned posts in the pane body, and a shortcut to the original Mattermost channel.
 - See when a pane’s periodic refresh is paused, and open a member’s direct message in Mattermost from the channel roster.
 - Find the optional Chrome Web Store review link in settings.
 - Find panes with new posts in Views and jump to the latest post in the selected pane. The notice and divider can be turned off in Behavior.
@@ -27,11 +27,13 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In Mattermost-style posts, hover over a consecutive message to see its time in the avatar gutter. Keyboard focus also reveals it.
 - Timeline panes stay quiet at the newest post. The jump-to-latest button and new-post count appear when needed.
 - Open pane settings in a compact popover. Temporarily expand a pane without changing the saved layout, and open diagnostics details only when needed.
-- Remove a pane from its settings overflow menu; confirm the named pane before changing the layout. Mattermost posts are not affected.
+- Remove a pane from the bottom of its settings. The confirmation and rename dialogs are centered within Deck. Mattermost posts are not affected.
+- Reorder panes from their settings using drag handles or the arrow keys; Done saves the preview, and Escape cancels it.
 - Show feature announcements to eligible users even when they skip a release. Show only the newest undismissed announcement at a time and remember dismissals across versions. Returning to the version first installed after a rollback does not replay its announcements.
 
 ### Fixed
 
+- Use the header palette for the rail edge and header divider in Mattermost and preset themes instead of the light card border.
 - Keep scrolling back through long posts responsive without changing their previews.
 - Keep the Deck resize handle usable while a pane’s settings are open.
 - Reaction counts stay readable when the Mattermost sidebar and posts use different colors.

@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useId, useLayoutEffect, 
 import type { DeckColumn, DeckColumnType } from "./layout";
 import { useTranslation } from "react-i18next";
 import { PaneTitleContext } from "./PaneTitle";
+import { useDeckAreaDialog } from "./useDeckAreaDialog";
 
 type OpenPane = React.Dispatch<React.SetStateAction<string | null>>;
 export const PaneSettingsContext = createContext<{ id: string | null; setId: OpenPane } | null>(null);
@@ -37,14 +38,11 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
 }>): React.JSX.Element {
   const { t } = useTranslation();
   const { customTitle } = useContext(PaneTitleContext);
-  const menuId = useId();
   const confirmId = useId();
   const ref = useRef<HTMLDivElement>(null);
-  const moreRef = useRef<HTMLDivElement>(null);
-  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [confirmName, setConfirmName] = useState<string | null>(null);
   const removingRef = useRef(false);
   const onCloseRef = useRef(onClose);
@@ -56,6 +54,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
     scheduleRef.current?.();
   }, [maxWidth]);
 
+  useDeckAreaDialog(confirmName !== null, confirmRef, () => setConfirmName(null));
   useLayoutEffect(() => {
     if (confirmName === null) return;
     const dialog = confirmRef.current;
@@ -65,7 +64,6 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
   }, [confirmName]);
 
   function requestRemove() {
-    setMoreOpen(false);
     setConfirmName(customTitle || paneName || t("deck.paneRemoveUnnamed"));
   }
 
@@ -77,7 +75,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
   function resetRemoveConfirmation() {
     if (removingRef.current) return;
     setConfirmName(null);
-    moreButtonRef.current?.focus({ preventScroll: true });
+    removeButtonRef.current?.focus({ preventScroll: true });
   }
 
   function confirmRemove() {
@@ -188,10 +186,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       const path = event.composedPath();
       if (confirmRef.current?.open) return;
       const trigger = getTrigger();
-      if (path.includes(panel) || (trigger && path.includes(trigger))) {
-        if (moreRef.current && !path.includes(moreRef.current)) setMoreOpen(false);
-        return;
-      }
+      if (path.includes(panel) || (trigger && path.includes(trigger))) return;
       closeWithoutRestoring();
     };
     const focusOutside = (event: FocusEvent) => {
@@ -208,12 +203,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       if (path.some(node => node instanceof Element && node.classList.contains("mm-custom-select--open"))) return;
       event.preventDefault();
       event.stopPropagation();
-      if (moreButtonRef.current?.getAttribute("aria-expanded") === "true") {
-        setMoreOpen(false);
-        moreButtonRef.current.focus({ preventScroll: true });
-      } else {
-        onCloseRef.current();
-      }
+      onCloseRef.current();
     };
     const outsideDeck = (event: PointerEvent) => {
       if (!event.composedPath().includes(root.host)) outside(event);
@@ -250,30 +240,24 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       <div className="deck-pane-settings-header">
         <strong className="deck-pane-settings-title">{label}</strong>
         {onRename && <button type="button" className="deck-pane-rename-action" onClick={onRename}>{t("deck.renamePane")}</button>}
-        {kind === "members" && <button type="button" className="deck-pane-more-toggle" onClick={onClose} aria-label={t("deck.close")}>
+        {kind === "members" && <button type="button" className="deck-pane-members-close" onClick={onClose} aria-label={t("deck.close")}>
           <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             <path d="m4 4 8 8m0-8-8 8" />
           </svg>
         </button>}
-        {onRemove && <div className="deck-pane-more" ref={moreRef}>
-          <button ref={moreButtonRef} type="button" className="deck-pane-more-toggle"
-            aria-label={t("deck.paneMoreActions")} data-deck-tooltip={t("deck.paneMoreActions")}
-            aria-expanded={moreOpen} aria-controls={moreOpen ? menuId : undefined}
-            onClick={() => setMoreOpen(open => !open)}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-              <circle cx="8" cy="3" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="8" cy="13" r="1.25" />
-            </svg>
-          </button>
-          {moreOpen && <div className="deck-pane-more-actions" id={menuId}>
-            <button type="button" className="deck-pane-remove" onClick={requestRemove}>
-              {t("deck.paneRemoveFromDeck")}
-            </button>
-          </div>}
-        </div>}
       </div>
       {children}
+      {kind === "settings" && onRemove && <footer className="deck-pane-settings-footer">
+        <button ref={removeButtonRef} type="button" className="deck-pane-remove" aria-haspopup="dialog" onClick={requestRemove}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M6.25 3H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2.75M5.5 8h8l-2.75-2.75M13.5 8l-2.75 2.75" />
+          </svg>
+          <span>{t("deck.paneRemoveFromDeck")}</span>
+        </button>
+      </footer>}
     </div>
-    {confirmName !== null && <dialog ref={confirmRef} className="deck-rename-dialog deck-pane-remove-dialog"
+    {confirmName !== null && <dialog ref={confirmRef} className="deck-rename-dialog deck-area-dialog deck-pane-remove-dialog"
       aria-labelledby={confirmId} aria-describedby={confirmId + "-description"}
       onCancel={event => { event.preventDefault(); cancelRemove(); }}
       onClose={event => { if (!event.currentTarget.open) resetRemoveConfirmation(); }}
@@ -285,7 +269,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
         <strong id={confirmId}>{t("deck.paneRemoveFromDeck")}</strong>
         <p id={confirmId + "-description"}>{t("deck.paneRemoveDescription", { name: confirmName })}</p>
         <div>
-          <button ref={cancelRef} type="button" autoFocus onClick={cancelRemove}>{t("deck.cancel")}</button>
+          <button ref={cancelRef} type="button" onClick={cancelRemove}>{t("deck.cancel")}</button>
           <button className="deck-pane-remove-confirm" type="button" onClick={confirmRemove}>{t("deck.paneRemoveFromDeck")}</button>
         </div>
       </form>

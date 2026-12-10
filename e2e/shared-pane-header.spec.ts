@@ -92,6 +92,7 @@ test("the settings title works the same in all pane types without channel contro
             memberButton: !!header.querySelector("[data-pane-members-toggle]"), width: rect(pane)?.w, header: rect(header), focused: root.activeElement === title,
             rename: !!pane.querySelector(".deck-pane-rename-action"), popover: rect(menu), openPopovers: root.querySelectorAll(".deck-pane-settings:popover-open").length,
             target: selector ? rect(pane.querySelector(selector)) : null,
+            shell: rect(root.querySelector(".deck-shell")),
           };
         },
       });
@@ -127,6 +128,20 @@ test("the settings title works the same in all pane types without channel contro
     const nameBtn = (await inspect("mentions", ".deck-pane-rename-action"))!.target!;
     await page.mouse.click(nameBtn.x + nameBtn.w / 2, nameBtn.y + nameBtn.h / 2);
     await expect.poll(async () => !!(await inspect("mentions", ".deck-rename-dialog[open] input"))?.target).toBe(true);
+    async function aliasPosition() {
+      const result = await inspect("mentions", ".deck-rename-dialog[open]");
+      const b = result?.target, shell = result?.shell;
+      if (!b || !shell) return null;
+      return {
+        centered: Math.abs(b.x + b.w / 2 - (shell.x + shell.w / 2)) < 1 && Math.abs(b.y + b.h / 2 - (shell.y + shell.h / 2)) < 1,
+        contained: b.x >= shell.x + 11 && b.right <= shell.right - 11,
+      };
+    }
+    await expect.poll(aliasPosition).toEqual({ centered: true, contained: true });
+    await page.setViewportSize({ width: 1040, height: 460 });
+    await expect.poll(aliasPosition).toEqual({ centered: true, contained: true });
+    await page.setViewportSize({ width: 1730, height: 980 });
+    await expect.poll(aliasPosition).toEqual({ centered: true, contained: true });
     await page.keyboard.insertText("Review inbox");
     await page.keyboard.press("Enter");
     await expect.poll(() => inspect("mentions")).toMatchObject({ title: "Review inbox", expanded: "false", focused: true });

@@ -202,6 +202,9 @@ async function inspect(worker: Worker, page: Page) {
         const removal = root.querySelector(".deck-delete-view-dialog[open]");
         const hoveredSet = root.querySelector(".deck-saved-set-load:hover");
         const paneRemoval = root.querySelector(".deck-pane-remove-dialog[open]");
+        const shellRect = root.querySelector(".deck-shell")?.getBoundingClientRect();
+        const paneRemovalRect = paneRemoval?.getBoundingClientRect();
+        const removeTrigger = root.querySelector(".deck-pane-settings-footer .deck-pane-remove");
         const resizer = root.querySelector(".deck-resizer:not(:disabled)");
         const resizerBox = resizer?.getBoundingClientRect();
         const railHandle = resizerBox && resizer ? (() => {
@@ -220,8 +223,15 @@ async function inspect(worker: Worker, page: Page) {
           } : null,
           setHover: !!hoveredSet && getComputedStyle(hoveredSet).backgroundColor !== getComputedStyle(root.querySelector(".deck-saved-set-load:not(:hover)") ?? hoveredSet).backgroundColor,
           removal: removal ? { text: removal.textContent, cancelFocused: root.activeElement === removal.querySelector("button[type=button]") } : null,
-          paneRemoval: paneRemoval ? { text: paneRemoval.textContent, cancelFocused: root.activeElement === paneRemoval.querySelector("button") } : null,
-          paneRemovalMenuOpen: !!root.querySelector(".deck-pane-more-actions"),
+          paneRemoval: paneRemoval && paneRemovalRect && shellRect ? {
+            text: paneRemoval.textContent, cancelFocused: root.activeElement === paneRemoval.querySelector("button"),
+            centered: Math.abs((paneRemovalRect.left + paneRemovalRect.right) - (shellRect.left + shellRect.right)) < 2 &&
+              Math.abs((paneRemovalRect.top + paneRemovalRect.bottom) - (shellRect.top + shellRect.bottom)) < 2,
+            fits: paneRemovalRect.left >= shellRect.left + 11 && paneRemovalRect.right <= shellRect.right - 11,
+          } : null,
+          hasPaneOverflow: !!root.querySelector(".deck-pane-settings-header [aria-expanded]"),
+          hasBottomRemove: !!removeTrigger?.parentElement?.matches(".deck-pane-settings-footer:last-child"),
+          removeTriggerFocused: !!removeTrigger && root.activeElement === removeTrigger,
           saveDialog: !!root.querySelector(".deck-save-view-dialog[open]"),
           paneShadow: pane ? getComputedStyle(root.querySelector(".deck-column")!).boxShadow : null,
           popup: menu ? {
@@ -473,19 +483,22 @@ test("removing a named pane requires confirmation and preserves other panes", as
       { id: "mentions", type: "mentions" },
     ], "mattermostDeck.preferredRailWidth.v1": "850" });
     await fixture.open();
-    await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", "mentions"], paneRemoval: null, paneRemovalMenuOpen: false });
+    await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", "mentions"], paneRemoval: null });
     const storedBefore = (await fixture.read())[layoutKey];
     await fixture.click(watch + " [data-pane-settings-toggle]");
-    await fixture.click(watch + " .deck-pane-more-toggle");
-    await expect.poll(fixture.inspect).toMatchObject({ paneRemovalMenuOpen: true, paneRemoval: null });
+    await expect.poll(fixture.inspect).toMatchObject({ hasPaneOverflow: false, hasBottomRemove: true, paneRemoval: null });
     await fixture.click(watch + " .deck-pane-remove");
     await expect.poll(fixture.inspect).toMatchObject({
-      paneIds: ["watch", "mentions"], paneRemoval: { text: expect.stringContaining("Release watch"), cancelFocused: true },
+      paneIds: ["watch", "mentions"], paneRemoval: { text: expect.stringContaining("Release watch"), cancelFocused: true, centered: true, fits: true },
     });
+    await fixture.page.setViewportSize({ width: 1040, height: 520 });
+    await expect.poll(fixture.inspect).toMatchObject({ paneRemoval: { centered: true, fits: true, cancelFocused: true } });
+    // Restore the wide fixture before canceling so the original settings anchor is still visible.
+    await fixture.page.setViewportSize({ width: 1800, height: 880 });
+    await expect.poll(fixture.inspect).toMatchObject({ paneRemoval: { centered: true, fits: true } });
     await fixture.page.keyboard.press("Escape");
-    await expect.poll(fixture.inspect).toMatchObject({ paneRemoval: null, paneRemovalMenuOpen: false, paneIds: ["watch", "mentions"], paneSettings: [expect.objectContaining({ paneId: "watch" })] });
+    await expect.poll(fixture.inspect).toMatchObject({ paneRemoval: null, removeTriggerFocused: true, paneIds: ["watch", "mentions"], paneSettings: [expect.objectContaining({ paneId: "watch" })] });
     expect((await fixture.read())[layoutKey]).toEqual(storedBefore);
-    await fixture.click(watch + " .deck-pane-more-toggle");
     await fixture.click(watch + " .deck-pane-remove");
     await fixture.click(".deck-pane-remove-confirm");
     await expect.poll(fixture.inspect).toMatchObject({ paneRemoval: null, paneIds: ["mentions"] });

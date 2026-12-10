@@ -44,3 +44,23 @@ export function movePaneRelative(columns: DeckColumn[], source: string, target: 
   if (row !== undefined) next.sort((a, b) => a.row! - b.row!);
   return next.every((column, index) => column === columns[index]) ? columns : row === undefined ? next : compactExtraPaneRows(next);
 }
+
+/** Match horizontal drag order and move to the nearest slot in an adjacent row. */
+export function movePaneByKey(columns: DeckColumn[], id: string, key: string, stacked: boolean): DeckColumn[] {
+  const item = columns.find(column => column.id === id);
+  if (!item) return columns;
+  const row = stacked ? paneRow(item, columns.indexOf(item), columns.length) : undefined;
+  const peers = row === undefined ? columns : columns.filter((column, i) => paneRow(column, i, columns.length) === row);
+  const index = peers.indexOf(item);
+  if (key === "ArrowLeft" || key === "ArrowRight") {
+    const after = key === "ArrowRight";
+    const peer = peers[index + (after ? 1 : -1)];
+    return peer ? movePaneRelative(columns, id, peer.id, after, row) : columns;
+  }
+  if (row === undefined || (key !== "ArrowUp" && key !== "ArrowDown")) return columns;
+  const targetRow = row + (key === "ArrowDown" ? 1 : -1);
+  if (!isDeckRow(targetRow) || targetRow > Math.max(1, occupiedPaneRows(columns).at(-1) ?? 0)) return columns;
+  const targets = columns.filter((column, i) => paneRow(column, i, columns.length) === targetRow);
+  const before = targets[index];
+  return movePaneRelative(columns, id, before?.id ?? targets.at(-1)?.id ?? null, !before, targetRow);
+}

@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import React, { createContext, useContext, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import i18n from "./i18n";
 import { usePointerTooltip } from "./usePointerTooltip";
+import { useDeckAreaDialog } from "./useDeckAreaDialog";
 import { MAX_PANE_TITLE_LENGTH, normalisePaneTitle } from "./paneTitleValue";
 
 export const PaneTitleContext = createContext<{ customTitle?: string; onRename: (title: string | undefined) => void }>({ onRename: () => {} });
@@ -39,7 +40,8 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
     setEditing(false);
     queueMicrotask(() => disclosure.ref.current?.focus({ preventScroll: true }));
   };
-  useEffect(() => {
+  useDeckAreaDialog(editing, dialog, () => setEditing(false));
+  useLayoutEffect(() => {
     if (!editing) return;
     dialog.current?.showModal();
     input.current?.focus();
@@ -86,7 +88,7 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
         </button>
     </h2>
     {tooltip.node}
-    {editing && <dialog ref={dialog} className="deck-rename-dialog" aria-labelledby={id}
+    {editing && <dialog ref={dialog} className="deck-rename-dialog deck-area-dialog" aria-labelledby={id}
       onCancel={event => { event.preventDefault(); close(); }}
       onPointerDown={event => event.stopPropagation()}
       onClick={event => event.stopPropagation()}

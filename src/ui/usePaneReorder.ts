@@ -2,7 +2,10 @@ import { isDeckRow, type DeckRow } from "./layout";
 import { preservePaneScroll } from "./paneScroll";
 import { useEffect, useRef, type HTMLAttributes } from "react";
 
-export function usePaneReorder(enabled: boolean, onMove: (source: string, target: string | null, after: boolean, row?: DeckRow) => void): HTMLAttributes<HTMLDivElement> {
+export function usePaneReorder(enabled: boolean, onMove: (source: string, target: string | null, after: boolean, row?: DeckRow) => void,
+  cancelReorderMode?: () => void): HTMLAttributes<HTMLDivElement> {
+  const cancelModeRef = useRef(cancelReorderMode);
+  cancelModeRef.current = cancelReorderMode;
   const drag = useRef<{
     root: HTMLDivElement; source: HTMLElement; id: number; x: number; y: number;
     placeholder: HTMLElement | null; ghost: HTMLElement | null;
@@ -34,10 +37,11 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
     if (!enabled) clear();
     // Catch Escape before host-app shortcuts, even if focus leaves the drag root.
     const cancelOnEscape = (event: KeyboardEvent) => {
-      if (!drag.current || event.key !== "Escape") return;
+      if (!drag.current || event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       clear();
+      cancelModeRef.current?.();
     };
     window.addEventListener("keydown", cancelOnEscape, true);
     window.addEventListener("blur", clear);
@@ -98,11 +102,12 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
       draggedTrigger.current = null;
       const target = event.target as HTMLElement;
       const heading = target.closest<HTMLElement>(".deck-column-heading h2");
-      const interactiveTrigger = target.closest<HTMLButtonElement>("button[data-pane-reorder-trigger]");
-      if (!heading || (!interactiveTrigger && target.closest("button, a, input, [contenteditable=true]"))) return;
+      const grip = target.closest<HTMLButtonElement>("button[data-pane-order-grip]");
+      const interactiveTrigger = grip ?? target.closest<HTMLButtonElement>("button[data-pane-reorder-trigger]");
+      if (cancelReorderMode ? !grip : (!heading || (!interactiveTrigger && target.closest("button, a, input, [contenteditable=true]")))) return;
       const source = target.closest<HTMLElement>(".deck-pane-frame");
       if (!source?.dataset.paneId) return;
-      if (!interactiveTrigger) {
+      if (!interactiveTrigger && heading) {
         event.preventDefault(); event.stopPropagation();
         // Chrome can carry :focus-visible to a programmatically focused heading.
         heading.dataset.pointerFocus = "true";

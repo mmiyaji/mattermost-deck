@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getMattermostUrl, getWatchedChannelMemberPage, getWatchedChannelPinnedPosts,
@@ -6,6 +6,7 @@ import {
   type MattermostPreference, type MattermostUser,
 } from "../mattermost/api";
 import { PaneSettingsPopover } from "./PaneSettingsPopover";
+import { ArrowIcon } from "./icons";
 
 type ChannelGlyph = "members" | "info" | "pin" | "open" | "lock" | "chevron";
 const channelGlyphPaths: Record<ChannelGlyph, React.ReactNode> = {
@@ -190,6 +191,60 @@ function ChannelPins({ accountId, channelId, teamName, onOpen }: {
   </>;
 }
 
+/** Keep the live channel timeline mounted beneath this temporary view. */
+export function ChannelPinnedPostsView({ accountId, channelId, teamName, onBack, onOpenPost }: {
+  accountId: string; channelId: string; teamName: string; onBack: () => void; onOpenPost: () => void;
+}) {
+  const { t } = useTranslation();
+  const region = useRef<HTMLElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const headingId = useId();
+
+  useLayoutEffect(() => {
+    const element = region.current;
+    const pane = element?.closest<HTMLElement>(".deck-column");
+    const header = pane?.querySelector<HTMLElement>(":scope > .deck-column-header");
+    if (!element || !pane || !header) return;
+    const position = () => {
+      const gap = Number.parseFloat(getComputedStyle(pane).rowGap) || 0;
+      const top = (header.offsetTop + header.offsetHeight + gap) + "px";
+      if (element.style.insetBlockStart !== top) element.style.insetBlockStart = top;
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(header);
+    observer.observe(pane);
+    const focus = requestAnimationFrame(() => back.current?.focus({ preventScroll: true }));
+    return () => { observer.disconnect(); cancelAnimationFrame(focus); };
+  }, []);
+
+  return <section ref={region} className="deck-channel-pins-view" aria-labelledby={headingId} data-channel-pins-view=""
+    onKeyDown={event => {
+      if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onBack();
+    }}>
+    <div className="deck-channel-pins-heading">
+      <button ref={back} type="button" className="deck-button deck-button--secondary deck-channel-pins-back"
+        data-channel-pins-back="" onClick={onBack}
+        onKeyDown={event => {
+          if ((event.key !== "Enter" && event.key !== " ") || event.nativeEvent.isComposing ||
+              event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) onBack();
+        }}>
+        <ArrowIcon direction="left" /><span>{t("deck.channelPinsBackToChannel")}</span>
+      </button>
+      <h3 id={headingId}>{t("deck.channelPins")}</h3>
+    </div>
+    <div className="deck-channel-pins-scroll">
+      <ChannelPins accountId={accountId} channelId={channelId} teamName={teamName} onOpen={onOpenPost} />
+    </div>
+  </section>;
+}
+
 // Render a small subset for native-looking descriptions without interpreting HTML.
 function channelDescription(text: string): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
@@ -206,11 +261,11 @@ function channelDescription(text: string): React.ReactNode[] {
   return parts;
 }
 
-export function ChannelPaneDetails({ channel, accountId, teamName, onOpen }: {
-  channel: MattermostChannel; accountId: string; teamName: string; onOpen: () => void;
+export function ChannelPaneDetails({ channel, teamName, onOpen, onShowPins }: {
+  channel: MattermostChannel; teamName: string; onOpen: () => void; onShowPins: () => void;
 }) {
   const { t } = useTranslation();
-  const [selected, setSelected] = useState<"info" | "pins" | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [copied, setCopied] = useState<boolean | null>(null);
   const url = channelRoute(teamName, channel.name);
   const description = useMemo(() => [
@@ -219,10 +274,10 @@ export function ChannelPaneDetails({ channel, accountId, teamName, onOpen }: {
   ].filter(item => item.text), [t, channel.header, channel.purpose]);
   return <div className="deck-channel-details-actions">
     <button type="button" className="deck-channel-details-action" data-channel-info=""
-      aria-expanded={selected === "info"} onClick={() => { setCopied(null); setSelected(current => current === "info" ? null : "info"); }}>
+      aria-expanded={infoOpen} onClick={() => { setCopied(null); setInfoOpen(current => !current); }}>
       <ChannelPaneGlyph name="info" /><span>{t("deck.channelInfo")}</span><ChannelPaneGlyph name="chevron" />
     </button>
-    {selected === "info" && <div className="deck-channel-info-body">
+    {infoOpen && <div className="deck-channel-info-body">
       {description.length ? <dl>{description.map(row => <React.Fragment key={row.name}>
         <dt>{row.name}</dt><dd>{channelDescription(row.text)}</dd>
       </React.Fragment>)}</dl> : <p className="deck-channel-details-status">{t("deck.channelInfoEmpty")}</p>}
@@ -232,11 +287,16 @@ export function ChannelPaneDetails({ channel, accountId, teamName, onOpen }: {
         readOnly value={url} aria-label={t("deck.channelCopyLink")} onFocus={event => event.currentTarget.select()} />}
       {copied !== null && <p role="status" className="deck-channel-details-status">{t(copied ? "deck.channelLinkCopied" : "deck.channelDetailsUnavailable")}</p>}
     </div>}
-    <button type="button" className="deck-channel-details-action" data-channel-pins=""
-      aria-expanded={selected === "pins"} onClick={() => setSelected(current => current === "pins" ? null : "pins")}>
+    <button type="button" className="deck-channel-details-action" data-channel-pins="" onClick={onShowPins}
+      onKeyDown={event => {
+        if ((event.key !== "Enter" && event.key !== " ") || event.nativeEvent.isComposing ||
+            event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) onShowPins();
+      }}>
       <ChannelPaneGlyph name="pin" /><span>{t("deck.channelPins")}</span><ChannelPaneGlyph name="chevron" />
     </button>
-    {selected === "pins" && <ChannelPins accountId={accountId} channelId={channel.id} teamName={teamName} onOpen={onOpen} />}
     {url && <a href={url} className="deck-channel-details-action deck-channel-open" onClick={event => followMattermostLink(event, onOpen)}>
       <ChannelPaneGlyph name="open" /><span>{t("deck.channelOpenMattermost")}</span>
     </a>}

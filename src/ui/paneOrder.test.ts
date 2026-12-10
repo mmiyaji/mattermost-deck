@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { movePaneRelative, initialisePaneRows, balancePaneRows, compactExtraPaneRows } from "./paneOrder";
+import { movePaneRelative, movePaneByKey, initialisePaneRows, balancePaneRows, compactExtraPaneRows } from "./paneOrder";
 import type { DeckColumn } from "./layout";
 
 const panes: DeckColumn[] = [
@@ -45,4 +45,14 @@ it("balances four rows and closes holes without dropping pane settings", () => {
   const moved = movePaneRelative(rows, "b", "d", true, 3);
   expect(moved.map(({ id, row }) => [id, row])).toEqual([["a", 0], ["c", 1], ["d", 2], ["b", 2]]);
   expect(moved[0]).toBe(rows[0]);
+});
+
+it("uses the nearest slot for arrow moves and keeps panel data intact", () => {
+  const initial = initialisePaneRows(panes);
+  expect(movePaneByKey(initial, "b", "ArrowDown", true).map(p => [p.id, p.row]))
+    .toEqual([["a",0], ["c",1], ["b",1]]);
+  expect(movePaneByKey(initial, "a", "ArrowRight", true)[1]).toBe(initial[0]);
+  expect(movePaneByKey(initial, "c", "ArrowRight", true)).toBe(initial);
+  expect(movePaneByKey(panes, "a", "ArrowDown", false)).toBe(panes);
+  expect(movePaneByKey(panes, "missing", "ArrowLeft", false)).toBe(panes);
 });

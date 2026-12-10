@@ -24,13 +24,13 @@ import { startVisiblePolling } from "./visiblePolling";
 import { ColumnTypeIcon } from "./ColumnTypeIcon";
 import { preservePaneScroll } from "./paneScroll";
 import { usePaneReorder } from "./usePaneReorder";
-import { movePaneRelative, paneRow, initialisePaneRows, balancePaneRows, occupiedPaneRows, compactExtraPaneRows } from "./paneOrder";
+import { movePaneRelative, movePaneByKey, paneRow, initialisePaneRows, balancePaneRows, occupiedPaneRows, compactExtraPaneRows } from "./paneOrder";
 import { RowSplitter } from "./RowSplitter";
 import { normaliseRowSplit } from "./rowSplit";
 import { RowHeightHandle } from "./RowHeightHandle";
 import { MIN_DECK_ROW_HEIGHT, normaliseDeckRowHeights } from "./rowHeights";
 import { PaneTitle } from "./PaneTitle";
-import { ChannelMembersPopover, ChannelPaneDetails, ChannelPaneGlyph, readChannelMemberNameFormat, type ChannelMemberNameFormat } from "./ChannelPaneDetails";
+import { ChannelMembersPopover, ChannelPaneDetails, ChannelPaneGlyph, ChannelPinnedPostsView, readChannelMemberNameFormat, type ChannelMemberNameFormat } from "./ChannelPaneDetails";
 import { PaneFrame } from "./PaneFrame";
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -3840,19 +3840,15 @@ function PaneUpdateControls({ paused, onPause, onRefresh, refreshing, disabled }
   </div>;
 }
 
-function PaneManagementActions({ canMoveLeft, canMoveRight, onMove }: {
-  canMoveLeft: boolean; canMoveRight: boolean; onMove: (direction: "left" | "right") => void;
-}) {
-  const text = useAppText();
-  return <details className="deck-pane-management">
-    <summary>{i18n.t("deck.paneManagement")}<ChevronIcon expanded={false} /></summary>
-    <div className="deck-pane-move-controls">
-      <button type="button" data-pane-control="moveLeft" className="deck-button deck-button--secondary" disabled={!canMoveLeft}
-        onClick={() => onMove("left")}><ArrowIcon direction="left" />{text.moveLeft}</button>
-      <button type="button" data-pane-control="moveRight" className="deck-button deck-button--secondary" disabled={!canMoveRight}
-        onClick={() => onMove("right")}><ArrowIcon direction="right" />{text.moveRight}</button>
-    </div>
-  </details>;
+const PaneReorderEntryContext = React.createContext<{ enabled: boolean; start: (id: string) => void } | null>(null);
+
+function PaneManagementActions({ paneId }: { paneId: string }) {
+  const mode = useContext(PaneReorderEntryContext);
+  if (!mode?.enabled) return null;
+  return <button type="button" data-pane-control="reorder" className="deck-pane-management deck-pane-reorder-entry"
+    onClick={() => mode.start(paneId)}>
+    <span>{i18n.t("deck.paneReorder")}</span><ChevronIcon expanded={false} />
+  </button>;
 }
 
 function MentionsColumn({
@@ -3881,9 +3877,6 @@ function MentionsColumn({
   mentionMetadataNonce,
   realtimeReadMarkers,
   pollingIntervalSeconds,
-  canMoveLeft,
-  canMoveRight,
-  onMove,
   onUpdate,
   onRemove,
   onOpenPost,
@@ -3924,9 +3917,6 @@ function MentionsColumn({
   mentionMetadataNonce: number;
   realtimeReadMarkers: MentionReadMarkers;
   pollingIntervalSeconds: number;
-  canMoveLeft: boolean;
-  canMoveRight: boolean;
-  onMove: (id: string, direction: "left" | "right") => void;
   onUpdate: (id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>) => void;
   onRemove: (id: string) => void;
   onOpenPost: (post: MattermostPost, target?: OpenPostTarget) => void;
@@ -7115,8 +7105,7 @@ function MentionsColumn({
           <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
             onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} />
 
-          <PaneManagementActions canMoveLeft={canMoveLeft} canMoveRight={canMoveRight}
-            onMove={direction => onMove(column.id, direction)} />
+          <PaneManagementActions paneId={column.id} />
         </PaneSettingsPopover>
       ) : null}
 
@@ -7296,9 +7285,6 @@ function ChannelWatchColumn({
   deletedPostIds,
   reconnectNonce,
   pollingIntervalSeconds,
-  canMoveLeft,
-  canMoveRight,
-  onMove,
   onRememberTarget,
   onUpdate,
   onRemove,
@@ -7331,9 +7317,6 @@ function ChannelWatchColumn({
   deletedPostIds: string[];
   reconnectNonce: number;
   pollingIntervalSeconds: number;
-  canMoveLeft: boolean;
-  canMoveRight: boolean;
-  onMove: (id: string, direction: "left" | "right") => void;
   onRememberTarget: (target: RecentChannelTarget) => void;
   onUpdate: (id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>) => void;
   onRemove: (id: string) => void;
@@ -7387,9 +7370,20 @@ function ChannelWatchColumn({
   const membersPopoverId = "members:" + column.id;
   const [showMembers, setShowMembers] = usePaneSettingsState(membersPopoverId);
   const [openedMemberScope, setOpenedMemberScope] = useState<string | null>(null);
+  const [openedPinScope, setOpenedPinScope] = useState<string | null>(null);
+  const pinScope = mode === "channel" && currentUserId && column.teamId && column.channelId
+    ? JSON.stringify([channelDirectoryScope, column.channelId]) : null;
+  const pinsOpen = pinScope !== null && openedPinScope === pinScope;
+  useEffect(() => {
+    if (openedPinScope !== null && openedPinScope !== pinScope) setOpenedPinScope(null);
+  }, [openedPinScope, pinScope]);
   const currentWatchTargetId = React.useId();
   const targetChannelLabelId = React.useId();
   const { controlsToggleRef } = paneHeader;
+  const closePins = () => {
+    setOpenedPinScope(null);
+    controlsToggleRef.current?.focus({ preventScroll: true });
+  };
   const markReadFiredRef = useRef(false);
   const teamDirectory = useMemo(() => Object.fromEntries(teams.map((team) => [team.id, team])), [teams]);
   const selectedTeam = column.teamId ? teamDirectory[column.teamId] : undefined;
@@ -7884,12 +7878,11 @@ function ChannelWatchColumn({
           </p>
         </div>
         <div className="deck-column-actions">
-          <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
+          {!pinsOpen && <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />}
           <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
         </div>
       </header>
       <div className="deck-column-body">
-      <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
       {memberPopoverOpen && memberChannel && currentUserId && <ChannelMembersPopover
         key={memberScope} id={membersPopoverId} accountId={currentUserId} channelId={memberChannel.id}
         teamName={selectedTeam?.name} nameFormat={memberNameFormat} count={memberCount} onClose={() => setShowMembers(false)} />}
@@ -7977,17 +7970,22 @@ function ChannelWatchColumn({
           ) : null}
 
           {memberChannel && currentUserId && selectedTeam && <ChannelPaneDetails key={memberScope}
-            channel={memberChannel} accountId={currentUserId} teamName={selectedTeam.name} onOpen={() => setShowControls(false)} />}
+            channel={memberChannel} teamName={selectedTeam.name} onOpen={() => setShowControls(false)}
+            onShowPins={() => {
+              setShowControls(false);
+              setOpenedPinScope(pinScope);
+            }} />}
 
           <PaneUpdateControls paused={paused} onPause={() => {
             setPaused(current => !current);
           }} onRefresh={triggerRefresh} refreshing={isRefreshing} disabled={!hasConfiguredTarget} />
 
-          <PaneManagementActions canMoveLeft={canMoveLeft} canMoveRight={canMoveRight}
-            onMove={direction => onMove(column.id, direction)} />
+          <PaneManagementActions paneId={column.id} />
         </PaneSettingsPopover>
       ) : null}
 
+      <div className="deck-channel-feed" inert={pinsOpen || undefined}>
+      <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
       {!hasConfiguredTarget ? (
         showControls ? null : <div className="deck-pane-setup-empty">
           <button type="button" className="deck-button deck-button--secondary" onClick={() => setShowControls(true)}>
@@ -8043,6 +8041,10 @@ function ChannelWatchColumn({
           alwaysFollowNewPosts={alwaysFollowNewPosts}
         />
       )}
+      </div>
+      {pinsOpen && currentUserId && selectedTeam && column.channelId && <ChannelPinnedPostsView key={pinScope}
+        accountId={currentUserId} channelId={column.channelId} teamName={selectedTeam.name}
+        onBack={closePins} onOpenPost={() => setOpenedPinScope(null)} />}
       </div>
     </section>
   );
@@ -8196,9 +8198,6 @@ function SearchLikeColumn({
   deletedPostIds,
   pollingIntervalSeconds,
   reconnectNonce,
-  canMoveLeft,
-  canMoveRight,
-  onMove,
   onUpdate,
   onRemove,
   onOpenPost,
@@ -8220,9 +8219,6 @@ function SearchLikeColumn({
   deletedPostIds: string[];
   pollingIntervalSeconds: number;
   reconnectNonce: number;
-  canMoveLeft: boolean;
-  canMoveRight: boolean;
-  onMove: (id: string, direction: "left" | "right") => void;
   onUpdate: (id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>) => void;
   onRemove: (id: string) => void;
   onOpenPost: (post: MattermostPost, target?: OpenPostTarget) => void;
@@ -8602,8 +8598,7 @@ function SearchLikeColumn({
           <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
             onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} disabled={!ready} />
 
-          <PaneManagementActions canMoveLeft={canMoveLeft} canMoveRight={canMoveRight}
-            onMove={direction => onMove(column.id, direction)} />
+          <PaneManagementActions paneId={column.id} />
         </PaneSettingsPopover>
       ) : null}
 
@@ -8702,8 +8697,7 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
           <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
             onRefresh={() => void favorites.refresh(true)} refreshing={favorites.refreshing} disabled={!favorites.ready} />
 
-          <PaneManagementActions canMoveLeft={props.canMoveLeft} canMoveRight={props.canMoveRight}
-            onMove={direction => props.onMove(column.id, direction)} />
+          <PaneManagementActions paneId={column.id} />
         </PaneSettingsPopover>
       ) : null}
     {!favorites.ready ? <p>{text.loading}</p> : favorites.entries.length === 0 ? <article className="deck-card"><p>{i18n.t("deck.favoritesEmpty")}</p></article> : null}
@@ -8733,9 +8727,6 @@ function SavedPostsColumn({
   deletedPostIds,
   pollingIntervalSeconds,
   reconnectNonce,
-  canMoveLeft,
-  canMoveRight,
-  onMove,
   onRemove,
   onOpenPost,
   postClickAction,
@@ -8755,9 +8746,6 @@ function SavedPostsColumn({
   deletedPostIds: string[];
   pollingIntervalSeconds: number;
   reconnectNonce: number;
-  canMoveLeft: boolean;
-  canMoveRight: boolean;
-  onMove: (id: string, direction: "left" | "right") => void;
   onRemove: (id: string) => void;
   onOpenPost: (post: MattermostPost, target?: OpenPostTarget) => void;
   postClickAction: PostClickAction;
@@ -8955,8 +8943,7 @@ function SavedPostsColumn({
           <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
             onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} />
 
-          <PaneManagementActions canMoveLeft={canMoveLeft} canMoveRight={canMoveRight}
-            onMove={direction => onMove(column.id, direction)} />
+          <PaneManagementActions paneId={column.id} />
         </PaneSettingsPopover>
       ) : null}
       {postState.status === "error" ? (
@@ -9008,9 +8995,6 @@ function DiagnosticsColumn({
   apiHealth,
   realtimeEnabled,
   realtimeAuthFailed,
-  canMoveLeft,
-  canMoveRight,
-  onMove,
   onRemove,
   onOpenSettings,
   columnColors,
@@ -9024,9 +9008,6 @@ function DiagnosticsColumn({
   apiHealth: ApiHealth;
   realtimeEnabled: boolean;
   realtimeAuthFailed: boolean;
-  canMoveLeft: boolean;
-  canMoveRight: boolean;
-  onMove: (id: string, direction: "left" | "right") => void;
   onRemove: (id: string) => void;
   onOpenSettings: () => void;
   columnColors: ColumnColorSettings;
@@ -9067,8 +9048,7 @@ function DiagnosticsColumn({
             <SettingsIcon />{text.settingsButton}
           </button>
 
-          <PaneManagementActions canMoveLeft={canMoveLeft} canMoveRight={canMoveRight}
-            onMove={direction => onMove(column.id, direction)} />
+          <PaneManagementActions paneId={column.id} />
         </PaneSettingsPopover>
       ) : null}
       <DiagnosticsPaneBody apiHealth={apiHealth} wsStatus={wsStatus}
@@ -9432,10 +9412,57 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     }
     setFocusedColumnId(id);
   };
-  const paneReorder = usePaneReorder(!focusedColumnId, reorderColumn);
   const [pendingScrollColumnId, setPendingScrollColumnId] = useState<string | null>(null);
   const [paneSettingsId, setPaneSettingsId] = useState<string | null>(null);
   const paneSettingsContext = useMemo(() => ({ id: paneSettingsId, setId: setPaneSettingsId }), [paneSettingsId]);
+  const [reorderDraft, setReorderDraft] = useState<{ key: string; from: string; columns: DeckColumn[] } | null>(null);
+  const reorderKey = JSON.stringify([initialLayout.layoutKey, layoutMode, (columns ?? []).map(column => [column.id, column.row])]);
+  const activeReorder = reorderDraft?.key === reorderKey && effectiveDrawerOpen && !focusedColumnId ? reorderDraft : null;
+  const displayedColumns = useMemo(() => {
+    if (!activeReorder || !columns) return columns ?? [];
+    const latest = new Map(columns.map(column => [column.id, column]));
+    return activeReorder.columns.map(column => {
+      const live = latest.get(column.id)!;
+      return live.row === column.row ? live : { ...live, row: column.row };
+    });
+  }, [activeReorder, columns]);
+  const reorderEntry = {
+    enabled: layoutModeReady && Boolean(columns && columns.length > 1),
+    start: (id: string) => {
+      if (!columns || columns.length < 2 || !layoutModeReady) return;
+      setPaneSettingsId(null);
+      setFocusedColumnId(null);
+      setShowAddMenu(false);
+      setShowViewsMenu(false);
+      setShowActionsMenu(false);
+      setShowRailAddMenu(false);
+      setReorderDraft({ key: reorderKey, from: id, columns });
+    },
+  };
+  const finishReorder = (save: boolean) => {
+    if (!activeReorder) return;
+    const from = activeReorder.from;
+    const draftChanged = activeReorder.columns.some((column, index) =>
+      column.id !== columns?.[index]?.id || column.row !== columns?.[index]?.row);
+    if (save && draftChanged) replaceColumns(displayedColumns);
+    setReorderDraft(null);
+    requestAnimationFrame(() => columnRefs.current[from]?.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]")?.focus({ preventScroll: true }));
+  };
+  useEffect(() => {
+    if (reorderDraft && (reorderDraft.key !== reorderKey || !effectiveDrawerOpen)) setReorderDraft(null);
+  }, [reorderDraft, reorderKey, effectiveDrawerOpen]);
+  const reorderOrigin = activeReorder?.from;
+  useLayoutEffect(() => {
+    if (!reorderOrigin) return;
+    const frame = requestAnimationFrame(() => columnRefs.current[reorderOrigin]
+      ?.querySelector<HTMLButtonElement>("[data-pane-order-grip]")?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [reorderOrigin]);
+  const paneReorder = usePaneReorder(!focusedColumnId, (source, target, after, row) => {
+    if (!activeReorder) { reorderColumn(source, target, after, row); return; }
+    setReorderDraft(draft => draft?.key === reorderKey
+      ? { ...draft, columns: movePaneRelative(draft.columns, source, target, after, row) } : draft);
+  }, activeReorder ? () => finishReorder(false) : undefined);
   useEffect(() => {
     if (!focusedColumnId || !shadowRoot || paneSettingsId) return;
     const exitPaneFocus = (event: Event) => {
@@ -9461,8 +9488,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const threadScrollLeftRef = useRef<number | null>(null);
   const wasThreadConstrainedRef = useRef(false);
   const deckContentHadFocusRef = useRef(false);
-  const paneOrderKey = JSON.stringify([layoutMode, (columns ?? []).map(column => [column.id, column.row])]);
-  const lastOccupiedRow = occupiedPaneRows(columns ?? []).at(-1) ?? 0;
+  const paneOrderKey = JSON.stringify([layoutMode, displayedColumns.map(column => [column.id, column.row])]);
+  const lastOccupiedRow = occupiedPaneRows(displayedColumns).at(-1) ?? 0;
   const rowCount = layoutMode === "twoRows" ? Math.max(2, lastOccupiedRow + 1) : 1;
   const scrollableRows = rowCount > 2 && !focusedColumnId;
   const canAddRowFromHeader = layoutModeReady && (columns?.length ?? 0) > 0 && rowCount < MAX_DECK_ROWS;
@@ -9808,12 +9835,15 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     const root = paneRows.current[0]?.closest<HTMLElement>(".deck-scroll-wrap");
     if (!root) return;
     const restoreScroll = preservePaneScroll(root);
-    (columns ?? []).forEach((column, index) => {
-      const row = paneRows.current[layoutMode === "twoRows" ? paneRow(column, index, columns?.length ?? 0) : 0];
+    const active = shadowRoot?.activeElement;
+    const grip = active instanceof HTMLButtonElement && active.hasAttribute("data-pane-order-grip") ? active : null;
+    displayedColumns.forEach((column, index) => {
+      const row = paneRows.current[layoutMode === "twoRows" ? paneRow(column, index, displayedColumns.length) : 0];
       const frame = columnRefs.current[column.id];
       if (row && frame) row.insertBefore(frame, row.querySelector(".deck-column-tail"));
     });
     restoreScroll();
+    if (grip?.isConnected && shadowRoot?.activeElement !== grip) grip.focus({ preventScroll: true });
   }, [paneOrderKey]);
 
   useLayoutEffect(() => {
@@ -11267,6 +11297,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   return (
     <ShadowRootContext.Provider value={shadowRoot}>
     <PaneSettingsContext.Provider value={paneSettingsContext}>
+    <PaneReorderEntryContext.Provider value={reorderEntry}>
     <PostStyleContext.Provider value={isMattermostPostStyle}>
     <PostClockContext.Provider value={postClockValue}>
     <ShowPostReactionsContext.Provider value={deckSettings.loaded && deckSettings.showPostReactions}>
@@ -11277,6 +11308,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       ref={shellRef}
       className={`deck-shell${effectiveDrawerOpen ? "" : " deck-shell--collapsed"}`}
       aria-label="Mattermost Deck"
+      onKeyDownCapture={event => {
+        if (!activeReorder || event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        finishReorder(false);
+      }}
       lang={deckSettings.language}
       data-theme={isDeckThemePreset(deckSettings.theme) ? "preset" : resolveTheme(deckSettings.theme)}
       data-theme-preset={isDeckThemePreset(deckSettings.theme) ? deckSettings.theme : undefined}
@@ -11426,7 +11463,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 {state.username ? `${text.signedInAs} @${state.username}` : text.usingSession}
               </p>
             </div>
-            <div className="deck-topbar-actions">
+            {activeReorder ? <div className="deck-pane-reorder-toolbar" role="group" aria-label={i18n.t("deck.paneReorderActive")}>
+              <span role="status" className="deck-pane-reorder-status">{i18n.t("deck.paneReorderActive")}</span>
+              <button type="button" className="deck-topbar-button" data-pane-order-cancel="" onClick={() => finishReorder(false)}>{text.cancel}</button>
+              <button type="button" className="deck-topbar-button" data-pane-order-done="" onClick={() => finishReorder(true)}>{i18n.t("deck.paneReorderDone")}</button>
+            </div> : <div className="deck-topbar-actions">
               <ConnectionBadge health={apiHealth} modeLabel={connectionModeLabel} compact={isCompactHeader} themeStyle={shellStyle} themeMode={resolveTheme(deckSettings.theme)} />
               <button
                 type="button"
@@ -11655,7 +11696,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   </div>
                 ) : null}
               </div>
-            </div>
+            </div>}
           </header>
 
           {featureUpdateNotice?.id === POST_STYLE_FEATURE_NOTICE.id && (
@@ -11673,6 +11714,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             <div
               {...paneReorder}
               className={`deck-columns${focusedColumnId ? " deck-columns--focus" : layoutMode === "twoRows" && !isInitialLoading && !shouldSafeStop ? " deck-columns--two-rows" : ""}`}
+              data-pane-reordering={activeReorder ? "true" : undefined}
               data-row-count={rowCount}
               data-row-sizing={scrollableRows && rowHeights.length ? "fixed" : undefined}
               style={{ minWidth: "100%", "--deck-top-row-grow": rowSplit, "--deck-bottom-row-grow": 100 - rowSplit, "--deck-multi-min-height": `${rowCount * MIN_DECK_ROW_HEIGHT + (rowCount - 1) * 12}px` } as React.CSSProperties}
@@ -11789,10 +11831,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 {scrollableRows && layoutModeReady &&
                   <RowHeightHandle rowNumber={rowIndex + 1} height={rowHeights[rowIndex] ?? null} onChange={resizeIndividualRow} />}
               </div>)}
-                {(columns ?? []).map((column, index) => {
-                const allColumns = columns ?? [];
-                const siblings = layoutMode === "twoRows" ? allColumns.filter(pane => pane.row === column.row) : allColumns;
-                const siblingIndex = siblings.indexOf(column);
+                {displayedColumns.map((column, index) => {
+                const allColumns = displayedColumns;
                 const setColumnRef = (element: HTMLDivElement | null) => {
                   columnRefs.current[column.id] = element;
                 };
@@ -11808,6 +11848,10 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   className: motionClassName,
                   width: normalisePreferredColumnWidth(column.width ?? deckSettings.preferredColumnWidth),
                   focused: isFocusedPane,
+                  reorder: activeReorder ? (key: string) => {
+                    setReorderDraft(draft => draft?.key === reorderKey
+                      ? { ...draft, columns: movePaneByKey(draft.columns, column.id, key, layoutMode === "twoRows") } : draft);
+                  } : undefined,
                   onResize: (width: number | undefined) => updateColumn(column.id, { width }),
                 };
                 switch (column.type) {
@@ -11847,9 +11891,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           mentionMetadataNonce={mentionMetadataNonce}
                           realtimeReadMarkers={realtimeReadMarkers}
                           pollingIntervalSeconds={deckSettings.pollingIntervalSeconds}
-                          canMoveLeft={siblingIndex > 0}
-                          canMoveRight={siblingIndex < siblings.length - 1}
-                          onMove={moveColumn}
                           onUpdate={updateColumn}
                           onRemove={removeColumn}
                           onOpenPost={handleOpenPost}
@@ -11888,9 +11929,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           deletedPostIds={deletedPostIds}
                           reconnectNonce={reconnectNonce}
                           pollingIntervalSeconds={deckSettings.pollingIntervalSeconds}
-                          canMoveLeft={siblingIndex > 0}
-                          canMoveRight={siblingIndex < siblings.length - 1}
-                          onMove={moveColumn}
                           onRememberTarget={rememberRecentTarget}
                           onUpdate={updateColumn}
                           onRemove={removeColumn}
@@ -11923,9 +11961,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           deletedPostIds={deletedPostIds}
                           reconnectNonce={reconnectNonce}
                           pollingIntervalSeconds={deckSettings.pollingIntervalSeconds}
-                          canMoveLeft={siblingIndex > 0}
-                          canMoveRight={siblingIndex < siblings.length - 1}
-                          onMove={moveColumn}
                           onRememberTarget={rememberRecentTarget}
                           onUpdate={updateColumn}
                           onRemove={removeColumn}
@@ -11956,9 +11991,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           deletedPostIds={deletedPostIds}
                           pollingIntervalSeconds={deckSettings.pollingIntervalSeconds}
                           reconnectNonce={reconnectNonce}
-                          canMoveLeft={siblingIndex > 0}
-                          canMoveRight={siblingIndex < siblings.length - 1}
-                          onMove={moveColumn}
                           onUpdate={updateColumn}
                           onRemove={removeColumn}
                           onOpenPost={handleOpenPost}
@@ -11986,9 +12018,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           deletedPostIds={deletedPostIds}
                           pollingIntervalSeconds={deckSettings.pollingIntervalSeconds}
                           reconnectNonce={reconnectNonce}
-                          canMoveLeft={siblingIndex > 0}
-                          canMoveRight={siblingIndex < siblings.length - 1}
-                          onMove={moveColumn}
                           onRemove={removeColumn}
                           onOpenPost={handleOpenPost}
                           postClickAction={deckSettings.postClickAction}
@@ -12014,9 +12043,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           deletedPostIds={deletedPostIds}
                           pollingIntervalSeconds={deckSettings.pollingIntervalSeconds}
                           reconnectNonce={reconnectNonce}
-                          canMoveLeft={siblingIndex > 0}
-                          canMoveRight={siblingIndex < siblings.length - 1}
-                          onMove={moveColumn}
                           onRemove={removeColumn}
                           onOpenPost={handleOpenPost}
                           postClickAction={deckSettings.postClickAction}
@@ -12041,9 +12067,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           apiHealth={apiHealth}
                           realtimeAuthFailed={Boolean(realtimeAuthError)}
                           realtimeEnabled={effectiveRealtimeEnabled}
-                          canMoveLeft={siblingIndex > 0}
-                          canMoveRight={siblingIndex < siblings.length - 1}
-                          onMove={moveColumn}
                           onRemove={removeColumn}
                           onOpenSettings={handleOpenSettings}
                           columnColors={deckSettings.columnColors}
@@ -12102,6 +12125,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     </ShowPostReactionsContext.Provider>
     </PostClockContext.Provider>
     </PostStyleContext.Provider>
+    </PaneReorderEntryContext.Provider>
     </PaneSettingsContext.Provider>
     </ShadowRootContext.Provider>
   );

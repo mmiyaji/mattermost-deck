@@ -16,11 +16,19 @@ test("channel header preserves one line and requests channel details only when n
   members[1] = { ...user, nickname: "Myself" };
   members[2] = { ...members[2], username: "invalid/route" };
   const post = { id: "p".repeat(26), channel_id: first.id, user_id: user.id, message: "Pinned verification item", create_at: Date.now() - 1000 };
+  const timeline = Array.from({ length: 48 }, (_, index) => ({
+    ...post, id: "w" + String(index).padStart(25, "0"),
+    message: "Timeline post " + index + ": first line\nSecond line\nThird line",
+    create_at: post.create_at - index * 60_000,
+  }));
+  const timelinePosts = Object.fromEntries(timeline.map(row => [row.id, row]));
   const requestBatches: string[][] = [];
   const rosterQueries: { channel: string | null; page: string | null; size: string | null }[] = [];
   let denyCount = false;
   let denyRoster = false;
   let pins = 0;
+  let holdNextPins = false;
+  let releasePins: (() => void) | undefined;
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const p = url.pathname.replace(/^\/api\/v4/, "");
@@ -51,11 +59,16 @@ test("channel header preserves one line and requests channel details only when n
       else data = channel === first.id ? members.slice(Number(page) * Number(size), (Number(page) + 1) * Number(size)) : [];
     } else if (p.endsWith("/pinned")) {
       pins++;
-      data = { order: [post.id], posts: { [post.id]: post } };
+      if (holdNextPins) {
+        holdNextPins = false;
+        await new Promise<void>(resolve => { releasePins = resolve; });
+      }
+      data = p.includes(first.id) ? { order: [post.id], posts: { [post.id]: post } } : { order: [], posts: {} };
     } else if (p.endsWith("/channels/members")) data = [first, second].map(channel => ({ channel_id: channel.id, user_id: user.id }));
     else if (p === "/channels/ids" || p.endsWith("/channels")) data = [first, second];
     else if (p.includes("/channels/name/") || p === "/channels/" + first.id) data = first;
     else if (p === "/channels/" + second.id) data = second;
+    else if (p === "/channels/" + first.id + "/posts") data = { order: timeline.map(row => row.id), posts: timelinePosts };
     else if (p.endsWith("/posts")) data = { order: [], posts: {} };
     else if (p.endsWith("/members/" + user.id)) data = { user_id: user.id, channel_id: first.id, last_viewed_at: 0 };
     else if (p.includes("/threads")) data = { total: 0, threads: [] };
@@ -87,7 +100,7 @@ test("channel header preserves one line and requests channel details only when n
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(url + "/deckqa/channels/town-square");
-    const find = (selector: string, action?: "focus" | "click") => worker.evaluate(async ({ url, selector, action }) => {
+    const find = (selector: string, action?: "focus" | "click" | "scrollMiddle") => worker.evaluate(async ({ url, selector, action }) => {
       const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(url + "/deckqa/"));
       if (!tab?.id) return null;
       const [script] = await chrome.scripting.executeScript({
@@ -99,11 +112,12 @@ test("channel header preserves one line and requests channel details only when n
           if (!root || !element) return null;
           if (action === "focus") element.focus();
           if (action === "click") element.click();
+          if (action === "scrollMiddle") element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) * .45);
           const rect = element.getBoundingClientRect();
           return {
             text: element.textContent?.trim(), label: element.getAttribute("aria-label"), expanded: element.getAttribute("aria-expanded"),
             description: element.getAttribute("aria-description"), checked: element.getAttribute("aria-checked"),
-            href: element.getAttribute("href"),
+            href: element.getAttribute("href"), inert: element.inert, scrollTop: element.scrollTop,
             focused: root.activeElement === element, left: rect.left, top: rect.top, width: rect.width, height: rect.height,
             bottom: rect.bottom, right: rect.right, clipped: element.scrollWidth > element.clientWidth,
           };
@@ -193,10 +207,30 @@ test("channel header preserves one line and requests channel details only when n
     expect((await find(pane0 + " .deck-channel-info-body dd strong"))?.text).toBe("Pinned notes");
     expect((await find(pane0 + " .deck-channel-info-body"))?.text).toContain("<i>literal</i>");
     expect(await find(pane0 + " .deck-channel-info-body dd i")).toBeNull();
-    await find(pane0 + " [data-channel-pins]", "click");
-    await expect.poll(async () => (await find(pane0 + " .deck-channel-pin-list"))?.text).toContain(post.message);
+    const pinTrigger = pane0 + " [data-channel-pins]";
+    const pinView = pane0 + " .deck-column-body [data-channel-pins-view]";
+    const timelineViewport = pane0 + " .deck-list-viewport";
+    await expect.poll(() => find(timelineViewport)).not.toBeNull();
+    await find(timelineViewport, "scrollMiddle");
+    await expect.poll(async () => (await find(timelineViewport))?.scrollTop ?? 0).toBeGreaterThan(0);
+    const initialScroll = (await find(timelineViewport))!.scrollTop;
+    await find(pinTrigger, "focus");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await find(pinView + " .deck-channel-pin-list a"))?.text).toContain(post.message);
+    await expect.poll(() => find(pinView + " [data-channel-pins-back]")).toMatchObject({ focused: true });
+    expect(await find(settings)).toBeNull();
+    expect(await find(pane1 + " [data-channel-pins-view]")).toBeNull();
+    expect((await find(pane0 + " .deck-channel-feed"))?.inert).toBe(true);
+    expect((await find(pinView + " a"))?.href).toBe(url + "/deckqa/pl/" + post.id);
+    expect((await find(pinView))!.top).toBeGreaterThanOrEqual((await find(pane0 + " .deck-column-header"))!.bottom);
+    expect((await find(pinView))!.right).toBeLessThanOrEqual((await find(pane0))!.right);
     expect(pins).toBe(1);
+    await page.screenshot({ path: info.outputPath("200px-pins-in-body-dark.png") });
     await page.keyboard.press("Escape");
+    await expect.poll(() => find(pinView)).toBeNull();
+    await expect.poll(() => find(title)).toMatchObject({ expanded: "false", focused: true });
+    await expect.poll(async () => Math.abs(((await find(timelineViewport))?.scrollTop ?? 0) - initialScroll)).toBeLessThanOrEqual(2);
+    expect((await find(pane0 + " .deck-channel-feed"))?.inert).toBe(false);
 
     await find(member, "focus");
     await page.keyboard.press("Space");
@@ -227,7 +261,6 @@ test("channel header preserves one line and requests channel details only when n
     await expect.poll(() => find(member)).toMatchObject({ expanded: "false", focused: true });
     await click(title);
     await expect.poll(async () => (await find(title))?.expanded).toBe("true");
-    await find(settings + " .deck-pane-more-toggle", "click");
     await find(settings + " .deck-pane-remove", "click");
     await expect.poll(() => find(".deck-pane-remove-dialog[open]")).not.toBeNull();
     await page.keyboard.press("Escape");
@@ -251,8 +284,33 @@ test("channel header preserves one line and requests channel details only when n
     await expect.poll(async () => (await find(roster))?.text).toContain("Could not load");
     expect((await find(roster))?.text).not.toContain("Fixture");
     expect(requestBatches).toEqual([[first.id, second.id], [first.id]]);
+
+    // A pending read cannot outlive its target or reopen on the replacement channel.
+    await page.keyboard.press("Escape");
+    await expect.poll(() => find(roster)).toBeNull();
+    await click(title);
+    await expect.poll(() => find(pinTrigger)).not.toBeNull();
+    holdNextPins = true;
+    await find(pinTrigger, "click");
+    await expect.poll(() => Boolean(releasePins)).toBe(true);
+    expect(await find(pinView)).not.toBeNull();
+    await click(title);
+    const channelPicker = settings + " .deck-pane-targets > .deck-field:last-child .mm-custom-select-button";
+    await expect.poll(() => find(channelPicker)).not.toBeNull();
+    await find(channelPicker, "click");
+    const replacement = settings + ' .deck-pane-targets > .deck-field:last-child [role=option][aria-selected="false"]';
+    await expect.poll(async () => (await find(replacement))?.text).toContain(second.display_name);
+    await find(replacement, "click");
+    await expect.poll(() => find(pinView)).toBeNull();
+    await expect.poll(async () => (await find(title))?.text).toContain(second.display_name);
+    const pendingResponse = page.waitForResponse(response => response.url().endsWith("/channels/" + first.id + "/pinned"));
+    releasePins?.();
+    await pendingResponse;
+    expect(await find(pinView)).toBeNull();
+    expect(pins).toBe(2);
     expect(errors).toEqual([]);
   } finally {
+    releasePins?.();
     await context?.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
     await fs.rm(profile, { recursive: true, force: true });
