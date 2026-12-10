@@ -3871,6 +3871,16 @@ function OptionsApp(): React.JSX.Element {
                   />
                   <span id="new-post-scroll-hint" className="options-hint">{t("options.newPostScrollHint")}</span>
                 </div>
+                <div className="options-field options-field--toggle">
+                  <span id="pane-arrivals-label" className="options-label">{t("options.paneArrivalsLabel")}</span>
+                  <SettingState enabled={settings.showPaneArrivals} dirty={settings.showPaneArrivals !== savedSettings.showPaneArrivals} language={activeLanguage} />
+                  <label className="options-choice">
+                    <input type="checkbox" checked={settings.showPaneArrivals} aria-labelledby="pane-arrivals-label"
+                      aria-describedby="pane-arrivals-hint"
+                      onChange={e => setSettings(current => ({ ...current, showPaneArrivals: e.target.checked }))} />
+                    <span id="pane-arrivals-hint">{t("options.paneArrivalsHint")}</span>
+                  </label>
+                </div>
                 <PostHighlightSettings key={activeProfileId} settings={settings}
                   onChange={patch => setSettings(current => ({ ...current, ...patch }))} />
                 <div className="options-field options-field--toggle">

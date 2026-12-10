@@ -12,6 +12,7 @@ import { useChannelDirectory } from "./useChannelDirectory";
 import { useUserDirectory } from "./useUserDirectory";
 import { MEMORY_METADATA_TTL_MS } from "./memoryDirectory";
 import { VirtualPostList } from "./VirtualPostList";
+import { createPaneArrivals, EMPTY_PANE_ARRIVALS, PaneArrivalsContext, revealArrivalPane, usePaneArrivals } from "./paneArrivals";
 import { useSharedMentionState } from "./sharedMentionState";
 import { mentionFeedOwnerKey, reconcileMentionFeedOwners } from "./mentionFeedOwners";
 import { useMentionExclusions, isMentionExcluded } from "./mentionExclusions";
@@ -152,6 +153,7 @@ import {
   getCompactAuthorColor,
   getUserAvatarUrl,
   getUserLabel,
+  insertArrivalSeparator,
   mergePosts,
   renderPostSnippet,
   resolveHighlightTerms,
@@ -1559,6 +1561,8 @@ function useDeckSettingsState(): {
   columnColors: ColumnColorSettings;
   showImagePreviews: boolean;
   showPostReactions: boolean;
+  showPaneArrivals: boolean;
+  activeProfileId: string;
   reversedPostOrder: boolean;
   alwaysFollowNewPosts: boolean;
   persistMentionCache: boolean;
@@ -1584,6 +1588,8 @@ function useDeckSettingsState(): {
     columnColors: ColumnColorSettings;
     showImagePreviews: boolean;
     showPostReactions: boolean;
+  showPaneArrivals: boolean;
+  activeProfileId: string;
     reversedPostOrder: boolean;
     alwaysFollowNewPosts: boolean;
     persistMentionCache: boolean;
@@ -1608,6 +1614,8 @@ function useDeckSettingsState(): {
     columnColors: DEFAULT_COLUMN_COLORS,
     showImagePreviews: DEFAULT_SETTINGS.showImagePreviews,
     showPostReactions: DEFAULT_SETTINGS.showPostReactions,
+    showPaneArrivals: DEFAULT_SETTINGS.showPaneArrivals,
+    activeProfileId: "",
     reversedPostOrder: DEFAULT_SETTINGS.reversedPostOrder,
     alwaysFollowNewPosts: DEFAULT_SETTINGS.alwaysFollowNewPosts,
     persistMentionCache: DEFAULT_SETTINGS.persistMentionCache,
@@ -3032,6 +3040,8 @@ function PostFileAttachments({
 
 const PostStyleContext = React.createContext(false);
 const ShowPostReactionsContext = React.createContext(DEFAULT_SETTINGS.showPostReactions);
+const emptyArrivalSubscription = () => () => {};
+const emptyArrivalSnapshot = () => EMPTY_PANE_ARRIVALS;
 const NO_HIGHLIGHT_TERMS: string[] = [];
 
 function PostListItem({
@@ -3303,6 +3313,8 @@ function PostList({
   followLatestGeneration,
   floatingNewPosts = false,
   alwaysFollowNewPosts = false,
+  arrivalPane,
+  emptyState,
 }: {
   posts: MattermostPost[];
   paneSearch?: PaneSearchState;
@@ -3337,6 +3349,8 @@ function PostList({
   followLatestGeneration?: number;
   floatingNewPosts?: boolean;
   alwaysFollowNewPosts?: boolean;
+  arrivalPane?: { id: string; title: string; subtitle: string; scope?: string };
+  emptyState?: React.ReactNode;
 }): React.JSX.Element {
   const text = useAppText();
   const disclosureScope = JSON.stringify([getMattermostUrl("/"), currentUserId, disclosureTarget]);
@@ -3380,12 +3394,6 @@ function PostList({
   }, []);
   const { clock, today } = usePostClock();
   const todayLabel = i18n.t("deck.today", { defaultValue: "Today" });
-  const entries = useMemo(() => buildPostListEntries(posts, lastViewedAt, clock, today, todayLabel),
-    [posts, lastViewedAt, clock, today, todayLabel]);
-  const displayEntries = useMemo(
-    () => reversedPostOrder ? [...entries].reverse() : entries,
-    [entries, reversedPostOrder],
-  );
   const reversedPostOrderRef = useRef(reversedPostOrder);
   reversedPostOrderRef.current = reversedPostOrder;
   const hasInitialScrolledRef = useRef(false);
@@ -3422,6 +3430,19 @@ function PostList({
     markInteraction();
   }, [clearNewPosts, floatingNewPosts, markInteraction]);
 
+  const arrivals = usePaneArrivals({
+    pane: arrivalPane, posts, feedKey: disclosureScope + (arrivalPane?.scope ?? ""),
+    blocked: Boolean(filterQuery) || suppressNewPostNotifications,
+    viewport: viewportRef, reversed: reversedPostOrder, scrollToLatest,
+  });
+  const entries = useMemo(() => insertArrivalSeparator(
+    buildPostListEntries(posts, lastViewedAt, clock, today, todayLabel), arrivals.boundary),
+    [posts, lastViewedAt, clock, today, todayLabel, arrivals.boundary]);
+  const displayEntries = useMemo(
+    () => reversedPostOrder ? [...entries].reverse() : entries,
+    [entries, reversedPostOrder],
+  );
+
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) {
@@ -3452,9 +3473,8 @@ function PostList({
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-    // These elements stay mounted for the lifetime of PostList. Native resize
-    // notifications cover layout changes without reconnecting on every poll.
-  }, []);
+    // Native resize covers layout changes after the list is first displayed.
+  }, [virtualViewport]);
 
   useEffect(() => {
     if (!reversedPostOrder || mattermostPostStyle || hasInitialScrolledRef.current) return;
@@ -3573,6 +3593,12 @@ function PostList({
       );
     }
 
+    if (entry.type === "arrival-separator") {
+      return <Separator key={entry.key} className="deck-list-separator deck-list-separator--arrival">
+        <span>{i18n.t("deck.paneArrivalDivider")}</span>
+      </Separator>;
+    }
+
     if (entry.type === "unread-separator") {
       return (
         <Separator key={entry.key} className="deck-list-separator deck-list-separator--unread">
@@ -3653,6 +3679,7 @@ function PostList({
     : suppressEndState && !filterQuery && reversedFooterHeightRef.current > 0
       ? <div aria-hidden="true" style={{ height: reversedFooterHeightRef.current }} />
       : null;
+  if (posts.length === 0 && emptyState && !filterQuery) return <>{emptyState}</>;
   return (
     <div
       className="deck-post-list"
@@ -3664,7 +3691,7 @@ function PostList({
             type="button"
             className="deck-new-posts-button"
             data-new-post-count={newPostCount}
-            onClick={scrollToLatest}
+            onClick={() => { arrivals.acknowledge(); scrollToLatest(); }}
             data-deck-tooltip={newPostCount > 0 ? resolvedNewPostsLabel(newPostCount) : resolvedJumpToLatestLabel}
             aria-label={newPostCount > 0 ? resolvedNewPostsLabel(newPostCount) : resolvedJumpToLatestLabel}
           >
@@ -3691,6 +3718,7 @@ function PostList({
           } else {
             setShowJumpToLatest(true);
           }
+          arrivals.seenIfAtLatest();
           markInteraction();
         }}
         onWheel={markInteraction}
@@ -7114,16 +7142,14 @@ function MentionsColumn({
               }}
             />
           ) : null}
-          {visiblePosts.length === 0 && (!column.mentionReview || review.ready) &&
-          !mentionLoadProgress.active &&
-          (!mentionDisplaySnapshot || column.mentionReview) ? (
-            <article className="deck-card">
-              <strong>{column.mentionReview ? (showConfirmed ? reviewText.history : reviewText.empty) : text.noMentions}</strong>
-              {column.mentionReview && !showConfirmed ? <p>{i18n.t("deck.mentionReviewEmpty")}</p> : !column.mentionReview ? <p>{column.unreadOnly ? text.noUnreadMentions : text.mentionsWillAppear}</p> : null}
-            </article>
-          ) : visiblePosts.length > 0 || mentionDisplaySnapshot ? (
+          {((!column.mentionReview || review.ready) && !mentionLoadProgress.active &&
+            (!mentionDisplaySnapshot || column.mentionReview)) || visiblePosts.length > 0 || mentionDisplaySnapshot ? (
             <PostList paneSearch={paneSearch}
               posts={visiblePosts}
+              emptyState={<article className="deck-card">
+                <strong>{column.mentionReview ? (showConfirmed ? reviewText.history : reviewText.empty) : text.noMentions}</strong>
+                {column.mentionReview && !showConfirmed ? <p>{i18n.t("deck.mentionReviewEmpty")}</p> : !column.mentionReview ? <p>{column.unreadOnly ? text.noUnreadMentions : text.mentionsWillAppear}</p> : null}
+              </article>}
               userDirectory={userDirectory}
               compactMode={compactMode}
               hasMore={postState.hasMore && (Boolean(column.mentionReview) || postState.posts.length < MENTIONS_MAX_BUFFER)}
@@ -7167,6 +7193,8 @@ function MentionsColumn({
               deferredPostIds={visibleDeferredMentionPostIds}
               busy={mentionLoadProgress.active}
               listId={mentionPostListId}
+              arrivalPane={column.mentionReview ? undefined : { id: column.id, title: column.customTitle || text.addMentions,
+                scope: JSON.stringify([Boolean(column.unreadOnly), exclusionContext]), subtitle: selectedTeam?.display_name || selectedTeam?.name || column.teamLabel || text.allTeams }}
               followLatestGeneration={mentionFollowLatestGeneration}
               floatingNewPosts
               alwaysFollowNewPosts={alwaysFollowNewPosts}
@@ -7911,14 +7939,13 @@ function ChannelWatchColumn({
           title={mode === "dm" ? text.loadingDirectMessages : text.loadingChannelPosts}
           detail={mode === "dm" ? text.loadingDirectMessagesDesc : text.loadingChannelPostsDesc}
         />
-      ) : postState.posts.length === 0 ? (
-        <article className="deck-card">
-          <strong>{text.noPostsYet}</strong>
-          <p>{mode === "dm" ? text.noDirectPosts : text.noChannelPosts}</p>
-        </article>
       ) : (
         <PostList paneSearch={paneSearch}
           posts={postState.posts}
+          emptyState={<article className="deck-card">
+            <strong>{text.noPostsYet}</strong>
+            <p>{mode === "dm" ? text.noDirectPosts : text.noChannelPosts}</p>
+          </article>}
           userDirectory={userDirectory}
           compactMode={compactMode}
           hasMore={postState.hasMore}
@@ -7939,6 +7966,9 @@ function ChannelWatchColumn({
           jumpToLatestLabel={text.jumpToLatest}
           newPostsLabel={text.newPosts}
           listId={`mattermost-deck-watch-${column.id}`}
+          arrivalPane={{ id: column.id,
+            title: column.customTitle || selectedChannelLabel || (mode === "dm" ? text.addDmWatch : text.addChannelWatch),
+            subtitle: mode === "dm" ? selectedChannelKindLabel ?? text.directMessage : selectedTeamLabel ?? text.unknownTeam }}
           floatingNewPosts
           alwaysFollowNewPosts={alwaysFollowNewPosts}
         />
@@ -9123,6 +9153,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const updateUsersRef = useRef(updateUsers);
   useLayoutEffect(() => { updateUsersRef.current = updateUsers; }, [updateUsers]);
   const cacheServerScope = getMattermostUrl("/");
+  const arrivalTrackingEnabled = deckSettings.loaded && deckSettings.showPaneArrivals && state.status === "ready" && !state.sessionExpired;
+  const arrivalRegistry = useMemo(() => arrivalTrackingEnabled ? createPaneArrivals() : null,
+    [arrivalTrackingEnabled, cacheServerScope, deckSettings.activeProfileId, state.userId]);
+  const arrivalPanes = React.useSyncExternalStore(
+    arrivalRegistry?.subscribe ?? emptyArrivalSubscription,
+    arrivalRegistry?.snapshot ?? emptyArrivalSnapshot,
+    emptyArrivalSnapshot,
+  );
   useLayoutEffect(() => {
     if (state.status === "ready" && state.userId) bindBodyCacheIdentity({ serverScope: cacheServerScope, userId: state.userId });
   }, [cacheServerScope, state.status, state.userId]);
@@ -9356,6 +9394,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const compactHeaderBreakpoint = COMPACT_HEADER_BREAKPOINT_PX + Math.max(0, deckSettings.fontScalePercent - 95) * 3;
   const isCompactHeader = railWidth < compactHeaderBreakpoint;
   const [focusedColumnId, setFocusedColumnId] = useState<string | null>(null);
+  const arrivalFocusTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(arrivalFocusTimer.current), []);
   const restoreAfterPaneFocusRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     if (focusedColumnId || !restoreAfterPaneFocusRef.current) return;
@@ -11171,6 +11211,44 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     wsStatus,
   ]);
 
+  const arrivalsById = new Map(arrivalPanes.map(pane => [pane.id, pane]));
+  const displayedArrivals = (columns ?? []).flatMap(column => {
+    const arrival = arrivalsById.get(column.id);
+    return arrival && (!focusedColumnId || focusedColumnId === column.id) ? [{ ...arrival, type: column.type }] : [];
+  });
+  const arrivalMenuBadge = displayedArrivals.length > 0 ? (
+    <span className="deck-pane-arrivals-badge" data-deck-pane-arrivals-count aria-hidden="true">
+      {displayedArrivals.length > 99 ? "99+" : displayedArrivals.length}
+    </span>
+  ) : null;
+  const renderPaneArrivals = () => displayedArrivals.length > 0 ? (
+    <section className="deck-pane-arrivals" aria-label={i18n.t("deck.paneArrivalsTitle")}>
+      <div className="deck-add-menu-title">{i18n.t("deck.paneArrivalsTitle")}</div>
+      {displayedArrivals.map(({ id, title, subtitle, count, jump, type }) => (
+        <button type="button" key={id} className="deck-add-item deck-pane-arrival-target" data-deck-arrival-pane={id}
+          aria-label={i18n.t("deck.paneArrivalJumpLabel", { title: subtitle ? title + " / " + subtitle : title, count })}
+          onClick={() => {
+            const pane = columnRefs.current[id];
+            if (!pane?.isConnected) return;
+            setShowViewsMenu(false);
+            setShowActionsMenu(false);
+            revealArrivalPane(pane);
+            const previousCue = pane.closest(".deck-columns")?.querySelector("[data-deck-arrival-revealed]");
+            previousCue?.removeAttribute("data-deck-arrival-revealed");
+            pane.setAttribute("data-deck-arrival-revealed", "");
+            window.clearTimeout(arrivalFocusTimer.current);
+            arrivalFocusTimer.current = window.setTimeout(() => pane.removeAttribute("data-deck-arrival-revealed"), 1100);
+            jump();
+          }}>
+          <ColumnTypeBadge type={type} />
+          <span className="deck-pane-arrival-name"><strong>{title}</strong>{subtitle ? <small>{subtitle}</small> : null}</span>
+          <span className="deck-pane-arrival-count">{i18n.t("deck.paneArrivalCount", { count })}</span>
+          <ArrowIcon direction="right" />
+        </button>
+      ))}
+    </section>
+  ) : null;
+
   const isInitialLoading =
     state.status === "loading" ||
     (columns === null && state.status !== "error");
@@ -11181,6 +11259,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <PostStyleContext.Provider value={isMattermostPostStyle}>
     <PostClockContext.Provider value={postClockValue}>
     <ShowPostReactionsContext.Provider value={deckSettings.loaded && deckSettings.showPostReactions}>
+    <PaneArrivalsContext.Provider value={arrivalRegistry}>
     <DeckTooltipLayer root={shadowRoot} />
     <FavoritesProvider key={`${getMattermostUrl("/")}:${state.userId ?? ""}`} server={getMattermostUrl("/")} userId={state.userId} deletedPostIds={deletedPostIds}>
     <aside
@@ -11366,12 +11445,15 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   disabled={columns === null || state.status === "loading"}
                   aria-expanded={showViewsMenu}
                   aria-controls={VIEWS_MENU_ID}
+                  aria-label={displayedArrivals.length ? i18n.t("deck.paneArrivalsViewsLabel", { count: displayedArrivals.length }) : undefined}
                 >
                   <ViewsIcon />
                   <span className="deck-button-label">{text.viewsLabel}</span>
+                  {arrivalMenuBadge}
                 </button>
                 {showViewsMenu ? (
                   <div id={VIEWS_MENU_ID} className="deck-add-menu deck-add-menu--views">
+                    {renderPaneArrivals()}
                     <div className="deck-add-menu-title">{text.viewsLabel}</div>
                     {renderLayoutModeControls()}
                     {renderSavedViewControls()}
@@ -11472,18 +11554,20 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                       return next;
                     });
                   }}
-                  aria-label={text.moreActionsLabel}
+                  aria-label={isCompactHeader && displayedArrivals.length ? i18n.t("deck.paneArrivalsMoreLabel", { count: displayedArrivals.length }) : text.moreActionsLabel}
                   disabled={columns === null || state.status === "loading"}
                   aria-expanded={showActionsMenu}
                   aria-controls={ACTIONS_MENU_ID}
                 >
                   <HamburgerIcon />
+                  {isCompactHeader ? arrivalMenuBadge : null}
                 </button>
                 {showActionsMenu ? (
                   <div id={ACTIONS_MENU_ID} className="deck-add-menu deck-add-menu--compact">
                     <div className="deck-add-menu-title">{statusText}</div>
                     {isCompactHeader ? (
                       <>
+                        {renderPaneArrivals()}
                         <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.viewsLabel}</div>
                         {renderLayoutModeControls()}
                         {renderSavedViewControls()}
@@ -12002,6 +12086,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       )}
     </aside>
     </FavoritesProvider>
+    </PaneArrivalsContext.Provider>
     </ShowPostReactionsContext.Provider>
     </PostClockContext.Provider>
     </PostStyleContext.Provider>

@@ -69,6 +69,7 @@ export interface DeckSettings extends PerformanceSettings {
   columnColors: ColumnColorSettings;
   showImagePreviews: boolean;
   showPostReactions: boolean;
+  showPaneArrivals: boolean;
   highZIndex: boolean;
   reversedPostOrder: boolean;
   alwaysFollowNewPosts: boolean;
@@ -106,6 +107,7 @@ export const SETTINGS_KEYS = {
   columnColors: "mattermostDeck.columnColors.v1",
   showImagePreviews: "mattermostDeck.showImagePreviews.v1",
   showPostReactions: "mattermostDeck.showPostReactions.v1",
+  showPaneArrivals: "mattermostDeck.showPaneArrivals.v1",
   highZIndex: "mattermostDeck.highZIndex.v1",
   reversedPostOrder: "mattermostDeck.reversedPostOrder.v1",
   mattermostPostStyle: "mattermostDeck.mattermostPostStyle.v1",
@@ -148,6 +150,7 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   columnColors: DEFAULT_COLUMN_COLORS,
   showImagePreviews: true,
   showPostReactions: true,
+  showPaneArrivals: true,
   highZIndex: false,
   reversedPostOrder: false,
   alwaysFollowNewPosts: false,
@@ -462,7 +465,9 @@ async function loadAllowedRouteKinds(profile: DeckProfileSummary): Promise<strin
   return normalized;
 }
 
-export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
+export type LoadedDeckSettings = DeckSettings & { activeProfileId: string };
+
+export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSettings> {
   // Resolve the active profile once so every setting comes from the same profile.
   const profile = await loadCurrentDeckProfile(origin);
   const legacyServerUrl = normaliseServerUrl(await legacyPatScope());
@@ -496,6 +501,7 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     columnColors,
     showImagePreviews,
     showPostReactions,
+    showPaneArrivals,
     highZIndex,
     reversedPostOrder,
     mattermostPostStyle,
@@ -528,6 +534,7 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     loadScopedStoredString(SETTINGS_KEYS.columnColors, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.showImagePreviews, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.showPostReactions, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.showPaneArrivals, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.highZIndex, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.reversedPostOrder, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.mattermostPostStyle, "local", profile),
@@ -564,6 +571,8 @@ export async function loadDeckSettings(origin?: string): Promise<DeckSettings> {
     columnColors: normaliseColumnColors(parseJsonObject(columnColors)),
     showImagePreviews: normaliseBoolean(showImagePreviews, DEFAULT_SETTINGS.showImagePreviews),
     showPostReactions: normaliseBoolean(showPostReactions, DEFAULT_SETTINGS.showPostReactions),
+    showPaneArrivals: normaliseBoolean(showPaneArrivals, DEFAULT_SETTINGS.showPaneArrivals),
+    activeProfileId: profile.id,
     highZIndex: normaliseBoolean(highZIndex, DEFAULT_SETTINGS.highZIndex),
     reversedPostOrder: normaliseBoolean(reversedPostOrder, DEFAULT_SETTINGS.reversedPostOrder),
     alwaysFollowNewPosts: normaliseBoolean(alwaysFollowNewPosts, DEFAULT_SETTINGS.alwaysFollowNewPosts),
@@ -654,6 +663,7 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string):
       [profileKey(SETTINGS_KEYS.columnColors)]: JSON.stringify(normaliseColumnColors(settings.columnColors)),
       [profileKey(SETTINGS_KEYS.showImagePreviews)]: settings.showImagePreviews ? "true" : "false",
       [profileKey(SETTINGS_KEYS.showPostReactions)]: settings.showPostReactions ? "true" : "false",
+      [profileKey(SETTINGS_KEYS.showPaneArrivals)]: settings.showPaneArrivals ? "true" : "false",
       [profileKey(SETTINGS_KEYS.highZIndex)]: settings.highZIndex ? "true" : "false",
       [profileKey(SETTINGS_KEYS.reversedPostOrder)]: settings.reversedPostOrder ? "true" : "false",
       [profileKey(SETTINGS_KEYS.alwaysFollowNewPosts)]: settings.alwaysFollowNewPosts ? "true" : "false",
@@ -671,7 +681,7 @@ function isSettingsChangeKey(key: string): boolean {
   return Object.values(SETTINGS_KEYS).some((baseKey) => key === baseKey || key === `${baseKey}.profile.` || key.startsWith(`${baseKey}.profile.`));
 }
 
-export function subscribeDeckSettings(listener: (settings: DeckSettings) => void): () => void {
+export function subscribeDeckSettings(listener: (settings: LoadedDeckSettings) => void): () => void {
   if (!chrome.storage?.onChanged) {
     return () => undefined;
   }

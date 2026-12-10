@@ -66,6 +66,7 @@ Two-row layout with custom pane titles:
 - Mattermost-aware colors, optional pane accents, and three post displays: Standard (cards), Compact, and Mattermost-style.
 - Inline URL detection and truncation for long tokens in post bodies
 - Mentions, watched channels, and DMs load new posts automatically. By default, reading older posts keeps your position; select the floating count when you want to jump to the latest.
+- Open **Views** for panes with new posts and jump to the latest post in the selected pane. The New divider shows where the additions start. Other panes and Mattermost read state stay unchanged. Turn the badge, pane list, and divider off under **Settings → Behavior → Show Deck new posts**. In a narrow header, the list is under **More actions**.
 - Reply post indicator and reply-aware navigation that opens standalone replies in Mattermost thread view
 - Diagnostics pane with lightweight recent sync hints, plus a Performance tab with API endpoint summary, recent trace logs, and JSONL export
 - Japanese, English, German, Chinese (Simplified), French, Russian, Ukrainian, Spanish, and Korean UI

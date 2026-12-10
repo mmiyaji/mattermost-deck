@@ -9,6 +9,8 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Find panes with new posts in Views and jump to the latest post in the selected pane. The notice and divider can be turned off in Behavior.
+
 - See emoji reactions and their counts on posts in Deck, including custom Mattermost emoji. Open the reaction summary to see who reacted without leaving the pane. Add or remove your own reaction to an existing emoji directly from the details, without opening an emoji picker. The display is on by default and can be turned off in Appearance.
 
 - Expand long posts in place with Read more in Mattermost-style panes. The preview uses three lines at most and expanding restores the author's line breaks.

@@ -29,6 +29,7 @@ function hashString(value: string): number {
 export type PostListEntry =
   | { type: "separator"; key: string; label: string }
   | { type: "unread-separator"; key: string }
+  | { type: "arrival-separator"; key: string }
   | { type: "post"; key: string; post: MattermostPost };
 
 export function buildPostListEntries(posts: MattermostPost[], lastViewedAt: number | null | undefined,
@@ -53,6 +54,17 @@ export function buildPostListEntries(posts: MattermostPost[], lastViewedAt: numb
     entries.push({ type: "post", key: post.id, post });
   });
   return entries;
+}
+
+/** Entries are newest-first before rendering order is applied. */
+export function insertArrivalSeparator(entries: PostListEntry[], afterPostId?: string): PostListEntry[] {
+  if (!afterPostId) return entries;
+  const index = entries.findIndex(entry => entry.type === "post" && entry.post.id === afterPostId);
+  if (index < 0) return entries;
+  for (let cursor = index + 1; cursor < entries.length && entries[cursor].type !== "post"; cursor++) {
+    if (entries[cursor].type === "unread-separator") return entries;
+  }
+  return [...entries.slice(0, index + 1), { type: "arrival-separator", key: "arrival-separator" }, ...entries.slice(index + 1)];
 }
 
 export function binarySearchOffsets(offsets: number[], value: number): number {

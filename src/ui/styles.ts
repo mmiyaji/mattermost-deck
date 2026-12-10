@@ -261,6 +261,34 @@ export const railCssText = `
     max-width: calc(100% - 24px);
   }
 
+
+  .deck-views-wrap > button, .deck-actions-wrap > button { position: relative; }
+  .deck-pane-arrivals-badge {
+    position: absolute; inset-block-start: -7px; inset-inline-end: -3px;
+    display: grid; place-items: center; min-width: 16px; height: 16px;
+    padding-inline: 3px; border: 1px solid var(--deck-panel);
+    border-radius: 999px; background: #235cc9; color: #fff;
+    font-size: 10px; line-height: 1; font-weight: 700; pointer-events: none;
+  }
+  .deck-pane-arrivals { border-bottom: 1px solid var(--deck-border); padding-bottom: 6px; }
+  .deck-pane-arrivals .deck-pane-arrival-target {
+    display: flex; align-items: center; gap: 8px; min-height: 40px; width: 100%;
+  }
+  .deck-pane-arrival-target .deck-pane-arrival-name {
+    display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px;
+  }
+  .deck-pane-arrival-name > :is(strong, small) {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .deck-pane-arrival-name small { color: var(--deck-text-soft); }
+  .deck-pane-arrival-count {
+    max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    border-radius: 5px; padding: 1px 5px; color: var(--deck-accent);
+    background: color-mix(in srgb, var(--deck-accent) 12%, var(--deck-panel));
+    font-size: calc(10px * var(--deck-font-scale));
+  }
+  [data-deck-arrival-revealed] .deck-column { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+
   .deck-add-menu-title {
     padding: 4px 6px 2px;
     font-size: calc(11px * var(--deck-font-scale));
@@ -1706,6 +1734,13 @@ export const railCssText = `
   .deck-list-separator--unread::before,
   .deck-list-separator--unread::after {
     background: #e8574a;
+  }
+
+  .deck-list-separator--arrival {
+    color: color-mix(in srgb, var(--deck-danger) 72%, var(--deck-text)); font-weight: 700;
+  }
+  .deck-list-separator--arrival::before, .deck-list-separator--arrival::after {
+    background: currentColor; opacity: .58;
   }
 
   .deck-post-list {
