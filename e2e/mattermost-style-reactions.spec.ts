@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, theme: "light" }]) {
+for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, theme: "light" }, { width: 310, theme: "mattermost" }]) {
   test("reads Mattermost reactions without modifying a post, " + width + "px " + theme, async ({}, info) => {
     const user = { id: "u".repeat(26), username: "tester", first_name: "試用中" };
     const author = { id: "a".repeat(26), username: "author", first_name: "青井" };
@@ -49,7 +49,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       }
       if (!p.startsWith("/api/v4/")) {
         res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.end('<!doctype html><html lang="ja"><body class="app__body"><main id="root" class="app__content"><h1>Deck synthetic workspace</h1></main></body></html>');
+        res.end('<!doctype html><html lang="ja"><head><style>:root{--sidebar-bg:#153675;--sidebar-header-bg:#153575;--sidebar-text:#fff;--center-channel-bg:#fff;--center-channel-color:#293448;--button-bg:#1c58d9;--button-color:#fff;--link-color:#1c58d9}</style></head><body class="app__body"><main id="root" class="app__content"><h1>Deck synthetic workspace</h1></main></body></html>');
         return;
       }
       if (p.endsWith("/image")) {
@@ -167,6 +167,28 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
                 height: Math.min(innerHeight, Math.ceil(Math.max(popBounds.bottom, cardBounds.bottom) + 12)) - y,
               };
             })() : undefined;
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 1;
+            const ctx = canvas.getContext("2d")!;
+            const luminance = (pixels: Uint8ClampedArray) => {
+              const [r, g, b] = [...pixels].slice(0, 3).map(value => {
+                const c = value / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              });
+              return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            };
+            const contrast = (node: Element) => {
+              const css = getComputedStyle(node);
+              ctx.clearRect(0, 0, 1, 1);
+              ctx.fillStyle = css.backgroundColor;
+              ctx.fillRect(0, 0, 1, 1);
+              const background = luminance(ctx.getImageData(0, 0, 1, 1).data);
+              ctx.fillStyle = css.color;
+              ctx.fillRect(0, 0, 1, 1);
+              const ink = luminance(ctx.getImageData(0, 0, 1, 1).data);
+              return (Math.max(background, ink) + 0.05) / (Math.min(background, ink) + 0.05);
+            };
+            const visibleChips = [...button.children].filter(node => getComputedStyle(node).display !== "none");
             return {
               point: { x: box.left + box.width / 2, y: box.top + box.height / 2 },
               clip, writeError: panel?.querySelector("[role=alert]")?.textContent,
@@ -178,7 +200,9 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
               active: root?.activeElement === button, hasFocusInPanel: panel?.contains(root?.activeElement ?? null),
               open: Boolean(panel), expanded: button.getAttribute("aria-expanded"), rows, users, reactionGlyphs,
               empty: panel?.querySelector(".deck-reaction-empty")?.textContent,
-              summary: [...button.children].filter(node => getComputedStyle(node).display !== "none").map(node => node.textContent),
+              summary: visibleChips.map(node => node.textContent),
+              summaryContrast: visibleChips.map(contrast),
+              detailContrast: [...(panel?.querySelectorAll(".deck-reaction-detail-chip") ?? [])].map(contrast),
               summaryTooltip: button.getAttribute("aria-label"),
               flagReady: Boolean(lookup(fallback)?.querySelector<HTMLImageElement>(".deck-reaction-chip img")?.naturalWidth),
               fallbackChips: lookup(fallback)?.querySelectorAll(".deck-reaction-chip").length,
@@ -200,6 +224,9 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         message: "the initial flag renders after the batched fallback read",
       }).toBe(true);
       expect(flagReads).toBeGreaterThan(0);
+      const contrastValues = (await read())!.summaryContrast;
+      expect(contrastValues.length).toBeGreaterThan(1);
+      expect(Math.min(...contrastValues)).toBeGreaterThanOrEqual(4.5);
       const before = (await read())!;
       expect(before.summaryTooltip).toBe("リアクション (6)");
       expect(before.summary.at(-1)).toBe(width === 200 ? "+3" : "+1");
@@ -277,6 +304,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
       expect(expanded.reactionGlyphs.slice(-2)).toEqual(["🤫", "🤨"]);
       expect(expanded.hasFocusInPanel).toBe(true);
       expect(expanded.fits).toBe(true);
+      expect(Math.min(...expanded.detailContrast)).toBeGreaterThanOrEqual(4.5);
       const chipSizes = new Set(expanded.chips.map(({ width, height }) => width + "×" + height));
       expect(chipSizes.size).toBe(1);
       expect(expanded.chips).toHaveLength(5);

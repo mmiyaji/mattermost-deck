@@ -3026,7 +3026,7 @@ export const railCssText = `
     padding: 0;
     border: 0;
     background: none;
-    color: var(--deck-text-soft);
+    color: var(--deck-text);
     font: inherit;
     cursor: pointer;
   }
@@ -3039,12 +3039,14 @@ export const railCssText = `
     padding: 1px 4px;
     border: 1px solid var(--deck-border);
     border-radius: 6px;
-    background: var(--deck-bg-soft);
+    /* The host sidebar can be dark while its post surface is light. */
+    background: color-mix(in srgb, var(--deck-text) 6%, var(--deck-panel));
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
   .deck-reaction-chip[data-mine] {
     background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-panel));
+    border-color: color-mix(in srgb, var(--deck-accent) 36%, var(--deck-border-strong));
   }
   .deck-reaction-summary:hover :is(.deck-reaction-chip, .deck-reaction-overflow) { border-color: var(--deck-accent); }
   .deck-reaction-summary:focus-visible { outline: 1px solid var(--deck-accent); outline-offset: 2px; border-radius: 5px; }
