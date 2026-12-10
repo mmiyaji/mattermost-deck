@@ -1,7 +1,10 @@
 import { getDeckThemePresetStyle, isDeckThemePreset } from "../ui/deckThemePresets";
 import { ColumnTypeIcon } from "../ui/ColumnTypeIcon";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { DeckLanguage } from "../ui/language";
+import { createPostClock } from "../ui/postClock";
+import { useLiveAppearancePreview } from "./useLiveAppearancePreview";
 import { MAX_PREFERRED_RAIL_WIDTH, resolveTheme, type ColumnColorKey, type DeckSettings } from "../ui/settings";
 
 export function WidthDiagram({ settings }: { settings: DeckSettings }) {
@@ -22,8 +25,13 @@ export function WidthDiagram({ settings }: { settings: DeckSettings }) {
   </figure>;
 }
 
-/** A local sample: it never reads posts or writes the user's Deck settings. */
-export function AppearancePreview({ settings, columnType }: { settings: DeckSettings; columnType: ColumnColorKey }) {
+export function AppearancePreview({ settings, columnType, activeProfileId, savedServerUrl, language }: {
+  settings: DeckSettings;
+  columnType: ColumnColorKey;
+  activeProfileId: string;
+  savedServerUrl: string;
+  language: DeckLanguage;
+}) {
   const { t } = useTranslation();
   const [, refreshTheme] = useState(0);
   useEffect(() => {
@@ -32,8 +40,18 @@ export function AppearancePreview({ settings, columnType }: { settings: DeckSett
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const theme = isDeckThemePreset(settings.theme) ? "preset" : resolveTheme(settings.theme) === "light" ? "light" : "dark";
-  const palette = getDeckThemePresetStyle(settings.theme);
+  const followsHost = settings.theme === "mattermost" || settings.postClockPreference === "mattermost" || settings.postTimeZonePreference === "mattermost";
+  const live = useLiveAppearancePreview(settings.serverUrl, savedServerUrl, activeProfileId, followsHost);
+  const theme = isDeckThemePreset(settings.theme) ? "preset" : resolveTheme(settings.theme);
+  const palette = settings.theme === "mattermost" ? live?.theme : getDeckThemePresetStyle(settings.theme);
+  const hour12 = settings.postClockPreference === "mattermost" ? live?.hour12 ?? false : settings.postClockPreference === "12h";
+  const timeZone = settings.postTimeZonePreference === "mattermost" ? live?.timeZone : settings.postTimeZonePreference;
+  const clock = useMemo(() => createPostClock(language, hour12, timeZone), [language, hour12, timeZone]);
+  const sampleTimes = useMemo(() => {
+    const today = new Date();
+    // Use today's date, so the examples and the picker follow the same DST season.
+    return [16, 4].map(hour => Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), hour, 30));
+  }, []);
   const typeLabels = {
     mentions: "options.paneTypeMentions", channelWatch: "options.paneTypeChannelWatch",
     dmWatch: "options.paneTypeDmWatch", keywordWatch: "options.paneTypeKeywordWatch",
@@ -46,7 +64,7 @@ export function AppearancePreview({ settings, columnType }: { settings: DeckSett
   return <section className="options-appearance-preview" aria-labelledby="appearance-preview-title">
     <h3 id="appearance-preview-title">{t("options.appearancePreviewTitle")}</h3>
     <p className="options-hint">{t("options.appearancePreviewHint")}</p>
-    {settings.theme === "mattermost" && <p className="options-hint">{t("options.previewThemeHint")}</p>}
+    {settings.theme === "mattermost" && !live?.theme && <p className="options-hint">{t("options.previewThemeHint")}</p>}
     <div className="options-preview-scroll" data-testid="appearance-preview-viewport" data-theme={theme} style={palette}
       tabIndex={0} role="region" aria-label={t("options.appearancePreviewTitle")}>
       <div className="options-preview-deck" data-theme={theme}
@@ -61,7 +79,7 @@ export function AppearancePreview({ settings, columnType }: { settings: DeckSett
               style={{ color: settings.columnColorEnabled ? settings.columnColors[type] : "inherit" }}><ColumnTypeIcon type={type} /></span><span className="options-preview-pane-title">{t(typeLabels[type])}</span></h4>
             {(newestAtBottom ? [1, 0] : [0, 1]).map((post) => <div key={post} className={`options-preview-post${compact ? " options-preview-post--compact" : native ? " options-preview-post--mattermost" : ""}`}>
               {native && <span className="options-preview-avatar" aria-hidden="true">S</span>}
-              <div className="options-preview-post-meta"><strong>{post === 0 ? "10:30" : "10:15"}</strong><span>@sample</span></div>
+              <div className="options-preview-post-meta"><strong>{clock.time(sampleTimes[post]).replace(/[\u00a0\u202f]/g, " ")}</strong><span>@sample</span></div>
               <p>{t(post === 0 ? "options.previewMessage" : "options.previewReply")}</p>
               {!compact && post === 0 && (settings.showImagePreviews
                 ? <img src="assets/icons/icon-48.png" width="48" height="48" alt="Mattermost Deck" />

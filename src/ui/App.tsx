@@ -2,7 +2,7 @@ import { ConnectionBadge, type ApiHealth } from "./ConnectionBadge";
 import { getDeckThemePresetStyle, isDeckThemePreset } from "./deckThemePresets";
 import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailWidth, useStoredBoolean } from "./deckStateHooks";
 import { useInitialLayout } from "./firstUse";
-import { type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
+import { extractMattermostThemeStyle, type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
 import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconExternalLink, IconDownload, IconClose, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
 import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewMenuIcon, ViewsIcon, HamburgerIcon, RefreshIcon, JumpToLatestIcon, SearchIcon, PaneReorderGripIcon } from "./icons";
 import { isInitialPostWindow } from "./postListWindow";
@@ -93,6 +93,7 @@ import { readMattermostHour12, readMattermostTimeZone } from "../mattermost/cloc
 import { readMattermostNameSettings, resolveTeammateNameFormat, type TeammateNameFormat } from "../mattermost/displayNamePreferences";
 import { getUserLabel, PostNameContext } from "./postName";
 import { PostClockContext, usePostClock, usePostClockValue } from "./postClock";
+import { listenForAppearancePreview } from "./appearancePreviewBridge";
 import {
   appendPostedEvent,
   connectMattermostWebSocket,
@@ -9638,6 +9639,21 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const syncLogStore = useSyncLogStore();
   const mattermostThemeState = useMattermostThemeStyle(deckSettings.theme);
   const mattermostThemeStyle = mattermostThemeState.style;
+  useEffect(() => {
+    if (!deckSettings.loaded || state.status !== "ready" || state.sessionExpired || !state.userId) return;
+    return listenForAppearancePreview(
+      { serverUrl: activeWebSocketScope, profileId: deckSettings.activeProfileId },
+      () => ({
+        hour12: state.postClockHour12,
+        timeZone: state.postClockTimeZone,
+        // A draft may follow Mattermost while the live Deck is fixed. Read
+        // the already open host DOM in that case; never fetch to serve this.
+        theme: deckSettings.theme === "mattermost" && mattermostThemeStyle
+          ? mattermostThemeStyle : extractMattermostThemeStyle(),
+      }),
+    );
+  }, [deckSettings.loaded, deckSettings.activeProfileId, deckSettings.theme, mattermostThemeStyle, activeWebSocketScope,
+    state.status, state.sessionExpired, state.userId, state.postClockHour12, state.postClockTimeZone]);
   const presetThemeStyle = useMemo(() => getDeckThemePresetStyle(deckSettings.theme), [deckSettings.theme]);
   const apiHealth = useApiHealth(state.status, deckSettings.healthCheckPath, deckSettings.pollingIntervalSeconds);
   const shellStyle = useMemo(

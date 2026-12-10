@@ -1,5 +1,6 @@
 import { diagnosticsPaneBodyCss } from "./diagnosticsPaneBodyStyles";
 import { tooltipCss } from "./tooltipCss";
+import { deckBaseDarkTokens, deckBaseLightTokens } from "./deckBaseThemeCss";
 
 export const railCssText = `
   :host {
@@ -7,36 +8,7 @@ export const railCssText = `
   }
 
   :host {
-    --deck-bg: #1f2f4a;
-    --deck-bg-elevated: #22334f;
-    --deck-bg-soft: #19283f;
-    --deck-panel: #20334f;
-    --deck-panel-2: #1b2c45;
-    --deck-card: #223650;
-    --deck-card-soft: #21344e;
-    --deck-border: rgba(255, 255, 255, 0.08);
-    --deck-border-strong: rgba(255, 255, 255, 0.12);
-    --deck-text: #f2f6fc;
-    --deck-text-soft: #b8c7db;
-    --deck-text-faint: #8fa4c1;
-    --deck-topbar-text: var(--deck-text);
-    --deck-topbar-text-soft: var(--deck-text-soft);
-    --deck-font-scale: 1;
-    --deck-column-width: 320px;
-    --deck-accent: #8ab4ff;
-    --deck-accent-strong: #b8d0ff;
-    --deck-accent-soft: rgba(138, 180, 255, 0.18);
-    --deck-accent-text: #ffffff;
-    --deck-button-bg: #1c58d9;
-    --deck-button-text: #ffffff;
-    --deck-badge-bg: #ffffff;
-    --deck-badge-text: #1e325c;
-    --deck-highlight-bg: #ffd470;
-    --deck-highlight-text: #1b1d22;
-    --deck-success: #1ca675;
-    --deck-warn: #f0b429;
-    --deck-danger: #d24b4e;
-    --deck-shadow: 0 12px 28px rgba(7, 16, 30, 0.28);
+    ${deckBaseDarkTokens}
   }
 
   * {
@@ -74,31 +46,7 @@ export const railCssText = `
   }
 
   .deck-shell[data-theme="light"] {
-    --deck-bg: #eef3f9;
-    --deck-bg-elevated: #f8fbff;
-    --deck-bg-soft: #e6edf6;
-    --deck-panel: #ffffff;
-    --deck-panel-2: #f8fbff;
-    --deck-card: #ffffff;
-    --deck-card-soft: #f7faff;
-    --deck-border: rgba(63, 91, 129, 0.12);
-    --deck-border-strong: rgba(63, 91, 129, 0.18);
-    --deck-text: #1f2d3d;
-    --deck-text-soft: #51657d;
-    --deck-topbar-text: var(--deck-text);
-    --deck-topbar-text-soft: var(--deck-text-soft);
-    --deck-text-faint: #5f728a;
-    --deck-accent: #1c58d9;
-    --deck-accent-strong: #166de0;
-    --deck-accent-soft: rgba(28, 88, 217, 0.1);
-    --deck-accent-text: #ffffff;
-    --deck-button-bg: #1c58d9;
-    --deck-button-text: #ffffff;
-    --deck-badge-bg: #ffffff;
-    --deck-badge-text: #1e325c;
-    --deck-highlight-bg: #ffd470;
-    --deck-highlight-text: #1b1d22;
-    --deck-shadow: 0 10px 24px rgba(31, 45, 61, 0.08);
+    ${deckBaseLightTokens}
     background: var(--deck-bg);
     color: var(--deck-text);
     border-left-color: var(--deck-border);

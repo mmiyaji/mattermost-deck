@@ -3863,7 +3863,8 @@ function OptionsApp(): React.JSX.Element {
               </div>
               </section>
               </div>
-              <AppearancePreview settings={settings} columnType={previewColumnType} />
+              <AppearancePreview settings={settings} columnType={previewColumnType}
+                activeProfileId={activeProfileId} savedServerUrl={savedSettings.serverUrl} language={activeLanguage} />
               </div>
             </div>
           )}
