@@ -37,7 +37,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Remove the visible rail-edge and header rules in Mattermost and preset themes without changing the resize handle.
+- Remove the visible rail-edge and header rules in Mattermost and preset themes, and center the Deck resize grip on the boundary so it can be grabbed from either side.
 - Give pane tools and favorite buttons a hover surface only on the control being pointed at or focused.
 - Give posts and search results more usable width in both layouts with tighter timeline padding and a thinner, stable scrollbar gutter. Header controls stay in place.
 - Keep the spacing around Reorder panes even between the dividers in pane settings.
