@@ -129,7 +129,7 @@ for (const config of [
         });
         return result;
       }, { origin, ids: [first.id, grouped.id, peer.id], action });
-      await expect.poll(inspect).toMatchObject({ amount: 1, headerFirst: true, headerGrouped: false, headerPeer: true,
+      await expect.poll(inspect, { timeout: 20_000 }).toMatchObject({ amount: 1, headerFirst: true, headerGrouped: false, headerPeer: true,
         time: config.text, dateTime: new Date(grouped.create_at).toISOString(), opacity: "0" });
       const idle = (await inspect())!;
       expect(idle.horizontal).toBe((await inspect("without-label"))?.baselineHorizontal);

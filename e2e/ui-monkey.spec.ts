@@ -1594,13 +1594,13 @@ test(
         return current;
       };
 
-      const deckControlPoint = async (postId: string, kind: "body" | "star" | "confirm") => {
-        return serviceWorker.evaluate(async ({ url, postId, kind }) => {
+      const deckControlPoint = async (postId: string, kind: "body" | "star" | "confirm", requireHit = true) => {
+        return serviceWorker.evaluate(async ({ url, postId, kind, requireHit }) => {
           const tab = (await chrome.tabs.query({})).find((entry) => entry.url === url);
           if (!tab?.id) return null;
           const [result] = await chrome.scripting.executeScript({
             target: { tabId: tab.id },
-            func: (postId, kind) => {
+            func: (postId, kind, requireHit) => {
               const host = document.getElementById("mattermost-deck-root");
               const dom = chrome as typeof chrome & { dom: { openOrClosedShadowRoot: (el: Element) => ShadowRoot | null } };
               const root = host && dom.dom.openOrClosedShadowRoot(host);
@@ -1609,6 +1609,9 @@ test(
                 ? root?.querySelector(".deck-post-open-dialog[open] .deck-post-open-actions button:last-child")
                 : row?.querySelector(kind === "star" ? ".deck-favorite-button" : ".deck-card--clickable p")) as HTMLElement | undefined;
               if (!control || !root) return null;
+              // The real click must hit the button. Checking the saved state
+              // afterward must not depend on hover or scroll the pane again.
+              if (!requireHit) return { x: 0, y: 0, pressed: control.getAttribute("aria-pressed") };
               if (kind !== "confirm") control.scrollIntoView({ block: "nearest", inline: "nearest" });
               const rect = control.getBoundingClientRect();
               const clip = control.closest(".deck-list-viewport")?.getBoundingClientRect();
@@ -1625,10 +1628,10 @@ test(
                 ? { x, y, pressed: control.getAttribute("aria-pressed") }
                 : null;
             },
-            args: [postId, kind],
+            args: [postId, kind, requireHit],
           });
           return result.result ?? null;
-        }, { url: page!.url(), postId, kind });
+        }, { url: page!.url(), postId, kind, requireHit });
       };
       const waitForDeckControl = async (postId: string, kind: "body" | "star" | "confirm") => {
         await expect.poll(() => deckControlPoint(postId, kind), { timeout: 10_000 }).not.toBeNull();
@@ -1730,7 +1733,7 @@ test(
               await page!.mouse.move(body.x, body.y);
               const star = await waitForDeckControl(postId, "star");
               await page!.mouse.click(star.x, star.y);
-              await expect.poll(async () => (await deckControlPoint(postId, "star"))?.pressed).toBe(
+              await expect.poll(async () => (await deckControlPoint(postId, "star", false))?.pressed).toBe(
                 star.pressed === "true" ? "false" : "true",
               );
               expect(page!.url()).toBe(currentUrl);
