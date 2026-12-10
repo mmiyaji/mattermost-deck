@@ -34,6 +34,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Remove the visible rail-edge and header rules in Mattermost and preset themes without changing the resize handle.
+- Give pane tools and favorite buttons a hover surface only on the control being pointed at or focused.
 - Keep scrolling back through long posts responsive without changing their previews.
 - Keep the Deck resize handle usable while a pane’s settings are open.
 - Reaction counts stay readable when the Mattermost sidebar and posts use different colors.

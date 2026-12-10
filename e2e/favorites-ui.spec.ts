@@ -48,7 +48,7 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
     const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     await (await waitForInstalledOptions(context, sw)).close();
     await sw.evaluate(({ origin, channel, team, postStyle }) => chrome.storage.local.set({
-      "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light", "mattermostDeck.postClickAction.v1": "navigate",
+      "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": postStyle === "mattermost" ? "mm-onyx" : "light", "mattermostDeck.postClickAction.v1": "navigate",
       "mattermostDeck.postDisplayStyle.v1": postStyle,
       "mattermostDeck.layout.v1": [{ id: "watch", type: "channelWatch", channelId: channel.id, teamId: team.id }, { id: "favorites", type: "favorites" }],
     }), { origin, channel, team, postStyle });
@@ -74,7 +74,7 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
           return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height, opacity: getComputedStyle(node).opacity };
         };
         const glyph = starGlyph?.getBoundingClientRect();
-        return el ? { text: el.textContent, favorite: rectangle(siblingStar), glyph: glyph && { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2, width: glyph.width, fill: starGlyph?.getAttribute("fill") }, author: rectangle(siblingAuthor), rendered: el.closest("[data-deck-post-rendered]")?.getAttribute("data-deck-post-rendered"), postId: el.closest("[data-deck-post-id]")?.getAttribute("data-deck-post-id"), pressed: el.getAttribute("aria-pressed"), expanded: el.getAttribute("aria-expanded"), opacity: getComputedStyle(el).opacity, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
+        return el ? { text: el.textContent, favorite: rectangle(siblingStar), glyph: glyph && { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2, width: glyph.width, fill: starGlyph?.getAttribute("fill") }, author: rectangle(siblingAuthor), rendered: el.closest("[data-deck-post-rendered]")?.getAttribute("data-deck-post-rendered"), postId: el.closest("[data-deck-post-id]")?.getAttribute("data-deck-post-id"), pressed: el.getAttribute("aria-pressed"), expanded: el.getAttribute("aria-expanded"), opacity: getComputedStyle(el).opacity, background: getComputedStyle(el).backgroundColor, outline: getComputedStyle(el).outlineStyle, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
       }, args: [selector, click] });
       return result.result;
     }, { origin, selector, click });
@@ -93,8 +93,25 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
     const channelStar = '.deck-column--channel .deck-favorite-button';
     expect((await inspect(channelStar))?.opacity).toBe("0");
     const cardBounds = await inspect('.deck-column--channel .deck-card--post');
+    const headerSearch = '.deck-column--channel .deck-pane-search-toggle';
+    const headerFocus = '.deck-column--channel [data-pane-control="focus"]';
+    const clear = "rgba(0, 0, 0, 0)";
+    expect(await inspect(headerSearch)).toMatchObject({ opacity: "0", background: clear });
+    expect(await inspect(headerFocus)).toMatchObject({ opacity: "0", background: clear });
     await page.mouse.move(cardBounds!.left + 12, cardBounds!.top + 12);
-    await expect.poll(async () => (await inspect(channelStar))?.opacity).toBe("1");
+    await expect.poll(() => inspect(headerSearch)).toMatchObject({ opacity: "1", background: clear });
+    await expect.poll(() => inspect(headerFocus)).toMatchObject({ opacity: "1", background: clear });
+    await expect.poll(() => inspect(channelStar)).toMatchObject({ opacity: "1", background: clear });
+    for (const target of [headerSearch, headerFocus, channelStar]) {
+      await expect.poll(async () => {
+        const bounds = (await inspect(target))!;
+        await page.mouse.move((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
+        return (await inspect(target))?.background;
+      }, { message: "hover surface on " + target }).not.toBe(clear);
+      for (const other of [headerSearch, headerFocus, channelStar].filter(control => target !== control)) {
+        expect((await inspect(other))?.background).toBe(clear);
+      }
+    }
     await page.mouse.move(0, 0);
     await expect.poll(async () => (await inspect(channelStar))?.opacity).toBe("0");
     await inspect('.deck-column--channel .deck-favorite-button', "focus");

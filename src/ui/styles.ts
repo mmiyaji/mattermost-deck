@@ -3154,6 +3154,8 @@ export const railCssText = `
     --deck-post-overlay-inset: 4px;
     --deck-post-overlay-size: 26px;
   }
+  /* The pane/card reveals its controls; only the pointed or focused control gets a surface. */
+  .deck-column { --deck-overlay-action-hover: color-mix(in srgb, var(--deck-text) 12%, var(--deck-panel)); }
   .deck-column .deck-pane-search-toggle {
     min-width: 28px;
     width: 28px;
@@ -3203,7 +3205,6 @@ export const railCssText = `
     height: 28px;
     padding: 0;
     color: var(--deck-text);
-    background: var(--deck-panel);
     border-color: transparent;
     box-shadow: none;
     opacity: 0;
@@ -3226,13 +3227,6 @@ export const railCssText = `
   .deck-post-item .deck-favorite-button:focus-visible {
     opacity: 1;
     pointer-events: auto;
-  }
-  .deck-column .deck-favorite-button:hover {
-    background: color-mix(in srgb, var(--deck-text) 8%, var(--deck-panel));
-  }
-  .deck-column .deck-favorite-button:focus-visible {
-    outline: 2px solid var(--deck-accent);
-    outline-offset: 2px;
   }
   @media (hover: none), (pointer: coarse) {
     .deck-post-item > .deck-card { padding-bottom: 44px; }
@@ -3261,6 +3255,8 @@ export const railCssText = `
     width: var(--deck-combined-post-action-size);
     min-width: var(--deck-combined-post-action-size);
     height: var(--deck-combined-post-action-size);
+  }
+  .deck-column .deck-mention-actions--with-favorite :is(.deck-review-confirm, .deck-mention-post-menu > button) {
     background: var(--deck-panel);
   }
   @media (hover: hover) and (pointer: fine) {
@@ -3278,7 +3274,7 @@ export const railCssText = `
     opacity: 1;
     pointer-events: inherit;
   }
-  .deck-column .deck-mention-actions--with-favorite :is(.deck-favorite-button, .deck-review-confirm, .deck-mention-post-menu > button):hover {
+  .deck-column .deck-mention-actions--with-favorite :is(.deck-review-confirm, .deck-mention-post-menu > button):hover {
     background: color-mix(in srgb, var(--deck-text) 8%, var(--deck-panel));
   }
   @media (hover: none), (pointer: coarse) {
@@ -3818,5 +3814,23 @@ ${tooltipCss}
   .deck-pane-settings :is(button[data-pane-control], summary):focus-visible { outline: 2px solid var(--deck-accent, #2f6fed); outline-offset: 1px; }
   .deck-pane-setup-empty { padding: 14px 2px; }
   .deck-column-actions > [data-pane-control="focus"] .deck-focus-icon { width: 15px; height: 15px; }
+  .deck-column .deck-column-actions > .deck-icon-button,
+  .deck-column .deck-post-item .deck-favorite-button {
+    background: transparent;
+    border-color: transparent;
+    border-radius: 6px;
+  }
+  .deck-column .deck-column-actions > [data-pane-control="focus"][aria-pressed="true"] {
+    color: var(--deck-accent);
+  }
+  .deck-column .deck-column-actions > .deck-icon-button:is(:hover, :focus-visible, :active):not(:disabled),
+  .deck-column .deck-post-item .deck-favorite-button:is(:hover, :focus-visible, :active):not(:disabled) {
+    background: var(--deck-overlay-action-hover);
+  }
+  .deck-column .deck-column-actions > .deck-icon-button:focus-visible,
+  .deck-column .deck-post-item .deck-favorite-button:focus-visible {
+    outline: 2px solid var(--deck-accent);
+    outline-offset: -2px;
+  }
   ${diagnosticsPaneBodyCss}
 `;
