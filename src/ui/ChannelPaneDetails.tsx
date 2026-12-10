@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getMattermostUrl, getWatchedChannelMemberPage, getWatchedChannelPinnedPosts,
@@ -42,19 +42,27 @@ function displayMember(user: MattermostUser, format: ChannelMemberNameFormat): s
   return (format === "nickname_full_name" ? nickname : "") || fullName || user.username;
 }
 
-export function ChannelMembersPopover({ id, accountId, channelId, nameFormat, count, onClose }: {
+export function ChannelMembersPopover({ id, accountId, channelId, teamName, nameFormat, count, onClose }: {
   id: string; accountId: string; channelId: string; nameFormat: ChannelMemberNameFormat;
-  count: number | null; onClose: () => void;
+  teamName?: string; count: number | null; onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const [page, setPage] = useState(0);
   const [retry, setRetry] = useState(0);
+  const [selectedMember, setSelectedMember] = useState<string | null>(null);
+  const actionId = useId();
   const [result, setResult] = useState<{ page: number; retry: number; rows: MattermostUser[] | null } | null>(null);
   const current = result?.page === page && result.retry === retry ? result : null;
   const rows = useMemo(() => current?.rows ? [...new Map(current.rows
     .filter(user => user && typeof user.id === "string" && typeof user.username === "string" && user.username)
     .map(user => [user.id, user])).values()] : [], [current]);
   const canPageForward = current?.rows?.length === WATCHED_CHANNEL_MEMBER_PAGE_SIZE;
+  function focusRoster(button: HTMLButtonElement) {
+    // Paging or retry can replace the focused row/button while the request is loading.
+    const panel = button.closest<HTMLElement>(".deck-pane-members");
+    panel?.focus({ preventScroll: true });
+    if (panel) panel.scrollTop = 0;
+  }
   const title = count === null ? t("deck.channelRoster") : t("deck.channelRosterWithCount", {
     formattedCount: new Intl.NumberFormat(i18n.language).format(count),
   });
@@ -72,23 +80,56 @@ export function ChannelMembersPopover({ id, accountId, channelId, nameFormat, co
     {!current ? <p className="deck-channel-details-status" role="status">{t("deck.loadingMore")}</p>
       : current.rows === null ? <div className="deck-channel-details-message">
         <p role="status">{t("deck.channelDetailsUnavailable")}</p>
-        <button type="button" className="deck-button deck-button--secondary" onClick={() => setRetry(value => value + 1)}>{t("deck.retry")}</button>
+        <button type="button" className="deck-button deck-button--secondary" onClick={event => { focusRoster(event.currentTarget); setRetry(value => value + 1); }}>{t("deck.retry")}</button>
       </div>
       : !rows.length ? <p className="deck-channel-details-status">{t("deck.channelRosterEmpty")}</p>
       : <ul className="deck-channel-member-list">
         {rows.map(user => {
           const name = displayMember(user, nameFormat);
-          return <li key={user.id} className="deck-channel-member-row">
+          const dmUrl = user.id !== accountId && teamName &&
+            /^[a-z0-9_-]+$/i.test(teamName) && /^[a-z0-9_.-]+$/i.test(user.username)
+            ? getMattermostUrl("/" + teamName + "/messages/@" + user.username) : null;
+          const expanded = Boolean(dmUrl) && selectedMember === user.id;
+          const identity = <>
             <span className="deck-channel-member-avatar" aria-hidden="true">{Array.from(name)[0]?.toLocaleUpperCase(i18n.language)}</span>
-            <div><strong title={name}>{name}</strong>{name !== user.username && <small title={"@" + user.username}>@{user.username}</small>}</div>
+            <span className="deck-channel-member-name"><strong title={name}>{name}</strong>{name !== user.username && <small title={"@" + user.username}>@{user.username}</small>}</span>
+          </>;
+          const toggle = () => setSelectedMember(current => current === user.id ? null : user.id);
+          return <li key={user.id} className="deck-channel-member-row">
+            {dmUrl ? <button type="button" className="deck-channel-member-entry deck-channel-member-toggle"
+              aria-expanded={expanded} aria-controls={expanded ? actionId : undefined}
+              onClick={toggle}
+              onKeyDown={event => {
+                if ((event.key === " " || event.key === "Enter") && !event.nativeEvent.isComposing &&
+                    !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (!event.repeat) toggle();
+                }
+              }}>
+              {identity}<ChannelPaneGlyph name="chevron" />
+            </button> : <div className="deck-channel-member-entry">{identity}</div>}
+            {expanded && dmUrl && <div id={actionId} className="deck-channel-member-actions">
+              <a className="deck-channel-details-action" href={dmUrl} onClick={event => followMattermostLink(event, onClose)}
+                onKeyDown={event => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing &&
+                      !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (!event.repeat) event.currentTarget.click();
+                  }
+                }}>
+                <ChannelPaneGlyph name="open" /><span>{t("deck.channelMemberOpenDm")}</span>
+              </a>
+            </div>}
           </li>;
         })}
       </ul>}
     {(page > 0 || canPageForward) && <div className="deck-channel-pagination">
       <button type="button" className="deck-button deck-button--secondary" disabled={page === 0}
-        onClick={() => setPage(value => value - 1)}>{t("deck.channelPreviousPage")}</button>
+        onClick={event => { focusRoster(event.currentTarget); setSelectedMember(null); setPage(value => value - 1); }}>{t("deck.channelPreviousPage")}</button>
       <button type="button" className="deck-button deck-button--secondary" disabled={!canPageForward}
-        onClick={() => setPage(value => value + 1)}>{t("deck.channelNextPage")}</button>
+        onClick={event => { focusRoster(event.currentTarget); setSelectedMember(null); setPage(value => value + 1); }}>{t("deck.channelNextPage")}</button>
     </div>}
   </PaneSettingsPopover>;
 }

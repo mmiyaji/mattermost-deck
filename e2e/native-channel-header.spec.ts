@@ -13,6 +13,8 @@ test("channel header preserves one line and requests channel details only when n
   const members = Array.from({ length: 31 }, (_, index) => ({
     id: "m" + String(index).padStart(25, "0"), username: "member" + index, nickname: "Fixture " + index,
   }));
+  members[1] = { ...user, nickname: "Myself" };
+  members[2] = { ...members[2], username: "invalid/route" };
   const post = { id: "p".repeat(26), channel_id: first.id, user_id: user.id, message: "Pinned verification item", create_at: Date.now() - 1000 };
   const requestBatches: string[][] = [];
   const rosterQueries: { channel: string | null; page: string | null; size: string | null }[] = [];
@@ -100,6 +102,8 @@ test("channel header preserves one line and requests channel details only when n
           const rect = element.getBoundingClientRect();
           return {
             text: element.textContent?.trim(), label: element.getAttribute("aria-label"), expanded: element.getAttribute("aria-expanded"),
+            description: element.getAttribute("aria-description"), checked: element.getAttribute("aria-checked"),
+            href: element.getAttribute("href"),
             focused: root.activeElement === element, left: rect.left, top: rect.top, width: rect.width, height: rect.height,
             bottom: rect.bottom, right: rect.right, clipped: element.scrollWidth > element.clientWidth,
           };
@@ -141,6 +145,19 @@ test("channel header preserves one line and requests channel details only when n
     await expect.poll(async () => (await find(title))?.expanded).toBe("true");
     expect((await find(settings))!.top).toBeGreaterThan((await find(pane0 + " .deck-column-header"))!.bottom);
     await page.screenshot({ path: info.outputPath("200px-settings-dark.png") });
+    const pausedIcon = " [data-pane-refresh-paused]";
+    const periodic = settings + " [data-pane-control=pause]";
+    expect(await find(pane0 + pausedIcon)).toBeNull();
+    await find(periodic, "click");
+    await expect.poll(() => find(periodic)).toMatchObject({ checked: "false" });
+    await expect.poll(() => find(pane0 + pausedIcon)).not.toBeNull();
+    expect((await find(title))?.description).toContain("Periodic refresh paused");
+    expect(await find(pane1 + pausedIcon)).toBeNull();
+    expect((await find(pane0 + pausedIcon))!.right).toBeLessThanOrEqual((await find(member))!.left);
+    expect((await find(title))!.height).toBeLessThanOrEqual((await find(pane0 + " .deck-channel-heading-line"))!.height);
+    await page.screenshot({ path: info.outputPath("200px-refresh-paused-dark.png") });
+    await find(periodic, "click");
+    await expect.poll(() => find(pane0 + pausedIcon)).toBeNull();
     await page.keyboard.press("Escape");
     await expect.poll(() => find(title)).toMatchObject({ expanded: "false", focused: true });
     await page.keyboard.press("Enter");
@@ -187,6 +204,22 @@ test("channel header preserves one line and requests channel details only when n
     expect(await find(settings)).toBeNull();
     expect(rosterQueries).toEqual([{ channel: first.id, page: "0", size: "30" }]);
     await page.screenshot({ path: info.outputPath("200px-roster-dark.png") });
+    const dmLink = roster + " .deck-channel-member-actions a";
+    const firstMember = roster + " .deck-channel-member-row:first-child button";
+    expect(await find(roster + " .deck-channel-member-row:nth-child(2) button")).toBeNull();
+    expect(await find(roster + " .deck-channel-member-row:nth-child(3) button")).toBeNull();
+    expect(await find(dmLink)).toBeNull();
+    await find(firstMember, "focus");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => find(firstMember)).toMatchObject({ expanded: "true" });
+    await expect.poll(() => find(dmLink)).toMatchObject({
+      text: "Open DM in Mattermost", href: url + "/deckqa/messages/@member0",
+    });
+    expect(rosterQueries).toHaveLength(1);
+    expect(page.url()).toBe(url + "/deckqa/channels/town-square");
+    await page.screenshot({ path: info.outputPath("200px-roster-dm-action-dark.png") });
+    await find(firstMember, "click");
+    await expect.poll(() => find(dmLink)).toBeNull();
     await find(roster + " .deck-channel-pagination button:last-child", "click");
     await expect.poll(async () => (await find(roster))?.text).toContain("Fixture 30");
     expect(rosterQueries.at(-1)).toEqual({ channel: first.id, page: "1", size: "30" });
@@ -203,12 +236,16 @@ test("channel header preserves one line and requests channel details only when n
 
     denyCount = true;
     await page.keyboard.press("Escape");
-    if (!(await find(settings))) await click(title);
-    await find(settings + " .deck-pane-update-controls button:last-child", "click");
+    await expect.poll(() => find(title)).toMatchObject({ expanded: "false" });
+    await click(title);
+    const refresh = settings + " [data-pane-control=refresh]";
+    await expect.poll(() => find(refresh)).not.toBeNull();
+    await click(refresh);
     await expect.poll(() => requestBatches.length).toBe(2);
     await expect.poll(() => find(member)).toMatchObject({ text: "", label: "Members" });
     await expect.poll(() => find(pane1 + " [data-pane-members-toggle]")).toMatchObject({ text: "", label: "Members" });
-    if (await find(settings)) await page.keyboard.press("Escape");
+    if (await find(settings)) await click(title);
+    await expect.poll(() => find(title)).toMatchObject({ expanded: "false" });
     denyRoster = true;
     await click(member);
     await expect.poll(async () => (await find(roster))?.text).toContain("Could not load");

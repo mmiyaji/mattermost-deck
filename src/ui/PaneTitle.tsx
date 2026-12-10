@@ -14,11 +14,12 @@ type TitleDisclosure = {
 };
 
 /** Keep title dragging intact; editing lives in the top layer, outside pane clipping. */
-export function PaneTitle({ children, title, disclosure, renameAction, beforeRename, focusAfterMentionApply }: {
+export function PaneTitle({ children, title, disclosure, renameAction, beforeRename, focusAfterMentionApply, paused = false }: {
   children: React.ReactNode;
   title?: string;
   disclosure: TitleDisclosure;
   focusAfterMentionApply?: boolean;
+  paused?: boolean;
   renameAction?: React.Ref<() => void>;
   beforeRename?: () => void;
 }): React.JSX.Element {
@@ -30,6 +31,8 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
   const id = useId();
   const tooltip = usePointerTooltip();
   const renameHint = i18n.t("deck.paneSettings");
+  const pauseLabel = paused ? i18n.t("deck.panePeriodicRefreshPaused") : undefined;
+  const titleHint = pauseLabel ? renameHint + " · " + pauseLabel : renameHint;
   const open = () => { beforeRename?.(); tooltip.dismiss(); setDraft(customTitle ?? ""); setEditing(true); };
   useImperativeHandle(renameAction, () => open);
   const close = () => {
@@ -53,7 +56,7 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
         const anchor = event.currentTarget;
         const label = anchor.querySelector<HTMLElement>(".deck-title-with-icon > span:last-child:not(:first-child)");
         const clipped = (label ? label.scrollWidth - label.clientWidth : anchor.scrollWidth - anchor.clientWidth) > 1;
-        tooltip.show(event, anchor.closest<HTMLElement>(".deck-column-header") ?? anchor, renameHint,
+        tooltip.show(event, anchor.closest<HTMLElement>(".deck-column-header") ?? anchor, titleHint,
           clipped ? customTitle ?? title ?? (anchor.textContent?.trim() || undefined) : undefined);
       }}
       onPointerLeave={tooltip.dismiss}
@@ -74,9 +77,12 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
           data-pane-settings-toggle="" data-pane-reorder-trigger=""
           aria-haspopup="dialog" aria-expanded={disclosure.expanded}
           aria-controls={disclosure.expanded ? disclosure.controlsId : undefined}
-          aria-description={renameHint}
+          aria-description={titleHint}
           onClick={() => { tooltip.dismiss(); disclosure.onToggle(); }}>
-          {content}{disclosure.chevron}
+          {content}{paused && <svg className="deck-pane-refresh-paused" data-pane-refresh-paused="" aria-hidden="true"
+            viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M6 4v8m4-8v8" />
+          </svg>}{disclosure.chevron}
         </button>
     </h2>
     {tooltip.node}

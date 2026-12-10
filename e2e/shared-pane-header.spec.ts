@@ -119,7 +119,9 @@ test("the settings title works the same in all pane types without channel contro
     }
     const m = (await inspect("mentions"))!;
     await page.mouse.click(m.position!.x + m.position!.w / 2, m.position!.y + m.position!.h / 2);
+    await expect.poll(() => inspect("mentions")).toMatchObject({ expanded: "true", openPopovers: 1 });
     await page.keyboard.press("Escape");
+    await expect.poll(() => inspect("mentions")).toMatchObject({ expanded: "false", openPopovers: 0, focused: true });
     await page.keyboard.press("Space");
     await expect.poll(() => inspect("mentions")).toMatchObject({ expanded: "true", openPopovers: 1 });
     const nameBtn = (await inspect("mentions", ".deck-pane-rename-action"))!.target!;

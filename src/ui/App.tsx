@@ -6945,6 +6945,7 @@ function MentionsColumn({
             title={column.mentionReview ? reviewText.title : text.addMentions}
             {...paneHeader.titleProps}
             focusAfterMentionApply
+            paused={paused}
           >
             <span className="deck-title-with-icon">
               <ColumnTypeBadge type="mentions" />
@@ -7835,6 +7836,7 @@ function ChannelWatchColumn({
           <div className={mode === "channel" ? "deck-channel-heading-line" : undefined}>
             <PaneTitle title={selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch)}
               {...paneHeader.titleProps}
+              paused={paused}
               beforeRename={() => { paneHeader.titleProps.beforeRename(); setShowMembers(false); }}>
             <span className="deck-title-with-icon">
               {mode === "channel" && memberChannel?.type === "P"
@@ -7890,7 +7892,7 @@ function ChannelWatchColumn({
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
       {memberPopoverOpen && memberChannel && currentUserId && <ChannelMembersPopover
         key={memberScope} id={membersPopoverId} accountId={currentUserId} channelId={memberChannel.id}
-        nameFormat={memberNameFormat} count={memberCount} onClose={() => setShowMembers(false)} />}
+        teamName={selectedTeam?.name} nameFormat={memberNameFormat} count={memberCount} onClose={() => setShowMembers(false)} />}
 
       {showControls ? (
         <PaneSettingsPopover {...paneHeader.popoverProps}
@@ -8499,7 +8501,7 @@ function SearchLikeColumn({
     >
       <header className="deck-column-header">
         <div className="deck-column-heading">
-          <PaneTitle title={title} {...paneHeader.titleProps}>
+          <PaneTitle title={title} {...paneHeader.titleProps} paused={paused}>
             <span className="deck-title-with-icon">
               <ColumnTypeBadge type={column.type} />
               <span>{title}</span>
@@ -8684,7 +8686,7 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
   return <section className={`deck-column deck-column--favorites${props.isFocusedPane ? " deck-column--pane-focused" : ""}`}
     style={getColumnAccentStyle("favorites", columnColors)}>
     <header className="deck-column-header">
-      <div className="deck-column-heading"><PaneTitle title={text.addFavorites} {...paneHeader.titleProps}><span className="deck-title-with-icon"><ColumnTypeBadge type="favorites" /><span>{text.addFavorites}</span></span></PaneTitle>
+      <div className="deck-column-heading"><PaneTitle title={text.addFavorites} {...paneHeader.titleProps} paused={paused}><span className="deck-title-with-icon"><ColumnTypeBadge type="favorites" /><span>{text.addFavorites}</span></span></PaneTitle>
         <p>{i18n.t("deck.favoritesDescription")}</p></div>
       <div className="deck-column-actions">
           <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
@@ -8937,7 +8939,7 @@ function SavedPostsColumn({
     >
       <header className="deck-column-header">
         <div className="deck-column-heading">
-          <PaneTitle title={text.addSaved} {...paneHeader.titleProps}><span className="deck-title-with-icon"><ColumnTypeBadge type="saved" /><span>{text.addSaved}</span></span></PaneTitle>
+          <PaneTitle title={text.addSaved} {...paneHeader.titleProps} paused={paused}><span className="deck-title-with-icon"><ColumnTypeBadge type="saved" /><span>{text.addSaved}</span></span></PaneTitle>
           <p>{text.flaggedPosts}</p>
         </div>
         <div className="deck-column-actions">
