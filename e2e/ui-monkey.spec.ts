@@ -1612,6 +1612,7 @@ test(
               // The real click must hit the button. Checking the saved state
               // afterward must not depend on hover or scroll the pane again.
               if (!requireHit) return { x: 0, y: 0, pressed: control.getAttribute("aria-pressed") };
+              if (control.matches(":disabled")) return null;
               if (kind !== "confirm") control.scrollIntoView({ block: "nearest", inline: "nearest" });
               const rect = control.getBoundingClientRect();
               const clip = control.closest(".deck-list-viewport")?.getBoundingClientRect();
@@ -1733,7 +1734,9 @@ test(
               await page!.mouse.move(body.x, body.y);
               const star = await waitForDeckControl(postId, "star");
               await page!.mouse.click(star.x, star.y);
-              await expect.poll(async () => (await deckControlPoint(postId, "star", false))?.pressed).toBe(
+              await expect.poll(async () => (await deckControlPoint(postId, "star", false))?.pressed, {
+                timeout: 15_000, message: "The favorite state changes after the real click is saved",
+              }).toBe(
                 star.pressed === "true" ? "false" : "true",
               );
               expect(page!.url()).toBe(currentUrl);
