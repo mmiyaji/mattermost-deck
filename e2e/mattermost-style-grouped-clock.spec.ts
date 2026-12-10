@@ -11,6 +11,7 @@ for (const config of [
   { label: "touch-only input", lang: "ja", theme: "light", width: 240, font: 95, hour12: false, touch: true, text: "12:01" },
 ]) {
   test("grouped-post timestamp: " + config.label, async ({}, info) => {
+    const withSearch = config.theme === "mattermost";
     const user = { id: "u".repeat(26), username: "mori", timezone: {
       useAutomaticTimezone: "false", manualTimezone: "Asia/Tokyo",
     } };
@@ -25,6 +26,7 @@ for (const config of [
     ] as const).map(([offset, userId, message], i) => ({ id: "p".repeat(25) + i, user_id: userId, channel_id: channel.id,
       message, create_at: start + offset * 60_000 })).reverse();
     const [peer, grouped, first] = posts;
+    const searchHit = { ...first, message: "Release notes with a long line that should use the full width of the search pane." };
     let preferenceReads = 0;
     const server = createServer((req, res) => {
       const p = new URL(req.url ?? "/", "http://localhost").pathname;
@@ -49,6 +51,8 @@ for (const config of [
         if (config.hour12) data = [{ user_id: user.id, category: "display_settings", name: "use_military_time", value: "false" }];
       } else if (p === `/api/v4/channels/${channel.id}/posts`) {
         data = { order: posts.map(post => post.id), posts: Object.fromEntries(posts.map(post => [post.id, post])) };
+      } else if (p === `/api/v4/teams/${team.id}/posts/search`) {
+        data = { order: [searchHit.id], posts: { [searchHit.id]: searchHit } };
       } else if (p.endsWith("/channels/name/town-square") || p.endsWith(`/channels/${channel.id}`)) data = channel;
       else if (p.endsWith("/channels") || p.endsWith("/channels/ids")) data = [channel];
       res.setHeader("Content-Type", "application/json");
@@ -65,7 +69,7 @@ for (const config of [
         args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
       const worker = browser.serviceWorkers()[0] ?? await browser.waitForEvent("serviceworker");
       const welcome = await waitForInstalledOptions(browser, worker);
-      await worker.evaluate(({ origin, team, channel, config }) => chrome.storage.local.set({
+      await worker.evaluate(({ origin, team, channel, config, withSearch }) => chrome.storage.local.set({
         "mattermostDeck.serverUrl.v1": origin,
         "mattermostDeck.language.v1": config.lang,
         "mattermostDeck.theme.v1": config.theme,
@@ -73,8 +77,12 @@ for (const config of [
         "mattermostDeck.fontScalePercent.v1": String(config.font),
         "mattermostDeck.reversedPostOrder.v1": "true",
         "mattermostDeck.pollingIntervalSeconds.v1": "300",
-        "mattermostDeck.layout.v1": [{ id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width: config.width }],
-      }), { origin, team, channel, config });
+        "mattermostDeck.layoutMode.v1": withSearch ? "twoRows" : "row",
+        "mattermostDeck.layout.v1": [
+          { id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width: config.width, row: 0 },
+          ...(withSearch ? [{ id: "search", type: "search", teamId: team.id, width: config.width, row: 1, query: "Release" }] : []),
+        ],
+      }), { origin, team, channel, config, withSearch });
       const page = await browser.newPage();
       await page.goto(origin + "/testteam/channels/town-square");
       await welcome.close();
@@ -112,7 +120,18 @@ for (const config of [
               range.selectNodeContents(label);
               return [...range.getClientRects()].map(rect => ({ left: rect.left, right: rect.right, bottom: rect.bottom }));
             })();
+            const searchPane = root.querySelector('[data-pane-id="search"] .deck-column');
+            const searchClip = searchPane?.querySelector(".deck-column-body");
+            const searchList = searchPane?.querySelector<HTMLElement>(".deck-list-viewport");
+            const searchBody = searchList?.querySelector(".deck-card--post p");
+            const search = searchPane && searchClip && searchList && searchBody && body ? {
+              inset: box(searchPane).right - box(searchBody).right,
+              channelInset: box(pane).right - box(body).right,
+              overflow: searchList.scrollWidth - searchList.clientWidth,
+              clipCoversList: box(searchClip).right >= box(searchList).right,
+            } : null;
             return {
+              search,
               baselineHorizontal,
               amount: list.querySelectorAll(".deck-grouped-post-time").length,
               headerFirst: Boolean(first.querySelector(".deck-card-header")),
@@ -151,9 +170,15 @@ for (const config of [
         time: config.text, dateTime: new Date(grouped.create_at).toISOString(), opacity: "0" });
       const idle = (await inspect())!;
       const narrow = config.width <= 300;
-      expect(idle).toMatchObject({ gutter: "stable", scrollbar: "thin", inlineStart: "-4px", inlineEnd: "-8px", rowPaddingEnd: "6px" });
+      expect(idle).toMatchObject({ gutter: "stable", scrollbar: "thin", inlineStart: "-4px", inlineEnd: "-11px", rowPaddingEnd: "3px" });
       expect(idle.extraTextWidth).toBeGreaterThanOrEqual((narrow ? 10 : 16) - 0.5);
       expect(idle.horizontal).toBe((await inspect("without-label"))?.baselineHorizontal);
+      if (withSearch) {
+        await expect.poll(async () => (await inspect())?.search).toMatchObject({ overflow: 0, clipCoversList: true });
+        const search = (await inspect())!.search!;
+        expect(Math.abs(search.inset - search.channelInset)).toBeLessThan(1);
+        expect(search.inset).toBeLessThan(20);
+      }
       const body = idle.body!;
       const x = body.x + body.width / 2;
       const y = body.y + body.height / 2;

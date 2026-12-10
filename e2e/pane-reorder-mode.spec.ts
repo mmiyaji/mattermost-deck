@@ -79,6 +79,8 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
           const element = selector ? root.querySelector(selector) : null;
           const box = element?.getBoundingClientRect();
           const grip = element?.matches("[data-pane-order-grip]") ? element : null;
+          const reorderSection = element?.matches('[data-pane-control="reorder"]') ? element.parentElement : null;
+          const removeFooter = reorderSection?.nextElementSibling;
           const coveredCorners = grip && box
             ? [0.08, 0.92].flatMap(x => [0.08, 0.92].map(y =>
                 grip.contains(root.elementFromPoint(box.x + box.width * x, box.y + box.height * y))))
@@ -120,6 +122,10 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
               shared: element.classList.contains("deck-channel-details-action"),
               dividerOnButton: getComputedStyle(element).borderBlockStartWidth,
               hasChevron: !!element.querySelector(".deck-chevron"), leadingIcon: element.firstElementChild?.tagName,
+              before: box && reorderSection && Math.round(box.top - reorderSection.getBoundingClientRect().top
+                - parseFloat(getComputedStyle(reorderSection).borderBlockStartWidth)),
+              after: box && removeFooter?.matches(".deck-pane-settings-footer")
+                ? Math.round(removeFooter.getBoundingClientRect().top - box.bottom) : null,
             } : null,
             target: box && { x: box.x, y: box.y, w: box.width, h: box.height, disabled: element?.matches(":disabled") ?? false } };
         },
@@ -146,7 +152,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     const enter = async () => {
       await click(title);
       await expect.poll(() => inspect(entry)).toMatchObject({
-        entryStyle: { shared: true, dividerOnButton: "0px", hasChevron: false, leadingIcon: "svg" },
+        entryStyle: { shared: true, dividerOnButton: "0px", hasChevron: false, leadingIcon: "svg", before: 5, after: 5 },
       });
       await click(entry);
       await expect.poll(() => inspect(grip)).toMatchObject({

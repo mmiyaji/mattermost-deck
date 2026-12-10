@@ -1128,6 +1128,8 @@ export const railCssText = `
   .deck-column {
     --deck-pane-pad-inline: 12px;
     --deck-pane-pad-end: 12px;
+    --deck-post-list-bleed-start: 4px;
+    --deck-post-list-bleed-end: calc(var(--deck-pane-pad-inline) - 1px);
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
@@ -2852,7 +2854,7 @@ export const railCssText = `
   /* Keep the header and controls in their existing positions. Only the
      conversation can use some of the pane padding, at every pane width. */
   .deck-shell[data-post-style="mattermost"] .deck-list-viewport:not(.deck-channel-pins-scroll *) {
-    margin-inline: -4px -8px;
+    margin-inline: calc(-1 * var(--deck-post-list-bleed-start)) calc(-1 * var(--deck-post-list-bleed-end));
   }
   @media (forced-colors: active) {
     .deck-shell[data-post-style="mattermost"] .deck-list-viewport { scrollbar-width: auto; }
@@ -2866,8 +2868,9 @@ export const railCssText = `
     background: transparent;
     box-shadow: none;
     padding-block: 8px 4px;
-    padding-inline: var(--deck-native-gutter) 6px;
+    padding-inline: var(--deck-native-gutter) 3px;
   }
+  .deck-shell[data-post-style="mattermost"] .deck-channel-pins-scroll .deck-post-item > .deck-card--post { padding-inline-end: 6px; }
   .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--post-grouped { padding-top: 0; }
   .deck-grouped-post-time {
     position: absolute;
@@ -3376,6 +3379,11 @@ export const railCssText = `
     display: flex; flex-direction: column; gap: 10px;
     flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
   }
+  /* Widen the clipping box, not the controls, when the feed uses the side padding. */
+  .deck-shell[data-post-style="mattermost"] .deck-columns--two-rows .deck-column-body:has(.deck-post-list) {
+    margin-inline: calc(-1 * var(--deck-post-list-bleed-start)) calc(-1 * var(--deck-post-list-bleed-end));
+    padding-inline: var(--deck-post-list-bleed-start) var(--deck-post-list-bleed-end);
+  }
   .deck-columns--two-rows .deck-post-list { min-height: 120px; }
   .deck-columns--two-rows .mm-custom-select-menu { position: relative; top: auto; margin-top: 8px; }
 
@@ -3521,6 +3529,8 @@ ${tooltipCss}
 }
 
   .deck-pane-settings:popover-open {
+    --deck-pane-settings-gap: 10px;
+    --deck-pane-divider-gap: 5px;
     position: fixed;
     inset: auto;
     margin: 0;
@@ -3528,7 +3538,7 @@ ${tooltipCss}
     width: 290px;
     outline: none;
     padding: 12px;
-    gap: 10px;
+    gap: var(--deck-pane-settings-gap);
     overflow: auto;
     overscroll-behavior: contain;
     color: var(--deck-text);
@@ -3680,7 +3690,7 @@ ${tooltipCss}
     color: var(--deck-text); cursor: pointer;
   }
   .deck-pane-members-close:hover { background: color-mix(in srgb, var(--deck-text) 8%, var(--deck-panel)); }
-  .deck-pane-settings-footer { border-top: 1px solid var(--deck-border); padding-top: 5px; }
+  .deck-pane-settings-footer { border-block-start: 1px solid var(--deck-border); padding-block-start: var(--deck-pane-divider-gap); }
   .deck-pane-settings .deck-pane-remove {
     width: 100%; min-height: 32px; padding: 5px 6px; font-weight: 600;
     color: color-mix(in srgb, var(--deck-danger) 84%, var(--deck-text)); overflow-wrap: anywhere;
@@ -3805,7 +3815,10 @@ ${tooltipCss}
   .deck-pane-settings button.deck-pane-refresh svg, .deck-pane-move-controls svg, .deck-pane-remove svg {
     width: 14px; height: 14px; flex: 0 0 14px;
   }
-  .deck-pane-reorder-section { border-block-start: 1px solid var(--deck-border); padding-block-start: 5px; }
+  .deck-pane-reorder-section { border-block-start: 1px solid var(--deck-border); padding-block-start: var(--deck-pane-divider-gap); }
+  .deck-pane-reorder-section + .deck-pane-settings-footer {
+    margin-block-start: calc(var(--deck-pane-divider-gap) - var(--deck-pane-settings-gap));
+  }
   @media (hover: none), (pointer: coarse) {
     .deck-pane-settings .deck-pane-reorder-entry { min-block-size: 40px; }
   }
