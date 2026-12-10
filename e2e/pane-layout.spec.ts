@@ -133,9 +133,12 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await inspect(settingsButton, 'focus');
     await expect.poll(async () => (await inspect(searchButton))?.opacity).toBe('0');
     await page.screenshot({path:testInfo.outputPath('title-focus-without-tools.png')});
-    await page.keyboard.press('Tab'); // Member count, then search
+    const rosterButton = watch + ' [data-pane-members-toggle]';
+    await expect.poll(() => inspect(rosterButton), { message: 'member control has finished loading' }).not.toBeNull();
     await page.keyboard.press('Tab');
-    await expect.poll(async () => (await inspect(searchButton))?.opacity).toBe('1');
+    await expect.poll(async () => (await inspect(rosterButton))?.focused, { message: 'Tab reaches the member control' }).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect.poll(() => inspect(searchButton), { message: 'Tab reaches and reveals search' }).toMatchObject({ focused: true, opacity: '1' });
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await inspect('[data-pane-id="watch"] .deck-pane-search-toggle'))?.expanded).toBe('true');
     await page.keyboard.press('Escape');

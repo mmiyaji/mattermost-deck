@@ -267,7 +267,8 @@ for (const style of ["standard", "mattermost"] as const) test("post clicks open 
         const control = card.querySelector<HTMLElement>(".deck-post-keyboard-open") ?? (card.matches("[role=button]") ? card as HTMLElement : null);
         if (!control) return null;
         if (focus) control.focus();
-        const body = card.querySelector(".deck-post-disclosure-content, p");
+        // The display: contents child has no hit box. Use the visible wrapper.
+        const body = card.querySelector(".deck-post-disclosure-body:not([aria-hidden]), p");
         if (!body) return null;
         const rect = body.getBoundingClientRect();
         const x = rect.left + 12;
@@ -300,7 +301,7 @@ for (const style of ["standard", "mattermost"] as const) test("post clicks open 
       ["nav-top", parent.id, true, "/channels/town-square/" + parent.id, parentMessage],
       ["nav-bottom", reply.id, true, "/pl/" + reply.id, replyMessage],
     ] as const) {
-      await expect.poll(() => postPoint(paneId, id), { timeout: 15_000 }).toMatchObject({ style, x: expect.any(Number), y: expect.any(Number) });
+      await expect.poll(() => postPoint(paneId, id), { timeout: 15_000, message: paneId + ": clickable " + (accept ? "accept" : "cancel") }).toMatchObject({ style, x: expect.any(Number), y: expect.any(Number) });
       const point = (await postPoint(paneId, id))!;
       const keyboard = paneId === "nav-bottom";
       if (keyboard) {
