@@ -8,6 +8,7 @@ import { waitForInstalledOptions } from "./extension-install";
 
 const layouts = [
   { mode: "twoRows", postStyle: "mattermost", width: 420, newestAtBottom: true },
+  { mode: "row", postStyle: "mattermost", width: 420, newestAtBottom: true },
   { mode: "row", postStyle: "standard", width: 760, newestAtBottom: false },
 ] as const;
 for (const layout of layouts) test(`${layout.mode} / ${layout.postStyle}: Views reveals a hidden pane and jumps to latest without marking read`, async ({}, info) => {
@@ -107,26 +108,32 @@ for (const layout of layouts) test(`${layout.mode} / ${layout.postStyle}: Views 
           layout.mode==="twoRows"?".deck-row-scroll":".deck-scroll-wrap")];
         const pane=(n:number)=>root.querySelector<HTMLElement>('[data-pane-id="pane'+n+'"]');
         const v=(n:number)=>pane(n)?.querySelector<HTMLElement>(".deck-list-viewport");
-        if(op==="arrange"){
-          if (rows[0]) rows[0].scrollLeft=layout.mode==="twoRows"?58:0;
-          if (rows[1]) rows[1].scrollLeft=0;
-          if(v(0))v(0)!.scrollTop=58;
-          if(v(3))v(3)!.scrollTop=layout.newestAtBottom?v(3)!.scrollHeight:0;
+        const targetRow = rows[layout.mode === "twoRows" ? 1 : 0];
+        if (op === "showTarget" && targetRow) targetRow.scrollLeft = targetRow.scrollWidth;
+        if (op === "hideTarget" && targetRow) {
+          targetRow.scrollLeft = 0;
+          if (layout.mode === "twoRows") rows[0].scrollLeft = 58;
         }
-        if (op==="scrollHiddenHistory" && v(3)) v(3)!.scrollTop=layout.newestAtBottom?40:420;
         const views=[...root.querySelectorAll(".deck-views-wrap > button, .deck-actions-button")].find(element=>element.getClientRects().length>0);
         const pos=(e:Element|null|undefined)=>{
           if(!e) return null;
           const b=e.getBoundingClientRect();
           return {x:b.left+b.width/2,y:b.top+b.height/2};
         };
-        const row=rows[layout.mode==="twoRows"?1:0]?.getBoundingClientRect();
+        const row=targetRow?.getBoundingClientRect();
         const three=pane(3)?.getBoundingClientRect();
         const threeViewport=v(3);
+        const targetClipped = !!row && !!three && (three.left + three.width / 2 > row.right);
+        const firstViewport = v(0);
         return {
           rows:rows.map(row=>row.scrollLeft),
           tops:[0,1,2,3].map(n=>v(n)?.scrollTop??null),
-          targetClipped:!!row&&!!three&&(three.left+three.width/2>row.right),
+          targetClipped,
+          targetScrollRange: threeViewport ? threeViewport.scrollHeight - threeViewport.clientHeight : null,
+          targetPoint: targetClipped ? null : pos(threeViewport),
+          firstPoint: pos(firstViewport),
+          firstGap: firstViewport ? (layout.newestAtBottom
+            ? firstViewport.scrollHeight - firstViewport.clientHeight - firstViewport.scrollTop : firstViewport.scrollTop) : null,
           gap:threeViewport?(layout.newestAtBottom?Math.abs(threeViewport.scrollHeight-threeViewport.clientHeight-threeViewport.scrollTop):Math.abs(threeViewport.scrollTop)):null,
           targetPost:!!pane(3)?.querySelector('[data-deck-post-id="'+id+'"]'),
           badge:views?.querySelector("[data-deck-pane-arrivals-count]")?.textContent??null,
@@ -140,19 +147,46 @@ for (const layout of layouts) test(`${layout.mode} / ${layout.postStyle}: Views 
       return result??null;
     },{url,op,id,layout});
     const wait=async (f:()=>Promise<unknown>)=>expect.poll(f,{timeout:20000}).toBe(true);
-    await wait(async()=>!!emit&&((await inspect())?.tops.every(x=>x!==null)??false));
-    await inspect("arrange");
-    await wait(async()=>{const s=await inspect();return !!s?.targetClipped&&(layout.mode==="row"||!!s.rows[0])&&s.tops[0]===58&&s.gap!<=1&&s.badge===null;});
+    const historyWheel = layout.newestAtBottom ? -460 : 460;
+    const initialTargetPost = posts[3][0].id;
+    await expect.poll(async () => {
+      const s = await inspect("", initialTargetPost);
+      return !!emit && !!s?.firstPoint && s.tops.every(x => x !== null) &&
+        s.targetPost && s.gap !== null && s.gap <= 1;
+    }, { message: "All feeds and the target latest post must settle before user input" }).toBe(true);
+    const first = (await inspect())!.firstPoint!;
+    await page.mouse.move(first.x, first.y);
+    await page.mouse.wheel(0, historyWheel);
+    await expect.poll(async () => (await inspect())?.firstGap ?? 0).toBeGreaterThan(100);
+
+    // Read older posts with genuine browser input while the target is visible.
+    // Then clip its row before posting. Setting scrollTop on a clipped list after
+    // a WebSocket update can race the list's layout/edge correction.
+    await inspect("showTarget");
+    await expect.poll(async () => {
+      const s = await inspect("", initialTargetPost);
+      return !!s?.targetPoint && s.targetPost && (s.targetScrollRange ?? 0) > 100;
+    }, { message: "Show the target pane before scrolling it with the wheel" }).toBe(true);
+    const point = (await inspect())!.targetPoint!;
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.wheel(0, historyWheel);
+    await expect.poll(async () => (await inspect())?.gap ?? 0).toBeGreaterThan(100);
+    await inspect("hideTarget");
+    await expect.poll(async () => {
+      const s = await inspect();
+      return s && { targetClipped: s.targetClipped, inHistory: (s.gap ?? 0) > 100, badge: s.badge };
+    }).toMatchObject({ targetClipped: true, inHistory: true, badge: null });
+
     const initial=(await inspect())!;
-    // The target is outside its horizontal row but sitting at its vertical latest edge.
     const arrivals=[make(3,32,"First incoming test post"),make(3,33,"Latest incoming test post")];
     for(const post of arrivals){posts[3].unshift(post);emit!(post);}
-    await wait(async()=>{const s=await inspect("",arrivals[1].id);return s?.badge==="1"&&s.targetPost&&s.gap!<=1;});
+    await expect.poll(async () => {
+      const s = await inspect();
+      return s && { targetClipped: s.targetClipped, inHistory: (s.gap ?? 0) > 100, badge: s.badge };
+    }).toMatchObject({ targetClipped: true, inHistory: true, badge: "1" });
     const before=(await inspect())!;
     expect(before.rows).toEqual(initial.rows);
     before.tops.slice(0,3).forEach((n,i)=>expect(Math.abs(n!-initial.tops[i]!)).toBeLessThanOrEqual(1));
-    await inspect("scrollHiddenHistory");
-    await wait(async()=>{const current=await inspect();return !!current?.targetClipped&&current.gap!>100&&current.badge==="1";});
     await page.mouse.click(before.views!.x,before.views!.y);
     await wait(async()=>!!(await inspect())?.menu);
     const opened=(await inspect())!;
@@ -174,6 +208,21 @@ for (const layout of layouts) test(`${layout.mode} / ${layout.postStyle}: Views 
     expect(readWrites).toEqual([]);
     await page.screenshot({path:info.outputPath("02-target-latest-and-divider.png"),clip:{...rail,height:940}});
 
+    // A clipped pane that is already at its latest edge must still surface an
+    // arrival in Views; it must not be treated as seen just because it follows.
+    await inspect("hideTarget");
+    await expect.poll(async () => {
+      const s = await inspect();
+      return s && { targetClipped: s.targetClipped, atLatest: (s.gap ?? Infinity) <= 1, badge: s.badge };
+    }).toMatchObject({ targetClipped: true, atLatest: true, badge: null });
+    const hiddenLatest = make(3, 34, "New post in a clipped pane already at latest");
+    posts[3].unshift(hiddenLatest);
+    emit!(hiddenLatest);
+    await expect.poll(async () => {
+      const s = await inspect("", hiddenLatest.id);
+      return s && { targetClipped: s.targetClipped, atLatest: (s.gap ?? Infinity) <= 1, targetPost: s.targetPost, badge: s.badge };
+    }).toMatchObject({ targetClipped: true, atLatest: true, targetPost: true, badge: "1" });
+
     // Change the real extension setting rather than mutating content state.
     const opt=await ctx.newPage();
     await opt.goto("chrome-extension://"+new URL(worker.url()).host+"/options.html");
@@ -189,7 +238,7 @@ for (const layout of layouts) test(`${layout.mode} / ${layout.postStyle}: Views 
     await opt.close();
     await page.bringToFront();
     await wait(async()=>{const s=await inspect();return !!s&&!s.marker&&s.badge===null;});
-    const final=make(3,34,"Still received with new-post navigation disabled");
+    const final=make(3,35,"Still received with new-post navigation disabled");
     posts[3].unshift(final);
     emit!(final);
     await wait(async()=>{const s=await inspect("",final.id);return !!s&&s.targetPost&&!s.marker&&s.badge===null;});
