@@ -36,6 +36,7 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   private pendingReaderAnchors: Exclude<Anchor, "latest"> = null;
   private resizeObserver?: ResizeObserver;
   private resizeFrame = 0;
+  private keyboardEdgeFrame = 0;
   private content?: HTMLElement;
   private contentHeight = 0;
   private viewportHeight = 0;
@@ -52,7 +53,12 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     cancelAnimationFrame(this.resizeFrame);
     this.resizeFrame = 0;
   };
+  private cancelKeyboardEdge = () => {
+    cancelAnimationFrame(this.keyboardEdgeFrame);
+    this.keyboardEdgeFrame = 0;
+  };
   private onUserScroll = () => {
+    this.cancelKeyboardEdge();
     this.disclosureResizeUntil = 0;
     this.restoreBottomOnResize = false;
     this.explicitLatest = false;
@@ -82,8 +88,9 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
           // Newly visible rows can change the edge after several paint and
           // measurement passes. Settle for a bounded window; input cancels it.
           const elapsed = performance.now() - started;
-          this.frame = elapsed < 400 && (elapsed < 120 || stableFrames < 3)
+          this.keyboardEdgeFrame = elapsed < 400 && (elapsed < 120 || stableFrames < 3)
             ? requestAnimationFrame(jump) : 0;
+          if (!this.keyboardEdgeFrame) this.rememberBottom();
         };
         jump();
         return;
@@ -139,7 +146,9 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
       this.viewportWidth = v.clientWidth;
       this.scrollHeight = v.scrollHeight;
       this.contentHeight = this.content?.offsetHeight ?? 0;
-      if (!this.restoreBottomOnResize || this.props.entries.length === 0) return;
+      // This measurement is part of the keyboard jump's own settling. The
+      // shorter resize fallback must not cancel an explicit Home/End jump.
+      if (this.keyboardEdgeFrame || !this.restoreBottomOnResize || this.props.entries.length === 0) return;
       this.cancel();
       this.cancelResize();
       // Pane resizing and late attachments can both change the virtual list's
@@ -170,6 +179,7 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     this.observeNativeViewport();
   }
   componentWillUnmount() {
+    this.cancelKeyboardEdge();
     this.cancel();
     this.props.viewport.removeEventListener("wheel", this.onUserScroll);
     for (const event of ["pointerdown", "keydown"]) this.props.viewport.removeEventListener(event, this.onPotentialScroll);
@@ -203,6 +213,10 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     // A progress-only render must not interrupt a real row-removal correction.
     if (!sameEntryOrder(previous.entries, this.props.entries)) this.cancel();
     const requestedLatest = previous.followLatestGeneration !== this.props.followLatestGeneration;
+    if (requestedLatest) this.cancelKeyboardEdge();
+    // While the explicit key jump settles, it uses the measured DOM edge even
+    // if the data also changes. Automatic anchor work must not compete.
+    if (this.keyboardEdgeFrame) return;
     if (anchors === "latest" || requestedLatest) {
       this.cancel();
       if (requestedLatest && this.props.alignShortHistoryToBottom) {
