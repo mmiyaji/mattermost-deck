@@ -10,12 +10,15 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 
 ## v1.6.0 release notes
 
+- Read up to five channels from one team in Merged watch. Click a channel chip to filter the display without fetching again.
+- View the posts around a result or read a thread’s parent and replies in the same pane, without leaving your list. Edited messages are labelled; join/leave notices stay separate.
+- Pause Deck new-post notices in a pane for 15, 30, or 60 minutes while posts keep updating.
 - React to existing emoji and see who reacted, including on custom emoji.
 - Jump to the latest post in a pane with new messages from Views. Turn off these indicators in Behavior if you prefer.
 - Expand long posts in place and see the time of consecutive posts on hover in Mattermost-style. Names, clock format, and time zone follow Mattermost by default and can be set independently in Deck.
 - Open settings from a pane title, drag to reorder panes, and see channel participants, pinned posts and channel information in Deck.
 - Read bold, italics, inline code, code blocks, lists, and named HTTP(S) links. Search results use more of the pane width.
-- See when posts stop updating and retry the connection without reloading. Native Mattermost announcements remain dismissible next to Deck.
+- See when posts stop updating and retry the connection without reloading. Diagnostics also shows the last successful post update. Native Mattermost announcements remain dismissible next to Deck.
 - Attachments, scrolling and saved-post navigation are more reliable. No additional extension permissions.
 
 If you manually roll back to 1.5.0 after saving a persistent token in 1.6.0, re-enter it in the older version to resume token-based real-time updates.

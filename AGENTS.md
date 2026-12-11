@@ -15,3 +15,13 @@ These tasks are usually determined by the code, fixture, and measured output; us
 Use a stronger model only when the work requires substantial judgment—for example, an ambiguous or repeated failure needs root-cause analysis; a test needs architectural redesign; results conflict or need interpretation; a change affects security, privacy, data integrity, or release risk; or a visual/product decision has no clear acceptance criteria. A low-cost model may gather evidence first, then escalate the diagnosis or decision with concise logs and artifacts.
 
 The primary agent remains responsible for reviewing delegated changes, validating claims against test output, and deciding whether the evidence is sufficient. Model choice does not change repository instructions, user authorization, or release requirements.
+
+
+## Layout and measurement safety
+
+For resize, virtual-list, and post-preview work, read [the resize performance guidelines](docs/resize-performance-guidelines.md).
+
+- ResizeObserver callbacks may read reported sizes and queue work, but must not synchronously write layout-affecting styles to the measured subtree.
+- Coalesce pointer, viewport, and content events; distinguish width changes from height-only changes and from typography changes at the same width.
+- Keep drag feedback cheap, batch expensive DOM reads/writes after width settles, and cancel observations and queued work when their target unmounts.
+- Verify a short stress case before running the full suite: resizing must not restart post requests or keep doing layout work while idle, and the final preview and scroll position must still be correct.

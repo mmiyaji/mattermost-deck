@@ -40,7 +40,8 @@ Example: a two-row layout with custom pane titles:
 - Select a pane title to open its settings. Settings start closed on first launch and when restoring a saved view. Adding a channel, DM, or search pane without a target opens that pane’s settings automatically.
 - Use the expand button to temporarily fill Deck with one pane. Press it again or press Esc to restore the layout and scroll position.
 - To remove a pane, choose **Remove from Deck** at the bottom of its settings and confirm. This does not delete Mattermost posts.
-- The Diagnostics pane shows connection status and update mode first. Recent sync logs and performance metrics can be opened separately.
+- Use **Merged watch**, channel chips, surrounding posts, quiet thread actions, and **Diagnostics**. See [Everyday use](#everyday-use) for the controls.
+- Search panes accept author, channel, and date filters. Use a post's **⋯** menu to copy its link.
 - Rename a pane from its settings, by right-clicking its title, or with F2. Save an empty title to restore the original. Aliases are kept in saved sets and layout exports. The title shows a small pause icon when periodic refresh is off.
 - In a channel pane, select the member count to see the roster or open a person's DM in Mattermost. Pane settings include channel information, pinned posts, and a shortcut to the original channel. Pinned posts open in the pane; **Back to channel** restores the reading position.
 - Drag a pane title to change its position, including between rows. A filled, dashed placeholder shows the destination; release to save, or press Escape to cancel.
@@ -51,6 +52,7 @@ Example: a two-row layout with custom pane titles:
 - Pane types:
   - `mentions`
   - `channelWatch`
+  - `mergedWatch`
   - `dmWatch`
   - `keywordWatch` (legacy layout-import compatibility; new keyword workflows use a search pane plus highlighting)
   - `search`
@@ -85,12 +87,32 @@ Open **Views** to switch between **Single row** and **Stacked rows**. The first 
 
 | Views action | What it does |
 | --- | --- |
-| **Equalize pane widths** | Fits panes to the available width of each row without moving them. |
-| **Restore default pane widths** | Clears individual widths and uses the preferred pane width in Settings → Appearance. |
+| **Pane width: Auto-fit / Manual** | Auto-fit keeps each row’s panes equally wide as Deck resizes. Manual restores the prior widths and lets you drag pane boundaries. |
+| **Equalize pane widths** (Manual) | Fits panes to the available width of each row once, without moving them. |
+| **Restore default pane widths** (Manual) | Clears individual widths and uses the preferred pane width in Settings → Appearance. |
 | **Balance panes across rows** | Redistributes panes across rows while keeping their order. |
 | **Equalize row heights** | Clears custom heights and restores equal automatic heights. |
 
-Select **Views → Save current set** and give the set a name to keep the current panes, their order, and sizes. Select the saved name to restore the arrangement. Hover over the save button or focus it with the keyboard to read its ⓘ help. The trash icon asks for confirmation and removes only the saved set, not the panes currently on screen. Use layout export and import for a separate JSON copy.
+Select **Views → Save current set** and give the set a name to keep the current panes, their order, sizes, and width mode. Select the saved name to restore the arrangement. Hover over the save button or focus it with the keyboard to read its ⓘ help. The trash icon asks for confirmation and removes only the saved set, not the panes currently on screen. Use layout export and import for a separate JSON copy.
+
+## Everyday use
+
+### Read several channels in one pane
+
+Choose **Add → Merged watch**. In the pane title settings, choose one team and one to five channels you have joined. The pane shows recent posts newest first, each labelled with its channel. It shows up to 20 posts per channel and 80 in total, rather than the full history. Overlapping watch panes share updates for the same channel, and the pane stops scheduling its own refresh while hidden.
+
+Select a channel chip to filter the display or select **All** to clear it. This works with the magnifier's search within the loaded posts. Switching chips makes no server request and does not change the saved layout. To change what the pane watches, open its settings from the pane title.
+
+### Read the context or open a thread
+
+- **View surrounding posts**: Open the post's **⋯** menu to see up to two earlier and two later top-level posts in its channel. For a reply, the window uses that reply's timestamp. **Back to previous view** restores your feed and reading position.
+- **Open thread**: This action appears only when Deck knows the post belongs to a thread. In a full post, hover or focus its actions. In Compact or on touch devices, use **⋯**. **Open thread** shows the parent post and its replies in the same Deck pane, without navigating Mattermost. **Back to posts** returns to your previous list and reading position. Long threads load one page at a time. In the post list, replies have a slim marker at the outer edge and an arrow beside a visible timestamp. If the parent text is already available, Deck shows a quiet, one-line excerpt beside the arrow; inside the thread there’s just one Replies heading. With **Choose action** enabled, clicking a reply lets you read the thread in Deck or open it in Mattermost. The inline arrow and parent excerpt open the thread directly in Deck.
+- Edited posts are marked **Edited** next to their timestamp. Channel and team joins and leaves appear as individual **System** notices, without the person's author avatar.
+
+### Pause new-post notices or check the connection
+
+- In a Mentions, Channel Watch, or DM pane, open its settings and choose **Pause new-post notices** for 15, 30, or 60 minutes. Only that pane's Deck notices pause. Posts still update, and read state and Mattermost notifications stay unchanged. You can resume early; reloading the tab also ends the pause.
+- If posts aren't updating, choose **Add → Diagnostics**. Check the time of the last successful post update and any recent issues. If only realtime is reconnecting, Diagnostics shows whether scheduled updates continue. Use the same **Reconnect** action as the header when needed. Sync logs and performance details are available on demand.
 
 ## Mention Review
 
@@ -149,7 +171,7 @@ Remote servers must use HTTPS; HTTP remains available only for localhost and loo
 - Google Chrome version 120 or later
 - The full Docker-backed E2E suite runs on Mattermost 9.5.4
 - Every pull request and release also gates core route, team-switch, thread-layout, and responsive behavior on Mattermost 9.5.11, 10.11.22, and 11.8.2
-- Deck 1.6.0 also received targeted UI checks on Mattermost 9.11.18, 10.12.4, 11.11.5, and 12.1.1, including the three post displays, banner dismissal, and manual reconnect
+- The Deck 1.6.0 targeted UI matrix includes Mattermost 9.11.18, 10.12.4, 11.11.5, and 12.1.1 for post displays, banner dismissal, and manual reconnect. This matrix describes the checks, not a current release result.
 
 Other Mattermost patch releases and Chromium-based browsers are not part of the release-gated support matrix. Validate the extension in a staging environment before deploying it to a business-critical Mattermost instance.
 

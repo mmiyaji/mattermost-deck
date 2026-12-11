@@ -11,6 +11,10 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Watch up to five joined channels from one team in a Merged watch pane. Filter loaded posts with channel chips without changing the monitored channels or making another request.
+- Use **View surrounding posts** for a bounded view of nearby channel posts, and **Open thread** to read the parent and its replies inside the current Deck pane. Back restores your previous list and reading position. Neither action adds a permanent reply count to the feed.
+- Filter Search panes by author, channel, and date, and copy the exact post or reply link from its action menu.
+- Pause new-post notices for 15, 30, or 60 minutes in a single Mentions, Channel Watch, or DM pane without stopping updates or changing Mattermost notifications.
 - Show a Deck header banner when the browser goes offline, Mattermost cannot be reached, or an established live connection is retrying. Loaded posts stay visible. Use **Reconnect** to retry without reloading the page.
 - Open settings from any pane title, while title dragging still reorders panes. Channel panes also show the member count and have channel info, pinned posts in the pane body, and a shortcut to the original Mattermost channel.
 - See when a pane’s periodic refresh is paused, and open a member’s direct message in Mattermost from the channel roster.
@@ -24,6 +28,9 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Mark edited posts by the timestamp and show channel and team joins and leaves as separate System notices.
+- Simplify Diagnostics: show the last successful post update, recent issues, whether scheduled refresh is still running, and the header's Reconnect action without opening the detailed logs.
+- Auto-fit equal pane widths row by row, or switch back to Manual to restore previously set widths.
 - Follow Mattermost’s name display, clock format, and time zone by default, with separate overrides in Appearance. Fall back to a 24-hour clock and the browser time zone when the corresponding Mattermost setting is missing. The time-zone picker shows searchable current UTC offsets.
 - Show unsaved clock and time-zone changes in Appearance Preview, and match the Deck palette, including live Mattermost colors when a matching tab is available.
 - Switch personal and broadcast mentions on or off without losing your own keyword highlights.
