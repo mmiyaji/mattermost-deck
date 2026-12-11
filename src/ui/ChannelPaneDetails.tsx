@@ -222,8 +222,9 @@ export function ChannelPinnedPostsView({ accountId, channelId, onBack, renderPos
     const observer = new ResizeObserver(position);
     observer.observe(header);
     observer.observe(pane);
-    const focus = requestAnimationFrame(() => back.current?.focus({ preventScroll: true }));
-    return () => { observer.disconnect(); cancelAnimationFrame(focus); };
+    // Give focus to the new view now so a later frame cannot steal it from pane settings.
+    back.current?.focus({ preventScroll: true });
+    return () => observer.disconnect();
   }, []);
 
   return <section ref={region} className="deck-channel-pins-view" aria-labelledby={headingId} data-channel-pins-view=""

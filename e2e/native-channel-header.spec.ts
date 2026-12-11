@@ -345,12 +345,41 @@ test("channel header preserves one line and requests channel details only when n
     await expect.poll(() => find(roster)).toBeNull();
     await click(title);
     await expect.poll(() => find(pinTrigger)).not.toBeNull();
+    const pinFocusFrame = (action: "hold" | "release") => worker.evaluate(async ({ url, action }) => {
+      const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(url + "/deckqa/"));
+      if (tab?.id === undefined) throw new Error("Missing isolated pin fixture");
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [action], func: action => {
+          const app = window as Window & { testPinnedBackFocusFrame?: FrameRequestCallback };
+          if (action === "release") {
+            const callback = app.testPinnedBackFocusFrame;
+            delete app.testPinnedBackFocusFrame;
+            callback?.(performance.now());
+            return Boolean(callback);
+          }
+          const request = window.requestAnimationFrame.bind(window);
+          window.requestAnimationFrame = callback => request(time => {
+            if (callback.toString().includes("back.current?.focus")) {
+              app.testPinnedBackFocusFrame = callback;
+              return;
+            }
+            callback(time);
+          });
+          return true;
+        },
+      });
+      return result;
+    }, { url, action });
+    await pinFocusFrame("hold");
     holdNextPins = true;
     await find(pinTrigger, "click");
     await expect.poll(() => Boolean(releasePins)).toBe(true);
     expect(await find(pinView)).not.toBeNull();
     await click(title);
     const channelPicker = settings + " .deck-pane-targets > .deck-field:last-child .mm-custom-select-button";
+    await expect.poll(() => find(channelPicker)).not.toBeNull();
+    // A callback from opening pins must not steal focus from these newly opened settings.
+    await pinFocusFrame("release");
     await expect.poll(() => find(channelPicker)).not.toBeNull();
     await find(channelPicker, "click");
     const replacement = settings + ' .deck-pane-targets > .deck-field:last-child [role=option][aria-selected="false"]';
