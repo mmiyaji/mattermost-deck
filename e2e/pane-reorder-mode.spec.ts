@@ -252,7 +252,25 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await page.reload();
     await expect.poll(readOrder).toEqual(original);
 
+    // Delay only the first frame callback that hands keyboard focus to the pane.
+    // Network, rendering of the grips, real keyboard events and the order are not intercepted.
+    await worker.evaluate(async origin => {
+      const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin + "/deckqa/"));
+      if (tab?.id === undefined) throw new Error("Missing isolated pane fixture");
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+        const original = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = callback => original(timestamp => {
+          if (callback.toString().includes("data-pane-order-grip")) {
+            document.documentElement.setAttribute("data-fixture-reorder-focus-frame-delayed", "true");
+            window.setTimeout(() => callback(timestamp), 1250);
+            return;
+          }
+          callback(timestamp);
+        });
+      } });
+    }, origin);
     await enterFromViews();
+    expect((await inspect(grip))?.focused).toBe(true);
     await page.keyboard.press("ArrowRight");
     await expect.poll(readOrder).toEqual(reordered);
     const hostAction = page.locator("#host-action");

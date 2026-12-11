@@ -9610,6 +9610,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const reorderOrigin = activeReorder?.from;
   useLayoutEffect(() => {
     if (!reorderOrigin) return;
+    const grip = columnRefs.current[reorderOrigin]?.querySelector<HTMLButtonElement>("[data-pane-order-grip]");
+    // Existing pane grips are available in this commit. Don't lose an arrow key to the next frame.
+    if (grip) {
+      grip.focus();
+      return;
+    }
     const frame = requestAnimationFrame(() => columnRefs.current[reorderOrigin]
       ?.querySelector<HTMLButtonElement>("[data-pane-order-grip]")?.focus());
     return () => cancelAnimationFrame(frame);
