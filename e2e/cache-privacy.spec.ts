@@ -495,9 +495,11 @@ test("real Mattermost session expiry, logout and post-access 403 clear bodies wh
     expect((await bodies(options, accounts[1])).persistent?.posts[0]?.message).toContain(accounts[1]);
     // The same account's binding must be consumed once either signal purges it.
     await expect.poll(() => worker.evaluate(async ({ serverScope, userId }) =>
-      Object.entries(await chrome.storage.session.get(null)).some(([key, value]) =>
-        key.startsWith("mattermostDeck.bodyCacheSession.v1:") &&
-        value?.serverScope === serverScope && value?.userId === userId),
+      Object.entries(await chrome.storage.session.get(null)).some(([key, value]) => {
+        if (!key.startsWith("mattermostDeck.bodyCacheSession.v1:") || !value || typeof value !== "object") return false;
+        const binding = value as { serverScope?: unknown; userId?: unknown };
+        return binding.serverScope === serverScope && binding.userId === userId;
+      }),
     { serverScope, userId: user.id })).toBe(false);
     await fs.writeFile(testInfo.outputPath("mattermost-body-cache-lifecycle-summary.json"), JSON.stringify({
       feature403PreservedBodies: true, post403ClearedBodies: true, api401ClearedBodies: true,
