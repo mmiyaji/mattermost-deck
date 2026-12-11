@@ -266,7 +266,8 @@ async function debug(page: Page, action: string, payload: Record<string, unknown
   }), { action, payload });
 }
 
-test("real Mattermost session expiry, logout and post-access 403 clear bodies while feature 403 does not", async ({}, testInfo) => {
+for (const logoutOrder of ["login-route-first", "401-first"] as const) {
+test("real Mattermost session expiry, logout and post-access 403 clear bodies while feature 403 does not (" + logoutOrder + ")", async ({}, testInfo) => {
   test.setTimeout(240_000);
   const origin = serverScope.replace(/\/$/, "");
   if (!["127.0.0.1", "localhost"].includes(new URL(origin).hostname)) throw new Error("Local Docker fixture only");
@@ -430,17 +431,77 @@ test("real Mattermost session expiry, logout and post-access 403 clear bodies wh
     await app.reload();
     await ready();
     await seed(options, user.id, Date.now());
-    const csrf = (await context.cookies(origin)).find(cookie => cookie.name === "MMCSRF")?.value;
-    const logout = await context.request.post(`${origin}/api/v4/users/logout`, { headers: csrf ? { "X-CSRF-Token": csrf } : {} });
-    expect(logout.ok()).toBe(true);
+    // Prove the new logout starts from live data, not the already-empty
+    // stores from the injected 401, and identify its own invalidation event.
+    const beforeLogout = await bodies(options, user.id);
+    expect(beforeLogout.persistent?.posts[0]?.message).toContain(user.id);
+    expect(beforeLogout.session?.posts[0]?.message).toContain(user.id);
+    expect(beforeLogout.favorites[0]?.post?.message).toContain(user.id);
+    const readNotice = () => worker.evaluate(async () => (
+      await chrome.storage.session.get("mattermostDeck.bodyCachePrivacyChanged.v1")
+    )["mattermostDeck.bodyCachePrivacyChanged.v1"] as {
+      reason?: string; revision?: string; scope?: { serverScope: string; userId: string };
+    } | undefined);
+    const beforeNotice = await readNotice();
+    expect(beforeNotice).toMatchObject({ reason: "auth", scope: { serverScope, userId: user.id }, revision: expect.any(String) });
+    const assertFreshNotice = async (reason: "auth" | "logout") => {
+      await expect.poll(readNotice, { timeout: 15_000 }).toMatchObject({
+        reason, scope: { serverScope, userId: user.id }, revision: expect.any(String),
+      });
+      const notice = await readNotice();
+      expect(notice?.revision).not.toBe(beforeNotice?.revision);
+    };
+
+    const nativeLogout = async () => {
+      const csrf = (await context.cookies(origin)).find(cookie => cookie.name === "MMCSRF")?.value;
+      const logout = await context.request.post(`${origin}/api/v4/users/logout`, { headers: csrf ? { "X-CSRF-Token": csrf } : {} });
+      expect(logout.ok()).toBe(true);
+    };
+    if (logoutOrder === "401-first") {
+      // Hold a GET initiated by the Deck refresh. The real server rejects
+      // its now-revoked session; do not manufacture the auth response.
+      let permitTransport = () => {};
+      const permitFetch = new Promise<void>(resolve => { permitTransport = resolve; });
+      let held = 0;
+      const statuses: number[] = [];
+      await app.route(postPattern, async route => {
+        held++;
+        await permitFetch;
+        const response = await route.fetch();
+        statuses.push(response.status());
+        await route.fulfill({ response });
+      });
+      try {
+        await expect.poll(async () => { if (!held) await refreshWatch(); return held; },
+          { timeout: 15_000, intervals: [1000] }).toBeGreaterThan(0);
+        await nativeLogout();
+      } finally {
+        permitTransport();
+      }
+      await expect.poll(() => statuses).toContain(401);
+      await assertFreshNotice("auth");
+      await expectNoBodies(options, user.id);
+    } else {
+      // Keep pre-navigation page GETs from racing the login-route signal.
+      // This does not intercept context.request's real logout request.
+      await app.route("**/api/v4/**", route =>
+        route.request().method() === "GET" ? route.abort("aborted") : route.continue());
+      await nativeLogout();
+    }
+
     await app.goto(`${origin}/login?extra=expired`);
-    await expect.poll(async () => (await bodies(options, user.id)).persistent, { timeout: 20_000 }).toBeNull();
+    await assertFreshNotice(logoutOrder === "401-first" ? "auth" : "logout");
     await expectNoBodies(options, user.id);
     expect((await bodies(options, accounts[1])).persistent?.posts[0]?.message).toContain(accounts[1]);
-    expect(await worker.evaluate(async () => (await chrome.storage.session.get("mattermostDeck.bodyCachePrivacyChanged.v1"))["mattermostDeck.bodyCachePrivacyChanged.v1"] as { reason?: string } | undefined)).toHaveProperty("reason", "logout");
+    // The same account's binding must be consumed once either signal purges it.
+    await expect.poll(() => worker.evaluate(async ({ serverScope, userId }) =>
+      Object.entries(await chrome.storage.session.get(null)).some(([key, value]) =>
+        key.startsWith("mattermostDeck.bodyCacheSession.v1:") &&
+        value?.serverScope === serverScope && value?.userId === userId),
+    { serverScope, userId: user.id })).toBe(false);
     await fs.writeFile(testInfo.outputPath("mattermost-body-cache-lifecycle-summary.json"), JSON.stringify({
       feature403PreservedBodies: true, post403ClearedBodies: true, api401ClearedBodies: true,
-      logoutClearedBodies: true, otherAccountPreserved: true, fullReviewRecordsPreserved: true,
+      logoutClearedBodies: true, logoutOrder, otherAccountPreserved: true, fullReviewRecordsPreserved: true,
     }, null, 2));
   } finally {
     await running?.context.close();
@@ -449,6 +510,7 @@ test("real Mattermost session expiry, logout and post-access 403 clear bodies wh
     await fs.rm(profile, { recursive: true, force: true });
   }
 });
+}
 
 test("opting out deletes every persisted mention cache without an open Deck while keeping session, favorite and review data", async () => {
   test.setTimeout(90_000);
