@@ -5,14 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-for (const { reversed, lang, zoom, width, scale, label, style = "standard" } of [
+for (const { reversed, lang, zoom, width, scale, label, style = "standard", clockRollbackMs = 0 } of [
   { reversed: true, lang: "en", zoom: 1, width: 400, scale: 95, label: /Show 1 new post/, style: "mattermost" },
+  { reversed: true, lang: "en", zoom: 1, width: 400, scale: 95, label: /Show 1 new post/, style: "mattermost", clockRollbackMs: 26_000 },
   { reversed: false, lang: "ja", zoom: 1, width: 400, scale: 95, label: /\u65b0\u7740\s*1\s*\u4ef6\u3092\u8868\u793a/ },
   { reversed: true, lang: "ja", zoom: 0.8, width: 400, scale: 95, label: /\u65b0\u7740\s*1\s*\u4ef6\u3092\u8868\u793a/ },
   { reversed: false, lang: "de", zoom: 1.25, width: 240, scale: 120, label: /1 neuen Beitrag anzeigen/ },
   { reversed: true, lang: "ru", zoom: 1.5, width: 240, scale: 120, label: /\u043d\u043e\u0432\u044b\u0435 \(1\)/ },
 ]) {
-  test(`mentions follow the latest edge; aligned in ${lang} at ${zoom * 100}% (${style}, ${reversed ? "reversed" : "normal"})`, async ({}, info) => {
+  test(`mentions follow the latest edge; aligned in ${lang} at ${zoom * 100}% (${style}, ${reversed ? "reversed" : "normal"})${clockRollbackMs ? " after a backward clock change" : ""}`, async ({}, info) => {
     test.setTimeout(110_000);
     // Keep the browser fixture deterministic without touching any live workspace.
     const user = { id: "u".repeat(26), username: "tester", notify_props: { mention_keys: "tester", channel: "true" }};
@@ -59,7 +60,7 @@ for (const { reversed, lang, zoom, width, scale, label, style = "standard" } of 
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-live-tail-"));
-    const ext = path.resolve("dist");
+    const ext = path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "dist");
     const context = await chromium.launchPersistentContext(profile, {
       channel: "chromium", headless: true, viewport: { width: 1800, height: 800 },
       args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
@@ -220,10 +221,43 @@ for (const { reversed, lang, zoom, width, scale, label, style = "standard" } of 
       await scrollIntoHistory();
       const before = (await inspect())!;
       expect(before.anchor).not.toBeNull();
+      if (clockRollbackMs) {
+        const shifted = await sw.evaluate(async ({ origin, clockRollbackMs }) => {
+          const tab = (await chrome.tabs.query({})).find(entry => entry.url?.startsWith(origin + "/"));
+          if (tab?.id === undefined) throw new Error("Synthetic test tab missing");
+          const [frame] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id }, args: [clockRollbackMs], func: offset => {
+              const actualNow = Date.now.bind(Date);
+              Date.now = () => actualNow() - offset;
+              return actualNow() - Date.now();
+            },
+          });
+          return frame.result;
+        }, { origin, clockRollbackMs });
+        expect(shifted).toBeGreaterThanOrEqual(clockRollbackMs - 1);
+        expect(shifted).toBeLessThanOrEqual(clockRollbackMs + 1);
+      }
       live = [makePost(29, "Second queued mention"), ...live.map((post, i) =>
         i === 4 ? { ...post, message: "@tester Corrected earlier mention", update_at: now + 30_000 } : post)];
       await refresh();
-      await expect.poll(async () => (await inspect())?.added, { timeout: 15_000 }).toBe(1);
+      const searchesAtSecondRefresh = searches;
+      const secondRefreshStarted = performance.now();
+      try {
+        await expect.poll(async () => (await inspect())?.added, { timeout: 15_000 }).toBe(1);
+      } finally {
+        if (clockRollbackMs) {
+          const view = await inspect();
+          console.log("TAIL_CLOCK_DIAG", JSON.stringify({
+            clockRollbackMs,
+            elapsedMs: Math.round(performance.now() - secondRefreshStarted),
+            newSearches: searches - searchesAtSecondRefresh,
+            added: view?.added,
+            protectedCount: view?.protectedCount,
+            nearLatest: view?.near,
+            newPostVisible: view?.bodies.includes("Second queued mention"),
+          }));
+        }
+      }
       const pending = (await inspect())!;
       expect(pending.buttonText).toMatch(label);
       const luminance = (rgb: string | null) => {

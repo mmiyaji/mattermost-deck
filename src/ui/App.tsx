@@ -9247,7 +9247,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [realtimeAuthError, setRealtimeAuthError] = useState<string | null>(null);
   const mentionReconcileTimerRef = useRef<number | null>(null);
   const mentionReconcileStartedAtRef = useRef<number | null>(null);
-  const mentionReconcileLastRunAtRef = useRef(0);
+  const mentionReconcileLastRunAtRef = useRef<number | null>(null);
   const [drawerOpen, setDrawerOpen] = useStoredBoolean(DRAWER_OPEN_STORAGE_KEY, true);
   const [contentMounted, setContentMounted] = useState(true);
   const unmountTimerRef = useRef<number | null>(null);
@@ -9797,7 +9797,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
 
 
   const scheduleMentionReconcile = useCallback((reason: string) => {
-    const now = Date.now();
+    // Reconcile delays measure elapsed time, not the system clock.
+    const now = performance.now();
+    const lastRunAt = mentionReconcileLastRunAtRef.current;
     const startedAt = mentionReconcileStartedAtRef.current ?? now;
     mentionReconcileStartedAtRef.current = startedAt;
     const remainingMs = Math.max(
@@ -9806,7 +9808,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     );
     const delayMs = Math.max(
       Math.min(MENTION_RECONCILE_DEBOUNCE_MS, remainingMs),
-      getPerformanceSettings().mentionReconcileMinIntervalSeconds * 1000 - (now - mentionReconcileLastRunAtRef.current),
+      lastRunAt === null ? 0 : getPerformanceSettings().mentionReconcileMinIntervalSeconds * 1000 - (now - lastRunAt),
     );
     if (mentionReconcileTimerRef.current !== null) {
       window.clearTimeout(mentionReconcileTimerRef.current);
@@ -9814,7 +9816,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     mentionReconcileTimerRef.current = window.setTimeout(() => {
       mentionReconcileTimerRef.current = null;
       mentionReconcileStartedAtRef.current = null;
-      mentionReconcileLastRunAtRef.current = Date.now();
+      mentionReconcileLastRunAtRef.current = performance.now();
       debugLog("app.ws.mention-reconcile", { reason });
       setMentionReconcileNonce((current) => current + 1);
     }, delayMs);
