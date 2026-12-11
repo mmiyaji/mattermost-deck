@@ -107,7 +107,7 @@ test("standard virtual lists show bounded initial bodies without per-row visibil
       const errors: string[] = [];
       page.on("pageerror", error => errors.push(error.message));
       await page.goto(`${origin}/testteam/channels/town-square`);
-      const inspect = (action: "state" | "release" | "start" | "end" = "state") => worker.evaluate(async ({ origin, action }) => {
+      const inspect = (action: "state" | "release" | "focus" | "trace" = "state") => worker.evaluate(async ({ origin, action }) => {
         const tab = (await chrome.tabs.query({})).find(value => value.url?.startsWith(origin));
         const [result] = await chrome.scripting.executeScript({ target: { tabId: tab!.id! }, args: [action], func: action => {
           const gate = (globalThis as any).__deckPostVisibilityGate;
@@ -116,8 +116,18 @@ test("standard virtual lists show bounded initial bodies without per-row visibil
           const pane = root?.querySelector('[data-pane-id="initial-review"]');
           const viewport = pane?.querySelector<HTMLElement>(".deck-list-viewport");
           if (action === "release") gate?.release();
-          if (viewport && action === "start") viewport.scrollTop = 0;
-          if (viewport && action === "end") viewport.scrollTop = viewport.scrollHeight;
+          const scope = globalThis as typeof globalThis & { __edgeEvents?: [string, number, number, number][] };
+          if (action === "trace" && viewport) {
+            if (scope.__edgeEvents) scope.__edgeEvents.length = 0;
+            else {
+              const events: [string, number, number, number][] = scope.__edgeEvents = [];
+              const listen = (event: Event) => events.push([event instanceof KeyboardEvent ? event.key : event.type,
+                Math.round(performance.now()), viewport.scrollTop, viewport.scrollHeight]);
+              viewport.addEventListener("keydown", listen, { capture: true });
+              viewport.addEventListener("scroll", listen, { passive: true });
+            }
+          }
+          if (action === "focus") viewport?.focus({ preventScroll: true });
           const rows = Array.from(viewport?.querySelectorAll<HTMLElement>("[data-deck-post-id]") ?? []);
           const details = rows.map(row => ({ id: row.dataset.deckPostId!, rendered: row.dataset.deckPostRendered,
             initial: row.dataset.deckPostInitialVisible }));
@@ -131,6 +141,10 @@ test("standard virtual lists show bounded initial bodies without per-row visibil
           return { gate: gate?.stats(), count: rows.length, details, summaries,
             full: rows.filter(row => row.dataset.deckPostRendered === "true").length,
             seeded: rows.filter(row => row.dataset.deckPostInitialVisible === "true").length,
+            trace: scope.__edgeEvents?.slice(-30),
+            focused: Boolean(viewport && root?.activeElement === viewport),
+            scrollTop: viewport?.scrollTop ?? null,
+            bottomGap: viewport ? viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop : null,
             virtuoso: Boolean(viewport?.querySelector(".deck-virtual-list")) };
         } }); return result.result;
       }, { origin, action });
@@ -154,10 +168,28 @@ test("standard virtual lists show bounded initial bodies without per-row visibil
       await fs.writeFile(testInfo.outputPath(`${mode.name}-initial.json`), JSON.stringify(initial, null, 2));
       console.log("initial virtual rendering without visibility callbacks", { mode: mode.name, full: initial.full });
       await inspect("release");
-      await inspect(mode.reversed ? "start" : "end");
-      await expect.poll(async () => (await requireInspection()).details.find(row => row.id === posts[499].id)?.rendered).toBe("true");
-      await inspect(mode.reversed ? "end" : "start");
-      await expect.poll(async () => (await requireInspection()).details.find(row => row.id === posts[0].id)?.rendered).toBe("true");
+      await inspect("focus");
+      await expect.poll(async () => (await requireInspection()).focused).toBe(true);
+      const reachEdge = async (key: "Home" | "End", expectedId: string) => {
+        await inspect("trace");
+        await page.keyboard.press(key);
+        await expect.poll(async () => {
+          const s = await requireInspection();
+          return { rendered: s.details.some(row => row.id === expectedId && row.rendered === "true"),
+            atEdge: Math.abs((key === "Home" ? s.scrollTop : s.bottomGap) ?? Infinity) <= 2,
+            sample: s.details.map(row => Number(row.id.slice(1))) };
+        }, { message: mode.name + " must reach the " + key + " edge using keyboard input" })
+          .toMatchObject({ rendered: true, atEdge: true }).catch(async error => {
+            const state = await requireInspection();
+            await testInfo.attach(mode.name + "-" + key + "-edge.json", {
+              contentType: "application/json", body: JSON.stringify(state, null, 2),
+            });
+            console.log("Post-list edge state", mode.name, key, state.scrollTop, state.bottomGap, state.trace);
+            throw error;
+          });
+      };
+      await reachEdge(mode.reversed ? "Home" : "End", posts[499].id);
+      await reachEdge(mode.reversed ? "End" : "Home", posts[0].id);
       expect((await requireInspection()).count).toBeLessThan(mode.compact ? 80 : 60);
       expect(errors).toEqual([]);
       await context.close(); context = undefined;

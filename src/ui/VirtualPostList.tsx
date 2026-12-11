@@ -59,9 +59,31 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     this.cancelResize();
     this.cancel();
   };
-  private onPotentialScroll = () => {
+  private onPotentialScroll = (event: Event) => {
     this.onUserScroll();
-    const { viewport } = this.props;
+    const { viewport, reversed } = this.props;
+    if (event instanceof KeyboardEvent && event.target === viewport && !event.defaultPrevented &&
+        !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      if (!event.shiftKey && (event.key === "Home" || event.key === "End")) {
+        // The native animated jump uses a stale destination while virtual rows
+        // are being measured. Only override Home/End on the viewport itself,
+        // not inside a post, link, button, text field, or modified shortcut.
+        event.preventDefault();
+        const bottom = event.key === "End";
+        let remaining = 4;
+        const jump = () => {
+          const top = bottom ? viewport.scrollHeight - viewport.clientHeight : 0;
+          if (Math.abs(viewport.scrollTop - top) > 0.5) viewport.scrollTo({ top, behavior: "instant" });
+          if (--remaining > 0) this.frame = requestAnimationFrame(jump);
+        };
+        jump();
+        return;
+      }
+      // Page Up and Up arrow move toward history in a bottom-aligned feed.
+      // Don't re-arm bottom-follow before their native scroll has started.
+      if (reversed && (event.key === "PageUp" || event.key === "ArrowUp" ||
+          (event.key === " " && event.shiftKey))) return;
+    }
     // A click or Tab may just operate a control. Don't drop an actual bottom
     // anchor unless the viewer moves; a later scroll event handles real movement.
     this.restoreBottomOnResize = Boolean(this.tracksBottomOnResize() &&
