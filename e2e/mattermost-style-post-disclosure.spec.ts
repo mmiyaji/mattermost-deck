@@ -27,7 +27,7 @@ for (const { lang, theme, width, zoom } of [
       id: "p" + String(i).padStart(25, "0"), channel_id: channel.id, user_id: i === 35 ? user.id : author.id,
       create_at: createdAt, update_at: createdAt, message,
     });
-    const short = makePost(35, lang === "ja" ? "了解です。" : "Okay.");
+    const short = makePost(35, "**Ready** *now*.");
     const paragraph = makePost(34, "A\nB\nC\n" + "A lengthy second paragraph is provided for context. ".repeat(4));
     const featured = makePost(36, message);
     // Enough rows to scroll beyond Virtuoso's overscan and prove that the
@@ -143,6 +143,8 @@ for (const { lang, theme, width, zoom } of [
               font: body && parseFloat(getComputedStyle(body).fontSize), controlFont: toggle && parseFloat(getComputedStyle(toggle).fontSize),
               hasHighlight: Boolean(full?.querySelector("mark")), link: link?.getAttribute("href"),
               card: pos(card), linkPoint: linkRect && { x: linkRect.x + 5, y: linkRect.y + linkRect.height / 2 },
+              shortStrongDisplay: short?.querySelector(".deck-post-disclosure-body strong") && getComputedStyle(short.querySelector(".deck-post-disclosure-body strong")!).display,
+              shortEmphasis: short?.querySelector(".deck-post-disclosure-body em")?.textContent,
               shortHasToggle: Boolean(short?.querySelector(".deck-post-disclosure-toggle")),
               shortHeight: short?.querySelector(".deck-post-disclosure-body")?.getBoundingClientRect().height,
               paragraphLabel: paragraph?.textContent, gap: list.scrollHeight - list.clientHeight - list.scrollTop,
@@ -204,6 +206,8 @@ for (const { lang, theme, width, zoom } of [
       expect(before.body!.height).toBeLessThanOrEqual(before.lineHeight! * 3 + 1);
       expect(before.body!.height).toBeGreaterThan(before.lineHeight! * 2);
       expect(before.horizontal).toBe(0);
+      expect(before.shortStrongDisplay).toBe("inline");
+      expect(before.shortEmphasis).toBe("now");
       expect(before.shortHasToggle).toBe(false);
       expect(before.shortHeight).toBeLessThanOrEqual(before.lineHeight! + 1);
       // The first authored line of this separate post is complete, not cut short.

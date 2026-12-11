@@ -2945,6 +2945,9 @@ export const railCssText = `
   .deck-post-disclosure { position: relative; min-width: 0; }
   .deck-post-disclosure-body { white-space: pre-wrap; overflow-wrap: anywhere; }
   .deck-post-disclosure-content { display: contents; }
+  /* Card titles are blocks, but emphasis within posts must stay on the line. */
+  .deck-card .deck-post-disclosure-body strong,
+  .deck-card .deck-post-compact-body strong { display: inline; margin: 0; }
   .deck-markdown-code {
     font-family: ui-monospace, Consolas, monospace;
     font-size: .94em;
