@@ -4753,7 +4753,9 @@ function MentionsColumn({
       } = currentRouteRef.current;
       let hadScanFailure = false;
       const trailingPeriodKeywords = new Map<string, Promise<boolean>>();
-      const now = Date.now();
+      // Membership TTL is measured in this tab; a wall-clock change must
+      // not keep an old read marker or mention count alive.
+      const now = performance.now();
       const memberCache = specialMentionMembersCacheRef.current;
       for (const [cachedTeamId, cachedEntry] of Object.entries(memberCache)) {
         if (cachedEntry.expiresAt <= now) {
@@ -4776,7 +4778,7 @@ function MentionsColumn({
           };
         }
         memberCache[teamId] = {
-          expiresAt: Date.now() + specialMentionMemberTtlMs,
+          expiresAt: performance.now() + specialMentionMemberTtlMs,
           members,
         };
       }
@@ -5758,7 +5760,7 @@ function MentionsColumn({
           try {
             const members = await getChannelMembersForCurrentUser(teamIds[0]);
             directMembers = members.filter(member => directIds.has(member.channel_id));
-            specialMentionMembersCacheRef.current[teamIds[0]] = { members, expiresAt: Date.now() + specialMentionMemberTtlMs };
+            specialMentionMembersCacheRef.current[teamIds[0]] = { members, expiresAt: performance.now() + specialMentionMemberTtlMs };
             for (const [id, cache] of Object.entries(specialMentionMembersCacheRef.current)) {
               if (id === teamIds[0]) continue;
               cache.members = [...cache.members.filter(member => !directIds.has(member.channel_id)), ...directMembers];
