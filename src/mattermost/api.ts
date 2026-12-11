@@ -627,7 +627,7 @@ function trimRequestSamples(now = Date.now()): void {
   }
 }
 
-function pruneRecentGetResponses(now = Date.now()): void {
+function pruneRecentGetResponses(now = schedulerNow()): void {
   for (const [pathname, entry] of recentGetResponses) {
     if (entry.expiresAt <= now) {
       recentGetResponses.delete(pathname);
@@ -986,7 +986,8 @@ async function apiGet<T>(
     apiServerConfigurationGeneration;
   const cacheKey = getGenerationCacheKey(pathname, generation);
   const requestPath = getApiPath(pathname);
-  const now = Date.now();
+  // This short-lived in-memory cache measures elapsed time, not wall time.
+  const now = schedulerNow();
   if (!fresh) {
     const cached = recentGetResponses.get(cacheKey);
     if (cached && cached.expiresAt > now) {
@@ -1041,7 +1042,7 @@ async function apiGet<T>(
     if (generation === apiServerGeneration) {
       pruneRecentGetResponses();
       recentGetResponses.set(cacheKey, {
-        expiresAt: Date.now() + GET_BURST_GUARD_TTL_MS,
+        expiresAt: schedulerNow() + GET_BURST_GUARD_TTL_MS,
         value: payload,
       });
       pruneRecentGetResponses();

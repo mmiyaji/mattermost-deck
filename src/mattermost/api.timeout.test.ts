@@ -40,6 +40,27 @@ describe("Mattermost API request timeout", () => {
     await vi.advanceTimersByTimeAsync(0); await expired;
     expect(fetch).toHaveBeenCalledTimes(3);
   });
+  it("expires the short GET cache even when the wall clock moves backward", async () => {
+    const api = await loadApi();
+    const emptyPosts = { order: [], posts: {} };
+    vi.mocked(fetch).mockResolvedValue(response(emptyPosts));
+
+    const first = api.getRecentPosts("clock-change");
+    await vi.advanceTimersByTimeAsync(0);
+    await first;
+
+    vi.setSystemTime(Date.now() - 17_000);
+    await vi.advanceTimersByTimeAsync(999);
+    await api.getRecentPosts("clock-change");
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(2);
+    const afterExpiry = api.getRecentPosts("clock-change");
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(afterExpiry).resolves.toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("reconciles missed old edits even when new replies keep arriving", async () => {
     const api = await loadApi();
     api.configureApiPerformanceSettings({ mentionThreadCacheSeconds: 10 });

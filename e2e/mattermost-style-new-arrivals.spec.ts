@@ -114,7 +114,7 @@ for (const scenario of scenarios) {
           res.end(JSON.stringify({ id: "test.refresh_unavailable", message: "Synthetic transient refresh failure" }));
           return;
         }
-        lastTailResponseAt = Date.now();
+        lastTailResponseAt = performance.now();
         const rows = Number(url.searchParams.get("page") ?? 0) > 0 ? [] : posts;
         newPollResponse ||= published && rows.some(post => post.id === latest.id);
         data = { order: rows.map(post => post.id), posts: Object.fromEntries(rows.map(post => [post.id, post])) };
@@ -398,7 +398,7 @@ for (const scenario of scenarios) {
         const settleRefresh = () => expect.poll(async () => (await read())?.refreshing).toBe(false);
         // A manual refresh within the one-second GET burst guard can reuse a
         // successful response without contacting the fixture server.
-        const waitForFreshRequest = () => expect.poll(() => Date.now() - lastTailResponseAt).toBeGreaterThan(1100);
+        const waitForFreshRequest = () => expect.poll(() => performance.now() - lastTailResponseAt).toBeGreaterThan(1100);
         await clickControl(settings);
         failTailRefresh = true;
         await waitForFreshRequest();
