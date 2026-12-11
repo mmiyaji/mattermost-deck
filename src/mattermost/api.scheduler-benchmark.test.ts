@@ -267,6 +267,34 @@ describe("Mattermost scheduler repeatable workload", () => {
     expect(api.getApiPerformanceSnapshot()).toMatchObject({ adaptiveConcurrency: 4, totalFailedRequests: 1, activeRequestSlots: 0, queuedRequests: 0 });
   });
 
+  it.each([
+    { status: 503, retryAfter: undefined, waitMs: 1000, jumpMs: -25_000 },
+    { status: 503, retryAfter: "2", waitMs: 2000, jumpMs: 26_000 },
+    { status: 429, retryAfter: "Thu, 01 Jan 2026 00:00:02 GMT", waitMs: 2000, jumpMs: -25_000 },
+  ])("preserves a $status backoff of $waitMs ms across a $jumpMs ms wall-clock change", async ({ status, retryAfter, waitMs, jumpMs }) => {
+    const api = await loadApi();
+    api.configureApiPerformanceSettings({ apiMinStartGapMs: 0 });
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(new Response(null, { status, headers: retryAfter ? { "Retry-After": retryAfter } : undefined }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ order: [], posts: {} })));
+    const throttled = expect(api.getRecentPosts("before-clock-change")).rejects.toThrow(`mattermost_api_error:${status}`);
+    await vi.advanceTimersByTimeAsync(0);
+    await throttled;
+
+    const monotonic = performance.now();
+    expect(api.getApiPerformanceSnapshot().serverBackoffMs).toBe(waitMs);
+    vi.setSystemTime(Date.now() + jumpMs);
+    expect(performance.now()).toBe(monotonic);
+    const recovery = api.getRecentPosts("after-clock-change");
+    await vi.advanceTimersByTimeAsync(waitMs - 1);
+    expect({ requests: vi.mocked(fetch).mock.calls.length, remaining: api.getApiPerformanceSnapshot().serverBackoffMs })
+      .toEqual({ requests: 1, remaining: 1 });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await recovery;
+    expect(api.getApiPerformanceSnapshot().serverBackoffMs).toBe(0);
+  });
+
   it("expires a rate-blocked request when the browser resumes after its queue deadline", async () => {
     const api = await loadApi();
     api.configureApiPerformanceSettings({ apiMinStartGapMs: 0, apiGlobalRequestsPerMinute: 1200, apiGetRequestsPerMinute: 30 });

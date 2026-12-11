@@ -465,7 +465,7 @@ const requestSlots = new RequestQueue<RequestSlot>();
 let occupiedRequestSlots = 0;
 let priorityStreak = 0;
 let schedulerTimer: ReturnType<typeof setTimeout> | undefined;
-let retryAfterUntil = 0;
+let retryAfterMonotonicUntil = 0;
 let adaptive = new AdaptiveConcurrencyController(API_MAX_CONCURRENT_REQUESTS, API_MAX_CONCURRENT_REQUESTS);
 const endpointLatency = new Map<string, number>();
 let coalescedRequests = 0;
@@ -479,8 +479,8 @@ function promoteQueuedRequest(key: string, priority: ApiRequestPriority): void {
   dispatchRequestSlot();
 }
 function rateDelay(method: "GET" | "POST", now: number): number {
-  return Math.max(0, retryAfterUntil - now, ...[globalRateBucket, methodRateBuckets[method]].map(bucket => {
-    refillRateBucket(bucket, schedulerNow());
+  return Math.max(0, retryAfterMonotonicUntil - now, ...[globalRateBucket, methodRateBuckets[method]].map(bucket => {
+    refillRateBucket(bucket, now);
     return bucket.tokens >= 1 ? 0 : Math.ceil((1 - bucket.tokens) / bucket.refillPerMs);
   }));
 }
@@ -515,9 +515,8 @@ function dispatchRequestSlot(): void {
     }
     if (removed) continue;
     if (occupiedRequestSlots >= adaptive.snapshot().limit) break;
-    const now = Date.now();
     const gap = Math.min(API_REQUEST_MIN_GAP_MS, Math.max(0, nextRequestAt - monotonic));
-    const rates = { GET: rateDelay("GET", now), POST: rateDelay("POST", now) };
+    const rates = { GET: rateDelay("GET", monotonic), POST: rateDelay("POST", monotonic) };
     for (const method of ["GET", "POST"] as const) {
       observeRateWait(method, requestSlots.counts(method) ? rates[method] : 0, monotonic);
     }
@@ -597,7 +596,7 @@ function clearMattermostApiCaches(): void {
   inflightReadPosts.clear();
   endpointLatency.clear();
   adaptive = new AdaptiveConcurrencyController(API_MAX_CONCURRENT_REQUESTS, API_MAX_CONCURRENT_REQUESTS);
-  retryAfterUntil = 0;
+  retryAfterMonotonicUntil = 0;
   dispatchRequestSlot();
   // Keep slot accounting intact while aborted requests unwind, so changing
   // servers cannot bypass the concurrency ceiling while aborted bodies unwind.
@@ -853,8 +852,11 @@ async function performMeasuredFetch<T>(
             if (result.response.status === 429 || result.response.status === 503) {
               const retry = result.response.headers?.get("Retry-After");
               const seconds = retry?.trim() ? Number(retry) : NaN;
-              const until = Number.isFinite(seconds) ? Date.now() + Math.max(0, seconds) * 1000 : retry ? Date.parse(retry) : NaN;
-              retryAfterUntil = Math.max(retryAfterUntil, Number.isFinite(until) ? until : Date.now() + 1000);
+              // Convert an absolute HTTP date to a delay once at receipt. Like
+              // queue deadlines, the wait itself must survive clock corrections.
+              const delayMs = Number.isFinite(seconds) ? seconds * 1000 : retry ? Date.parse(retry) - Date.now() : NaN;
+              const backoffMs = Number.isFinite(delayMs) ? Math.max(0, delayMs) : 1000;
+              retryAfterMonotonicUntil = Math.max(retryAfterMonotonicUntil, schedulerNow() + backoffMs);
             }
           }
           return result;
@@ -2215,6 +2217,7 @@ export function getWebSocketUrl(): string {
 
 export function getApiPerformanceSnapshot(): ApiPerformanceSnapshot {
   const now = Date.now();
+  const monotonic = schedulerNow();
   trimRequestSamples(now);
   const recent = requestSamples.slice();
   const durations = recent.map((sample) => sample.durationMs);
@@ -2244,10 +2247,10 @@ export function getApiPerformanceSnapshot(): ApiPerformanceSnapshot {
     adaptiveConcurrency: adaptive.snapshot().limit,
     configuredConcurrency: API_MAX_CONCURRENT_REQUESTS,
     adaptationReason: adaptive.snapshot().reason,
-    oldestQueuedMs: requestSlots.oldestQueuedAt !== undefined ? Math.max(0, schedulerNow() - requestSlots.oldestQueuedAt) : 0,
-    startGapWaitMs: requestSlots.size ? Math.max(0, nextRequestAt - schedulerNow()) : 0,
-    serverBackoffMs: Math.max(0, retryAfterUntil - Date.now()),
-    waitingForRate: (["GET", "POST"] as const).reduce((count, method) => count + (rateDelay(method, Date.now()) > 0 ? requestSlots.counts(method) : 0), 0),
+    oldestQueuedMs: requestSlots.oldestQueuedAt !== undefined ? Math.max(0, monotonic - requestSlots.oldestQueuedAt) : 0,
+    startGapWaitMs: requestSlots.size ? Math.max(0, nextRequestAt - monotonic) : 0,
+    serverBackoffMs: Math.max(0, retryAfterMonotonicUntil - monotonic),
+    waitingForRate: (["GET", "POST"] as const).reduce((count, method) => count + (rateDelay(method, monotonic) > 0 ? requestSlots.counts(method) : 0), 0),
     waitingForConcurrency: occupiedRequestSlots >= adaptive.snapshot().limit ? requestSlots.size : 0,
     coalescedRequests,
     activeRequestSlots: occupiedRequestSlots,

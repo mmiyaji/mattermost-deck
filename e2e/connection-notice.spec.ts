@@ -7,8 +7,12 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-for (const realtime of [false, true]) {
-  test(`connection notice keeps loaded posts with ${realtime ? "live updates" : "polling"}`, async ({}, info) => {
+for (const { realtime, clockBackwards } of [
+  { realtime: false, clockBackwards: false },
+  { realtime: true, clockBackwards: false },
+  { realtime: false, clockBackwards: true },
+]) {
+  test(`connection notice keeps loaded posts with ${realtime ? "live updates" : "polling"}${clockBackwards ? " across a backward clock change" : ""}`, async ({}, info) => {
     const user = { id: "u".repeat(26), username: "aki", first_name: "Aki", notify_props: {} };
     const team = { id: "t".repeat(26), name: "work", display_name: "Header QA" };
     const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "Town Square", type: "O" };
@@ -169,6 +173,24 @@ for (const realtime of [false, true]) {
       await expect.poll(() => accountReads).toBe(beforeManualRetry + 1);
       await page.keyboard.press("Enter");
       expect(accountReads).toBe(beforeManualRetry + 1);
+      if (clockBackwards) {
+        // Change only Date.now() in this synthetic tab's extension world.
+        // The browser's timers and the native host clock keep advancing.
+        const adjustment = await sw.evaluate(async origin => {
+          const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin + "/work/"));
+          if (tab?.id === undefined) throw new Error("Missing synthetic fixture tab");
+          const [{ result }] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: () => {
+              const original = Date.now.bind(Date);
+              Date.now = () => original() - 25_000;
+              return original() - Date.now();
+            },
+          });
+          return result;
+        }, origin);
+        expect(adjustment).toBeGreaterThanOrEqual(24_999);
+      }
       releaseAccount!();
       await expect.poll(read).toMatchObject({ count: 0, retry: null, posts: expect.stringContaining(post.message) });
 
