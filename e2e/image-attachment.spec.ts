@@ -9,8 +9,9 @@ const stateFile =
   process.env.CAB_MATTERMOST_E2E_STATE_FILE ??
   path.resolve("e2e/mm95-state.json");
 
+// Valid 24 x 16 RGBA PNG, with matching IDAT checksum.
 const TINY_PNG_BASE64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwADhQGAWjR9awAAAABJRU5ErkJggg==";
+  "iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAYAAAAMJL+VAAAB2UlEQVR42hXNoW6YQAAA0H1JzcwZDAaDwWAwGMwZzBkqLk1IGkQxZ5ggS0iqqqqqqqqq9hH7oe0hnn4/HtLffz8JVNQ0tHT0DIxMRGYSC5mVjZ3CwcnFj4dHAYGKmoaWjp6BkYnITGIhs7KxUzg4uR7v4ElAoKKmoaWjZ2BkIjKTWMisbOwUDk6upzt4FhCoqGlo6egZGJmIzCQWMisbO4WDk+v5Dl4EBCpqGlo6egZGJiIziYXMysZO4eDkermDIiBQUdPQ0tEzMDIRmUksZFY2dgoHJ1e5g18CAhU1DS0dPQMjE5GZxEJmZWOncHBy/bqD3wICFTUNLR09AyMTkZnEQmZlY6dwcHL9voNXAYGKmoaWjp6BkYnITGIhs7KxUzg4uV7v4E1AoKKmoaWjZ2BkIjKTWMisbOwUDk6utzt4FxCoqGlo6egZGJmIzCQWMisbO4WDk+v9Dj4EBCpqGlo6egZGJiIziYXMysZO4eDk+riDTwGBipqGlo6egZGJyExiIbOysVM4OLk+7+BLQKCipqGlo2dgZCIyk1jIrGzsFA5Orq87+BYQqKhpaOnoGRiZiMwkFjIrGzuFg5Pr+w7+CAhU1DS0dPQMjExEZhILmZWNncLBycV/btwWfQrVnA4AAAAASUVORK5CYII=";
 
 const RUN_ID = Date.now();
 const TEST_CHANNEL_NAME = `e2e-imgtest-${RUN_ID}`;
@@ -156,11 +157,15 @@ test("image attachment posts load in a configured channel watch column", async (
     try {
       const [existingSw] = context.serviceWorkers();
       const sw = existingSw ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
-      await sw.evaluate((url: string) => {
-        return new Promise<void>((resolve) => {
-          chrome.storage.local.set({ "mattermostDeck.serverUrl.v1": url }, () => resolve());
-        });
-      }, baseUrl);
+      const columnId = "attachment-watch";
+      // Start with an already configured pane. A debug add followed by a
+      // second update can race profile initialization; this case is about
+      // fetching and showing the attachment in a real configured channel.
+      await sw.evaluate(({ url, id, teamId, channelId }) => chrome.storage.local.set({
+        "mattermostDeck.serverUrl.v1": url,
+        "mattermostDeck.layout.v1": [{ id, type: "channelWatch", teamId, channelId }],
+        "mattermostDeck.preferredRailWidth.v1": 690,
+      }), { url: baseUrl, id: columnId, teamId: state.team.id, channelId: channel.id });
 
       const page = await context.newPage();
       await page.addInitScript(() => {
@@ -177,12 +182,6 @@ test("image attachment posts load in a configured channel watch column", async (
         }, { timeout: 60_000 })
         .toBe("ready");
 
-      const columnId = await debugRequest<string>(page, "addColumn", { type: "channelWatch" });
-      await debugRequest(page, "updateColumn", {
-        id: columnId,
-        patch: { teamId: state.team.id, channelId: channel.id },
-      });
-
       await expect
         .poll(async () => {
           return await debugRequest<{
@@ -198,6 +197,37 @@ test("image attachment posts load in a configured channel watch column", async (
           selectedTeamId: state.team.id,
           selectedChannelId: channel.id,
         });
+
+      await expect.poll(async () => sw.evaluate(async ({ url, columnId, postId, fileId }) => {
+        const tab = (await chrome.tabs.query({})).find(({ url: openUrl }) => openUrl === url);
+        if (tab?.id === undefined) return null;
+        const [frame] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          args: [{ columnId, postId, fileId }],
+          func: ({ columnId, postId, fileId }) => {
+            const host = document.getElementById("mattermost-deck-root");
+            if (!host) return null;
+            const root = (chrome as typeof chrome & {
+              dom: { openOrClosedShadowRoot(el: Element): ShadowRoot | null };
+            }).dom.openOrClosedShadowRoot(host);
+            const pane = root?.querySelector('[data-pane-id="' + columnId + '"]');
+            const post = pane?.querySelector('[data-deck-post-id="' + postId + '"]');
+            if (!post) return null;
+            post.scrollIntoView({ block: "nearest", inline: "nearest" });
+            const image = post.querySelector<HTMLImageElement>("img.deck-file-thumb");
+            if (!image) return null;
+            return {
+              name: image.alt,
+              sourceMatchesAttachment: image.currentSrc.includes("/api/v4/files/" + fileId),
+              decoded: image.complete && image.naturalWidth > 0 && image.naturalHeight > 0,
+            };
+          },
+        });
+        return frame?.result ?? null;
+      }, { url: page.url(), columnId, postId: createdPostId, fileId }), {
+        timeout: 30_000,
+        message: "The uploaded file decodes as a thumbnail in the configured Deck pane",
+      }).toEqual({ name: "test-image.png", sourceMatchesAttachment: true, decoded: true });
     } finally {
       await context.close();
       await fs.rm(userDataDir, { recursive: true, force: true });
