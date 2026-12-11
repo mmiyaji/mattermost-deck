@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ShadowRootContext } from "./ShadowRootContext";
 import { CloseIcon, SearchIcon } from "./icons";
@@ -135,10 +135,13 @@ export function CustomSelect({
     }
     const selectedIndex = allItems.findIndex((item) => item.value === value);
     setFocusedIndex(selectedIndex >= 0 ? selectedIndex : (allItems.length > 0 ? 0 : -1));
-    const frame = window.requestAnimationFrame(() => searchRef.current?.focus());
-    return () => window.cancelAnimationFrame(frame);
   // allItems と value はメニューを開いたレンダー時点の値で初期位置を決める。
   // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useLayoutEffect(() => {
+    // The filter must own the very next key, even when a display frame is delayed.
+    if (open) searchRef.current?.focus({ preventScroll: true });
   }, [open]);
 
   const closeMenu = useCallback((restoreFocus: boolean) => {
