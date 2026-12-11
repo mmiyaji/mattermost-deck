@@ -96,8 +96,9 @@ test("all Add pane launchers explain their choices and emphasize the current cha
       const box = (await snapshot(selector))!;
       await page.mouse.click(box.x + box.w / 2, box.y + box.h / 2);
     };
-    const expectedTypes = ["mentions", "channelWatch", "currentChannel", "dmWatch", "search", "favorites", "saved", "diagnostics"];
-    const verifyMenu = async (id: string) => {
+    const groupedTypes = ["currentChannel", "mentions", "channelWatch", "mergedWatch", "dmWatch", "search", "favorites", "saved", "diagnostics"];
+    const railTypes = ["mentions", "channelWatch", "mergedWatch", "currentChannel", "dmWatch", "search", "favorites", "saved", "diagnostics"];
+    const verifyMenu = async (id: string, expectedTypes = groupedTypes) => {
       await expect.poll(async () => (await snapshot("#" + id))?.rows.map(row => row.type)).toEqual(expectedTypes);
       const rows = (await snapshot("#" + id))!.rows;
       rows.forEach(row => {
@@ -106,7 +107,8 @@ test("all Add pane launchers explain their choices and emphasize the current cha
         expect(row.tooltip).not.toBe(row.text);
       });
       expect(rows.map(row => row.hint)).toEqual([...new Set(rows.map(row => row.hint))]);
-      const [, channel, current] = rows;
+      const channel = rows.find(row => row.type === "channelWatch")!;
+      const current = rows.find(row => row.type === "currentChannel")!;
       expect(current.text).toBe("\u73fe\u5728\u306e\u30c1\u30e3\u30f3\u30cd\u30eb\u3092\u76e3\u8996");
       expect(current.currentIcon).toBe(true);
       expect(current.bg).not.toBe(channel.bg);
@@ -120,18 +122,19 @@ test("all Add pane launchers explain their choices and emphasize the current cha
     const favoritesSelector = "#" + ids.header + ' [data-pane-add-kind="favorites"]';
     const favorites = (await snapshot(favoritesSelector))!;
     await page.mouse.move(favorites.x + favorites.w / 2, favorites.y + favorites.h / 2);
-    await expect.poll(async () => (await snapshot(favoritesSelector))?.tooltip).toBe(headerRows[5].hint);
+    await expect.poll(async () => (await snapshot(favoritesSelector))?.tooltip).toBe(headerRows.find(row => row.type === "favorites")!.hint);
     await page.keyboard.press("Escape");
     await expect.poll(() => snapshot("#" + ids.header)).toBeNull();
     expect((await snapshot(".deck-shell"))?.tooltip).toBeUndefined();
 
     await click('.deck-column-tail > button[aria-controls="' + ids.rail + '"]');
-    const railRows = await verifyMenu(ids.rail);
-    expect(railRows.map(row => row.hint)).toEqual(headerRows.map(row => row.hint));
+    const railRows = await verifyMenu(ids.rail, railTypes);
+    const hintsByType = (rows: typeof headerRows) => Object.fromEntries(rows.map(row => [row.type!, row.hint]));
+    expect(hintsByType(railRows)).toEqual(hintsByType(headerRows));
     await page.keyboard.press("Tab");
     const railShortcut = "#" + ids.rail + ' [data-pane-add-kind="currentChannel"]';
     await snapshot(railShortcut, true);
-    await expect.poll(async () => (await snapshot(railShortcut))?.tooltip).toBe(railRows[2].hint);
+    await expect.poll(async () => (await snapshot(railShortcut))?.tooltip).toBe(railRows.find(row => row.type === "currentChannel")!.hint);
     await page.keyboard.press("Enter");
     await expect.poll(() => snapshot("#" + ids.rail)).toBeNull();
     await expect.poll(() => worker.evaluate(async ({ channelId }) => {

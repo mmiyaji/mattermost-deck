@@ -91,6 +91,8 @@ test("the settings title works the same in all pane types without channel contro
             controlCount: header.querySelectorAll("[data-pane-settings-toggle]").length, overflow: header.scrollWidth - header.clientWidth,
             memberButton: !!header.querySelector("[data-pane-members-toggle]"), width: rect(pane)?.w, header: rect(header), focused: root.activeElement === title,
             rename: !!pane.querySelector(".deck-pane-rename-action"), popover: rect(menu), openPopovers: root.querySelectorAll(".deck-pane-settings:popover-open").length,
+            pencil: rect(pane.querySelector(".deck-pane-rename-action > svg[aria-hidden=true]")),
+            reorderIcon: rect(pane.querySelector(".deck-pane-reorder-entry > svg")),
             target: selector ? rect(pane.querySelector(selector)) : null,
             shell: rect(root.querySelector(".deck-shell")),
           };
@@ -113,7 +115,14 @@ test("the settings title works the same in all pane types without channel contro
         expect(a.position!.right).toBeLessThanOrEqual(1730);
         await page.mouse.click(a.position!.x + a.position!.w / 2, a.position!.y + a.position!.h / 2);
         await expect.poll(() => inspect(id)).toMatchObject({ expanded: "true", openPopovers: 1, rename: true });
-        expect((await inspect(id))!.popover!.y).toBeGreaterThanOrEqual(a.header!.bottom - 1);
+        const popover = (await inspect(id))!.popover!;
+        // Grouping makes some settings taller. Above the trigger is valid
+        // when the lower part of Deck has less room; the popup may not overlap it.
+        expect(popover.y).toBeGreaterThanOrEqual(7);
+        expect(popover.bottom).toBeLessThanOrEqual(973);
+        expect(popover.x).toBeGreaterThanOrEqual(a.shell!.x);
+        expect(popover.right).toBeLessThanOrEqual(Math.min(1730, a.shell!.right));
+        expect(popover.y >= a.header!.bottom - 1 || popover.bottom <= a.position!.y + 1).toBe(true);
         await page.keyboard.press("Escape");
         await expect.poll(() => inspect(id)).toMatchObject({ expanded: "false", openPopovers: 0, focused: true });
       });
@@ -125,7 +134,16 @@ test("the settings title works the same in all pane types without channel contro
     await expect.poll(() => inspect("mentions")).toMatchObject({ expanded: "false", openPopovers: 0, focused: true });
     await page.keyboard.press("Space");
     await expect.poll(() => inspect("mentions")).toMatchObject({ expanded: "true", openPopovers: 1 });
-    const nameBtn = (await inspect("mentions", ".deck-pane-rename-action"))!.target!;
+    const beforeRename = (await inspect("mentions", ".deck-pane-rename-action"))!;
+    const nameBtn = beforeRename.target!;
+    expect(beforeRename.pencil).toMatchObject({ w: 16, h: 16 });
+    expect(beforeRename.pencil!.x).toBeCloseTo(beforeRename.reorderIcon!.x, 0);
+    const pop = beforeRename.popover!;
+    const pencilImage = info.outputPath("pane-alias-pencil.png");
+    const pngX = Math.floor(pop.x), pngY = Math.floor(pop.y);
+    await page.screenshot({ path: pencilImage, clip: { x: pngX, y: pngY,
+      width: Math.ceil(pop.right) - pngX, height: Math.ceil(pop.bottom) - pngY } });
+    await info.attach("pane-alias-pencil", { path: pencilImage, contentType: "image/png" });
     await page.mouse.click(nameBtn.x + nameBtn.w / 2, nameBtn.y + nameBtn.h / 2);
     await expect.poll(async () => !!(await inspect("mentions", ".deck-rename-dialog[open] input"))?.target).toBe(true);
     async function aliasPosition() {

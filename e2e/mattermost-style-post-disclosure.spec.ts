@@ -135,6 +135,11 @@ for (const { lang, theme, width, zoom } of [
             const linkRect = link?.getClientRects()[0];
             const toggleStyle = toggle && getComputedStyle(toggle);
             return {
+              toggleReceivesPointer: action === "verifyToggleHit" && toggle ? (() => {
+                const box = toggle.getBoundingClientRect();
+                const hit = root.elementFromPoint(box.left + 2, box.top + box.height / 2);
+                return hit === toggle || (hit !== null && toggle.contains(hit));
+              })() : undefined,
               toggle: toggle && pos(toggle), label: toggle?.getAttribute("aria-label"), expanded: toggle?.getAttribute("aria-expanded"),
               toggleBackground: toggleStyle?.backgroundColor, toggleCursor: toggleStyle?.cursor,
               toggleInk: toggleStyle && { color: toggleStyle.color, decoration: toggleStyle.textDecorationLine, offset: toggleStyle.textUnderlineOffset },
@@ -192,6 +197,10 @@ for (const { lang, theme, width, zoom } of [
 
       await expect.poll(async () => (await inDeck())?.expanded).toBe("false");
       await expect.poll(async () => (await inDeck())?.gap ?? Infinity).toBeLessThanOrEqual(1);
+      // Virtuoso can expose row geometry while the viewport is still being
+      // positioned. Wait until the same button edge receives pointer events;
+      // a physical pointer move at this edge must then reveal its hover ink.
+      await expect.poll(async () => (await inDeck("verifyToggleHit"))?.toggleReceivesPointer).toBe(true);
       const before = (await inDeck())!;
       expect(before.label).toBe(lang === "ja" ? "続きを読む" : "Read more");
       expect(before.text).toBeTruthy();
@@ -314,6 +323,15 @@ for (const { lang, theme, width, zoom } of [
         expect((await inDeck())!.text!.length).toBeLessThan(before.text!.length);
         await resizePane("Right", 280);
         await resizePane("Right", 320);
+        await expect.poll(async () => (await inDeck())?.text).toBe(before.text);
+        // Deck font scale can change the cut without changing the pane width.
+        await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.fontScalePercent.v1": "125" }));
+        await expect.poll(async () => {
+          const post = await inDeck();
+          return !!post?.text && post.font! > before.font! && post.pane.width === 320 &&
+            post.text.length < before.text!.length && post.body!.height <= post.lineHeight! * 3 + 1;
+        }).toBe(true);
+        await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.fontScalePercent.v1": "95" }));
         await expect.poll(async () => (await inDeck())?.text).toBe(before.text);
         const { x, y } = (await inDeck())!.body!;
         await page.mouse.click(x + 8, y + 8);

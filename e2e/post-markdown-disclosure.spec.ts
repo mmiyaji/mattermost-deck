@@ -115,39 +115,35 @@ for (const style of ["mattermost", "standard"] as const) {
       expect(listPreview.text).not.toContain("Last bullet");
       expect(listPreview).toMatchObject({ label: "Release notes", href: url, strongInLink: "Release", linkCount: 1, meaningfulProbeLinks: 0 });
 
-      // Opening a link from a collapsed post must not open the post dialog.
-      await context.route(url, route => route.fulfill({ body: "Release notes (synthetic)" }));
-      const opened = context.waitForEvent("page");
-      await page.mouse.click(listPreview.link!.x, listPreview.link!.y);
-      const linked = await opened;
-      await expect(linked).toHaveURL(url);
-      await linked.close();
-      await page.bringToFront();
-      expect(await inspect(listId)).toMatchObject({ expanded: "false", postDialog: false });
-
-      async function clickToggle(id: string) {
-        // Expanding or collapsing a virtual row also remeasures the list.
-        // Click the rendered button only when its point is stable and hittable,
-        // as a normal locator would do in an open shadow root.
-        const point = () => worker.evaluate(async ({ origin, id }) => {
+      async function clickPostControl(id: string, selector: string) {
+        // Virtual row measurements can move a link or button between an
+        // inspection and a click. Require an actually hittable stable point.
+        const point = () => worker.evaluate(async ({ origin, id, selector }) => {
           const tab = (await chrome.tabs.query({})).find(item => item.url?.startsWith(origin));
           if (tab?.id === undefined) return null;
           const [{ result }] = await chrome.scripting.executeScript({
-            target: { tabId: tab.id }, args: [id], func: async id => {
+            target: { tabId: tab.id }, args: [id, selector], func: async (id, selector) => {
               const host = document.querySelector<HTMLElement>("#mattermost-deck-root");
               const root = host && chrome.dom.openOrClosedShadowRoot(host);
-              const button = root?.querySelector('[data-deck-post-id="' + id + '"] .deck-post-disclosure-toggle');
-              if (!root || !button) return null;
+              const control = root?.querySelector('[data-deck-post-id="' + id + '"] ' + selector);
+              if (!root || !control) return null;
               const at = () => {
-                if (!button.isConnected) return null;
-                const r = button.getBoundingClientRect();
-                if (r.width === 0 || r.height === 0) return null;
-                const x = r.left + r.width / 2;
-                const y = r.top + r.height / 2;
-                const hit = root.elementFromPoint(x, y);
-                return hit && button.contains(hit) ? { x, y } : null;
+                if (!control.isConnected) return null;
+                const rects = Array.from(control.getClientRects());
+                for (const r of rects) {
+                  if (r.width === 0 || r.height === 0) continue;
+                  const x = r.left + r.width / 2;
+                  const y = r.top + r.height / 2;
+                  const hit = root.elementFromPoint(x, y);
+                  if (hit && control.contains(hit)) return { x, y };
+                }
+                return null;
               };
-              const first = at();
+              let first = at();
+              if (!first) {
+                control.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+                first = at();
+              }
               if (!first) return null;
               await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
               const next = at();
@@ -155,15 +151,28 @@ for (const style of ["mattermost", "standard"] as const) {
             },
           });
           return result ?? null;
-        }, { origin, id });
+        }, { origin, id, selector });
         let target: { x: number; y: number } | null = null;
         await expect.poll(async () => (target = await point()), {
-          message: "The Markdown disclosure button settles and can be clicked",
+          message: "The Markdown control settles and can be clicked: " + selector,
         }).not.toBeNull();
-        if (!target) throw new Error("Missing Markdown disclosure click target");
-        const {x, y} = target;
+        if (!target) throw new Error("Missing Markdown click target: " + selector);
+        const { x, y } = target;
         await page.mouse.click(x, y);
       }
+      const clickToggle = (id: string) => clickPostControl(id, ".deck-post-disclosure-toggle");
+
+      // Opening a link from a collapsed post must not open the post dialog.
+      await context.route(url, route => route.fulfill({ body: "Release notes (synthetic)" }));
+      const [linked] = await Promise.all([
+        context.waitForEvent("page", { timeout: 10_000 }),
+        clickPostControl(listId, ".deck-post-disclosure-content a"),
+      ]);
+      await expect(linked).toHaveURL(url);
+      await linked.close();
+      await page.bringToFront();
+      expect(await inspect(listId)).toMatchObject({ expanded: "false", postDialog: false });
+
       await clickToggle(listId);
       await expect.poll(async () => (await inspect(listId))?.expanded).toBe("true");
       expect(await inspect(listId)).toMatchObject({ items: 8, nesting: true, numberedStart: "3", href: url, linkCount: 1, postDialog: false });

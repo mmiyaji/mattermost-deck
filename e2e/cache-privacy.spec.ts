@@ -445,11 +445,14 @@ test("real Mattermost session expiry, logout and post-access 403 clear bodies wh
     const beforeNotice = await readNotice();
     expect(beforeNotice).toMatchObject({ reason: "auth", scope: { serverScope, userId: user.id }, revision: expect.any(String) });
     const assertFreshNotice = async (reason: "auth" | "logout") => {
-      await expect.poll(readNotice, { timeout: 15_000 }).toMatchObject({
+      // The previous 401 can already have the same reason and scope. Wait for
+      // a new revision and check its reason and scope in the very same read.
+      await expect.poll(async () => {
+        const notice = await readNotice();
+        return notice?.revision !== beforeNotice?.revision ? notice : undefined;
+      }, { timeout: 15_000 }).toMatchObject({
         reason, scope: { serverScope, userId: user.id }, revision: expect.any(String),
       });
-      const notice = await readNotice();
-      expect(notice?.revision).not.toBe(beforeNotice?.revision);
     };
 
     const nativeLogout = async () => {

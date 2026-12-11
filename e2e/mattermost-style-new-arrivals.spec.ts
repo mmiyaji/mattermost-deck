@@ -424,24 +424,46 @@ for (const scenario of scenarios) {
         await page.mouse.move(recovered.x, recovered.y);
         await page.mouse.wheel(0, -550);
         await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(150);
-        const prior = (await read())!;
         await clickControl(settings);
         const beforeFailures = failedRefreshes;
         failTailRefresh = true;
         await waitForFreshRequest();
+        // Opening the settings popover and measuring newly visible rows can
+        // settle after the wheel. Capture a stationary reading position with
+        // the popover already open, before testing either refresh outcome.
+        let previousPosition = "";
+        let stationarySince = 0;
+        let prior: Awaited<ReturnType<typeof read>> = null;
+        await expect.poll(async () => {
+          const candidate = await read();
+          const position = candidate?.anchor && candidate.gap > 150 ? JSON.stringify([candidate.anchor, candidate.gap, candidate.ids]) : "";
+          if (!position || position !== previousPosition) {
+            previousPosition = position;
+            stationarySince = performance.now();
+            return false;
+          }
+          if (performance.now() - stationarySince < 100) return false;
+          prior = candidate;
+          return true;
+        }, { intervals: [40, 60, 80], message: "stationary reading position before refreshing" }).toBe(true);
+        const anchor = (prior as Awaited<ReturnType<typeof read>>)?.anchor;
+        expect(anchor).toBeTruthy();
         await clickControl(refresh, true);
         await expect.poll(() => failedRefreshes).toBeGreaterThan(beforeFailures);
         await settleRefresh();
+        const afterFailure = (await read(anchor!.id))!;
+        expect(afterFailure.gap).toBeGreaterThan(150);
+        expect(Math.abs((afterFailure.anchor?.y ?? Infinity) - anchor!.y)).toBeLessThan(5);
         failTailRefresh = false;
         const nextPost = makePost(46, "New to the historical reader");
         posts = [nextPost, ...posts];
         await clickControl(refresh, true);
         await expect.poll(async () => (await read())?.count).toBe(1);
-        const historical = (await read(prior.anchor!.id))!;
+        const historical = (await read(anchor!.id))!;
         expect(historical.gap).toBeGreaterThan(150);
         expect(historical.idleMarker).toBe(false);
         expect(historical.jumpLabel).toBe("新着 1 件");
-        expect(Math.abs(historical.anchor!.y - prior.anchor!.y)).toBeLessThan(5);
+        expect(Math.abs(historical.anchor!.y - anchor!.y)).toBeLessThan(5);
         await clickControl(settings);
         const jump = (await read())!.jump!;
         await page.mouse.click(jump.x, jump.y);

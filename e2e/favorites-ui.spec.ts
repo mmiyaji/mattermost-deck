@@ -68,13 +68,19 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
         const siblingStar = postRow?.querySelector<HTMLElement>(".deck-favorite-button");
         const siblingAuthor = postRow?.querySelector<HTMLElement>(".deck-card-author");
         const starGlyph = siblingStar?.querySelector("svg");
+        const overlay = siblingStar?.closest<HTMLElement>(".deck-mention-actions--with-favorite");
+        const adjacentAction = overlay?.querySelector<HTMLElement>(".deck-mention-post-menu > button");
+        const visibleOpacity = (node: HTMLElement) => {
+          const group = node.closest<HTMLElement>(".deck-mention-actions--with-favorite");
+          return String(Number(getComputedStyle(node).opacity) * (group && group !== node ? Number(getComputedStyle(group).opacity) : 1));
+        };
         const rectangle = (node: HTMLElement | null | undefined) => {
           if (!node) return null;
           const rect = node.getBoundingClientRect();
-          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height, opacity: getComputedStyle(node).opacity };
+          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height, opacity: visibleOpacity(node) };
         };
         const glyph = starGlyph?.getBoundingClientRect();
-        return el ? { text: el.textContent, favorite: rectangle(siblingStar), glyph: glyph && { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2, width: glyph.width, fill: starGlyph?.getAttribute("fill") }, author: rectangle(siblingAuthor), rendered: el.closest("[data-deck-post-rendered]")?.getAttribute("data-deck-post-rendered"), postId: el.closest("[data-deck-post-id]")?.getAttribute("data-deck-post-id"), pressed: el.getAttribute("aria-pressed"), expanded: el.getAttribute("aria-expanded"), opacity: getComputedStyle(el).opacity, background: getComputedStyle(el).backgroundColor, outline: getComputedStyle(el).outlineStyle, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
+        return el ? { text: el.textContent, favorite: rectangle(siblingStar), overlay: rectangle(overlay), adjacentAction: rectangle(adjacentAction), glyph: glyph && { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2, width: glyph.width, fill: starGlyph?.getAttribute("fill") }, author: rectangle(siblingAuthor), rendered: el.closest("[data-deck-post-rendered]")?.getAttribute("data-deck-post-rendered"), postId: el.closest("[data-deck-post-id]")?.getAttribute("data-deck-post-id"), pressed: el.getAttribute("aria-pressed"), expanded: el.getAttribute("aria-expanded"), opacity: visibleOpacity(el), background: getComputedStyle(el).backgroundColor, outline: getComputedStyle(el).outlineStyle, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
       }, args: [selector, click] });
       return result.result;
     }, { origin, selector, click });
@@ -187,19 +193,22 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
     // metadata updates may change their heights between separate round trips.
     const author = favoriteCard!.author;
     const star = favoriteCard!.favorite;
+    const overlay = favoriteCard!.overlay!;
+    const adjacent = favoriteCard!.adjacentAction!;
+    expect(favoriteCard!.right - overlay.right).toBeCloseTo(4, 0);
+    expect(adjacent.left - star!.right).toBeCloseTo(4, 0);
+    expect(overlay.right - adjacent.right).toBeCloseTo(0, 0);
     if (postStyle === "mattermost") {
       // Space for the avatar is on the left, not reserved for the star.
       expect(favoriteCard!.paddingRight).toBe("3px");
       expect(Number.parseFloat(favoriteCard!.paddingLeft)).toBeGreaterThan(30);
       expect(star!.top - favoriteCard!.top).toBeCloseTo(4, 0);
-      expect(favoriteCard!.right - star!.right).toBeCloseTo(star!.top - favoriteCard!.top, 0);
       expect(star!.width).toBe(26);
       expect(favoriteCard!.glyph?.width).toBe(14);
     } else {
       expect(favoriteCard!.paddingRight).toBe(favoriteCard!.paddingLeft);
       expect(favoriteCard!.right - author!.right).toBeLessThan(20);
-      expect(favoriteCard!.bottom - star!.bottom).toBeCloseTo(6, 0);
-      expect(favoriteCard!.right - star!.right).toBeCloseTo(6, 0);
+      expect(favoriteCard!.bottom - overlay.bottom).toBeCloseTo(5, 0);
     }
     expect(favoriteCard!.glyph?.fill).toBe("currentColor");
     expect(favoriteCard!.glyph?.x).toBeCloseTo((star!.left + star!.right) / 2, 0);

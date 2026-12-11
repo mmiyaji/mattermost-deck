@@ -10,8 +10,9 @@ const layouts = [
   { mode: "twoRows", postStyle: "mattermost", width: 420, newestAtBottom: true },
   { mode: "row", postStyle: "mattermost", width: 420, newestAtBottom: true },
   { mode: "row", postStyle: "standard", width: 760, newestAtBottom: false },
+  { mode: "twoRows", postStyle: "mattermost", width: 420, newestAtBottom: true, muteOnly: true },
 ] as const;
-for (const layout of layouts) test(`${layout.mode} / ${layout.postStyle}: Views reveals a hidden pane and jumps to latest without marking read`, async ({}, info) => {
+for (const layout of layouts) test("muteOnly" in layout ? "temporary pane mute hides Deck notices only, including after expiry" : `${layout.mode} / ${layout.postStyle}: Views reveals a hidden pane and jumps to latest without marking read`, async ({}, info) => {
   test.setTimeout(75_000);
   const user = { id: "u".repeat(26), username: "tester" };
   const author = { id: "a".repeat(26), username: "mori" };
@@ -71,7 +72,7 @@ for (const layout of layouts) test(`${layout.mode} / ${layout.postStyle}: Views 
   await new Promise<void>(resolve=>srv.listen(0,"127.0.0.1",resolve));
   const base="http://127.0.0.1:"+(srv.address() as {port:number}).port;
   const profile=await fs.mkdtemp(path.join(os.tmpdir(),"deck-pane-arrivals-e2e-"));
-  const ext=path.resolve("dist");
+  const ext=path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "dist");
   let ctx: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
   try {
     ctx=await chromium.launchPersistentContext(profile,{channel:"chromium",headless:true,
@@ -110,6 +111,13 @@ for (const layout of layouts) test(`${layout.mode} / ${layout.postStyle}: Views 
         const v=(n:number)=>pane(n)?.querySelector<HTMLElement>(".deck-list-viewport");
         const targetRow = rows[layout.mode === "twoRows" ? 1 : 0];
         if (op === "showTarget" && targetRow) targetRow.scrollLeft = targetRow.scrollWidth;
+        if (op === "scrollToMuteControls") pane(3)?.querySelector("[data-pane-arrival-mute]")
+          ?.scrollIntoView({ block: "center", inline: "nearest" });
+        if (op === "expireMuteAsAfterWake") {
+          const original = Date.now;
+          Date.now = () => original() + 16 * 60_000;
+          try { document.dispatchEvent(new Event("visibilitychange")); } finally { Date.now = original; }
+        }
         if (op === "hideTarget" && targetRow) {
           targetRow.scrollLeft = 0;
           if (layout.mode === "twoRows") rows[0].scrollLeft = 58;
@@ -125,7 +133,23 @@ for (const layout of layouts) test(`${layout.mode} / ${layout.postStyle}: Views 
         const threeViewport=v(3);
         const targetClipped = !!row && !!three && (three.left + three.width / 2 > row.right);
         const firstViewport = v(0);
+        const targetSettings = pane(3)?.querySelector("[data-pane-settings-toggle]");
+        const mute15 = pane(3)?.querySelector('[data-pane-arrival-mute-minutes="15"]');
+        const mute30 = pane(3)?.querySelector('[data-pane-arrival-mute-minutes="30"]');
+        const unmute = pane(3)?.querySelector("[data-pane-arrival-mute-release]");
+        const muteLabel = pane(3)?.querySelector("[data-pane-arrival-muted-until]");
+        const jumpLatest = pane(3)?.querySelector(".deck-new-posts-button");
         return {
+          targetSettings: targetClipped ? null : pos(targetSettings),
+          mute15: pos(mute15), mute30: pos(mute30), unmute: pos(unmute),
+          muteUntil: muteLabel?.getAttribute("datetime") ?? null,
+          muteIcon: !!targetSettings?.querySelector("[data-pane-arrival-muted]"),
+          muteA11y: targetSettings?.getAttribute("aria-description") ?? "",
+          focusedRelease: Boolean(unmute && root.activeElement === unmute),
+          floatingNotice: Boolean(pane(3)?.querySelector(".deck-list-floating-action--notice")),
+          jumpLatest: pos(jumpLatest),
+          jumpBadge: jumpLatest?.getAttribute("data-new-post-count") ?? null,
+          menuPanes: Array.from(root.querySelectorAll("[data-deck-arrival-pane]"), node => node.getAttribute("data-deck-arrival-pane")),
           rows:rows.map(row=>row.scrollLeft),
           tops:[0,1,2,3].map(n=>v(n)?.scrollTop??null),
           targetClipped,
@@ -176,6 +200,67 @@ for (const layout of layouts) test(`${layout.mode} / ${layout.postStyle}: Views 
       const s = await inspect();
       return s && { targetClipped: s.targetClipped, inHistory: (s.gap ?? 0) > 100, badge: s.badge };
     }).toMatchObject({ targetClipped: true, inHistory: true, badge: null });
+
+    if ("muteOnly" in layout) {
+      const clickPoint = async (point: { x: number; y: number } | null | undefined) => {
+        expect(point).toBeTruthy();
+        await page.mouse.click(point!.x, point!.y);
+      };
+      const openTargetSettings = async () => {
+        await inspect("showTarget");
+        await wait(async () => !!(await inspect())?.targetSettings);
+        await clickPoint((await inspect())?.targetSettings);
+        await wait(async () => {
+          const s = await inspect("scrollToMuteControls");
+          return Boolean(s?.mute30 || s?.unmute);
+        });
+      };
+      await openTargetSettings();
+      const activatedAt = Date.now();
+      await clickPoint((await inspect())?.mute30);
+      await expect.poll(() => inspect()).toMatchObject({ muteIcon: true, focusedRelease: true });
+      const mute = (await inspect())!;
+      const until = Date.parse(mute.muteUntil!);
+      expect(until - activatedAt).toBeGreaterThanOrEqual(30 * 60_000 - 1_000);
+      expect(until - activatedAt).toBeLessThan(30 * 60_000 + 5_000);
+      expect(mute.muteA11y).toContain("まで新着のお知らせを停止中");
+      await page.screenshot({ path: info.outputPath("01-muted-pane-controls.png"), clip: { x: 1560 - layout.width, y: 0, width: layout.width, height: 940 } });
+      await page.keyboard.press("Escape");
+      await inspect("hideTarget");
+      await expect.poll(() => inspect()).toMatchObject({ targetClipped: true, muteIcon: true, badge: null });
+      const muted = make(3, 32, "A hidden muted pane still receives posts");
+      const other = make(0, 32, "A different pane still shows its notice");
+      for (const [index, post] of [[3, muted], [0, other]] as const) { posts[index].unshift(post); emit!(post); }
+      await expect.poll(() => inspect()).toMatchObject({ badge: "1", floatingNotice: false, jumpBadge: "0" });
+      await clickPoint((await inspect())?.views);
+      await expect.poll(() => inspect()).toMatchObject({ menuPanes: ["pane0"] });
+      await page.keyboard.press("Escape");
+      await inspect("showTarget");
+      await wait(async () => !!(await inspect())?.targetPoint);
+      await clickPoint((await inspect())?.jumpLatest);
+      await expect.poll(() => inspect("", muted.id)).toMatchObject({ targetPost: true, floatingNotice: false, badge: "1" });
+      expect(readWrites).toEqual([]);
+
+      // Release early and ensure the muted post does not reappear as a notice.
+      await openTargetSettings();
+      await clickPoint((await inspect())?.unmute);
+      await expect.poll(() => inspect()).toMatchObject({ muteIcon: false, muteUntil: null, badge: "1" });
+      await page.keyboard.press("Escape");
+      await inspect("hideTarget");
+      const newAfterRelease = make(3, 33, "A new post can notify again after release");
+      posts[3].unshift(newAfterRelease); emit!(newAfterRelease);
+      await expect.poll(() => inspect("", newAfterRelease.id)).toMatchObject({ targetPost: true, badge: "2" });
+
+      // Simulate the extension world waking beyond its wall-clock deadline.
+      // No realtime or REST traffic is intercepted by the clock change.
+      await openTargetSettings();
+      await clickPoint((await inspect())?.mute15);
+      await expect.poll(() => inspect()).toMatchObject({ muteIcon: true, badge: "1" });
+      await inspect("expireMuteAsAfterWake");
+      await expect.poll(() => inspect()).toMatchObject({ muteIcon: false, muteUntil: null, badge: "1" });
+      expect(readWrites).toEqual([]);
+      return;
+    }
 
     const initial=(await inspect())!;
     const arrivals=[make(3,32,"First incoming test post"),make(3,33,"Latest incoming test post")];

@@ -171,11 +171,13 @@ async function firstUseFixture(legacyBuild?: string) {
 
 async function inspect(worker: Worker, page: Page) {
   return worker.evaluate(async url => {
+    const legacyTitle = ["1.5.0", "1.4.4", "1.3.2"].includes(chrome.runtime.getManifest().version);
     const tab = (await chrome.tabs.query({})).find(tab => tab.url === url);
     if (!tab?.id) return null;
     const [result] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: () => {
+      args: [legacyTitle],
+      func: (legacyTitle) => {
         const host = document.getElementById("mattermost-deck-root");
         const root = host ? (chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot : null;
         if (!root) return null;
@@ -248,6 +250,23 @@ async function inspect(worker: Worker, page: Page) {
           saveDialogCentered: inDeckCenter(saveDialog),
           saveNameFocused: !!saveDialog && root.activeElement === saveDialog.querySelector("input"),
           paneShadow: pane ? getComputedStyle(root.querySelector(".deck-column")!).boxShadow : null,
+          autoPaneWidths: root.querySelector(".deck-columns")?.hasAttribute("data-auto-pane-widths"),
+          headerMenu: menu ? (() => {
+            const paneButtons = [...menu.querySelectorAll<HTMLElement>("[data-pane-add-kind]")];
+            const quick = paneButtons.find(button => button.dataset.paneAddKind === "currentChannel");
+            const normal = paneButtons.find(button => button.dataset.paneAddKind === "mentions");
+            return {
+              location: menu.querySelector(".deck-add-location-title")?.textContent?.trim(),
+              heading: menu.querySelector(".deck-more-menu-heading > span:first-child")?.textContent?.trim(),
+              status: menu.querySelector(".deck-more-menu-status")?.textContent?.trim(),
+              groups: [...menu.querySelectorAll<HTMLElement>("[data-deck-menu-section]")].map(group => group.dataset.deckMenuSection),
+              commands: [...menu.querySelectorAll<HTMLElement>("[data-deck-menu-action]")].map(action => action.dataset.deckMenuAction),
+              kinds: paneButtons.map(button => button.dataset.paneAddKind),
+              quickAccent: !!quick && !!normal && getComputedStyle(quick).backgroundColor !== getComputedStyle(normal).backgroundColor,
+              actionsHaveHelp: paneButtons.length > 0 && paneButtons.every(button => Boolean(button.getAttribute("aria-description") && button.dataset.deckTooltip)),
+              recent: menu.querySelector("[data-deck-menu-section=recent]")?.textContent,
+            };
+          })() : null,
           popup: menu ? {
             width: menuRect?.width,
             overlaps: !!overlappingPane,
@@ -284,7 +303,8 @@ async function inspect(worker: Worker, page: Page) {
             const { top, left, width } = frame.getBoundingClientRect();
             return { top, left, width };
           }),
-          titles: Array.from(root.querySelectorAll(".deck-column-heading [data-pane-settings-toggle]"), title => title.textContent),
+          // Older tagged releases used a heading, but require the interactive title on the current build.
+          titles: Array.from(root.querySelectorAll(legacyTitle ? ".deck-column-heading h2" : ".deck-column-heading [data-pane-settings-toggle]"), title => title.textContent),
         };
       },
     });
@@ -380,7 +400,9 @@ async function click(worker: Worker, page: Page, selector: string, hover = false
       func: selector => {
         const host = document.getElementById("mattermost-deck-root");
         const root = host ? (chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot : null;
-        const rect = root?.querySelector(selector)?.getBoundingClientRect();
+        const target = root?.querySelector(selector);
+        if (target?.closest(".deck-add-menu")) target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+        const rect = target?.getBoundingClientRect();
         return rect && rect.width && rect.height ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
       },
     });
@@ -403,12 +425,12 @@ test("header Add can create a pane on the right or a new row below", async ({}, 
     await fixture.click(trigger);
     await fixture.page.screenshot({ path: testInfo.outputPath("header-add-placement.png") });
     await fixture.click(menu + " .deck-add-placement button:first-child");
-    await fixture.click(menu + " > button:nth-of-type(1)");
+    await fixture.click(menu + ' [data-pane-add-kind="mentions"]');
     await expect.poll(async () => (await fixture.inspect())?.bounds.length).toBe(3);
     expect((await fixture.inspect())?.twoRows).toBe(false);
     await fixture.click(trigger);
     await fixture.click(menu + " .deck-add-placement button:last-child");
-    await fixture.click(menu + " > button:nth-of-type(1)");
+    await fixture.click(menu + ' [data-pane-add-kind="mentions"]');
     await expect.poll(fixture.inspect).toMatchObject({ twoRows: true });
     const { bounds } = (await fixture.inspect())!;
     expect(bounds).toHaveLength(4);
@@ -439,12 +461,12 @@ test("pane settings overlay only opens automatically after adding an unconfigure
     const trigger = 'button[aria-controls="mattermost-deck-add-menu"]';
     const menu = "#mattermost-deck-add-menu";
     await fixture.click(trigger);
-    await fixture.click(menu + " > button:nth-of-type(1)");
+    await fixture.click(menu + ' [data-pane-add-kind="mentions"]');
     await expect.poll(async () => (await fixture.inspect())?.paneIds.length).toBe(3);
     expect((await fixture.inspect())?.paneSettings).toEqual([]);
 
     await fixture.click(trigger);
-    await fixture.click(menu + " > button:nth-of-type(2)");
+    await fixture.click(menu + ' [data-pane-add-kind="channelWatch"]');
     await expect.poll(async () => (await fixture.inspect())?.paneSettings).toEqual([
       { paneId: expect.any(String), visible: true, onTop: true },
     ]);
@@ -458,7 +480,7 @@ test("pane settings overlay only opens automatically after adding an unconfigure
     await expect.poll(fixture.inspect).toMatchObject({ paneSettings: [], paneSetupActions: 0 });
 
     await fixture.click(trigger);
-    await fixture.click(menu + " > button:nth-of-type(2)");
+    await fixture.click(menu + ' [data-pane-add-kind="channelWatch"]');
     await expect.poll(async () => (await fixture.inspect())?.paneSettings).toHaveLength(1);
     await fixture.page.reload();
     await expect.poll(fixture.inspect).toMatchObject({ paneSettings: [], paneSetupActions: 1 });
@@ -651,6 +673,76 @@ for (const compact of [false, true]) {
           overlaps: true, inFront: true, opaque: true, paneGap: 8,
         });
       }
+    } finally { await fixture.dispose(); }
+  });
+}
+
+for (const compact of [false, true]) {
+  test("grouped A menus keep shortcuts and layout transfer usable (" + (compact ? "compact" : "full") + ")", async ({}) => {
+    const fixture = await firstUseFixture();
+    const addMenu = "#mattermost-deck-add-menu";
+    const moreMenu = "#mattermost-deck-actions-menu";
+    const addTrigger = 'button[aria-controls="mattermost-deck-add-menu"]';
+    const moreTrigger = 'button[aria-controls="mattermost-deck-actions-menu"]';
+    try {
+      await fixture.page.setViewportSize({ width: 1600, height: 880 });
+      await fixture.set({
+        "mattermostDeck.preferredRailWidth.v1": compact ? "430" : "850",
+        "mattermostDeck.recentTargets.v1": [{
+          type: "channelWatch", teamId: team.id, teamLabel: team.display_name,
+          channelId: secondChannel.id, channelLabel: secondChannel.display_name,
+        }],
+      });
+      await fixture.open();
+      await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+      await fixture.click(compact ? moreTrigger : addTrigger);
+      await expect.poll(async () => (await fixture.inspect())?.headerMenu).toMatchObject({
+        location: "Add to",
+        groups: compact ? ["settings", "quick", "receive", "browse", "tools", "recent", "transfer"] : ["quick", "receive", "browse", "tools", "recent"],
+        kinds: ["currentChannel", "mentions", "channelWatch", "mergedWatch", "dmWatch", "search", "favorites", "saved", "diagnostics"],
+        quickAccent: true, actionsHaveHelp: true, recent: expect.stringContaining("Off Topic"),
+      });
+      if (!compact) {
+        await fixture.page.keyboard.press("Escape");
+        await fixture.click(moreTrigger);
+        await expect.poll(async () => (await fixture.inspect())?.headerMenu).toMatchObject({
+          groups: ["transfer"], commands: ["export", "import"], heading: "More", status: "2 panes",
+        });
+      } else {
+        await expect.poll(async () => (await fixture.inspect())?.headerMenu).toMatchObject({
+          commands: ["settings", "export", "import"], heading: "More", status: "2 panes",
+        });
+        const [settings] = await Promise.all([
+          fixture.page.context().waitForEvent("page", { timeout: 10_000 }),
+          fixture.click(moreMenu + ' [data-deck-menu-action="settings"]'),
+        ]);
+        await expect(settings).toHaveURL(/^chrome-extension:\/\/[^/]+\/options\.html/);
+        await settings.close();
+        await fixture.page.bringToFront();
+        await fixture.click(moreTrigger);
+      }
+      const [download] = await Promise.all([
+        fixture.page.waitForEvent("download", { timeout: 10_000 }),
+        fixture.click(moreMenu + ' [data-deck-menu-action="export"]'),
+      ]);
+      expect(download.suggestedFilename()).toBe("mattermost-deck-layout.json");
+      const exported = JSON.parse(await fs.readFile(await download.path(), "utf8"));
+      expect(exported.columns.map((column: {type: string}) => column.type)).toEqual(["mentions", "channelWatch"]);
+      await fixture.click(compact ? moreTrigger : addTrigger);
+      await fixture.click((compact ? moreMenu : addMenu) + ' [data-deck-menu-section="recent"] button[aria-label$="Off Topic"]');
+      await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square", "Off Topic"] });
+      await fixture.click(moreTrigger);
+      const [chooser] = await Promise.all([
+        fixture.page.waitForEvent("filechooser", { timeout: 10_000 }),
+        fixture.click(moreMenu + ' [data-deck-menu-action="import"]'),
+      ]);
+      await chooser.setFiles({ name: "layout-fixture.json", mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify({
+          columns: [{ id: "imported-favorites", type: "favorites", width: 280 }],
+          layoutMode: "row", autoFitPaneWidths: true,
+        })),
+      });
+      await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["imported-favorites"], autoPaneWidths: true });
     } finally { await fixture.dispose(); }
   });
 }

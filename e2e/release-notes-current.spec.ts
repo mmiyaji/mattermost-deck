@@ -25,7 +25,8 @@ test("current package exposes the 1.6.0 localized release notes in all supported
       await banner.locator(".options-release-banner-actions button").first().click();
       const dialog = page.getByRole("dialog", { name: "v1.6.0" });
       await expect(dialog).toBeVisible();
-      for (const key of ["releaseNote160Reactions", "releaseNote160Arrivals", "releaseNote160Reading", "releaseNote160Panes"]) {
+      for (const key of ["releaseNote160Reactions", "releaseNote160Arrivals", "releaseNote160Reading", "releaseNote160Panes",
+        "releaseNote160MergedWatch", "releaseNote160PostActions", "releaseNote160Diagnostics"]) {
         await expect(dialog).toContainText(resource.options[key]);
       }
       if (language === "ja") await page.screenshot({ path: info.outputPath("release160-ja.png"), animations: "disabled" });

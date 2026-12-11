@@ -1,0 +1,124 @@
+import { chromium, expect, test } from "@playwright/test";
+import { createServer } from "node:http";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
+
+for (const variant of ["mm-denim", "mm-onyx", "follow-light", "follow-dark"] as const)
+for (const style of ["mattermost", "compact"] as const)
+test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => {
+  const followsHost = variant.startsWith("follow-");
+  const theme = followsHost ? "mattermost" : variant;
+  const dark = variant.endsWith("dark");
+  const palette = followsHost
+    ? `<style>:root { --sidebar-bg: #172745; --sidebar-text: #f0f0f0; --center-channel-bg: ${dark ? "#171e2b" : "#ffffff"}; --center-channel-color: ${dark ? "#e4e6ed" : "#323744"}; --center-channel-color-16: ${dark ? "rgba(228,230,237,.025)" : "rgba(50,55,68,.025)"}; --button-bg:#1c58d9; --button-color:#ffffff; }</style>`
+    : "";
+  const user = { id: "u".repeat(26), username: "qauser", notify_props: {} };
+  const partner = { id: "p".repeat(26), username: "partner" };
+  const team = { id: "t".repeat(26), name: "deckqa", display_name: "Deck QA" };
+  const channel = { id: "a".repeat(26), name: "town-square", display_name: "Town Square", team_id: team.id, type: "O" };
+  const dm = { id: "d".repeat(26), name: [user.id, partner.id].sort().join("__"), display_name: "Partner", type: "D", team_id: "" };
+  const start = [
+    { id: "channel", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 330, row: 0 },
+    { id: "search", type: "search", teamId: team.id, query: "release", width: 200, row: 1 },
+  ];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    if (!url.pathname.startsWith("/api/v4/")) {
+      res.setHeader("Content-Type", "text/html;charset=utf-8");
+      res.end('<!doctype html>' + palette + '<body class="app__body"><main id="root" class="app__content">Synthetic Deck test</main>');
+      return;
+    }
+    const p = url.pathname.slice(7);
+    let result: unknown = [];
+    if (p === "/system/ping") result = { status: "OK" };
+    else if (p === "/users/me") result = user;
+    else if (p === "/users/ids") result = [user, partner];
+    else if (p === "/users/me/teams") result = [team];
+    else if (p === "/users/me/channels") result = [dm];
+    else if (p === "/channels/stats/member_count") result = { [channel.id]: 3 };
+    else if (p === "/channels/" + channel.id || p.includes("/channels/name/")) result = channel;
+    else if (p === "/channels/" + dm.id) result = dm;
+    else if (p === "/channels/ids" || p.endsWith("/channels")) result = [channel];
+    else if (p.includes("/posts")) result = { order: [], posts: {} };
+    else if (p.includes("/threads")) result = { total: 0, threads: [] };
+    else if (p.startsWith("/config/client")) result = { CollapsedThreads: "disabled" };
+    else if (p.endsWith("/members/" + user.id)) result = { user_id: user.id, channel_id: channel.id, last_viewed_at: 0 };
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(result));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-header-divider-"));
+  const ext = path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "dist");
+  const context = await chromium.launchPersistentContext(profile, {
+    channel: "chromium", headless: true, deviceScaleFactor: 1, viewport: { width: 1440, height: 740 },
+    args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext],
+  });
+  try {
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const options = await waitForInstalledOptions(context, worker);
+    await worker.evaluate(({ origin, start, theme, style }) => chrome.storage.local.set({
+      "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": theme, "mattermostDeck.postDisplayStyle.v1": style,
+      "mattermostDeck.drawerOpen.v1": 1, "mattermostDeck.railWidth.v1": 530, "mattermostDeck.layoutMode.v1": "twoRows",
+      "mattermostDeck.layout.v1": start, "mattermostDeck.pollingIntervalSeconds.v1": 3600,
+    }), { origin, start, theme, style });
+    const page = await context.newPage();
+    await options.close();
+    await page.bringToFront();
+    await page.goto(origin + "/deckqa/channels/town-square");
+    const measure = (paneId: string) => worker.evaluate(async ({ origin, paneId }) => {
+      const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin + "/deckqa/"));
+      if (tab?.id === undefined) return null;
+      const [script] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [paneId], func: id => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host);
+          const column = root?.querySelector(`[data-pane-id="${id}"] .deck-column`);
+          const header = column?.querySelector<HTMLElement>(":scope > .deck-column-header");
+          if (!column || !header) return null;
+          const c = column.getBoundingClientRect();
+          const h = header.getBoundingClientRect();
+          return { x: Math.ceil(c.x), y: Math.ceil(c.y), w: Math.floor(c.width - 1),
+            dividerY: h.bottom + parseFloat(getComputedStyle(column).rowGap) / 2,
+            overflow: header.scrollWidth - header.clientWidth };
+        },
+      });
+      return script.result ?? null;
+    }, { origin, paneId });
+    for (const { id } of start) {
+      await expect.poll(() => measure(id), { timeout: 15_000 }).not.toBeNull();
+      const m = (await measure(id))!;
+      expect(m.overflow).toBeLessThanOrEqual(1);
+      const shot = info.outputPath(`Pane-divider-${variant}-${style}-${id}.png`);
+      const buf = await page.screenshot({ path: shot, clip: { x: m.x, y: m.y, width: m.w, height: Math.ceil(m.dividerY) - m.y + 80 } });
+      const band = Math.round(m.dividerY) - m.y - 1;
+      const actual = await page.evaluate(async ({ screenshot, band }) => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(screenshot)], { type: "image/png" }));
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(image, 0, 0);
+        const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+        const rowColor = (x: number, y: number) => Array.from(pixels.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 3));
+        const base = rowColor(Math.floor(image.width / 2), band + 4);
+        const candidates = [band - 1, band, band + 1];
+        return Math.max(...candidates.map(y => {
+          const samples = [4, 9, image.width >> 1, image.width - 10, image.width - 5].map(x => rowColor(x, y));
+          // A single edge-to-edge line must differ from the pane surface across the row.
+          if (samples.some(sample => sample.some((c, i) => Math.abs(c - samples[2][i]) > 5))) return 0;
+          return Math.min(...samples.map(sample => Math.max(...sample.map((c, i) => Math.abs(c - base[i])))));
+        }));
+      }, { screenshot: Array.from(buf), band });
+      await info.attach("header-divider-" + id, { path: shot, contentType: "image/png" });
+      expect(actual, "one-pixel line should be visible end-to-end, with no extra horizontal overflow").toBeGreaterThanOrEqual(26);
+    }
+  } finally {
+    await context.close();
+    await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+    const tmp = path.resolve(os.tmpdir());
+    if (path.dirname(path.resolve(profile)) === tmp && path.basename(profile).startsWith("deck-header-divider-")) {
+      await fs.rm(profile, { recursive: true, force: true });
+    }
+  }
+});

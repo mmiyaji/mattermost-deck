@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 // A simulated host SPA isolates extension behavior from Mattermost's router.
 // The separate real-server navigation suites cover Mattermost integration.
@@ -46,6 +47,7 @@ test("SPA routes and Deck display switches preserve the document and Deck root",
   });
   try {
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await (await waitForInstalledOptions(context, worker)).close();
     const columns = [{ id: "watch", type: "channelWatch", channelId: channel.id, teamId: team.id }, { id: "favorites", type: "favorites" }];
     await worker.evaluate(async ({ origin, columns }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin,
@@ -187,6 +189,7 @@ test("post navigation keeps the deployment prefix for channel and reply routes",
   });
   try {
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await (await waitForInstalledOptions(context, worker)).close();
     const columns = [{ id: "watch", type: "channelWatch", channelId: channel.id, teamId: team.id }];
     await worker.evaluate(async ({ serverUrl, columns }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": serverUrl,
@@ -210,6 +213,9 @@ test("post navigation keeps the deployment prefix for channel and reply routes",
       }, args: [selector, click] });
       return result.result;
     }, { origin, selector, click });
+    // A cached card can render before its channel directory loads. With no slug,
+    // the valid fallback is a permalink; let this test exercise the known channel.
+    await expect.poll(() => inDeck('[data-pane-id="watch"] [data-pane-members-toggle]')).toBe(true);
     await expect.poll(async () => inDeck('[data-pane-id="watch"] .deck-card--clickable:not(.deck-card--reply)')).toBe(true);
     const marker = await page.evaluate(() => {
       const value = crypto.randomUUID();

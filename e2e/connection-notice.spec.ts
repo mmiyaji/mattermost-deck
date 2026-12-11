@@ -14,11 +14,16 @@ for (const { realtime, clockBackwards } of [
 ]) {
   test(`connection notice keeps loaded posts with ${realtime ? "live updates" : "polling"}${clockBackwards ? " across a backward clock change" : ""}`, async ({}, info) => {
     const user = { id: "u".repeat(26), username: "aki", first_name: "Aki", notify_props: {} };
+    const yui = { id: "y".repeat(26), username: "yui", first_name: "Yui" };
+    const ken = { id: "k".repeat(26), username: "ken", first_name: "Ken" };
     const team = { id: "t".repeat(26), name: "work", display_name: "Header QA" };
     const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "Town Square", type: "O" };
     const post = { user_id: user.id, channel_id: channel.id, id: "p".repeat(26), message: "次のリリースの確認ポイントをまとめました。", create_at: Date.now() };
     const posts = [post, ...["表示と操作を一通り確認しました。", "検索結果も確認できました。", "テスト用の投稿です。"].map((message, index) =>
       ({ ...post, id: "p".repeat(25) + index, message, create_at: post.create_at - (index + 1) * 300_000 }))];
+    const joinPost = { ...post, id: "j".repeat(26), user_id: yui.id, type: "system_join_channel", message: "Yui Ito がチャンネルに参加しました。", create_at: post.create_at - 5 * 60_000 };
+    const leavePost = { ...post, id: "q".repeat(26), user_id: ken.id, type: "system_leave_channel", message: "Ken Mori がチャンネルから退出しました。", create_at: post.create_at - 6 * 60_000 };
+    posts.push(joinPost, leavePost);
     let accountGate: Promise<void> | undefined;
     let releaseAccount: (() => void) | undefined;
     let rejectAccount = false;
@@ -41,6 +46,12 @@ for (const { realtime, clockBackwards } of [
         res.end('<!doctype html><html lang="ja"><head><style>:root{--center-channel-bg:#fff;--center-channel-color:#283244;--sidebar-bg:#162440;--sidebar-text:#fff;--button-bg:#1954d4;--button-color:#fff;} body{margin:0}</style></head><body class="app__body"><main id="root" class="app__content"><h1>Town Square</h1></main></body></html>');
         return;
       }
+      const imageUser = [user, yui, ken].find(candidate => route === "/api/v4/users/" + candidate.id + "/image");
+      if (imageUser) {
+        res.setHeader("content-type", "image/svg+xml");
+        res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="20" fill="#29558a"/><text x="20" y="26" fill="white" text-anchor="middle" font-size="19" font-family="sans-serif">' + imageUser.first_name[0] + '</text></svg>');
+        return;
+      }
       res.setHeader("content-type", "application/json");
       let data: unknown = [];
       if (route === "/api/v4/users/me") {
@@ -53,7 +64,7 @@ for (const { realtime, clockBackwards } of [
         }
         data = user;
       } else if (route === "/api/v4/users/me/teams") data = [team];
-      else if (route === "/api/v4/users/ids") data = [user];
+      else if (route === "/api/v4/users/ids") data = [user, yui, ken];
       else if (route === "/api/v4/system/ping") data = { status: "OK" };
       else if (route === `/api/v4/channels/${channel.id}/posts`) {
         if (posts.some(candidate => candidate.id === missed.id)) catchUpResponses++;
@@ -94,11 +105,14 @@ for (const { realtime, clockBackwards } of [
         "mattermostDeck.language.v1": "ja",
         "mattermostDeck.theme.v1": "mm-denim",
         "mattermostDeck.postDisplayStyle.v1": "mattermost",
-        "mattermostDeck.railWidth.v1": 570,
+        "mattermostDeck.railWidth.v1": 830,
         "mattermostDeck.pollingIntervalSeconds.v1": 15,
         "mattermostDeck.wsPat.v1": realtime ? "fixture-token" : "",
         "mattermostDeck.persistPat.v1": "true",
-        "mattermostDeck.layout.v1": [{ id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 510 }],
+        "mattermostDeck.layout.v1": [
+          { id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 340 },
+          { id: "diagnostics", type: "diagnostics", width: 300 },
+        ],
       }), { origin, team, channel, realtime });
       const page = await context.newPage();
       await page.addInitScript(() => {
@@ -109,7 +123,7 @@ for (const { realtime, clockBackwards } of [
       await page.goto(`${origin}/work/channels/${channel.name}`);
       await page.bringToFront();
       await welcome.close();
-      const read = (focusRetry = false) => sw.evaluate(async ({ origin, focusRetry }) => {
+      const read = (focusRetry: false | "header" | "diagnostics" = false) => sw.evaluate(async ({ origin, focusRetry }) => {
         const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin + "/work/"));
         if (tab?.id === undefined) return null;
         const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [focusRetry], func: focusRetry => {
@@ -120,7 +134,11 @@ for (const { realtime, clockBackwards } of [
           const shell = root?.querySelector(".deck-shell");
           const timeline = root?.querySelector(".deck-list-viewport");
           const retry = notice?.querySelector<HTMLButtonElement>(".deck-connection-notice-retry");
-          if (focusRetry) retry?.focus();
+          const diagnosticPane = root?.querySelector(".deck-column--diagnostics");
+          const diagnosticStatus = diagnosticPane?.querySelector(".deck-diagnostics-status");
+          const diagnosticRetry = diagnosticStatus?.querySelector<HTMLButtonElement>(".deck-diagnostics-status-retry");
+          const diagnosticSuccess = diagnosticStatus?.querySelector<HTMLTimeElement>("[data-diagnostics-post-success]");
+          if (focusRetry) (focusRetry === "diagnostics" ? diagnosticRetry : retry)?.focus();
           const visiblePosts = timeline ? Array.from(timeline.querySelectorAll(".deck-card--post")).filter(card => {
             const viewport = timeline.getBoundingClientRect();
             const row = card.getBoundingClientRect();
@@ -130,21 +148,63 @@ for (const { realtime, clockBackwards } of [
           return {
             status: notice.getAttribute("data-status"), role: notice.querySelector(".deck-connection-notice-copy")?.getAttribute("role"),
             retry: retry ? { label: retry.textContent, disabled: retry.disabled, focused: root!.activeElement === retry } : null,
+            diagnostic: diagnosticStatus ? {
+              notice: diagnosticStatus.getAttribute("data-connection-notice"),
+              state: diagnosticStatus.getAttribute("data-state"),
+              text: diagnosticStatus.querySelector("[role=status]")?.textContent,
+              lastSuccess: diagnosticSuccess?.dateTime ?? null,
+              retry: diagnosticRetry ? { disabled: diagnosticRetry.disabled, focused: root!.activeElement === diagnosticRetry } : null,
+              recent: diagnosticPane?.querySelector("[data-diagnostics-recent-failure]")?.textContent ?? null,
+              box: diagnosticPane?.getBoundingClientRect().toJSON(),
+            } : null,
             badge: header.querySelector(".deck-status-badge")?.className,
             count: root!.querySelectorAll(".deck-connection-notice[data-status]").length,
             text: notice.textContent,
             headerGap: notice.getBoundingClientRect().top - header.getBoundingClientRect().bottom,
             box: shell.getBoundingClientRect().toJSON(),
+            watchBox: root?.querySelector('[data-pane-id="watch"] .deck-column')?.getBoundingClientRect().toJSON(),
             visiblePosts,
             posts: root!.querySelector(".deck-post-list")?.textContent,
             postIds: Array.from(timeline?.querySelectorAll<HTMLElement>("[data-deck-post-id]") ?? [], row => row.dataset.deckPostId),
+            systemRows: Array.from(timeline?.querySelectorAll<HTMLElement>("[data-deck-join-leave-notice]") ?? [], row => ({
+              id: row.dataset.deckPostId,
+              label: row.querySelector(".deck-card-author-label, .deck-post-compact-author")?.textContent,
+              userAvatar: !!row.querySelector("img.deck-card-avatar"),
+              grouped: !!row.querySelector(".deck-card--post-grouped"),
+            })),
           };
         } });
         return result ?? null;
       }, { origin, focusRetry });
-      await expect.poll(read).toMatchObject({ count: 0, posts: expect.stringContaining(post.message) });
+      await expect.poll(read).toMatchObject({ count: 0, posts: expect.stringContaining(post.message),
+        diagnostic: { notice: null, lastSuccess: expect.stringMatching(/^\d{4}-.*Z$/) } });
+      const captureDiagnostic = async (name: string) => {
+        const box = (await read())?.diagnostic?.box;
+        if (!box) throw new Error("Missing diagnostics pane");
+        const x = Math.max(0, Math.ceil(box.x));
+        const y = Math.max(0, Math.ceil(box.y));
+        const clip = { x, y, width: Math.floor(Math.min(box.width - 2, 1360 - x)), height: Math.floor(Math.min(365, box.height - 2, 520 - y)) };
+        expect(clip.width, "diagnostics preview must not clip the pane").toBeGreaterThanOrEqual(Math.floor(box.width - 3));
+        const file = info.outputPath(name);
+        await page.screenshot({ path: file, clip });
+        await info.attach(name, { path: file, contentType: "image/png" });
+      };
+      await expect.poll(read).toMatchObject({
+        posts: expect.stringContaining(joinPost.message),
+        postIds: expect.arrayContaining([joinPost.id, leavePost.id]),
+        systemRows: [joinPost, leavePost].map(post => ({ id: post.id, label: "システム", userAvatar: false, grouped: false })).reverse(),
+      });
+      expect((await read())?.posts).toContain(leavePost.message);
+      if (!realtime && !clockBackwards) {
+        const box = (await read())?.watchBox;
+        if (!box) throw new Error("Missing channel watch pane");
+        const x = Math.ceil(box.x), y = Math.ceil(box.y);
+        const file = info.outputPath("Deck-チャンネル監視-入退室.png");
+        await page.screenshot({ path: file, clip: { x, y, width: Math.floor(box.width - 2), height: Math.floor(Math.min(box.height - 2, 520 - y)) } });
+        await info.attach("joined-and-left", { path: file, contentType: "image/png" });
+      }
       const retryWithKeyboard = async () => {
-        expect((await read(true))?.retry).toMatchObject({ label: "再接続", disabled: false, focused: true });
+        expect((await read("header"))?.retry).toMatchObject({ label: "再接続", disabled: false, focused: true });
         await page.keyboard.press("Enter");
       };
 
@@ -154,6 +214,9 @@ for (const { realtime, clockBackwards } of [
         allowWebSocket = false;
         for (const socket of socketConnections) socket.destroy();
         await expect.poll(read).toMatchObject({ count: 1, status: "realtime-reconnecting", badge: expect.stringContaining("deck-status-badge--pending"), posts: expect.stringContaining(post.message) });
+        await expect.poll(read).toMatchObject({ diagnostic: { notice: "realtime-reconnecting", state: "degraded",
+          text: expect.stringContaining("定期更新がオンのペイン"), retry: { disabled: false } } });
+        await captureDiagnostic("Deck-診断-WebSocket再接続.png");
         // Publish a missed post in the REST timeline while the socket is down.
         // The extension's intentional refresh on reconnect should catch it up.
         posts.unshift(missed);
@@ -176,8 +239,11 @@ for (const { realtime, clockBackwards } of [
         console.log("Deck WS: retained old IDs during outage, caught up with REST, then received a fresh socket-only ID");
       }
 
+      const previouslySucceeded = (await read())?.diagnostic?.lastSuccess;
+      expect(previouslySucceeded).toMatch(/^\d{4}-.*Z$/);
       await context.setOffline(true);
       await expect.poll(read).toMatchObject({ count: 1, status: "offline", role: "status", headerGap: 0,
+        diagnostic: { notice: "offline", state: "error", lastSuccess: previouslySucceeded, retry: { disabled: true } },
         text: expect.stringContaining("オフラインのため、投稿を更新できません。"), retry: { label: "再接続", disabled: true },
         badge: expect.stringContaining("deck-status-badge--error"), posts: expect.stringContaining(post.message) });
       await expect.poll(async () => (await read())?.visiblePosts).toBeGreaterThan(0);
@@ -192,13 +258,18 @@ for (const { realtime, clockBackwards } of [
       await expect.poll(read).toMatchObject({ count: 1, status: "reconnecting",
         retry: { disabled: true }, badge: expect.stringContaining("deck-status-badge--pending"), posts: expect.stringContaining(post.message) });
       releaseAccount!();
-      await expect.poll(read).toMatchObject({ count: 1, status: "unreachable", posts: expect.stringContaining(post.message) });
+      await expect.poll(read).toMatchObject({ count: 1, status: "unreachable", posts: expect.stringContaining(post.message),
+        diagnostic: { notice: "unreachable", state: "error", lastSuccess: previouslySucceeded,
+          recent: expect.stringContaining("HTTP 503"), retry: { disabled: false } } });
+      if (!realtime && !clockBackwards) await captureDiagnostic("Deck-診断-サーバーに接続できない.png");
 
       rejectAccount = false;
       accountGate = new Promise<void>(resolve => { releaseAccount = resolve; });
       const beforeManualRetry = accountReads;
-      await retryWithKeyboard();
-      await expect.poll(read).toMatchObject({ count: 1, status: "reconnecting", retry: { disabled: true }, posts: expect.stringContaining(post.message) });
+      expect((await read("diagnostics"))?.diagnostic?.retry).toMatchObject({ focused: true, disabled: false });
+      await page.keyboard.press("Enter");
+      await expect.poll(read).toMatchObject({ count: 1, status: "reconnecting", retry: { disabled: true }, posts: expect.stringContaining(post.message),
+        diagnostic: { notice: "reconnecting", state: "pending", retry: { disabled: true } } });
       await expect.poll(() => accountReads).toBe(beforeManualRetry + 1);
       await page.keyboard.press("Enter");
       expect(accountReads).toBe(beforeManualRetry + 1);
@@ -221,12 +292,17 @@ for (const { realtime, clockBackwards } of [
         expect(adjustment).toBeGreaterThanOrEqual(24_999);
       }
       releaseAccount!();
-      await expect.poll(read).toMatchObject({ count: 0, retry: null, posts: expect.stringContaining(post.message) });
+      await expect.poll(read).toMatchObject({ count: 0, retry: null, posts: expect.stringContaining(post.message),
+        diagnostic: { notice: null, retry: null } });
 
       await context.setOffline(true);
       await expect.poll(read).toMatchObject({ count: 1, status: "offline" });
       await context.setOffline(false);
       await expect.poll(read).toMatchObject({ count: 0, posts: expect.stringContaining(post.message) });
+      if (!realtime && !clockBackwards) {
+        await sw.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "compact" }));
+        await expect.poll(read).toMatchObject({ systemRows: [joinPost, leavePost].map(post => ({ id: post.id, label: "システム:", userAvatar: false, grouped: false })) });
+      }
     } finally {
       releaseAccount?.();
       await context?.close();

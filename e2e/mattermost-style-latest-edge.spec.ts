@@ -92,12 +92,19 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
           const starRect = star?.getBoundingClientRect();
           const grouped = list.querySelector(".deck-card--post-grouped");
           const groupedBox = grouped?.getBoundingClientRect();
-          const groupStar = grouped?.parentElement?.querySelector(".deck-favorite-button")?.getBoundingClientRect();
+          const groupActions = grouped?.querySelector(".deck-mention-actions--with-favorite");
+          const groupBox = groupActions?.getBoundingClientRect();
+          const groupStar = groupActions?.querySelector(".deck-favorite-button")?.getBoundingClientRect();
+          const groupMenu = groupActions?.querySelector(".deck-mention-post-menu > button")?.getBoundingClientRect();
+          const starGroup = star?.closest(".deck-mention-actions--with-favorite");
           const thumbButton = thumb?.closest("button");
           const thumbRect = thumbButton?.getBoundingClientRect();
           const header = pane.querySelector(".deck-column-actions");
           const headerButton = header?.querySelector("button");
           if (focus) (focus === "star" ? star : headerButton)?.focus({ preventScroll: true });
+          const starOpacity = star
+            ? String(Number(getComputedStyle(star).opacity) * (starGroup ? Number(getComputedStyle(starGroup).opacity) : 1))
+            : undefined;
           const dialog = root.querySelector(".deck-lightbox-backdrop");
           return {
             gap: Math.abs(list.scrollHeight - list.clientHeight - list.scrollTop),
@@ -108,15 +115,17 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
             jump: jump && { x: jump.left + jump.width / 2, y: jump.top + jump.height / 2 },
             star: starRect && { x: starRect.left + starRect.width / 2, y: starRect.top + starRect.height / 2 },
             favorite: star?.getAttribute("aria-pressed") === "true",
-            groupedInsets: groupedBox && groupStar ? {
-              top: groupStar.top - groupedBox.top, right: groupedBox.right - groupStar.right,
-              roomBelow: groupedBox.bottom - groupStar.bottom,
+            groupedInsets: groupedBox && groupBox && groupStar && groupMenu ? {
+              top: groupBox.top - groupedBox.top, right: groupedBox.right - groupBox.right,
+              roomBelow: groupedBox.bottom - Math.max(groupStar.bottom, groupMenu.bottom),
+              starMenuGap: groupMenu.left - groupStar.right,
             } : null,
             thumb: thumbRect && { x: thumbRect.left + thumbRect.width / 2, y: thumbRect.top + thumbRect.height / 2 },
             dialog: Boolean(dialog), dialogFocused: Boolean(dialog?.contains(root.activeElement)),
             thumbFocused: root.activeElement === thumbButton,
             headerOpacity: headerButton && getComputedStyle(headerButton).opacity,
-            starOpacity: star && getComputedStyle(star).opacity,
+            starOpacity,
+            starFocused: Boolean(star && root.activeElement === star && star.matches(":focus-visible")),
             x: box.left + box.width / 2, y: box.top + box.height / 2,
           };
         }});
@@ -145,7 +154,7 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
         await expect.poll(read).toMatchObject({dialog:false, thumbFocused:true, headerOpacity:"0", starOpacity:"0"});
         await page.keyboard.press("Tab");
         expect(await read("header")).toMatchObject({headerOpacity:"1"});
-        expect(await read("star")).toMatchObject({starOpacity:"1"});
+        expect(await read("star")).toMatchObject({starFocused: true, starOpacity: "1"});
         await page.mouse.move(thumb.x, thumb.y);
         await expect.poll(read).toMatchObject({headerOpacity:"1", starOpacity:"1"});
         return;
@@ -173,6 +182,7 @@ for (const action of ["wheel", "latest", "latest-then-read", "read", "favorite",
         const current = (await read())!;
         expect(current.groupedInsets).toMatchObject({ top: expect.closeTo(4, 0), right: expect.closeTo(4, 0) });
         expect(current.groupedInsets!.roomBelow).toBeGreaterThanOrEqual(-0.5);
+        expect(current.groupedInsets!.starMenuGap).toBeGreaterThanOrEqual(3.5);
         const star = current.star!;
         await page.mouse.move(star.x, star.y);
         await page.mouse.click(star.x, star.y);

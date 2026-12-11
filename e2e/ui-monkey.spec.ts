@@ -1605,9 +1605,13 @@ test(
               const dom = chrome as typeof chrome & { dom: { openOrClosedShadowRoot: (el: Element) => ShadowRoot | null } };
               const root = host && dom.dom.openOrClosedShadowRoot(host);
               const row = root?.querySelector('.deck-column--channel [data-deck-post-id="' + postId + '"]');
+              const card = row?.querySelector(".deck-card--clickable");
+              // Rich posts can use the visible disclosure DIV instead of a P.
+              // The subsequent hit test still requires a real pointer target.
+              const body = card?.querySelector(".deck-post-disclosure-body:not([aria-hidden]), :scope > p");
               const control = (kind === "confirm"
                 ? root?.querySelector(".deck-post-open-dialog[open] .deck-post-open-actions button:last-child")
-                : row?.querySelector(kind === "star" ? ".deck-favorite-button" : ".deck-card--clickable p")) as HTMLElement | undefined;
+                : kind === "star" ? row?.querySelector(".deck-favorite-button") : body) as HTMLElement | undefined;
               if (!control || !root) return null;
               // The real click must hit the button. Checking the saved state
               // afterward must not depend on hover or scroll the pane again.

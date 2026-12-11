@@ -80,7 +80,8 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
           const box = element?.getBoundingClientRect();
           const grip = element?.matches("[data-pane-order-grip]") ? element : null;
           const reorderSection = element?.matches('[data-pane-control="reorder"]') ? element.parentElement : null;
-          const removeFooter = reorderSection?.nextElementSibling;
+          const management = reorderSection?.closest('[data-pane-settings-section="management"]');
+          const removeFooter = management?.nextElementSibling;
           const coveredCorners = grip && box
             ? [0.08, 0.92].flatMap(x => [0.08, 0.92].map(y =>
                 grip.contains(root.elementFromPoint(box.x + box.width * x, box.y + box.height * y))))
@@ -113,13 +114,23 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
               transitioning: element.getAnimations().some(animation => animation.playState === "running"),
             } : null;
           })() : null;
-          return { rows, navButtons, layoutAction, gripCount: root.querySelectorAll("[data-pane-order-grip]").length,
+          const widths = [...root.querySelectorAll(".deck-row-scroll")].map(row =>
+            [...row.querySelectorAll(":scope > .deck-pane-frame")].map(frame => frame.getBoundingClientRect().width));
+          const scroll = root.querySelector(".deck-scroll-wrap");
+          return { rows, widths, navButtons, layoutAction, gripCount: root.querySelectorAll("[data-pane-order-grip]").length,
+            autoWidth: root.querySelector(".deck-columns")?.hasAttribute("data-auto-pane-widths"),
+            resizeHandles: root.querySelectorAll(".deck-column-resize").length,
+            overflowX: scroll ? scroll.scrollWidth - scroll.clientWidth : 0,
+            scrollLeft: scroll?.scrollLeft ?? 0,
             mode: root.querySelector(".deck-columns")?.hasAttribute("data-pane-reordering"),
             dividerMatches: getComputedStyle(rail).borderLeftColor === getComputedStyle(top).borderBottomColor,
             divider: pixel, focused: !!element && root.activeElement === element,
+            exists: !!element, pressed: element?.getAttribute("aria-pressed") ?? null,
+            text: element?.textContent?.trim() ?? null,
             coveredCorners, paneInert: grip?.previousElementSibling?.hasAttribute("inert") ?? false,
             entryStyle: element?.matches('[data-pane-control="reorder"]') ? {
               shared: element.classList.contains("deck-channel-details-action"),
+              grouped: !!management?.querySelector(".deck-pane-rename-action"),
               dividerOnButton: getComputedStyle(element).borderBlockStartWidth,
               hasChevron: !!element.querySelector(".deck-chevron"), leadingIcon: element.firstElementChild?.tagName,
               before: box && reorderSection && Math.round(box.top - reorderSection.getBoundingClientRect().top
@@ -188,7 +199,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     const enter = async () => {
       await click(title);
       await expect.poll(() => inspect(entry)).toMatchObject({
-        entryStyle: { shared: true, dividerOnButton: "0px", hasChevron: false, leadingIcon: "svg", before: 5, after: 5 },
+        entryStyle: { shared: true, grouped: true, dividerOnButton: "0px", hasChevron: false, leadingIcon: "svg", before: 0, after: 5 },
       });
       await click(entry);
       await expect.poll(() => inspect(grip)).toMatchObject({
@@ -332,6 +343,100 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await expect.poll(readOrder).toEqual(original);
     await confirmWithoutReplay(() => click("[data-pane-order-done]"));
     await expect.poll(() => inspect(actions)).toMatchObject({ rows: original, mode: false, focused: true });
+    const auto = '[data-pane-width-mode="auto"]';
+    const manual = '[data-pane-width-mode="manual"]';
+    const widthActions = [".deck-fit-pane-widths", ".deck-reset-pane-widths"];
+    const checkWidthMode = async (autoEnabled: boolean) => {
+      await expect.poll(() => inspect(auto)).toMatchObject({ pressed: String(autoEnabled), target: { disabled: false } });
+      await expect.poll(() => inspect(manual)).toMatchObject({ pressed: String(!autoEnabled), target: { disabled: false } });
+      await expect.poll(() => inspect(".deck-pane-width-hint")).toMatchObject({
+        text: expect.stringContaining(autoEnabled ? "restore previous widths" : "Drag a pane edge"),
+      });
+      for (const action of widthActions) {
+        if (autoEnabled) await expect.poll(() => inspect(action)).toMatchObject({ exists: false });
+        else await expect.poll(() => inspect(action)).toMatchObject({ target: { disabled: false } });
+      }
+      // The auto-width choice does not affect actions for the rows.
+      await expect.poll(() => inspect(".deck-balance-rows")).toMatchObject({ target: { disabled: false } });
+    };
+    await click(actions);
+    await checkWidthMode(false);
+    await click(auto);
+    await checkWidthMode(true);
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 0 });
+    await page.keyboard.press("Tab");
+    await expect.poll(() => inspect(manual)).toMatchObject({ focused: true });
+    await page.keyboard.press("Space");
+    await checkWidthMode(false);
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: false, resizeHandles: 5 });
+    // Auto-fit keeps manual widths in storage, while each row fills its share.
+    await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.railWidth.v1": 1180 }));
+    await page.reload();
+    await expect.poll(() => inspect()).toMatchObject({ rows: original, autoWidth: false, resizeHandles: 5 });
+    await click(views);
+    await checkWidthMode(false);
+    await click(auto);
+    await checkWidthMode(true);
+    await expect.poll(async () => {
+      const state = await inspect();
+      return { auto: state?.autoWidth, handles: state?.resizeHandles, widths: state?.widths };
+    }).toMatchObject({ auto: true, handles: 0 });
+    const measure = async () => (await inspect())!.widths;
+    const wide = await measure();
+    expect(wide[0][0]).toBeGreaterThan(220);
+    expect(wide[1][0]).toBeGreaterThan(wide[0][0]);
+    expect(Math.max(...wide[0]) - Math.min(...wide[0])).toBeLessThan(1);
+    expect(Math.max(...wide[1]) - Math.min(...wide[1])).toBeLessThan(1);
+
+    await click(".deck-save-current-set");
+    await click("#deck-save-view-name");
+    await page.keyboard.type("Auto-fit test");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => worker.evaluate(async () => {
+      const saved = (await chrome.storage.local.get("mattermostDeck.savedViews.v1"))["mattermostDeck.savedViews.v1"];
+      const views = typeof saved === "string" ? JSON.parse(saved) : saved;
+      return views?.find((v: { name: string }) => v.name === "Auto-fit test")?.autoFitPaneWidths;
+    })).toBe(true);
+
+    await click(views);
+    await click(manual);
+    await checkWidthMode(false);
+    await expect.poll(measure).toEqual([[200, 200, 200], [200, 200]]);
+    await click(".deck-saved-set-load");
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 0 });
+    await page.reload();
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 0 });
+
+    await click(views);
+    await click(".deck-views-wrap .deck-layout-mode > button:first-child");
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 0 });
+    await expect.poll(() => inspect(".deck-balance-rows")).toMatchObject({ exists: false });
+    await expect.poll(() => inspect(".deck-reset-row-heights")).toMatchObject({ exists: false });
+    await expect.poll(async () => (await measure())[0].length).toBe(5);
+    await page.setViewportSize({ width: 1200, height: 980 });
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 0 });
+    await expect.poll(async () => Math.min(...(await measure())[0])).toBe(200);
+    await expect.poll(async () => (await inspect())?.overflowX ?? 0).toBeGreaterThan(0);
+    // Stationary pointers should still drive real autoscroll at a free edge.
+    // At a detached or non-moving edge there is no reason to spin the RAF.
+    await page.keyboard.press("Escape");
+    await click((await inspect(".deck-topbar--collapsed"))?.target ? actions : views);
+    await click("[data-view-pane-reorder]");
+    await expect.poll(() => inspect()).toMatchObject({ mode: true });
+    const scroller = await pos(".deck-scroll-wrap");
+    const startGrip = await pos('[data-pane-id="mentions"] [data-pane-order-grip]');
+    const baselineScroll = (await inspect())!.scrollLeft;
+    const endScroll = (await inspect())!.overflowX;
+    expect(endScroll - baselineScroll).toBeGreaterThan(20);
+    const y = startGrip.y + startGrip.h / 2;
+    await page.mouse.move(startGrip.x + startGrip.w / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(scroller.x + scroller.w - 14, y, { steps: 14 });
+    const beforeHold = (await inspect())!.scrollLeft;
+    await expect.poll(async () => (await inspect())?.scrollLeft ?? 0).toBeGreaterThan(beforeHold + 5);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect.poll(() => inspect()).toMatchObject({ mode: false });
     expect(errors).toEqual([]);
   } finally {
     await context.close();

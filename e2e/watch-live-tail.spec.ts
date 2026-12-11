@@ -83,7 +83,6 @@ for (const { reversed, mode } of [
             const viewport = pane?.querySelector<HTMLDivElement>(".deck-list-viewport");
             if (!pane || !viewport) return null;
             const toggle = pane.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]");
-            if (command === "toggleControls") toggle?.click();
             if (command === "jump") pane.querySelector<HTMLButtonElement>(".deck-list-floating-action--notice .deck-new-posts-button")?.click();
             const v = viewport.getBoundingClientRect(), b = pane.getBoundingClientRect();
             const visible = Array.from(viewport.querySelectorAll<HTMLElement>("[data-deck-post-id]"))
@@ -94,6 +93,7 @@ for (const { reversed, mode } of [
               added: Number(notice?.querySelector("button")?.getAttribute("data-new-post-count") ?? 0),
               pos: visible ? { id: visible.dataset.deckPostId!, y: visible.getBoundingClientRect().top - v.top } : null,
               controls: toggle?.getAttribute("aria-expanded"),
+              hit: (() => { const node = root?.elementFromPoint((v.left+v.right)/2, (v.top+v.bottom)/2); return { within: !!node && viewport.contains(node), node: node?.className, settings: !!node?.closest(".deck-pane-settings") }; })(),
               scroll: { top: viewport.scrollTop, height: viewport.scrollHeight, client: viewport.clientHeight },
               wheelPoint: { x: (v.left + v.right) / 2, y: (v.top + v.bottom) / 2 },
               clip: { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) },
@@ -103,9 +103,13 @@ for (const { reversed, mode } of [
         return result;
       }, { origin, reversed, command, anchor });
       await expect.poll(async () => (await inspect())?.hasOverflow).toBe(true);
-      if ((await inspect())?.controls === "false") await inspect("toggleControls");
+      // Reader scroll is exercised with the separate settings popover closed.
+      await expect.poll(async () => (await inspect())?.controls).toBe("false");
       const scrollToHistory = async () => {
         await expect.poll(async () => (await inspect())?.near).toBe(true);
+        // The real wheel must hit the timeline, not the settings sheet or a
+        // transient overlay while the pane settles after an options change.
+        await expect.poll(async () => (await inspect())?.hit.within).toBe(true);
         const { wheelPoint } = (await inspect())!;
         await page.mouse.move(wheelPoint.x, wheelPoint.y);
         await page.mouse.wheel(0, reversed ? -430 : 430);
