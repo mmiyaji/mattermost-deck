@@ -49,7 +49,11 @@ test("Japanese advanced performance settings save, survive reload, discard draft
   });
   try {
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
-    const page = await waitForInstalledOptions(context, worker);
+    const welcome = await waitForInstalledOptions(context, worker);
+    const optionsUrl = welcome.url();
+    // Profile initialization in the current page may still be writing defaults.
+    // Seed the named profile while no Options page is open.
+    await welcome.close();
     await worker.evaluate(async ({ profileId, serverUrl }) => {
       await chrome.storage.local.clear();
       await chrome.storage.local.set({
@@ -69,12 +73,27 @@ test("Japanese advanced performance settings save, survive reload, discard draft
         [`mattermostDeck.profileSettingsInitialized.v1.profile.${profileId}`]: "true",
       });
     }, { profileId, serverUrl });
+    const inspect = () => worker.evaluate(async ({profileId}) => {
+      const k=["mattermostDeck.profiles.v1","mattermostDeck.language.v1",
+        "mattermostDeck.language.v1.profile."+profileId,"mattermostDeck.serverUrl.v1"];
+      const value=await chrome.storage.local.get(k);
+      const registry=value[k[0]] as {lastActiveProfileId?:string;profiles?:Array<{id:string}>}|undefined;
+      return {global:value[k[1]]??null,scoped:value[k[2]]??null,active:registry?.lastActiveProfileId??null,
+        hasFixtureProfile:registry?.profiles?.some(p=>p.id===profileId)??false,url:value[k[3]]??null};
+    }, {profileId});
+    const seeded=await inspect();
+    expect(seeded).toMatchObject({active:profileId,hasFixtureProfile:true,scoped:"ja",url:serverUrl});
+    console.log("OPTIONS_LOCALE_SEEDED",JSON.stringify(seeded));
+    const page = await context.newPage();
     await page.addInitScript(() => {
       Object.defineProperty(chrome.permissions, "request", { configurable: true, value: async () => true });
     });
-    await page.reload();
+    await page.goto(optionsUrl);
     await expect(page.locator(".options-app")).toHaveAttribute("data-loaded", "true");
-    await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+    console.log("OPTIONS_LOCALE_BEFORE_EXPECT",JSON.stringify(await inspect()));
+    await expect(page.locator("html")).toHaveAttribute("lang", "ja").catch(async e=>{
+      console.log("OPTIONS_LOCALE_FAILURE",JSON.stringify(await inspect())); throw e;
+    });
     await openPerformanceSettings(page);
     for (const field of performanceFields) {
       const input = performanceInput(page, field);
