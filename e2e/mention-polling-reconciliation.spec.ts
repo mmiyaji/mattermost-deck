@@ -88,10 +88,33 @@ test("polling reconciles startup cache and reused scans without hiding edits beh
     await expect.poll(async()=> JSON.stringify((await inspect())?.find((pane:any)=>pane.id==="normal")?.rows)).toContain("New pending arrival");
     expect((await inspect())?.find((pane:any)=>pane.id==="normal")?.update).toBeFalsy();
     expect(batches.some(batch=>batch.includes(original[1].id)&&batch.includes(original[2].id))).toBe(true);
+    // The extension's team scan expiry must use elapsed, not wall-clock time.
+    // Reproduce a Docker/host clock correction inside the extension world,
+    // without changing any server-owned post or read-marker timestamps.
+    const setClockOffset = (offset: number) => worker.evaluate(async ({ origin, offset }) => {
+      const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin + "/"));
+      if (tab?.id === undefined) throw new Error("Fixture tab unavailable for clock adjustment");
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [offset], func: offset => {
+        const scope = globalThis as typeof globalThis & { __deckTestOriginalDateNow?: () => number };
+        if (offset === 0) {
+          if (scope.__deckTestOriginalDateNow) Date.now = scope.__deckTestOriginalDateNow;
+          delete scope.__deckTestOriginalDateNow;
+          return;
+        }
+        scope.__deckTestOriginalDateNow ??= Date.now;
+        const original = scope.__deckTestOriginalDateNow;
+        Date.now = () => original() + offset;
+      }});
+    }, { origin, offset });
     // A later poll reuses the team's unchanged counters and still checks bodies.
     const priorSearches=searches;
+    await setClockOffset(-120_000);
     alive=alive.map(post=>post.id===original[0].id?{...post,message:"@tester Edited with unchanged counters",update_at:now+3000}:post);
-    await expect.poll(rows,{timeout:30000}).toContain("Edited with unchanged counters");
+    try {
+      await expect.poll(rows,{timeout:30000}).toContain("Edited with unchanged counters");
+    } finally {
+      await setClockOffset(0);
+    }
     expect(searches).toBe(priorSearches);
     const normalPane = async () =>
       (await inspect())?.find((pane: { id: string }) => pane.id === "normal");

@@ -5790,12 +5790,15 @@ function MentionsColumn({
               Object.entries(markers.channelLastViewedAt).filter(([id]) => channelIds.has(id)).sort(),
               Object.entries(markers.threadLastViewedAt).filter(([id]) => threadIds.has(id)).sort(),
             ]);
-            const reuse = shouldReuseMentionTeamScan(cached, signature, Date.now(), tuning.mentionFullScanIntervalSeconds * 1000,
+            // Only this tab consumes the scan cache. A wall-clock adjustment
+            // must not force otherwise identical teams to search again.
+            const scanNow = performance.now();
+            const reuse = shouldReuseMentionTeamScan(cached, signature, scanNow, tuning.mentionFullScanIntervalSeconds * 1000,
               forceScan || counterSignature === null || activeSnapshot.channels === null || directMembers === null);
             if (isDebugEnabled()) {
               const previousParts = cached ? JSON.parse(cached.signature) as unknown[] : [];
               debugLog("app.mentions.team-plan", { teamId, reuse, forceScan, knownCounters: counterSignature !== null,
-                cached: Boolean(cached), ageMs: cached ? Date.now() - cached.completedAt : null,
+                cached: Boolean(cached), ageMs: cached ? Math.round(scanNow - cached.completedAt) : null,
                 changedParts: cached ? (JSON.parse(signature) as unknown[]).map((part, index) => JSON.stringify(part) === JSON.stringify(previousParts[index]) ? null : index).filter(index => index !== null) : [] });
             }
             if (reuse) {
@@ -5962,7 +5965,7 @@ function MentionsColumn({
               })(),
             ]);
             if (!failedTeams.has(teamId) && scanChannelContext && scanThreads) {
-              nextTeamScans.set(teamId, { signature, completedAt: Date.now(), posts: scanPosts,
+              nextTeamScans.set(teamId, { signature, completedAt: performance.now(), posts: scanPosts,
                 channelContext: scanChannelContext, threads: scanThreads, searchHasMore: teamSearchHasMore });
             } else teamScanCacheRef.current.delete(teamId);
           },
