@@ -47,6 +47,23 @@ async function apiPost<T>(token: string, pathname: string, body: unknown): Promi
   return (await response.json()) as T;
 }
 
+async function apiGet<T>(token: string, pathname: string): Promise<T> {
+  const response = await fetch(`${baseUrl}/api/v4${pathname}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(`GET ${pathname} failed: ${response.status}`);
+  return await response.json() as T;
+}
+
+async function setPresence(token: string, userId: string, status: string) {
+  const response = await fetch(`${baseUrl}/api/v4/users/${userId}/status`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId, status }),
+  });
+  if (!response.ok) throw new Error(`Setting the synthetic user's presence failed: ${response.status}`);
+}
+
 async function apiDelete(token: string, pathname: string): Promise<void> {
   await fetch(`${baseUrl}/api/v4${pathname}`, {
     method: "DELETE",
@@ -103,7 +120,7 @@ const specialMentions = ["@here", "@channel"] as const;
 for (const specialMention of specialMentions) {
   test(`special mention ${specialMention} does not remount the extension`, async () => {
     const state = await readState();
-    const extensionPath = path.resolve("./dist");
+    const extensionPath = path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "./dist");
     const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mattermost-deck-special-mentions-reload-"));
     const adminToken = await loginViaApi(
       state.adminUser.username,
@@ -121,7 +138,8 @@ for (const specialMention of specialMentions) {
         type: "O",
       });
       createdChannelIds.push(channel.id);
-      await apiPost(adminToken, `/channels/${channel.id}/members`, {
+      // Self-joining a public fixture avoids a separate invitation mention.
+      await apiPost(state.memberUser.token, `/channels/${channel.id}/members`, {
         user_id: state.memberUser.id,
       });
     }
@@ -135,6 +153,7 @@ for (const specialMention of specialMentions) {
       ],
     });
 
+    let previousPresence: string | undefined;
     try {
       const [existingSw] = context.serviceWorkers();
       const sw = existingSw ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
@@ -186,14 +205,41 @@ for (const specialMention of specialMentions) {
         root.dataset.e2eMarker = marker;
       }, rootMarker);
 
-      const marker = `special-mention-no-reload-${specialMention.replace("@", "")}-${Date.now()}`;
-      const created = await apiPost<{ id: string }>(adminToken, "/posts", {
+      // Native Mattermost counts @here only for members with online presence.
+      // A successful browser login alone does not guarantee that precondition.
+      if (specialMention === "@here") {
+        const readPresence = () => apiGet<{ status: string }>(state.memberUser.token, `/users/${state.memberUser.id}/status`);
+        previousPresence = (await readPresence()).status;
+        await setPresence(state.memberUser.token, state.memberUser.id, "online");
+        await expect.poll(async () => (await readPresence()).status, { timeout: 10_000 }).toBe("online");
+      }
+
+      const targetChannelId = createdChannelIds[0];
+      const nativeMember = () => apiGet<{ mention_count: number; last_viewed_at: number }>(
+        state.memberUser.token, `/channels/${targetChannelId}/members/${state.memberUser.id}`,
+      );
+      const before = await nativeMember();
+      expect(before.mention_count, "A fresh public channel has no earlier native mentions").toBe(0);
+      const createAt = Math.max(before.last_viewed_at, Date.now()) + 1;
+      const marker = `special-mention-no-reload-${specialMention.replace("@", "")}-${createAt}`;
+      const created = await apiPost<{ id: string; create_at: number }>(adminToken, "/posts", {
         // An unviewed channel keeps the special mention server-counted while
         // the active Mattermost page remains available for the remount check.
-        channel_id: createdChannelIds[0],
-        message: `Deck websocket special mention ${specialMention} ${marker}`,
+        channel_id: targetChannelId,
+        create_at: createAt,
+        message: `Deck special mention ${specialMention} ${marker}`,
       });
       postId = created.id;
+      expect(created.create_at).toBe(createAt);
+      await expect.poll(async () => {
+        const membership = await nativeMember();
+        return {
+          nativeMentionCount: membership.mention_count,
+          postIsUnread: membership.last_viewed_at < created.create_at,
+        };
+      }, { timeout: 10_000, message: "Mattermost counts this post as an unread mention before Deck is checked" }).toEqual({
+        nativeMentionCount: 1, postIsUnread: true,
+      });
 
       await expect
         .poll(async () => {
@@ -222,6 +268,7 @@ for (const specialMention of specialMentions) {
       for (const channelId of createdChannelIds) {
         await apiDelete(adminToken, `/channels/${channelId}`);
       }
+      if (previousPresence) await setPresence(state.memberUser.token, state.memberUser.id, previousPresence);
     }
   });
 }
