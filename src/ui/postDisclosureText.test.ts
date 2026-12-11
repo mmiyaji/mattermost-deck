@@ -54,6 +54,40 @@ describe("readable post text", () => {
     expect(formatReadablePost(giant, []).text).toBe(giant);
   });
 
+
+  it("preserves nested list structure, ordered starts and inline formatting", () => {
+    const result = formatReadablePost("Intro\n\n- **First**\n  - Nested\n- Second\n\n3. Third\n4. Fourth\n\nOutro", ["first"]);
+    expect(result.text).toContain("Intro\n\n• First\n• Nested\n• Second\n3. Third\n4. Fourth");
+    expect(result.text.endsWith("Outro")).toBe(true);
+    const item = (value: string) => result.parts.find(part => part.value.trim() === value);
+    expect(item("First")).toMatchObject({ tags: ["strong"], highlighted: true, list: [{ item: 0 }] });
+    expect(item("Nested")?.list).toHaveLength(2);
+    expect(item("Second")).toMatchObject({ list: [{ item: 1 }] });
+    expect(item("Third")).toMatchObject({ list: [{ start: 3, item: 0 }] });
+    expect(item("Fourth")).toMatchObject({ list: [{ start: 3, item: 1 }] });
+    expect(result.parts.map(part => part.value).join("")).toBe(result.text);
+    for (const part of result.parts) expect(result.text.slice(part.start, part.start + part.value.length)).toBe(part.value);
+  });
+
+  it("keeps a formatted link label and one absolute destination without activating other schemes", () => {
+    const result = formatReadablePost("[**Release** notes](https://example.invalid/notes(v2)) [mail](mailto:test@example.invalid) [local](/relative)", ["Release"]);
+    expect(result.text).toBe("Release notes [mail](mailto:test@example.invalid) [local](/relative)");
+    const links = result.parts.filter(part => part.href);
+    expect(links.map(part => part.value)).toEqual(["Release", " notes"]);
+    expect(links[0]).toMatchObject({ tags: ["strong"], href: "https://example.invalid/notes(v2)" });
+    expect(links[1].linkId).toBe(links[0].linkId);
+    expect(result.parts.some(part => part.highlighted)).toBe(false);
+  });
+
+  it("does not parse list or link syntax in fences or make Markdown images active", () => {
+    const fence = String.fromCharCode(96).repeat(3);
+    const message = fence + "\n  - [example](https://example.invalid)\n" + fence + "\n\n![alt](https://example.invalid/a.png)";
+    const result = formatReadablePost(message, []);
+    expect(result.parts.find(part => part.code === "block")?.value).toBe("  - [example](https://example.invalid)");
+    expect(result.parts.some(part => part.list || part.linkId !== undefined)).toBe(false);
+    expect(result.text).toContain("![alt](https://example.invalid/a.png)");
+  });
+
   it("uses an ellipsis only if the last visible authored line continues", () => {
     expect(shouldShowPostEllipsis("第一行残り\n次の行", 3)).toBe(true);
     expect(shouldShowPostEllipsis("確認しました。  \n\n次の段落", 8)).toBe(false);

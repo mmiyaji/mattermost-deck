@@ -2948,6 +2948,17 @@ export const railCssText = `
   /* Card titles are blocks, but emphasis within posts must stay on the line. */
   .deck-card .deck-post-disclosure-body strong,
   .deck-card .deck-post-compact-body strong { display: inline; margin: 0; }
+  .deck-markdown-list {
+    margin: .12em 0;
+    padding-inline-start: 1.6em;
+    white-space: normal;
+  }
+  .deck-markdown-list li {
+    margin: 0;
+    padding-inline-start: .08em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   .deck-markdown-code {
     font-family: ui-monospace, Consolas, monospace;
     font-size: .94em;

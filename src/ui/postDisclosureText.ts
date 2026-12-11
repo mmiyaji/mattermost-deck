@@ -7,6 +7,9 @@ export interface ReadablePostPart {
   start: number;
   value: string;
   href?: string;
+  linkId?: number;
+  list?: PostMarkdownRun["list"];
+  listMeta?: PostMarkdownRun["listMeta"];
   highlighted?: boolean;
   tags?: PostMarkdownRun["tags"];
   code?: PostMarkdownRun["code"];
@@ -66,33 +69,44 @@ export function formatReadablePost(message: string, terms: string[], mentionName
     parts.push({ start: text.length, value, ...options });
     text += value;
   };
-  const flushText = (tags?: PostMarkdownRun["tags"]) => {
+  const flushText = (options: Omit<ReadablePostPart, "start" | "value">) => {
     const value = replaceEmojiShortcodes(pending.join(""));
     pending = [];
-    add(value, tags ? { tags } : {});
+    add(value, options);
   };
   for (const run of parsePostMarkdown(message.replace(/\r\n?/g, "\n"))) {
+    const layout = { ...(run.tags ? { tags: run.tags } : {}), ...(run.list ? { list: run.list } : {}) };
+    if (run.listMeta) {
+      add(run.text, { ...layout, listMeta: run.listMeta });
+      continue;
+    }
+    if (run.link) {
+      add(run.code ? run.text : replaceEmojiShortcodes(run.text), {
+        ...layout, href: run.link.href, linkId: run.link.id, ...(run.code ? { code: run.code } : {}),
+      });
+      continue;
+    }
     if (run.code) {
       // Code must remain verbatim: no autolink, emoji or mention substitution.
-      add(run.text, { code: run.code, ...(run.tags ? { tags: run.tags } : {}) });
+      add(run.text, { ...layout, code: run.code });
       continue;
     }
     for (const token of tokenizePostText(run.text)) {
       if (token.type === "url" && token.href) {
-        flushText(run.tags);
-        add(token.raw, { href: token.href, ...(run.tags ? { tags: run.tags } : {}) });
+        flushText(layout);
+        add(token.raw, { ...layout, href: token.href });
       } else {
         pending.push(token.raw);
       }
     }
-    flushText(run.tags);
+    flushText(layout);
   }
   const pattern = buildHighlightPattern(terms.map(replaceEmojiShortcodes));
   if (!pattern) return useDisplayLabels(text, parts, mentionNames);
 
   // Test boundaries on the displayed message: an inline formatting change
   // does not turn a username prefix into a standalone mention.
-  const protectedParts = parts.filter(part => part.href || part.code);
+  const protectedParts = parts.filter(part => part.href || part.code || part.listMeta);
   const ranges: Array<{ start: number; end: number }> = [];
   let protectedIndex = 0;
   for (const match of text.matchAll(pattern)) {

@@ -1,0 +1,163 @@
+import { chromium, expect, test } from "@playwright/test";
+import { createServer } from "node:http";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
+
+test("Markdown preview, expand, collapse and link navigation preserve lists and code", async () => {
+  const user = { id: "u".repeat(26), username: "tester" };
+  const author = { id: "a".repeat(26), username: "author" };
+  const team = { id: "t".repeat(26), name: "testteam", display_name: "Test Team" };
+  const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "Demo", type: "O" };
+  const url = "https://example.invalid/notes(v2)";
+  const longLabel = "A release note label that stays clickable when shortened. ".repeat(4).trim();
+  const fence = String.fromCharCode(96).repeat(3);
+  const code = ["  const version = '1.6.0';", "  keepIndent();", "", "  - literal list marker", "  [literal](https://example.invalid)", "end();"].join("\n");
+  const samples = [
+    "- [**Release** notes](" + url + ")\n- Second\n- Third\n  - Nested detail\n- Fourth\n- Last bullet\n\n3. Ordered first\n4. Ordered second",
+    fence + "txt\n" + code + "\n" + fence,
+    "[" + longLabel + "](" + url + ")",
+  ];
+  const baseTime = Date.now() - 60_000;
+  const posts = samples.map((message, index) => ({
+    id: "p" + String(index).padStart(25, "0"), channel_id: channel.id, user_id: author.id,
+    create_at: baseTime + index * 1000, update_at: baseTime + index * 1000, message,
+  }));
+  const server = createServer((req, res) => {
+    const route = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (!route.startsWith("/api/v4/")) {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.end('<!doctype html><html><body class="app__body"><main id="root" class="app__content"><h1>Test workspace</h1></main></body></html>');
+      return;
+    }
+    let data: unknown = [];
+    if (route === "/api/v4/users/me") data = user;
+    else if (route === "/api/v4/users/ids") data = [user, author];
+    else if (route === "/api/v4/users/me/teams") data = [team];
+    else if (route === "/api/v4/system/ping") data = { status: "OK" };
+    else if (route.endsWith("/channels/" + channel.id + "/posts")) data = {
+      order: posts.map(post => post.id).reverse(), posts: Object.fromEntries(posts.map(post => [post.id, post])),
+    };
+    else if (route.endsWith("/channels/name/town-square") || route.endsWith("/channels/" + channel.id)) data = channel;
+    else if (route.endsWith("/channels") || route.endsWith("/channels/ids")) data = [channel];
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(data));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-markdown-disclosure-"));
+  const ext = path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "dist");
+  let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
+  try {
+    context = await chromium.launchPersistentContext(profile, {
+      channel: "chromium", headless: true, viewport: { width: 1360, height: 820 },
+      args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext],
+    });
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const options = await waitForInstalledOptions(context, worker);
+    await worker.evaluate(({ origin, teamId, channelId }) => chrome.storage.local.set({
+      "mattermostDeck.serverUrl.v1": origin,
+      "mattermostDeck.language.v1": "ja",
+      "mattermostDeck.theme.v1": "light",
+      "mattermostDeck.postDisplayStyle.v1": "mattermost",
+      "mattermostDeck.postClickAction.v1": "ask",
+      "mattermostDeck.layout.v1": [{ id: "markdown", type: "channelWatch", teamId, channelId, width: 320 }],
+    }), { origin, teamId: team.id, channelId: channel.id });
+    const page = await context.newPage();
+    await page.goto(origin + "/testteam/channels/town-square");
+    await options.close();
+    await page.bringToFront();
+    const inspect = (id: string) => worker.evaluate(async ({ origin, id }) => {
+      const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+      if (tab?.id === undefined) return null;
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [id], func: id => {
+          const host = document.querySelector<HTMLElement>("#mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host);
+          const row = root?.querySelector('[data-deck-post-id="' + id + '"]');
+          const body = row?.querySelector(".deck-post-disclosure-body, .deck-post-compact-body");
+          if (!row || !body) return null;
+          const btn = body.querySelector(".deck-post-disclosure-toggle");
+          const links = [...body.querySelectorAll("a")];
+          const coordinate = (el: Element | undefined | null) => {
+            if (!el) return null;
+            const box = el.getBoundingClientRect();
+            return { x: box.left + Math.min(8, box.width / 2), y: box.top + Math.min(7, box.height / 2) };
+          };
+          return {
+            expanded: btn?.getAttribute("aria-expanded"),
+            toggle: coordinate(btn), link: coordinate(links[0]),
+            label: links[0]?.textContent, href: links[0]?.getAttribute("href"),
+            strongInLink: links[0]?.querySelector("strong")?.textContent,
+            linkCount: links.length, text: body.textContent, code: body.querySelector("pre code")?.textContent,
+            items: body.querySelectorAll("li").length, nesting: Boolean(body.querySelector("li ul")),
+            numberedStart: body.querySelector("ol")?.getAttribute("start"),
+            meaningfulProbeLinks: row.querySelectorAll(".deck-post-disclosure-probe a").length,
+            postDialog: Boolean(root?.querySelector(".deck-post-open-dialog[open]")),
+          };
+        },
+      });
+      return result;
+    }, { origin, id });
+
+    const listId = posts[0].id;
+    await expect.poll(async () => (await inspect(listId))?.expanded).toBe("false");
+    const listPreview = (await inspect(listId))!;
+    expect(listPreview.items).toBeGreaterThan(0);
+    expect(listPreview.items).toBeLessThan(6);
+    expect(listPreview.text).not.toContain("Last bullet");
+    expect(listPreview).toMatchObject({ label: "Release notes", href: url, strongInLink: "Release", linkCount: 1, meaningfulProbeLinks: 0 });
+
+    // Opening a link from a collapsed post must not open the post dialog.
+    await context.route(url, route => route.fulfill({ body: "Release notes (synthetic)" }));
+    const opened = context.waitForEvent("page");
+    await page.mouse.click(listPreview.link!.x, listPreview.link!.y);
+    const linked = await opened;
+    await expect(linked).toHaveURL(url);
+    await linked.close();
+    await page.bringToFront();
+    expect(await inspect(listId)).toMatchObject({ expanded: "false", postDialog: false });
+
+    async function clickToggle(id: string) {
+      const target = (await inspect(id))?.toggle;
+      expect(target).not.toBeNull();
+      await page.mouse.click(target!.x, target!.y);
+    }
+    await clickToggle(listId);
+    await expect.poll(async () => (await inspect(listId))?.expanded).toBe("true");
+    expect(await inspect(listId)).toMatchObject({ items: 8, nesting: true, numberedStart: "3", href: url, linkCount: 1, postDialog: false });
+    expect((await inspect(listId))?.text).toContain("Last bullet");
+    await clickToggle(listId);
+    await expect.poll(async () => (await inspect(listId))?.expanded).toBe("false");
+    expect(await inspect(listId)).toMatchObject({ items: listPreview.items, text: listPreview.text });
+
+    const codeId = posts[1].id;
+    await expect.poll(async () => (await inspect(codeId))?.expanded).toBe("false");
+    const codePreview = (await inspect(codeId))!;
+    expect(codePreview.code?.startsWith("  const version")).toBe(true);
+    expect(codePreview.code).not.toContain("end();");
+    await clickToggle(codeId);
+    await expect.poll(async () => (await inspect(codeId))?.expanded).toBe("true");
+    expect(await inspect(codeId)).toMatchObject({ code, linkCount: 0, items: 0 });
+    await clickToggle(codeId);
+    await expect.poll(async () => (await inspect(codeId))?.expanded).toBe("false");
+    expect((await inspect(codeId))?.code).toBe(codePreview.code);
+    await clickToggle(codeId);
+    await expect.poll(async () => (await inspect(codeId))?.code).toBe(code);
+
+    await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "compact" }));
+    await page.reload();
+    const compactId = posts[2].id;
+    await expect.poll(async () => (await inspect(compactId))?.href).toBe(url);
+    const clipped = (await inspect(compactId))!;
+    expect(clipped.label!.length).toBeLessThan(longLabel.length);
+    expect(longLabel.startsWith(clipped.label!)).toBe(true);
+    expect(clipped.linkCount).toBe(1);
+    expect((await inspect(listId))?.text).toContain("• Release notes");
+  } finally {
+    await context?.close();
+    await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+    await fs.rm(profile, { recursive: true, force: true });
+  }
+});
