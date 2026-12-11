@@ -70,11 +70,20 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
         // not inside a post, link, button, text field, or modified shortcut.
         event.preventDefault();
         const bottom = event.key === "End";
-        let remaining = 4;
+        const started = performance.now();
+        let previousEdge: number | undefined;
+        let stableFrames = 0;
         const jump = () => {
           const top = bottom ? viewport.scrollHeight - viewport.clientHeight : 0;
-          if (Math.abs(viewport.scrollTop - top) > 0.5) viewport.scrollTo({ top, behavior: "instant" });
-          if (--remaining > 0) this.frame = requestAnimationFrame(jump);
+          const moved = Math.abs(viewport.scrollTop - top) > 0.5;
+          if (moved) viewport.scrollTo({ top, behavior: "instant" });
+          stableFrames = !moved && top === previousEdge ? stableFrames + 1 : 0;
+          previousEdge = top;
+          // Newly visible rows can change the edge after several paint and
+          // measurement passes. Settle for a bounded window; input cancels it.
+          const elapsed = performance.now() - started;
+          this.frame = elapsed < 400 && (elapsed < 120 || stableFrames < 3)
+            ? requestAnimationFrame(jump) : 0;
         };
         jump();
         return;
@@ -155,7 +164,8 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   }
   componentDidMount() {
     this.props.viewport.addEventListener("wheel", this.onUserScroll, { passive: true });
-    for (const event of ["pointerdown", "keydown"]) this.props.viewport.addEventListener(event, this.onPotentialScroll, { passive: true });
+    this.props.viewport.addEventListener("pointerdown", this.onPotentialScroll, { passive: true });
+    this.props.viewport.addEventListener("keydown", this.onPotentialScroll);
     this.props.viewport.addEventListener("deck:post-disclosure", this.onPostDisclosure);
     this.observeNativeViewport();
   }
