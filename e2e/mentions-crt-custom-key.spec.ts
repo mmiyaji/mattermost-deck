@@ -464,7 +464,10 @@ test("non-CRT plain reply to my root follows the channel read marker", async ({}
       type: "O",
     });
     channelId = channel.id;
-    await apiRequest(adminToken, "POST", `/channels/${channelId}/members`, {
+    // The public fixture does not need an invitation. Join as the member:
+    // an admin-added membership generates a separate native mention,
+    // which is not part of the root-reply case under test.
+    await apiRequest(memberWsToken, "POST", `/channels/${channelId}/members`, {
       user_id: state.memberUser.id,
     });
 
@@ -500,6 +503,19 @@ test("non-CRT plain reply to my root follows the channel read marker", async ({}
       latestFixturePostAt = post.create_at;
       return post;
     };
+    await expect.poll(async () => {
+      const members = await apiRequest<ChannelMember[]>(
+        memberWsToken, "GET", `/users/me/teams/${state.team.id}/channels/members`,
+      );
+      const member = members.find((entry) => entry.channel_id === channelId);
+      return {
+        mentionCount: member?.mention_count,
+        rootIsRead: (member?.last_viewed_at ?? 0) >= root.create_at,
+      };
+    }, { timeout: 15_000, message: "Native fixture is read and has no prior mentions before the reply" }).toEqual({
+      mentionCount: 0,
+      rootIsRead: true,
+    });
     const reply = await postAfterChannelMarker({
       channel_id: channelId,
       root_id: rootId,
