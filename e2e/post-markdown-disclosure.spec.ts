@@ -126,9 +126,43 @@ for (const style of ["mattermost", "standard"] as const) {
       expect(await inspect(listId)).toMatchObject({ expanded: "false", postDialog: false });
 
       async function clickToggle(id: string) {
-        const target = (await inspect(id))?.toggle;
-        expect(target).not.toBeNull();
-        await page.mouse.click(target!.x, target!.y);
+        // Expanding or collapsing a virtual row also remeasures the list.
+        // Click the rendered button only when its point is stable and hittable,
+        // as a normal locator would do in an open shadow root.
+        const point = () => worker.evaluate(async ({ origin, id }) => {
+          const tab = (await chrome.tabs.query({})).find(item => item.url?.startsWith(origin));
+          if (tab?.id === undefined) return null;
+          const [{ result }] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id }, args: [id], func: async id => {
+              const host = document.querySelector<HTMLElement>("#mattermost-deck-root");
+              const root = host && chrome.dom.openOrClosedShadowRoot(host);
+              const button = root?.querySelector('[data-deck-post-id="' + id + '"] .deck-post-disclosure-toggle');
+              if (!root || !button) return null;
+              const at = () => {
+                if (!button.isConnected) return null;
+                const r = button.getBoundingClientRect();
+                if (r.width === 0 || r.height === 0) return null;
+                const x = r.left + r.width / 2;
+                const y = r.top + r.height / 2;
+                const hit = root.elementFromPoint(x, y);
+                return hit && button.contains(hit) ? { x, y } : null;
+              };
+              const first = at();
+              if (!first) return null;
+              await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+              const next = at();
+              return next && Math.abs(first.x - next.x) < .5 && Math.abs(first.y - next.y) < .5 ? next : null;
+            },
+          });
+          return result ?? null;
+        }, { origin, id });
+        let target: { x: number; y: number } | null = null;
+        await expect.poll(async () => (target = await point()), {
+          message: "The Markdown disclosure button settles and can be clicked",
+        }).not.toBeNull();
+        if (!target) throw new Error("Missing Markdown disclosure click target");
+        const {x, y} = target;
+        await page.mouse.click(x, y);
       }
       await clickToggle(listId);
       await expect.poll(async () => (await inspect(listId))?.expanded).toBe("true");

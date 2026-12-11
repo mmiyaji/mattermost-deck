@@ -1,3 +1,4 @@
+import { waitForInstalledOptions } from "./extension-install";
 import { respondToDeckPostConfirmation } from "./deck-post-confirmation";
 import {
   test,
@@ -699,6 +700,8 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
       token: memberWsToken,
     });
 
+    const installWorker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await (await waitForInstalledOptions(context, installWorker)).close();
     const page = await context.newPage();
     const observedWsPostIds = new Set<string>();
     page.on("console", (message) => {
@@ -1575,23 +1578,26 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
         );
       }, { timeout: 15_000 })
       .toBe(true);
-    let realtimePendingPresentation: MentionPresentationState = {};
     await expect.poll(async () => {
-      realtimePendingPresentation =
-        await debugRequest<MentionPresentationState>(
-          page,
-          "getMentionPresentationState",
-          { id: mentionsColumn!.id },
-        );
-      return Boolean(
-        realtimePendingPresentation.updateButtonPresent &&
-        realtimePendingPresentation.updateCount ===
-          pendingUpdateCount &&
-        realtimePendingPresentation.newPostsButtonPresent &&
-        (realtimePendingPresentation.newPostCount ?? 0) > 0 &&
-        realtimePendingPresentation.skeletonCount === 0
+      const presentation = await debugRequest<MentionPresentationState>(
+        page,
+        "getMentionPresentationState",
+        { id: mentionsColumn!.id },
       );
-    }, { timeout: 30_000 }).toBe(true);
+      return {
+        updateButtonPresent: presentation.updateButtonPresent,
+        updateCount: presentation.updateCount,
+        newPostsButtonPresent: presentation.newPostsButtonPresent,
+        newPostCountPositive: (presentation.newPostCount ?? 0) > 0,
+        skeletonCount: presentation.skeletonCount,
+      };
+    }, { timeout: 30_000 }).toEqual({
+      updateButtonPresent: true,
+      updateCount: pendingUpdateCount,
+      newPostsButtonPresent: true,
+      newPostCountPositive: true,
+      skeletonCount: 0,
+    });
     await expect
       .poll(() => observedWsPostIds.has(realtimePendingPost.id), {
         timeout: 15_000,

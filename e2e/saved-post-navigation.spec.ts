@@ -1,3 +1,4 @@
+import { waitForInstalledOptions } from "./extension-install";
 import { respondToDeckPostConfirmation } from "./deck-post-confirmation";
 import { chromium, expect, test, type Page, type Worker } from "@playwright/test";
 import fs from "node:fs/promises";
@@ -125,8 +126,14 @@ test("saved posts open in their owning team despite missing or colliding channel
   }));
   const evidence: Array<Record<string, unknown>> = [];
   let activePage: Page | undefined;
+  const presencePath = `/users/${state.memberUser.id}/status`;
+  const previousStatus = await api<{ status: string }>(state.memberUser.token, "GET", presencePath);
 
   try {
+    // This shared synthetic user may be left manually offline by an earlier test.
+    // Remove the native confirmation before exercising Deck's separate confirmation.
+    await api(state.memberUser.token, "PUT", presencePath, { user_id: state.memberUser.id, status: "online" });
+    expect((await api<{ status: string }>(state.memberUser.token, "GET", presencePath)).status).toBe("online");
     team = await api<{ id: string; name: string }>(adminToken, "POST", "/teams", { name: `savednav${suffix}`, display_name: "Saved navigation audit", type: "O" });
     await api(adminToken, "POST", `/teams/${team.id}/members`, { team_id: team.id, user_id: state.memberUser.id });
     const channels = await api<Channel[]>(adminToken, "GET", `/teams/${team.id}/channels`);
@@ -153,6 +160,7 @@ test("saved posts open in their owning team despite missing or colliding channel
       args: [`--disable-extensions-except=${path.resolve("dist")}`, `--load-extension=${path.resolve("dist")}`],
     });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
+    await (await waitForInstalledOptions(context, worker)).close();
     await worker.evaluate(({ baseUrl, theme }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": baseUrl,
       "mattermostDeck.language.v1": "en",
@@ -256,9 +264,13 @@ test("saved posts open in their owning team despite missing or colliding channel
     }
     throw error;
   } finally {
-    await context?.close();
-    if (posts.length) await api(state.memberUser.token, "POST", `/users/${state.memberUser.id}/preferences/delete`, flags());
-    for (const post of [...posts].reverse()) await api(adminToken, "DELETE", `/posts/${post.id}`);
-    if (team) await api(adminToken, "DELETE", `/teams/${team.id}`);
+    try {
+      await context?.close();
+      if (posts.length) await api(state.memberUser.token, "POST", `/users/${state.memberUser.id}/preferences/delete`, flags());
+      for (const post of [...posts].reverse()) await api(adminToken, "DELETE", `/posts/${post.id}`);
+      if (team) await api(adminToken, "DELETE", `/teams/${team.id}`);
+    } finally {
+      await api(state.memberUser.token, "PUT", presencePath, { user_id: state.memberUser.id, status: previousStatus.status });
+    }
   }
 });
