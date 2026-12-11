@@ -126,15 +126,21 @@ test("Channel Watch loads selectable channels after choosing a team", async () =
     await login(page, state.memberUser.username, state.memberUser.password);
 
     await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
-    await expect
-      .poll(async () => {
-        const result = await debugRequest<{ stateStatus?: string }>(page, "getState");
-        return result?.stateStatus ?? "missing";
-      }, { timeout: 20_000 })
-      .toBe("ready");
+    const deckState = () => debugRequest<{
+      stateStatus?: string;
+      columns?: Array<{ id: string; type: string }>;
+    }>(page, "getState");
+    // The API can be ready before the user-scoped layout has loaded. The
+    // actual Add button waits for that layout, unlike this debug command.
+    await expect.poll(async () => {
+      const state = await deckState();
+      return { accountReady: state?.stateStatus === "ready", layoutReady: (state?.columns?.length ?? 0) > 0 };
+    }, { timeout: 20_000 }).toEqual({ accountReady: true, layoutReady: true });
 
     const columnId = await debugRequest<string>(page, "addColumn", { type: "channelWatch" });
     expect(columnId).toBeTruthy();
+    await expect.poll(async () => (await deckState())?.columns)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ id: columnId, type: "channelWatch" })]));
 
     await debugRequest(page, "updateColumn", {
       id: columnId,

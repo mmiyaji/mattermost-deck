@@ -728,12 +728,12 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
     const teamSearchTimings: SearchRequestTiming[] = [];
     page.on("request", (request) => {
       if (request.method() === "POST" && /\/api\/v4\/teams\/[^/]+\/posts\/search(?:\?|$)/.test(request.url())) {
-        teamSearchTimings.push({ request, startedAt: Date.now() });
+        teamSearchTimings.push({ request, startedAt: performance.now() });
       }
     });
     const markSearchFinished = (request: Request) => {
       const timing = teamSearchTimings.find((entry) => entry.request === request);
-      if (timing) timing.finishedAt = Date.now();
+      if (timing) timing.finishedAt = performance.now();
     };
     page.on("requestfinished", markSearchFinished);
     page.on("requestfailed", markSearchFinished);
@@ -886,7 +886,7 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
       .poll(() => initialLateRequestCount, { timeout: 10_000 })
       .toBeGreaterThan(0);
     const initialRealtimeMarker = `initial-realtime-${timestamp}`;
-    const initialRealtimePost = await apiPost<{ id: string }>(
+    const initialRealtimePost = await apiPost<{ id: string; create_at: number }>(
       adminToken,
       "/posts",
       {
@@ -1118,7 +1118,7 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
       `cache-progressive-${timestamp}-early`;
     const additionalLateMarker =
       `cache-progressive-${timestamp}-late`;
-    const additionalEarlyPost = await apiPost<{ id: string }>(
+    const additionalEarlyPost = await apiPost<{ id: string; create_at: number }>(
       adminToken,
       "/posts",
       {
@@ -1127,7 +1127,7 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
         `@${state.memberUser.username} ${additionalEarlyMarker}`,
       },
     );
-    const additionalLatePost = await apiPost<{ id: string }>(
+    const additionalLatePost = await apiPost<{ id: string; create_at: number }>(
       adminToken,
       "/posts",
       {
@@ -1542,15 +1542,31 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
         { id: mentionsColumn!.id },
       ),
     ).toBe(true);
-    const realtimePendingPost = await apiPost<{ id: string }>(
+    // The badge is for posts at the latest edge, not older history arriving
+    // over WebSocket. Keep this synthetic new post after the real fixture's
+    // displayed posts and the channel read boundary even if its clock jumps.
+    const readBoundary = await apiGet<{ last_viewed_at: number }>(
+      memberWsToken, `/channels/${readRegressionChannelId}/members/${state.memberUser.id}`,
+    );
+    const realtimeFixtureAt = Math.max(
+      initialRealtimePost.create_at,
+      additionalEarlyPost.create_at,
+      additionalLatePost.create_at,
+      readBoundary.last_viewed_at,
+      ...snapshot.posts.map((post: { create_at: number }) => post.create_at),
+    ) + 1;
+    expect(Number.isSafeInteger(realtimeFixtureAt)).toBe(true);
+    const realtimePendingPost = await apiPost<{ id: string; create_at: number }>(
       adminToken,
       "/posts",
       {
         channel_id: readRegressionChannelId,
         message:
           `@${state.memberUser.username} ${realtimePendingMarker}`,
+        create_at: realtimeFixtureAt,
       },
     );
+    expect(realtimePendingPost.create_at).toBe(realtimeFixtureAt);
     await expect
       .poll(async () => {
         const columnState = await debugRequest<{
