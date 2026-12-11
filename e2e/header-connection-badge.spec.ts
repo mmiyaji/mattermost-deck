@@ -154,14 +154,31 @@ test("healthy status is a single icon in the installed Deck", async ({},testInfo
         const badge=shadow?.querySelector("button.deck-status-badge--healthy");
         if(!badge)return null;
         const box=badge.getBoundingClientRect();
-        return {label:badge.getAttribute("aria-label"),text:badge.textContent,size:box.width,count:badge.querySelectorAll("svg").length,
+        const x=box.x+box.width/2,y=box.y+box.height/2;
+        const atPointer=shadow?.elementFromPoint(x,y);
+        return {hit:Boolean(atPointer&&badge.contains(atPointer)),label:badge.getAttribute("aria-label"),text:badge.textContent,size:box.width,count:badge.querySelectorAll("svg").length,
           iconWidth:badge.querySelector("svg")?.getBoundingClientRect().width, background:getComputedStyle(badge).backgroundColor, x:box.x+box.width/2,y:box.y+box.height/2,tip:shadow?.querySelector(".deck-connection-tooltip")?.textContent};
       }});
       return value.result;
     },page.url());
     await expect.poll(read,{timeout:30_000}).toMatchObject({label:ja.deck.connectionHealthy,text:"",size:36,count:1,iconWidth:22,background:"rgba(0, 0, 0, 0)"});
-    const pos=await read();
+    const confirm = page.locator("#confirmModal:visible");
+    // Native modal dialogs intentionally take priority over the Deck header.
+    // Dismiss only the known status prompt that the shared synthetic account can get.
+    const waitBadgeClickable = async () => {
+      if (await confirm.count()) {
+        const title = (await confirm.locator("#confirmModalLabel, #genericModalLabel").first().textContent() ?? "").trim();
+        console.log("NATIVE_BADGE_MODAL", JSON.stringify({title}));
+        expect(title).toMatch(/status is (?:set to )?["“]?offline["”]?/i);
+        await confirm.locator("#cancelModalButton").click();
+        await expect(confirm).toHaveCount(0);
+      }
+      return (await read())?.hit ?? false;
+    };
+    await expect.poll(waitBadgeClickable,{timeout:15000}).toBe(true);
     await page.screenshot({path:testInfo.outputPath("deck-connection-healthy.png"),clip:{x:720,y:0,width:720,height:200}});
+    await expect.poll(waitBadgeClickable,{timeout:15000}).toBe(true);
+    const pos=await read();
     await page.mouse.move(pos!.x,pos!.y);
     await expect.poll(async()=> (await read())?.tip,{timeout:15_000}).toContain(checkedAtLabel);
     await page.screenshot({path:testInfo.outputPath("deck-connection-detail.png"),clip:{x:720,y:0,width:720,height:210}});
