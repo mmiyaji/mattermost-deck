@@ -1,4 +1,5 @@
 import { replaceEmojiShortcodes } from "./emoji";
+import { findPostMentionNames, type PostMentionNames } from "./postMentionNames";
 import { buildHighlightPattern, tokenizePostText } from "./postText";
 import { parsePostMarkdown, type PostMarkdownRun } from "./postMarkdown";
 
@@ -11,7 +12,52 @@ export interface ReadablePostPart {
   code?: PostMarkdownRun["code"];
 }
 
-export function formatReadablePost(message: string, terms: string[]): { text: string; parts: ReadablePostPart[] } {
+function useDisplayLabels(text: string, parts: ReadablePostPart[], names?: PostMentionNames | null) {
+  if (!names || !text.includes("@")) return { text, parts };
+  const displayParts: ReadablePostPart[] = [];
+  let displayText = "";
+  let cursor = 0;
+  let partIndex = 0;
+  const append = (part: ReadablePostPart, value: string) => {
+    if (!value) return;
+    displayParts.push({ ...part, start: displayText.length, value });
+    displayText += value;
+  };
+  const copyRawThrough = (end: number) => {
+    while (cursor < end) {
+      const part = parts[partIndex];
+      const partEnd = part.start + part.value.length;
+      append(part, part.value.slice(cursor - part.start, Math.min(end, partEnd) - part.start));
+      cursor = Math.min(end, partEnd);
+      if (cursor === partEnd) partIndex++;
+    }
+  };
+  for (const match of findPostMentionNames(text, names)) {
+    let containingIndex = partIndex;
+    while (containingIndex < parts.length && parts[containingIndex].start + parts[containingIndex].value.length <= match.start) containingIndex++;
+    const first = parts[containingIndex];
+    if (!first || first.code || first.href) continue;
+    let last = containingIndex;
+    let highlighted = false;
+    while (last < parts.length && parts[last].start < match.end) {
+      const part = parts[last];
+      // Keep links and code verbatim and don't change mentions split by markup.
+      if (part.code || part.href || part.tags !== first.tags) break;
+      highlighted ||= Boolean(part.highlighted);
+      last++;
+    }
+    if (last < parts.length && parts[last].start < match.end) continue;
+    copyRawThrough(match.start);
+    append({ ...first, highlighted }, match.label);
+    cursor = match.end;
+    partIndex = parts[last - 1].start + parts[last - 1].value.length === cursor ? last : last - 1;
+  }
+  if (cursor === 0) return { text, parts };
+  copyRawThrough(text.length);
+  return { text: displayText, parts: displayParts };
+}
+
+export function formatReadablePost(message: string, terms: string[], mentionNames?: PostMentionNames | null): { text: string; parts: ReadablePostPart[] } {
   const parts: ReadablePostPart[] = [];
   let text = "";
   let pending: string[] = [];
@@ -42,7 +88,7 @@ export function formatReadablePost(message: string, terms: string[]): { text: st
     flushText(run.tags);
   }
   const pattern = buildHighlightPattern(terms.map(replaceEmojiShortcodes));
-  if (!pattern) return { text, parts };
+  if (!pattern) return useDisplayLabels(text, parts, mentionNames);
 
   // Test boundaries on the displayed message: an inline formatting change
   // does not turn a username prefix into a standalone mention.
@@ -56,7 +102,7 @@ export function formatReadablePost(message: string, terms: string[]): { text: st
       protectedParts[protectedIndex].start + protectedParts[protectedIndex].value.length <= start) protectedIndex++;
     if (protectedIndex === protectedParts.length || protectedParts[protectedIndex].start >= end) ranges.push({ start, end });
   }
-  if (!ranges.length) return { text, parts };
+  if (!ranges.length) return useDisplayLabels(text, parts, mentionNames);
 
   let rangeIndex = 0;
   const highlightedParts = parts.flatMap(part => {
@@ -77,7 +123,7 @@ export function formatReadablePost(message: string, terms: string[]): { text: st
     slice(cursor, end);
     return slices;
   });
-  return { text, parts: highlightedParts };
+  return useDisplayLabels(text, highlightedParts, mentionNames);
 }
 
 export function shouldShowPostEllipsis(text: string, end: number): boolean {

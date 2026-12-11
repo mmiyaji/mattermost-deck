@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatReadablePost, shouldShowPostEllipsis } from "./postDisclosureText";
+import type { PostMentionNames } from "./postMentionNames";
 import { createReadablePostProbeParts, renderReadablePostParts } from "./postDisclosureRendering";
 import { createPostPreviewMemory } from "./postPreviewMemory";
 
@@ -137,11 +138,12 @@ function getPreviewEnd(
   }
 }
 
-export function PostDisclosure({ postId, message, editedAt, terms, viewport, memory }: {
+export function PostDisclosure({ postId, message, editedAt, terms, viewport, memory, mentionNames }: {
   postId: string;
   message: string;
   editedAt: number;
   terms: string[];
+  mentionNames?: PostMentionNames | null;
   viewport: HTMLDivElement | null;
   memory: ReturnType<typeof createPostDisclosureMemory>;
 }) {
@@ -149,8 +151,9 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   const more = t("deck.postReadMore");
   const less = t("deck.postShowLess");
   const contentId = useId();
-  const formatted = useMemo(() => formatReadablePost(message, terms), [message, terms]);
+  const formatted = useMemo(() => formatReadablePost(message, terms, mentionNames), [message, terms, mentionNames]);
   const termsKey = useMemo(() => JSON.stringify(terms), [terms]);
+  const mentionTextKey = mentionNames && message.includes("@") ? formatted.text : null;
   const [expanded, setExpanded] = useState(() => memory.has(postId, message, editedAt));
   const [previewEnd, setPreviewEnd] = useState<number | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -173,7 +176,7 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
       const fontStatus = fonts?.status;
       const nextSignature = JSON.stringify([width, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, fontStyle,
         wordSpacing, defaultView?.devicePixelRatio, defaultView?.visualViewport?.scale, fonts?.size,
-        environment.fontRevision, fontStatus, termsKey, more]);
+        environment.fontRevision, fontStatus, termsKey, mentionTextKey, more]);
       if (signature === nextSignature) return;
       signature = nextSignature;
       const key = { message, editedAt, signature: nextSignature };
@@ -205,7 +208,7 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
       environment.listeners.delete(measure);
       observer.disconnect();
     };
-  }, [editedAt, formatted, memory, message, more, postId, termsKey]);
+  }, [editedAt, formatted, memory, message, more, postId, termsKey, mentionTextKey]);
 
   useLayoutEffect(() => {
     const adjustment = scrollAdjustment.current;

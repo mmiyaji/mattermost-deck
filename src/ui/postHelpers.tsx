@@ -1,3 +1,4 @@
+import { findPostMentionNames, type PostMentionNames } from "./postMentionNames";
 import { mayHavePostMarkdown } from "./postMarkdown";
 import { formatReadablePost, type ReadablePostPart } from "./postDisclosureText";
 import { renderReadablePostParts } from "./postDisclosureRendering";
@@ -191,10 +192,10 @@ function getSnippetRange(normalized: string, query?: string) {
   return { start, end };
 }
 
-function renderMarkdownSnippet(message: string, terms: string[], query?: string) {
+function renderMarkdownSnippet(message: string, terms: string[], query?: string, names?: PostMentionNames | null) {
   const parts: ReadablePostPart[] = [];
   let normalized = "";
-  for (const part of formatReadablePost(message, terms).parts) {
+  for (const part of formatReadablePost(message, terms, names).parts) {
     let value = part.value.replace(/\s+/g, " ");
     if (!normalized || normalized.endsWith(" ")) value = value.trimStart();
     if (!value) continue;
@@ -208,8 +209,10 @@ function renderMarkdownSnippet(message: string, terms: string[], query?: string)
 }
 
 /** Determine links from the complete message before shortening their labels. */
-export function renderPostSnippet(message: string, terms: string[], query?: string): React.ReactNode {
-  if (mayHavePostMarkdown(message)) return renderMarkdownSnippet(message, terms, query);
+export function renderPostSnippet(message: string, terms: string[], query?: string, names?: PostMentionNames | null): React.ReactNode {
+  if (mayHavePostMarkdown(message) || (names && message.includes("@") && !findPostMentionNames(message, names).next().done)) {
+    return renderMarkdownSnippet(message, terms, query, names);
+  }
   const normalized = message.replace(/\s+/g, " ").trim();
   if (!normalized) return "(empty message)";
   const { start, end } = getSnippetRange(normalized, query);

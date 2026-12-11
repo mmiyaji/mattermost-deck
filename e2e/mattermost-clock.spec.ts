@@ -15,7 +15,7 @@ test("Deck follows or overrides Mattermost names, clocks and date boundaries wit
   const tokyoDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.now());
   const midnight = Date.parse(tokyoDate + "T00:00:00+09:00");
   const posts = [5, -5].map((offset, i) => ({ id: "p".repeat(25) + i, user_id: user.id, channel_id: channel.id,
-    message: "Fixture " + i, create_at: midnight + offset * 60_000 }));
+    message: "@tester, fixture " + i + " @tester.other tester@example.test", create_at: midnight + offset * 60_000 }));
   let hour24: string | null = "false";
   let preferenceReads = 0;
   let preferenceWrites = 0;
@@ -92,12 +92,15 @@ test("Deck follows or overrides Mattermost names, clocks and date boundaries wit
         if (!pane) return null;
         const times = ids.map(id => pane.querySelector(`[data-deck-post-id="${id}"] .deck-card-header > strong`)?.textContent?.replace(/\s+/g," "));
         const separators = Array.from(pane.querySelectorAll(".deck-list-separator:not(.deck-list-separator--unread)"), node => node.textContent?.trim());
-        return { times, separators, names: ids.map(id => pane.querySelector(`[data-deck-post-id="${id}"] .deck-card-author-label`)?.textContent?.trim()) };
+        const mentions = ids.map(id => pane.querySelector(`[data-deck-post-id="${id}"] .deck-post-disclosure-content mark`)?.textContent?.trim());
+        const bodies = ids.map(id => pane.querySelector(`[data-deck-post-id="${id}"] .deck-post-disclosure-content`)?.textContent?.trim());
+        return { times, separators, mentions, bodies, names: ids.map(id => pane.querySelector(`[data-deck-post-id="${id}"] .deck-card-author-label`)?.textContent?.trim()) };
       } });
       return result;
     }, { origin, ids: posts.map(post => post.id) });
     await expect.poll(() => Boolean(emit)).toBe(true);
-    await expect.poll(read).toMatchObject({ times: ["12:05 AM", expect.stringMatching(/^\d{2}\/\d{2}.*11:55 PM/)], separators: ["Today"], names: ["Night Owl", "Night Owl"] });
+    await expect.poll(read).toMatchObject({ times: ["12:05 AM", expect.stringMatching(/^\d{2}\/\d{2}.*11:55 PM/)], separators: ["Today"], names: ["Night Owl", "Night Owl"], mentions: ["@Night Owl", "@Night Owl"],
+      bodies: ["@Night Owl, fixture 0 @tester.other tester@example.test", "@Night Owl, fixture 1 @tester.other tester@example.test"] });
     const count = preferenceReads;
     hour24 = null;
     emit!("preferences_deleted", { preferences: JSON.stringify([preference("false")]) });
@@ -108,7 +111,7 @@ test("Deck follows or overrides Mattermost names, clocks and date boundaries wit
     await expect.poll(read).toMatchObject({ times: [expect.stringMatching(/15:05$/), expect.stringMatching(/14:55$/)], separators: [] });
     nameFormat = "username";
     emit!("preference_changed", { preference: JSON.stringify(namePreference()) });
-    await expect.poll(read).toMatchObject({ names: ["tester", "tester"] });
+    await expect.poll(read).toMatchObject({ names: ["tester", "tester"], mentions: ["@tester", "@tester"] });
 
     await options.bringToFront();
     await options.reload();
@@ -128,7 +131,7 @@ test("Deck follows or overrides Mattermost names, clocks and date boundaries wit
     await options.getByTestId("options-save").click();
     await page.bringToFront();
     await expect.poll(read).toMatchObject({ times: ["12:05 AM", expect.stringMatching(/11:55 PM$/)],
-      separators: ["Today"], names: ["Ada Tester", "Ada Tester"] });
+      separators: ["Today"], names: ["Ada Tester", "Ada Tester"], mentions: ["@Ada Tester", "@Ada Tester"] });
 
     nameFormat = "nickname_full_name";
     const fixedReadCount = preferenceReads;
@@ -147,7 +150,7 @@ test("Deck follows or overrides Mattermost names, clocks and date boundaries wit
     await options.getByTestId("options-save").click();
     await page.bringToFront();
     await expect.poll(read).toMatchObject({ times: [expect.stringMatching(/15:05$/), expect.stringMatching(/14:55$/)],
-      separators: [], names: ["Night Owl", "Night Owl"] });
+      separators: [], names: ["Night Owl", "Night Owl"], mentions: ["@Night Owl", "@Night Owl"] });
     expect(preferenceWrites).toBe(0);
   } finally {
     await context?.close();

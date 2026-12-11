@@ -95,6 +95,7 @@ import {
 import { readMattermostHour12, readMattermostTimeZone } from "../mattermost/clockPreferences";
 import { readMattermostNameSettings, resolveTeammateNameFormat, type TeammateNameFormat } from "../mattermost/displayNamePreferences";
 import { getUserLabel, PostNameContext } from "./postName";
+import { buildPostMentionNames, PostMentionNamesContext } from "./postMentionNames";
 import { PostClockContext, usePostClock, usePostClockValue } from "./postClock";
 import { listenForAppearancePreview } from "./appearancePreviewBridge";
 import {
@@ -3236,6 +3237,7 @@ function PostListItem({
   const dragDetectedRef = useRef(false);
   const { post } = entry;
   const nameFormat = useContext(PostNameContext);
+  const mentionNames = useContext(PostMentionNamesContext);
   const { clock, today } = usePostClock();
   const previousEntry = displayEntries[entryIndex - 1];
   const groupedWithPrevious = !compactMode && previousEntry?.type === "post" && shouldGroupAdjacentPosts(previousEntry.post, post);
@@ -3248,8 +3250,8 @@ function PostListItem({
     (post.has_reactions === true && post.metadata?.reactions == null));
   const separateKeyboardOpen = readableBody || hasReactionData;
   const defaultBody = useMemo(
-    () => !renderDetails || renderBody || readableBody ? null : renderPostSnippet(post.message, highlightTerms),
-    [renderBody, renderDetails, readableBody, post.message, highlightTerms],
+    () => !renderDetails || renderBody || readableBody ? null : renderPostSnippet(post.message, highlightTerms, undefined, mentionNames),
+    [renderBody, renderDetails, readableBody, post.message, highlightTerms, mentionNames],
   );
   const body = renderDetails && renderBody ? renderBody(post, { isVisible }) : defaultBody;
   const isEmpty = !renderBody && !post.message.trim();
@@ -3390,7 +3392,7 @@ function PostListItem({
         ) : readableBody ? (
           <PostDisclosure key={`${disclosureMemory.scope}:${post.edit_at ?? 0}:${post.message}`}
             postId={post.id} message={post.message} editedAt={post.edit_at ?? 0} terms={highlightTerms}
-            viewport={viewport} memory={disclosureMemory} />
+            viewport={viewport} memory={disclosureMemory} mentionNames={mentionNames} />
         ) : (
           <p>{body}</p>
         )
@@ -3500,11 +3502,12 @@ function PostList({
   const measureReversedFooter = useCallback((node: HTMLDivElement | null) => {
     if (node) reversedFooterHeightRef.current = node.getBoundingClientRect().height;
   }, []);
+  const mentionNames = useContext(PostMentionNamesContext);
   const filteredHighlightTerms = useMemo(() => filterQuery ? [...highlightTerms, filterQuery] : highlightTerms, [highlightTerms, filterQuery]);
   const filteredRenderBody = useCallback((post: MattermostPost, { isVisible }: { isVisible: boolean }) => {
     const snippet = buildSearchSnippet(post.message, filterQuery);
-    return isVisible ? renderPostSnippet(post.message, filteredHighlightTerms, filterQuery) : snippet;
-  }, [filterQuery, filteredHighlightTerms]);
+    return isVisible ? renderPostSnippet(post.message, filteredHighlightTerms, filterQuery, mentionNames) : snippet;
+  }, [filterQuery, filteredHighlightTerms, mentionNames]);
   const resolvedUnreadSeparatorLabel =
     unreadSeparatorLabel ?? text.unreadSeparatorLabel;
   const resolvedMarkReadLabel = markReadLabel ?? text.markRead;
@@ -8359,6 +8362,7 @@ function SearchLikeColumn({
   onToggleFocus: (id: string) => void;
 }): React.JSX.Element {
   const text = useAppText();
+  const mentionNames = useContext(PostMentionNamesContext);
   const deletedPostIdsRef = useRef(deletedPostIds);
   deletedPostIdsRef.current = deletedPostIds;
   const [postState, setPostState] = useState<PostState>({
@@ -8765,7 +8769,7 @@ function SearchLikeColumn({
           renderMeta={() => (selectedTeam ? selectedTeam.display_name || selectedTeam.name : null)}
           renderBody={(post, { isVisible }) => {
             const snippet = buildSearchSnippet(post.message, query);
-            return isVisible ? renderPostSnippet(post.message, highlightTerms, query) : snippet;
+            return isVisible ? renderPostSnippet(post.message, highlightTerms, query, mentionNames) : snippet;
           }}
           onOpenPost={(post) => onOpenPost(post, {
             teamName: selectedTeam?.name,
@@ -9272,6 +9276,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   );
   const nameFormat = resolveTeammateNameFormat(deckSettings.teammateNamePreference, state.mattermostNameSettings);
   const { directory: userDirectory, ensureUsers, updateUsers } = useUserDirectory(getMattermostUrl("/"), state.currentUser, mentionMetadataNonce);
+  const mentionNames = useMemo(() => buildPostMentionNames(userDirectory, nameFormat, state.currentUser), [userDirectory, nameFormat, state.currentUser]);
   const updateUsersRef = useRef(updateUsers);
   useLayoutEffect(() => { updateUsersRef.current = updateUsers; }, [updateUsers]);
   const cacheServerScope = getMattermostUrl("/");
@@ -11526,6 +11531,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <PostStyleContext.Provider value={isMattermostPostStyle}>
     <PostClockContext.Provider value={postClockValue}>
     <PostNameContext.Provider value={nameFormat}>
+    <PostMentionNamesContext.Provider value={mentionNames}>
     <ShowPostReactionsContext.Provider value={deckSettings.loaded && deckSettings.showPostReactions}>
     <PaneArrivalsContext.Provider value={arrivalRegistry}>
     <DeckTooltipLayer root={shadowRoot} />
@@ -12279,6 +12285,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     </FavoritesProvider>
     </PaneArrivalsContext.Provider>
     </ShowPostReactionsContext.Provider>
+    </PostMentionNamesContext.Provider>
     </PostNameContext.Provider>
     </PostClockContext.Provider>
     </PostStyleContext.Provider>
