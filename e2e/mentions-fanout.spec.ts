@@ -975,13 +975,13 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
         value: originalViewport.viewportScrollTop,
       });
     }
-    const realtimeCardState = await debugRequest<PostCardDebugState>(
+    // Restoring a pixel offset does not guarantee the same virtual window
+    // after the other end was measured. Mount this card too before asserting
+    // both its rendered state and actual pointer activation.
+    const realtimeCardState = await mountPostCard(
       page,
-      "getPostCardState",
-      {
-        columnId: mentionsColumn!.id,
-        text: initialRealtimeMarker,
-      },
+      mentionsColumn!.id,
+      initialRealtimeMarker,
     );
     expect(realtimeCardState).toMatchObject({
       present: true,
