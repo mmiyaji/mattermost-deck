@@ -160,7 +160,7 @@ export function SearchIcon(): React.JSX.Element {
 }
 
 /** Consistent, text-adjacent icons for the Deck view menu. */
-export function ViewMenuIcon({ kind }: { kind: "row" | "stack" | "width" | "height" | "reset" | "save" | "info" | "delete" }): React.JSX.Element {
+export function ViewMenuIcon({ kind }: { kind: "row" | "stack" | "width" | "height" | "reset" | "save" | "info" | "delete" | "recent" | "export" | "import" }): React.JSX.Element {
   const paths = {
     row: "M3 4h10v8H3z M8 4v8",
     stack: "M3 3h10v10H3z M3 8h10",
@@ -169,6 +169,9 @@ export function ViewMenuIcon({ kind }: { kind: "row" | "stack" | "width" | "heig
     reset: "M3 7a5 5 0 1 1 1.5 4.5 M3 3.5V7h3.5",
     save: "M4 2.5h8v11l-4-2.75L4 13.5z",
     info: "M8 7.5v3 M8 5.25h.01",
+    recent: "M8 4.5V8l2.5 1.5 M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z",
+    export: "M8 2v8m-3-3 3 3 3-3 M3 10v3.5h10V10",
+    import: "M8 10V2 M5 5l3-3 3 3 M3 10v3.5h10V10",
     delete: "M3 4.5h10 M6 4.5V2.75h4V4.5 M4.5 4.5l.55 8.75h5.9l.55-8.75 M7 7v3.75 M9 7v3.75",
   };
   return <svg className="deck-view-menu-icon" viewBox="0 0 16 16" width="16" height="16"

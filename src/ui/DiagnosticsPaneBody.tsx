@@ -5,6 +5,9 @@ import type { getApiPerformanceSnapshot } from "../mattermost/api";
 import type { WebSocketStatus } from "../mattermost/websocket";
 import { useAppText } from "./appText";
 import type { ApiHealth } from "./ConnectionBadge";
+import type { DeckConnectionNotice } from "./ConnectionNotice";
+import { getDiagnosticConnectionStatus, getRecentDiagnosticFailure, isDiagnosticTimestamp } from "./diagnosticPresentation";
+import type { SyncLogEntry } from "./syncLogs";
 import { usePostClock } from "./postClock";
 import type { DeckLanguage } from "./settings";
 
@@ -13,6 +16,12 @@ interface DiagnosticsPaneBodyProps {
   wsStatus: WebSocketStatus;
   realtimeEnabled: boolean;
   realtimeAuthFailed: boolean;
+  connectionNotice?: DeckConnectionNotice | null;
+  canRetryConnection?: boolean;
+  onRetryConnection?: () => void;
+  lastPostSyncSuccessAt?: number | null;
+  periodicPostRefreshAvailable?: boolean;
+  recentFailureLogs?: ReadonlyArray<SyncLogEntry>;
   runtimeMetrics: {
     api: ReturnType<typeof getApiPerformanceSnapshot>;
     diagnostics: ReturnType<typeof getDeckDiagnosticsSnapshot>;
@@ -28,23 +37,6 @@ interface DiagnosticsPaneBodyProps {
   onPerformanceToggle?: (open: boolean) => void;
 }
 
-const connectionLabel = {
-  pending: "deck.connectionPending",
-  healthy: "deck.connectionHealthy",
-  degraded: "deck.connectionDegraded",
-  error: "deck.connectionError",
-} as const;
-
-const wsLabel = {
-  idle: "deck.diagnosticsWsIdle",
-  connecting: "deck.diagnosticsWsConnecting",
-  connected: "deck.diagnosticsWsConnected",
-  reconnecting: "deck.diagnosticsWsReconnecting",
-  offline: "deck.diagnosticsWsOffline",
-  auth_failed: "deck.diagnosticsWsAuthFailed",
-  error: "deck.diagnosticsWsError",
-} as const satisfies Record<WebSocketStatus, string>;
-
 const adaptationReasonJa: Record<string, string> = {
   configured: "設定を適用", initial: "初期値", probing: "応答を計測中",
   "healthy-load": "応答が安定・並列数を増加", "at-ceiling": "設定上限内で実行",
@@ -52,16 +44,7 @@ const adaptationReasonJa: Record<string, string> = {
   cooldown: "減速後の回復を確認中", "under-utilized": "処理量に余裕あり", "latency-pressure": "応答の悪化を監視",
 };
 
-function connectionState(apiHealth: ApiHealth, wsStatus: WebSocketStatus, realtimeEnabled: boolean, realtimeAuthFailed: boolean) {
-  if (apiHealth.status !== "healthy") return apiHealth.status;
-  if (realtimeAuthFailed || (realtimeEnabled && (
-    wsStatus === "offline" || wsStatus === "reconnecting" || wsStatus === "auth_failed" || wsStatus === "error"
-  ))) return "degraded";
-  if (apiHealth.checkedAt === null || (realtimeEnabled && (wsStatus === "connecting" || wsStatus === "idle"))) return "pending";
-  return "healthy";
-}
-
-function StatusIcon({ state }: { state: keyof typeof connectionLabel }) {
+function StatusIcon({ state }: { state: ReturnType<typeof getDiagnosticConnectionStatus>["state"] }) {
   return <span className="deck-diagnostics-status-icon">
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {state === "healthy" ? <path d="m4.4 10 3.7 3.8 7.6-7.7" /> :
@@ -91,27 +74,48 @@ function Metric({ title, value, children }: React.PropsWithChildren<{ title: str
 const latency = (value: number) => `${Math.round(value)} ms`;
 
 export function DiagnosticsPaneBody({
-  apiHealth, wsStatus, realtimeEnabled, realtimeAuthFailed, runtimeMetrics, logs, language, onPerformanceToggle,
+  apiHealth, wsStatus, realtimeEnabled, realtimeAuthFailed, connectionNotice, canRetryConnection, onRetryConnection,
+  lastPostSyncSuccessAt, periodicPostRefreshAvailable, runtimeMetrics, logs, recentFailureLogs, language, onPerformanceToggle,
 }: DiagnosticsPaneBodyProps): React.JSX.Element {
   const { t } = useTranslation();
   const { clock, today } = usePostClock();
   const text = useAppText();
   const { api, diagnostics } = runtimeMetrics;
-  const state = connectionState(apiHealth, wsStatus, realtimeEnabled, realtimeAuthFailed);
-  const mode = realtimeAuthFailed
-    ? t("deck.pollingRealtimeAuthFailed")
-    : realtimeEnabled
-      ? `${t("deck.realtime")} · ${t(wsLabel[wsStatus])}`
-      : text.diagnosticsPolling;
+  const status = getDiagnosticConnectionStatus({
+    apiHealth, wsStatus, realtimeEnabled, realtimeAuthFailed, connectionNotice, periodicPostRefreshAvailable,
+  });
+  const recentFailure = React.useMemo(() => getRecentDiagnosticFailure(recentFailureLogs ?? logs), [recentFailureLogs, logs]);
+  const detail = t(status.detail);
+  const lastSuccess = isDiagnosticTimestamp(lastPostSyncSuccessAt) ? lastPostSyncSuccessAt : null;
+  const showRetry = Boolean(connectionNotice && onRetryConnection);
   return (
     <div className="deck-stack deck-diagnostics-body">
-      <div className="deck-diagnostics-status" data-state={state}>
-        <StatusIcon state={state} />
-        <div className="deck-diagnostics-status-copy" role="status">
-          <strong>{t(connectionLabel[state])}</strong>
-          <span>{mode}</span>
+      <div className="deck-diagnostics-status" data-state={status.state} data-connection-notice={connectionNotice ?? undefined}>
+        <div className="deck-diagnostics-status-main">
+          <StatusIcon state={status.state} />
+          <div className="deck-diagnostics-status-copy" role="status" aria-atomic="true">
+            <strong>{t(status.title)}</strong>
+            <span>{status.liveMode ? t("deck.realtime") + " · " + detail : detail}</span>
+          </div>
         </div>
+        {(lastSuccess !== null || showRetry) && <div className="deck-diagnostics-status-content">
+          {lastSuccess !== null && <time dateTime={new Date(lastSuccess).toISOString()} data-diagnostics-post-success="">
+            {t("deck.diagnosticsLastPostSyncSuccess", { time: clock.relative(lastSuccess, today) })}
+          </time>}
+          {showRetry && <button type="button" className={"deck-button deck-diagnostics-status-retry " + (connectionNotice === "unreachable" ? "deck-button--primary" : "deck-button--secondary")}
+            disabled={!canRetryConnection || connectionNotice === "offline" || connectionNotice === "reconnecting"} onClick={onRetryConnection}>
+            {t("deck.connectionNoticeRetry")}
+          </button>}
+        </div>}
       </div>
+      {recentFailure && <div className="deck-diagnostics-recent-failure" data-diagnostics-recent-failure="">
+        <strong className="deck-diagnostics-recent-failure-label">{t("deck.diagnosticsRecentFailure")}</strong>
+        <div className="deck-diagnostics-recent-failure-meta">
+          <time dateTime={new Date(recentFailure.timestamp).toISOString()}>{clock.relative(recentFailure.timestamp, today)}</time>
+          <span>{recentFailure.status === null ? t("deck.diagnosticsRecentFailureReason") : t("deck.diagnosticsRecentFailureHttp", { status: recentFailure.status })}</span>
+          {recentFailure.count > 1 && <span className="deck-log-count">×{recentFailure.count}</span>}
+        </div>
+      </div>}
       <div className="deck-diagnostics-disclosures">
         <details className="deck-diagnostics-disclosure">
           <summary>

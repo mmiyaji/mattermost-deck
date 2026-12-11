@@ -1,5 +1,6 @@
 import { RequestQueue } from "./requestQueue";
-import { bodyCacheIdentity, clearBodyCaches, expireBodyCacheSession, isBodyAccessDenied } from "../bodyCachePrivacyClient";
+import { bodyCacheIdentity, bodyCachePrivacyEpoch, clearBodyCaches, expireBodyCacheSession, isBodyAccessDenied } from "../bodyCachePrivacyClient";
+import { isSuccessfulPostFeedPayload, recordPostSyncSuccess } from "../postSyncClock";
 import { AdaptiveConcurrencyController } from "./adaptiveConcurrency";
 import { addTraceEntry } from "../traceLog";
 import { createPostReactionFallbackBatcher } from "./postReactionFallback";
@@ -104,6 +105,7 @@ export interface MattermostPost {
   delete_at?: number;
   message: string;
   root_id?: string;
+  reply_count?: number;
   type?: string;
   props?: Record<string, unknown>;
   file_ids?: string[];
@@ -767,6 +769,7 @@ async function fetchWithTimeout<T>(
 ): Promise<ConsumedResponse<T>> {
   const timeoutMs = API_REQUEST_TIMEOUT_MS;
   const controller = new AbortController();
+  const signal = init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal;
   activeRequestControllers.add(controller);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -775,7 +778,7 @@ async function fetchWithTimeout<T>(
       (async () => {
         const response = await fetch(input, {
           ...init,
-          signal: controller.signal,
+          signal,
         }).catch((error: unknown) => {
           if (error instanceof TypeError) throw new MattermostTransportError(error);
           throw error;
@@ -810,7 +813,9 @@ async function performMeasuredFetch<T>(
   reason: string = describeApiPath(pathname, method),
   requestKey?: string,
   httpMethod: "GET" | "POST" | "DELETE" = method,
+  signal?: AbortSignal,
 ): Promise<ConsumedResponse<T>> {
+  signal?.throwIfAborted();
   totalRequests += 1;
   if (method === "GET") {
     totalGetRequests += 1;
@@ -821,6 +826,7 @@ async function performMeasuredFetch<T>(
   const startedAt = Date.now();
   const queueDepth = requestSlots.size + occupiedRequestSlots;
   const privacyIdentity = bodyCacheIdentity();
+  const privacyEpoch = bodyCachePrivacyEpoch();
   inFlightRequests += 1;
   let failed = false;
   let abandoned = false;
@@ -870,11 +876,15 @@ async function performMeasuredFetch<T>(
       serverConfigurationGeneration,
       priority,
       requestKey,
+      signal,
     );
     const finishedAt = Date.now();
     const durationMs = finishedAt - startedAt;
     const { response } = result;
     failed = !response.ok;
+    if (!failed && privacyIdentity && reason !== "post-surrounding-window" && isSuccessfulPostFeedPayload(pathname, httpMethod, result.value)) {
+      recordPostSyncSuccess(privacyEpoch, finishedAt);
+    }
     if (failed) {
       totalFailedRequests += 1;
     }
@@ -906,10 +916,11 @@ async function performMeasuredFetch<T>(
     );
     return result;
   } catch (error) {
-    if (error === ABANDONED_REACTION_READ) {
+    if (error === ABANDONED_REACTION_READ || signal?.aborted) {
       abandoned = true;
       totalRequests -= 1;
-      totalPostRequests -= 1;
+      if (method === "GET") totalGetRequests -= 1;
+      else totalPostRequests -= 1;
       throw error;
     }
     const finishedAt = Date.now();
@@ -956,7 +967,9 @@ async function scheduleApiRequest<T>(
   serverConfigurationGeneration: number,
   priority: ApiRequestPriority = "normal",
   key?: string,
+  signal?: AbortSignal,
 ): Promise<T> {
+  signal?.throwIfAborted();
   const timeoutMs = API_QUEUE_WAIT_TIMEOUT_MS;
   const deadline = schedulerNow() + timeoutMs;
   let entered = false;
@@ -965,14 +978,18 @@ async function scheduleApiRequest<T>(
     slot = { method, key, priority, generation: serverConfigurationGeneration, queuedAt: schedulerNow(), deadline, timeoutMs, rateWaitMs: 0, rateWaitStart: rateWaitTotal(method, schedulerNow()),
       enter: () => { entered = true; resolve(); }, reject };
   });
+  const cancelQueued = () => { if (!entered) slot.reject(signal?.reason); };
+  signal?.addEventListener("abort", cancelQueued, { once: true });
   requestSlots.enqueue(slot);
   dispatchRequestSlot();
   try {
     await waitForPromiseWithinDeadline(waitTurn, deadline, timeoutMs);
+    signal?.throwIfAborted();
     assertApiServerConfiguration(serverConfigurationGeneration);
     if (schedulerNow() >= deadline) throw new ApiRequestTimeoutError("queue", timeoutMs);
     return await task();
   } finally {
+    signal?.removeEventListener("abort", cancelQueued);
     if (entered) occupiedRequestSlots--;
     else requestSlots.remove(slot);
     dispatchRequestSlot();
@@ -981,8 +998,9 @@ async function scheduleApiRequest<T>(
 
 async function apiGet<T>(
   pathname: string,
-  { fresh = false, priority = "normal", reason }: { fresh?: boolean; priority?: ApiRequestPriority; reason?: string } = {},
+  { fresh = false, priority = "normal", reason, transientSignal }: { fresh?: boolean; priority?: ApiRequestPriority; reason?: string; transientSignal?: AbortSignal } = {},
 ): Promise<T> {
+  transientSignal?.throwIfAborted();
   const generation = apiServerGeneration;
   const serverConfigurationGeneration =
     apiServerConfigurationGeneration;
@@ -990,7 +1008,7 @@ async function apiGet<T>(
   const requestPath = getApiPath(pathname);
   // This short-lived in-memory cache measures elapsed time, not wall time.
   const now = schedulerNow();
-  if (!fresh) {
+  if (!fresh && !transientSignal) {
     const cached = recentGetResponses.get(cacheKey);
     if (cached && cached.expiresAt > now) {
       return cached.value as T;
@@ -1005,7 +1023,7 @@ async function apiGet<T>(
       promoteQueuedRequest(cacheKey, priority);
       return (await inflight) as T;
     }
-  } else {
+  } else if (fresh && !transientSignal) {
     recentGetResponses.delete(cacheKey);
   }
 
@@ -1024,6 +1042,7 @@ async function apiGet<T>(
         );
         return await fetchWithTimeout(requestPath, {
           credentials: "include",
+          ...(transientSignal ? { signal: transientSignal, cache: "no-store" as const } : {}),
           headers: {
             Accept: "application/json",
             "X-Requested-With": "XMLHttpRequest",
@@ -1034,14 +1053,16 @@ async function apiGet<T>(
       serverConfigurationGeneration,
       priority,
       reason,
-      cacheKey,
+      transientSignal ? undefined : cacheKey,
+      "GET",
+      transientSignal,
     );
 
     if (!response.ok) {
       throw new MattermostApiError("GET", pathname, response.status);
     }
 
-    if (generation === apiServerGeneration) {
+    if (!transientSignal && generation === apiServerGeneration) {
       pruneRecentGetResponses();
       recentGetResponses.set(cacheKey, {
         expiresAt: schedulerNow() + GET_BURST_GUARD_TTL_MS,
@@ -1052,6 +1073,8 @@ async function apiGet<T>(
     return payload as T;
   })();
 
+  // An explicitly cancelled viewer must not cancel (or cache for) other consumers.
+  if (transientSignal) return await request;
   inflightGetRequests.set(cacheKey, request as Promise<unknown>);
 
   try {
@@ -1360,8 +1383,8 @@ export async function getTeamByName(teamName: string): Promise<MattermostTeam> {
   return await apiGet<MattermostTeam>(`/teams/name/${encodeURIComponent(teamName)}`);
 }
 
-export async function getChannelsForCurrentUser(teamId: string): Promise<MattermostChannel[]> {
-  return await apiGet<MattermostChannel[]>(`/users/me/teams/${encodeURIComponent(teamId)}/channels`);
+export async function getChannelsForCurrentUser(teamId: string, options?: { fresh?: boolean }): Promise<MattermostChannel[]> {
+  return await apiGet<MattermostChannel[]>(`/users/me/teams/${encodeURIComponent(teamId)}/channels`, options);
 }
 
 export async function getChannelMembersForCurrentUser(teamId: string): Promise<MattermostChannelMember[]> {
@@ -1500,6 +1523,97 @@ export async function getRecentPosts(channelId: string, page = 0, perPage = 20, 
       (post): post is MattermostPost =>
         Boolean(post) && (post.delete_at ?? 0) === 0,
     );
+}
+
+export interface MattermostPostSurroundingWindow {
+  anchor: MattermostPost;
+  older: MattermostPost[];
+  newer: MattermostPost[];
+  channelLabel?: string;
+}
+
+const POST_SURROUNDING_SIDE = 2;
+
+/** Two bounded, read-only timeline slices. The selected reply, if any, is
+ * inserted at its own timestamp; other replies do not replace channel history. */
+export async function getPostSurroundingWindow(
+  channelId: string, postId: string, signal: AbortSignal,
+): Promise<MattermostPostSurroundingWindow> {
+  const opts = { transientSignal: signal, priority: "interactive", reason: "post-surrounding-window" } as const;
+  // Revalidate the selected body before showing anything from the old feed.
+  const anchor = await apiGet<MattermostPost>(`/posts/${encodeURIComponent(postId)}`, opts);
+  if (!anchor || anchor.id !== postId || anchor.channel_id !== channelId || anchor.delete_at || !Number.isFinite(anchor.create_at)) {
+    throw new MattermostApiError("GET", "/posts", 404);
+  }
+  const channelPath = `/channels/${encodeURIComponent(channelId)}`;
+  const load = (direction: "before" | "after") => {
+    const params = new URLSearchParams({ [direction]: postId, per_page: String(POST_SURROUNDING_SIDE), collapsedThreads: "true", skipFetchThreads: "true" });
+    return apiGet<MattermostPostList>(`${channelPath}/posts?${params}`, opts);
+  };
+  const [before, after, channel] = await Promise.all([
+    load("before"), load("after"), apiGet<MattermostChannel>(channelPath, opts),
+  ]);
+  const select = (payload: MattermostPostList, older: boolean) => {
+    if (!payload || !Array.isArray(payload.order) || !payload.posts) throw new Error("invalid_post_window");
+    const seen = new Set<string>();
+    return payload.order.map(id => payload.posts[id]).filter((post): post is MattermostPost => {
+      if (!post || post.channel_id !== channelId || post.id === postId || seen.has(post.id) || post.delete_at || post.root_id ||
+          !Number.isFinite(post.create_at) || (older ? post.create_at >= anchor.create_at : post.create_at <= anchor.create_at)) return false;
+      seen.add(post.id);
+      return true;
+    }).sort((a, b) => (older ? b.create_at - a.create_at : a.create_at - b.create_at) || a.id.localeCompare(b.id)).slice(0, POST_SURROUNDING_SIDE);
+  };
+  return {
+    anchor, older: select(before, true).reverse(), newer: select(after, false),
+    channelLabel: channel?.id === channelId && (channel.type === "O" || channel.type === "P") ? channel.display_name || channel.name : undefined,
+  };
+}
+
+export interface MattermostThreadPreviewCursor {
+  id: string;
+  createdAt: number;
+}
+export interface MattermostThreadPreviewPage {
+  root?: MattermostPost;
+  replies: MattermostPost[];
+  next: MattermostThreadPreviewCursor | null;
+}
+
+export const THREAD_PREVIEW_PAGE_SIZE = 40;
+export const THREAD_PREVIEW_MAX_POSTS = 400;
+
+/** Only explicit thread previews use this transient, paged, read-only path. */
+export async function getThreadPreviewPage(
+  channelId: string, rootId: string, signal: AbortSignal, after?: MattermostThreadPreviewCursor,
+): Promise<MattermostThreadPreviewPage> {
+  const opts = { transientSignal: signal, priority: "interactive", reason: "thread-preview" } as const;
+  const params = new URLSearchParams({ direction: "down", perPage: String(THREAD_PREVIEW_PAGE_SIZE), fromCreateAt: String(after?.createdAt ?? 0) });
+  if (after) params.set("fromPost", after.id);
+  const postPath = `/posts/${encodeURIComponent(rootId)}`;
+  const data = await apiGet<MattermostPostList>(`${postPath}/thread?${params}`, opts);
+  if (!data || !Array.isArray(data.order) || !data.posts) throw new Error("invalid_thread_preview");
+  const inChannel = (post: MattermostPost | undefined, id: string): post is MattermostPost =>
+    !!post && post.id === id && post.channel_id === channelId && Number.isFinite(post.create_at);
+  let root: MattermostPost | undefined;
+  if (!after) {
+    root = data.posts[rootId] ?? await apiGet<MattermostPost>(postPath, opts);
+    if (!inChannel(root, rootId) || root.delete_at || root.root_id) {
+      throw new MattermostApiError("GET", "/posts/thread", 404);
+    }
+  }
+  const seen = new Set<string>();
+  const candidates = data.order.map(id => {
+    const post = data.posts[id];
+    if (!inChannel(post, id) || post.id === rootId || post.root_id !== rootId || seen.has(id)
+      || (after && (post.create_at < after.createdAt || post.id === after.id))) return undefined;
+    seen.add(id);
+    return post;
+  }).filter((post): post is MattermostPost => Boolean(post)).sort(
+    (a, b) => a.create_at - b.create_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  ).slice(0, THREAD_PREVIEW_PAGE_SIZE);
+  const last = candidates.at(-1);
+  const next = data.has_next === true && last ? { id: last.id, createdAt: last.create_at } : null;
+  return { root, replies: candidates.filter(post => !post.delete_at), next };
 }
 
 export async function getPostsSince(

@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useId, useLayoutEffect, 
 import type { DeckColumn, DeckColumnType } from "./layout";
 import { useTranslation } from "react-i18next";
 import { PaneTitleContext } from "./PaneTitle";
+import { PaneArrivalMuteControls } from "./PaneArrivalMuteControls";
 import { useDeckAreaDialog } from "./useDeckAreaDialog";
 
 type OpenPane = React.Dispatch<React.SetStateAction<string | null>>;
@@ -21,7 +22,8 @@ export function usePaneSettingsState(id: string) {
   return [openId === id, setOpen] as const;
 }
 
-export function needsPaneSetup(type: DeckColumnType, target?: Pick<DeckColumn, "teamId" | "channelId" | "query">): boolean {
+export function needsPaneSetup(type: DeckColumnType, target?: Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "query">): boolean {
+  if (type === "mergedWatch") return !target?.teamId || !target.channelIds?.length;
   if (type === "channelWatch") return !target?.teamId || !target?.channelId;
   if (type === "dmWatch") return !target?.channelId;
   if (type === "search" || type === "keywordWatch") return !target?.teamId || !target?.query?.trim();
@@ -32,9 +34,19 @@ export function paneSettingsDomId(id: string): string {
   return `mattermost-deck-pane-settings-${id}`;
 }
 
-export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, onRename, kind = "settings", maxWidth = 290, children }: React.PropsWithChildren<{
+export function PaneSettingsGroup({ section, title, children }: React.PropsWithChildren<{
+  section: string; title: string;
+}>): React.JSX.Element {
+  const headingId = useId();
+  return <div role="group" aria-labelledby={headingId} className="deck-pane-settings-group" data-pane-settings-section={section}>
+    <h3 id={headingId} className="deck-pane-settings-group-title">{title}</h3>
+    {children}
+  </div>;
+}
+
+export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, onRename, management, kind = "settings", maxWidth = 290, children }: React.PropsWithChildren<{
   id: string; label: string; paneName?: string; onClose: () => void; onRemove?: () => void;
-  onRename?: () => void; kind?: "settings" | "members"; maxWidth?: number;
+  onRename?: () => void; management?: React.ReactNode; kind?: "settings" | "members"; maxWidth?: number;
 }>): React.JSX.Element {
   const { t } = useTranslation();
   const { customTitle } = useContext(PaneTitleContext);
@@ -200,7 +212,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       const path = event.composedPath();
       const trigger = getTrigger();
       if (!path.includes(panel) && !(trigger && path.includes(trigger))) return;
-      if (path.some(node => node instanceof Element && node.classList.contains("mm-custom-select--open"))) return;
+      if (path.some(node => node instanceof Element && node.matches(".mm-custom-select--open, .deck-search-filter-editor"))) return;
       event.preventDefault();
       event.stopPropagation();
       onCloseRef.current();
@@ -239,7 +251,6 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       tabIndex={-1} className={"deck-stack deck-stack--controls deck-pane-settings" + (kind === "members" ? " deck-pane-members" : "")}>
       <div className="deck-pane-settings-header">
         <strong className="deck-pane-settings-title">{label}</strong>
-        {onRename && <button type="button" className="deck-pane-rename-action" onClick={onRename}>{t("deck.renamePane")}</button>}
         {kind === "members" && <button type="button" className="deck-pane-members-close" onClick={onClose} aria-label={t("deck.close")}>
           <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             <path d="m4 4 8 8m0-8-8 8" />
@@ -247,6 +258,18 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
         </button>}
       </div>
       {children}
+      {kind === "settings" && <PaneArrivalMuteControls paneId={id} />}
+      {kind === "settings" && (onRename || management != null) &&
+        <PaneSettingsGroup section="management" title={t("deck.paneSettingsManagement")}>
+          {onRename && <button type="button" className="deck-channel-details-action deck-pane-rename-action" onClick={onRename}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+              <path d="m10 3 3 3M3 13l3.35-.72 6.12-6.12a2.12 2.12 0 0 0-3-3l-6.1 6.12L3 13Z" />
+            </svg>
+            <span>{t("deck.renamePane")}</span>
+          </button>}
+          {management}
+        </PaneSettingsGroup>}
       {kind === "settings" && onRemove && <footer className="deck-pane-settings-footer">
         <button ref={removeButtonRef} type="button" className="deck-pane-remove" aria-haspopup="dialog" onClick={requestRemove}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"

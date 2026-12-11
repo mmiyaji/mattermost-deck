@@ -1,5 +1,6 @@
 import { isDeckRow, type DeckRow } from "./layout";
 import { preservePaneScroll } from "./paneScroll";
+import { pausePostDisclosureForWidthGesture } from "./PostDisclosure";
 import { useEffect, useRef, type HTMLAttributes } from "react";
 
 export function usePaneReorder(enabled: boolean, onMove: (source: string, target: string | null, after: boolean, row?: DeckRow) => void,
@@ -10,6 +11,7 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
     root: HTMLDivElement; source: HTMLElement; id: number; x: number; y: number;
     placeholder: HTMLElement | null; ghost: HTMLElement | null;
     restoreScroll: () => void;
+    stopWatchingGeometry: (() => void) | null;
     destination: DeckRow | null;
     rows: HTMLElement[]; panes: HTMLElement[][];
     startX: number; startY: number; active: boolean; target: HTMLElement | null; after: boolean;
@@ -23,6 +25,7 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
     const current = drag.current;
     drag.current = null;
     if (!current) return;
+    current.stopWatchingGeometry?.();
     current.root.classList.remove("deck-columns--dragging");
     current.source.classList.remove("deck-pane-frame--dragging");
     // Restore React-owned sibling order before persisting the new layout or cancelling.
@@ -51,27 +54,42 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
       clear();
     };
   }, [enabled]);
-  const locate = () => {
+  const locate = (allowAutoScroll: boolean): boolean => {
     const current = drag.current;
-    if (!current?.active) return;
+    if (!current?.active) return false;
     current.ghost!.style.transform = `translate3d(${current.x + 16}px, ${current.y + 16}px, 0)`;
     let inside = false;
+    let autoScrolled = false;
     const outer = current.root.closest<HTMLElement>(".deck-scroll-wrap");
-    if (outer && outer.scrollHeight > outer.clientHeight) {
+    if (allowAutoScroll && outer && outer.scrollHeight > outer.clientHeight) {
       const bounds = outer.getBoundingClientRect();
       if (current.x >= bounds.left && current.x <= bounds.right && current.y >= bounds.top && current.y <= bounds.bottom) {
-        if (current.y < bounds.top + 24) outer.scrollTop -= 8;
-        else if (current.y > bounds.bottom - 24) outer.scrollTop += 8;
+        const delta = current.y < bounds.top + 24 ? -8 : current.y > bounds.bottom - 24 ? 8 : 0;
+        if (delta) {
+          const before = outer.scrollTop;
+          outer.scrollTop += delta;
+          autoScrolled = outer.scrollTop !== before;
+        }
       }
     }
     for (const row of current.root.querySelectorAll<HTMLElement>(".deck-row-scroll")) {
       const r = row.getBoundingClientRect();
       const viewport = row.closest<HTMLElement>(".deck-scroll-wrap")!.getBoundingClientRect();
-      const left = Math.max(r.left, viewport.left), right = Math.min(r.right, viewport.right);
+      const multiRow = current.root.classList.contains("deck-columns--two-rows");
+      // A single auto-fit row can overflow its own box and move left under an
+      // edge-held cursor. The fixed scroller, not that moving box, defines the zone.
+      const left = multiRow ? Math.max(r.left, viewport.left) : viewport.left;
+      const right = multiRow ? Math.min(r.right, viewport.right) : viewport.right;
       if (current.y < Math.max(r.top, viewport.top) || current.y > Math.min(r.bottom, viewport.bottom) || current.x < left || current.x > right) continue;
-      const scroller = current.root.classList.contains("deck-columns--two-rows") ? row : row.closest<HTMLElement>(".deck-scroll-wrap")!;
-      if (current.x < left + 28) scroller.scrollLeft -= 10;
-      else if (current.x > right - 28) scroller.scrollLeft += 10;
+      const scroller = multiRow ? row : row.closest<HTMLElement>(".deck-scroll-wrap")!;
+      if (allowAutoScroll) {
+        const delta = current.x < left + 28 ? -10 : current.x > right - 28 ? 10 : 0;
+        if (delta) {
+          const before = scroller.scrollLeft;
+          scroller.scrollLeft += delta;
+          autoScrolled = scroller.scrollLeft !== before || autoScrolled;
+        }
+      }
       inside = true;
       const slot = current.placeholder!.getBoundingClientRect();
       // Keep the destination stable while the pointer rests inside the vacant slot.
@@ -93,7 +111,15 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
     }
     current.ghost!.classList.toggle("deck-drag-ghost--outside", !inside);
     current.placeholder!.classList.toggle("deck-drop-placeholder--outside", !inside);
-    animation.current = requestAnimationFrame(locate);
+    return autoScrolled;
+  };
+  const queueLocate = () => {
+    if (!drag.current?.active || animation.current !== null) return;
+    animation.current = requestAnimationFrame(() => {
+      animation.current = null;
+      // A stationary pointer needs another frame only while scrolling actually moves.
+      if (locate(true)) queueLocate();
+    });
   };
   return {
     tabIndex: -1,
@@ -115,7 +141,7 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
       }
       const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(".deck-row-scroll")];
       drag.current = { destination: null, restoreScroll: preservePaneScroll(event.currentTarget), rows, panes: rows.map(row => [...row.querySelectorAll<HTMLElement>(".deck-pane-frame")]), root: event.currentTarget, source, id: event.pointerId, x: event.clientX, y: event.clientY,
-        startX: event.clientX, startY: event.clientY, active: false, target: null, after: false, placeholder: null, ghost: null, interactiveTrigger };
+        startX: event.clientX, startY: event.clientY, active: false, target: null, after: false, placeholder: null, ghost: null, interactiveTrigger, stopWatchingGeometry: null };
     },
     onPointerMove: event => {
       const current = drag.current;
@@ -141,16 +167,35 @@ export function usePaneReorder(enabled: boolean, onMove: (source: string, target
         current.ghost = ghost;
         current.root.classList.add("deck-columns--dragging");
         current.source.classList.add("deck-pane-frame--dragging");
-        locate();
+        const outer = current.root.closest<HTMLElement>(".deck-scroll-wrap");
+        // Moving the placeholder can resize both rows while the pointer is
+        // still held. Defer expensive preview probes until drop/cancel.
+        const resumePreviews = current.root.hasAttribute("data-auto-pane-widths")
+          ? pausePostDisclosureForWidthGesture(current.root.ownerDocument) : null;
+        const onScroll = (scrollEvent: Event) => {
+          if (scrollEvent.target === outer || current.rows.some(row => row === scrollEvent.target)) queueLocate();
+        };
+        // Observe the viewport, not the rows or placeholder: our own moves can resize those.
+        const observer = outer ? new ResizeObserver(queueLocate) : null;
+        if (outer) observer?.observe(outer);
+        outer?.addEventListener("scroll", onScroll, { capture: true, passive: true });
+        window.addEventListener("resize", queueLocate);
+        current.stopWatchingGeometry = () => {
+          resumePreviews?.();
+          observer?.disconnect();
+          outer?.removeEventListener("scroll", onScroll, true);
+          window.removeEventListener("resize", queueLocate);
+        };
       }
+      queueLocate();
     },
     onPointerUp: event => {
       const current = drag.current;
       if (!current || current.id !== event.pointerId) return;
       if (current.active) {
         current.x = event.clientX; current.y = event.clientY;
-        if (animation.current !== null) cancelAnimationFrame(animation.current);
-        locate();
+        // The release can arrive before the pending frame; test its exact coordinates now.
+        locate(false);
       }
       const source = current.source.dataset.paneId!;
       const target = current.active && !current.ghost?.classList.contains("deck-drag-ghost--outside") ? current.target?.dataset.paneId : undefined;

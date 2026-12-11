@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { searchUsers, type MattermostPost, type MattermostUser } from "../mattermost/api";
 import type { useMentionExclusions } from "./mentionExclusions";
+import { PostLinkMenu, type PostLinkMenuLabels } from "./PostLinkMenu";
 
 type Exclusions = ReturnType<typeof useMentionExclusions>;
 export interface ExclusionFeedback { text: string; undo: () => Promise<void> }
@@ -66,29 +67,15 @@ export function MentionExclusionControls({ rules, directory, channelLabels, show
   </details>;
 }
 
-export function MentionPostMenu({ post, user, rootPost, rootUser, channelLabel, rules, language, onFeedback }: {
+export function MentionPostMenu({ post, user, rootPost, rootUser, channelLabel, rules, language, linkLabels, teamName, onViewSurrounding, onFeedback }: {
   post: MattermostPost; user?: MattermostUser; rootPost?: MattermostPost; rootUser?: MattermostUser; channelLabel: string; rules: Exclusions; language: string; onFeedback: (feedback: ExclusionFeedback) => void;
+  linkLabels: PostLinkMenuLabels; teamName?: string | null;
+  onViewSurrounding?: (button: HTMLButtonElement | null) => void;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const host = useRef<HTMLDivElement | null>(null);
-  const trigger = useRef<HTMLButtonElement | null>(null);
-  const id = React.useId();
   const ja = language === "ja";
-  useEffect(() => {
-    if (!open) return;
-    const root = host.current?.getRootNode();
-    const outside = (event: Event) => {
-      if (event.currentTarget === document && root instanceof ShadowRoot && event.composedPath().includes(root.host)) return;
-      if (host.current && !event.composedPath().includes(host.current)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { setOpen(false); trigger.current?.focus(); } };
-    document.addEventListener("pointerdown", outside, true);
-    if (root instanceof ShadowRoot) root.addEventListener("pointerdown", outside, true);
-    document.addEventListener("keydown", escape, true);
-    return () => { document.removeEventListener("pointerdown", outside, true); if (root instanceof ShadowRoot) root.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", escape, true); };
-  }, [open]);
-  const exclude = async (kind: "user" | "thread") => {
+  const exclude = async (kind: "user" | "thread", dismiss: () => void) => {
+    if (busy) return;
     setBusy(true);
     try {
       if (kind === "user" && user) {
@@ -99,11 +86,15 @@ export function MentionPostMenu({ post, user, rootPost, rootUser, channelLabel, 
         await rules.excludeConversation({ rootId, channelId: post.channel_id, label: (rootPost?.message || post.message || channelLabel).replace(/\s+/g, " ").slice(0, 120), authorUsername: rootPost ? rootUser?.username : user?.username });
         onFeedback({ text: ja ? "会話を表示から除外しました" : "Conversation excluded from display", undo: () => rules.restoreConversation(rootId) });
       }
-      setOpen(false);
+      dismiss();
     } catch { /* Save failure keeps the post visible. */ } finally { setBusy(false); }
   };
-  return <div ref={host} className="deck-mention-post-menu" onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-    <button type="button" ref={trigger} className="deck-icon-button deck-icon-button--ghost" data-deck-mention-menu={post.id} aria-label={ja ? "メンションの投稿メニュー" : "Mention post menu"} aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}><svg className="deck-type-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1" /><circle cx="8" cy="8" r="1" /><circle cx="13" cy="8" r="1" /></svg></button>
-    {open ? <div id={id} className="deck-mention-post-menu-items"><button type="button" data-deck-exclude-user disabled={!rules.ready || busy || !user?.username} onClick={() => void exclude("user")}>{ja ? "このユーザーの投稿を表示しない" : "Hide posts from this user"}</button><button type="button" data-deck-exclude-thread disabled={!rules.ready || busy} onClick={() => void exclude("thread")}>{ja ? "この会話を表示しない" : "Hide this conversation"}</button></div> : null}
-  </div>;
+  return <PostLinkMenu postId={post.id} teamName={teamName} labels={linkLabels} onViewSurrounding={onViewSurrounding} mention>
+    {dismiss => <>
+      <button type="button" data-deck-exclude-user disabled={!rules.ready || busy || !user?.username}
+        onClick={() => void exclude("user", dismiss)}>{ja ? "このユーザーの投稿を表示しない" : "Hide posts from this user"}</button>
+      <button type="button" data-deck-exclude-thread disabled={!rules.ready || busy}
+        onClick={() => void exclude("thread", dismiss)}>{ja ? "この会話を表示しない" : "Hide this conversation"}</button>
+    </>}
+  </PostLinkMenu>;
 }

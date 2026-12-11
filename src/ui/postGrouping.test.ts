@@ -9,6 +9,7 @@ function makePost(overrides: Partial<MattermostPost> = {}): MattermostPost {
     channel_id: overrides.channel_id ?? "channel-1",
     create_at: overrides.create_at ?? 1_000,
     message: overrides.message ?? "message",
+    type: overrides.type,
     root_id: overrides.root_id,
     file_ids: overrides.file_ids,
   };
@@ -28,6 +29,17 @@ describe("shouldGroupAdjacentPosts", () => {
 
     expect(shouldGroupAdjacentPosts(previous, current)).toBe(true);
   });
+
+  it.each(["system_join_channel", "system_guest_join_channel", "system_leave_channel", "system_join_team", "system_leave_team", "system_join_leave"])(
+    "keeps %s separate from a user comment and from adjacent system notices", type => {
+      const previous = makePost({ id: "a" });
+      const notice = makePost({ id: "j", type });
+      const next = makePost({ id: "b" });
+      expect(shouldGroupAdjacentPosts(previous, notice)).toBe(false);
+      expect(shouldGroupAdjacentPosts(notice, next)).toBe(false);
+      expect(shouldGroupAdjacentPosts(notice, makePost({ id: "q", type }))).toBe(false);
+    },
+  );
 
   it("does not group posts from different users", () => {
     const previous = makePost({ id: "a", user_id: "user-1" });

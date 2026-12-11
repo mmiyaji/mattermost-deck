@@ -1,6 +1,8 @@
+import { indexReplySources, replySourceExcerpt, resolveReplySource } from "./replySource";
 import { mayHavePostMarkdownBlock } from "./postMarkdown";
 import { ConnectionBadge, type ApiHealth } from "./ConnectionBadge";
-import { ConnectionNotice, syncConnectionFailed, type DeckConnectionNotice } from "./ConnectionNotice";
+import { ConnectionNotice, canRetryDeckConnectionNotice, syncConnectionFailed, type DeckConnectionNotice } from "./ConnectionNotice";
+import { lastPostSyncSuccess, recordPostSyncSuccess, subscribePostSyncSuccess } from "../postSyncClock";
 import { getDeckThemePresetStyle, isDeckThemePreset } from "./deckThemePresets";
 import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailWidth, useStoredBoolean } from "./deckStateHooks";
 import { useInitialLayout } from "./firstUse";
@@ -15,10 +17,16 @@ import { useUserDirectory } from "./useUserDirectory";
 import { MEMORY_METADATA_TTL_MS } from "./memoryDirectory";
 import { VirtualPostList } from "./VirtualPostList";
 import { createPaneArrivals, EMPTY_PANE_ARRIVALS, PaneArrivalsContext, revealArrivalPane, usePaneArrivals } from "./paneArrivals";
+import { createPaneArrivalMuteStore, getPaneArrivalMuteTargets, PaneArrivalMuteContext, usePaneArrivalMute } from "./paneArrivalMute";
 import { useSharedMentionState } from "./sharedMentionState";
 import { mentionFeedOwnerKey, reconcileMentionFeedOwners } from "./mentionFeedOwners";
 import { useMentionExclusions, isMentionExcluded } from "./mentionExclusions";
 import { MentionExclusionControls, MentionPostMenu, type ExclusionFeedback } from "./MentionExclusionControls";
+import { PostLinkMenu, type PostLinkMenuLabels } from "./PostLinkMenu";
+import { getConfirmedPostThread, PostThreadActionContext, PostThreadIcon } from "./PostThreadAction";
+import { PostThreadPreview } from "./PostThreadPreview";
+import { PostSurroundingPanel, PostSurroundingUsersContext, usePostDetail, type OpenPostSurrounding } from "./PostSurrounding";
+import { SearchFilterControls, type SearchFilterOption } from "./SearchFilterControls";
 import { useMentionReview } from "./mentionReview";
 import { shouldReuseMentionTeamScan, mentionTeamUnreadSignature, canSkipEmptyMentionTeamSearch } from "./mentionScanPlan";
 import { mentionScanSignature, rememberMentionScan } from "./mentionScanCache";
@@ -137,8 +145,11 @@ import { getDeckDiagnosticsSnapshot, recordRenderCommit, recordSpecialMentionSca
 import { addTraceEntry } from "../traceLog";
 import { CustomSelect, type CustomSelectOption } from "./CustomSelect";
 import { useAppText } from "./appText";
+import { mergedWatchSourceKey, mergedWatchSources, type MergedWatchFeedResult } from "./mergedWatchFeed";
+import { normaliseMergedWatchChannels, MERGED_WATCH_MAX_CHANNELS } from "./mergedWatchSelection";
+import { isMergedWatchSourceUnavailable, useMergedWatchDocumentVisible, useMergedWatchFeed } from "./useMergedWatchFeed";
 import { DiagnosticsPaneBody } from "./DiagnosticsPaneBody";
-import { needsPaneSetup, PaneSettingsContext, paneSettingsDomId, PaneSettingsPopover, usePaneSettingsState } from "./PaneSettingsPopover";
+import { needsPaneSetup, PaneSettingsContext, paneSettingsDomId, PaneSettingsGroup, PaneSettingsPopover, usePaneSettingsState } from "./PaneSettingsPopover";
 import {
   DEFAULT_COLUMN_COLORS,
   DEFAULT_SETTINGS,
@@ -175,8 +186,9 @@ import {
   type PostListEntry,
 } from "./postHelpers";
 import { shouldGroupAdjacentPosts } from "./postGrouping";
+import { isJoinLeaveNotice } from "./postSystemStyle";
 import { shouldSuppressPostActivation } from "./postActivation";
-import { createPostDisclosureMemory, PostDisclosure } from "./PostDisclosure";
+import { createPostDisclosureMemory, invalidatePostDisclosureTypography, pausePostDisclosureForWidthGesture, PostDisclosure } from "./PostDisclosure";
 import { PostReactions } from "./PostReactions";
 import {
   focusMattermostPost,
@@ -450,7 +462,7 @@ const FALLBACK_SYNC_INTERVAL_WS_MS = 300_000;
 const FALLBACK_SYNC_INTERVAL_HIDDEN_MS = 180_000;
 const DRAWER_UNMOUNT_DELAY_MS = 5 * 60 * 1_000;
 const DECK_ROOT_ID = "mattermost-deck-root";
-const AVAILABLE_COLUMN_TYPES: DeckColumnType[] = ["mentions", "channelWatch", "dmWatch"];
+const AVAILABLE_COLUMN_TYPES: DeckColumnType[] = ["mentions", "channelWatch", "mergedWatch", "dmWatch"];
 const RAIL_WIDTH_STORAGE_KEY = "mattermostDeck.railWidth.v1";
 const DRAWER_OPEN_STORAGE_KEY = "mattermostDeck.drawerOpen.v1";
 const VIEWPORT_RESIZING_CLASS = "mattermost-deck-viewport-resizing";
@@ -561,7 +573,7 @@ declare global {
       };
       addColumn: (
         type: DeckColumnType,
-  defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>,
+  defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>,
       ) => string;
       updateColumn: (id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>) => void;
       moveColumn: (id: string, direction: "left" | "right") => void;
@@ -745,7 +757,10 @@ interface OpenPostTarget {
   teamName?: string;
   channelName?: string;
   resolveOwningTeam?: boolean;
+  readThreadInDeck?: () => void;
 }
+
+type OpenPostFromPane = (post: MattermostPost, readThreadInDeck?: () => void) => void;
 
 interface OpenThreadTarget {
   postId: string;
@@ -871,6 +886,7 @@ function getColumnColorKey(type: DeckColumnType): ColumnColorKey {
   switch (type) {
     case "mentions":
       return "mentions";
+    case "mergedWatch":
     case "channelWatch":
       return "channelWatch";
     case "dmWatch":
@@ -937,6 +953,7 @@ function getColumnGlyph(type: DeckColumnType): string {
   switch (type) {
     case "mentions":
       return "mentions";
+    case "mergedWatch":
     case "channelWatch":
       return "channel";
     case "dmWatch":
@@ -1069,26 +1086,47 @@ function ColumnMenuLabel({ type, label }: { type: DeckColumnType | "currentChann
   );
 }
 
-const ADD_PANE_MENU_ENTRIES = [
-  ["mentions", "deck.addMentions", "options.paneTypeMentionsDesc"],
-  ["channelWatch", "deck.addChannelWatch", "options.paneTypeChannelWatchDesc"],
-  ["currentChannel", "deck.watchCurrentChannel", "deck.watchCurrentChannelHint"],
-  ["dmWatch", "deck.addDmWatch", "deck.addPaneDmHint"],
-  ["search", "deck.addSearch", "options.paneTypeSearchDesc"],
-  ["favorites", "deck.addFavorites", "deck.addPaneFavoritesHint"],
-  ["saved", "deck.addSaved", "options.paneTypeSavedDesc"],
-  ["diagnostics", "deck.addDiagnostics", "deck.recommendedDiagnosticsDesc"],
+const ADD_PANE_ACTIONS = {
+  mentions: ["deck.addMentions", "options.paneTypeMentionsDesc"],
+  channelWatch: ["deck.addChannelWatch", "options.paneTypeChannelWatchDesc"],
+  mergedWatch: ["deck.addMergedWatch", "deck.addMergedWatchHint"],
+  currentChannel: ["deck.watchCurrentChannel", "deck.watchCurrentChannelHint"],
+  dmWatch: ["deck.addDmWatch", "deck.addPaneDmHint"],
+  search: ["deck.addSearch", "options.paneTypeSearchDesc"],
+  favorites: ["deck.addFavorites", "deck.addPaneFavoritesHint"],
+  saved: ["deck.addSaved", "options.paneTypeSavedDesc"],
+  diagnostics: ["deck.addDiagnostics", "deck.recommendedDiagnosticsDesc"],
+} as const;
+
+const ADD_PANE_GROUPS = [
+  ["quick", "deck.addQuickGroup", ["currentChannel"]],
+  ["receive", "deck.addReceiveGroup", ["mentions", "channelWatch", "mergedWatch", "dmWatch"]],
+  ["browse", "deck.addBrowseGroup", ["search", "favorites", "saved"]],
+  ["tools", "deck.addToolsGroup", ["diagnostics"]],
 ] as const;
 
-function AddPaneMenuActions({ canWatchCurrent, onAdd, onWatchCurrent }: {
+function DeckMenuSection({ section, title, children }: {
+  section: string;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return <div className="deck-view-section" role="group" aria-label={title} data-deck-menu-section={section}>
+    <div className="deck-view-section-title">{title}</div>
+    {children}
+  </div>;
+}
+
+function AddPaneMenuActions({ canWatchCurrent, grouped = false, onAdd, onWatchCurrent }: {
   canWatchCurrent: boolean;
+  grouped?: boolean;
   onAdd: (type: DeckColumnType) => void;
   onWatchCurrent: () => void;
 }) {
   const { t } = useTranslation();
-  return <>{ADD_PANE_MENU_ENTRIES.map(([type, label, hint]) => {
+  const renderAction = (type: keyof typeof ADD_PANE_ACTIONS) => {
     const current = type === "currentChannel";
     if (current && !canWatchCurrent) return null;
+    const [label, hint] = ADD_PANE_ACTIONS[type];
     const description = t(hint);
     return <button key={type} type="button" data-pane-add-kind={type}
       className={current ? "deck-add-item deck-add-pane-item deck-add-pane-current" : "deck-add-item deck-add-pane-item"}
@@ -1096,7 +1134,13 @@ function AddPaneMenuActions({ canWatchCurrent, onAdd, onWatchCurrent }: {
       onClick={current ? onWatchCurrent : () => onAdd(type)}>
       <ColumnMenuLabel type={type} label={t(label)} />
     </button>;
-  })}</>;
+  };
+  if (!grouped) return <>{(Object.keys(ADD_PANE_ACTIONS) as Array<keyof typeof ADD_PANE_ACTIONS>).map(renderAction)}</>;
+  return <>{ADD_PANE_GROUPS.map(([section, title, actions]) =>
+    section === "quick" && !canWatchCurrent ? null : (
+      <DeckMenuSection key={section} section={section} title={t(title)}>{actions.map(renderAction)}</DeckMenuSection>
+    )
+  )}</>;
 }
 
 function getSyncInterval(
@@ -2607,6 +2651,7 @@ function useRailWidth(
         resizeInputs.hostLayout.rightSidebarWidth > 0
       );
       document.body.classList.add(VIEWPORT_RESIZING_CLASS);
+      document.getElementById(DECK_ROOT_ID)?.toggleAttribute("data-deck-viewport-resizing", true);
       document.body.classList.toggle(
         RIGHT_PANE_VIEWPORT_SYNC_CLASS,
         syncOpenRightPane,
@@ -2666,6 +2711,7 @@ function useRailWidth(
           setViewportResizeOverride(null);
         });
         window.requestAnimationFrame(() => {
+          document.getElementById(DECK_ROOT_ID)?.removeAttribute("data-deck-viewport-resizing");
           document.body.classList.remove(
             VIEWPORT_RESIZING_CLASS,
             RIGHT_PANE_VIEWPORT_SYNC_CLASS,
@@ -2679,6 +2725,7 @@ function useRailWidth(
     window.addEventListener("resize", handleResize);
     return () => {
       window.removeEventListener("resize", handleResize);
+      document.getElementById(DECK_ROOT_ID)?.removeAttribute("data-deck-viewport-resizing");
       if (viewportResizeTimerRef.current !== null) {
         window.clearTimeout(viewportResizeTimerRef.current);
         viewportResizeTimerRef.current = null;
@@ -3172,6 +3219,9 @@ function PostFileAttachments({
 }
 
 const PostStyleContext = React.createContext(false);
+const PostLinkLabelsContext = React.createContext<PostLinkMenuLabels>({
+  menu: "Post actions", copy: "Copy post link", copied: "Link copied", manualCopy: "Copy this link manually",
+});
 const ShowPostReactionsContext = React.createContext(DEFAULT_SETTINGS.showPostReactions);
 const emptyArrivalSubscription = () => () => {};
 const emptyArrivalSnapshot = () => EMPTY_PANE_ARRIVALS;
@@ -3184,8 +3234,11 @@ function PostListItem({
   userDirectory,
   compactMode,
   renderMeta,
+  groupAdjacentMeta = false,
   renderBody,
   renderActions,
+  onViewSurrounding,
+  onViewThread,
   isPostExcluded,
   onOpenPost,
   postClickAction,
@@ -3197,6 +3250,9 @@ function PostListItem({
   disclosureMemory,
   virtualized = false,
   initiallyVisible = false,
+  detailSelectionId,
+  threadPreview = false,
+  replySource,
 }: {
   entry: Extract<PostListEntry, { type: "post" }>;
   entryIndex: number;
@@ -3204,10 +3260,13 @@ function PostListItem({
   userDirectory: Record<string, MattermostUser>;
   compactMode: boolean;
   renderMeta?: (post: MattermostPost) => React.ReactNode;
+  groupAdjacentMeta?: boolean;
   renderBody?: (post: MattermostPost, options: { isVisible: boolean }) => React.ReactNode;
-  renderActions?: (post: MattermostPost) => React.ReactNode;
+  renderActions?: (post: MattermostPost, onViewSurrounding?: OpenPostSurrounding) => React.ReactNode;
+  onViewSurrounding?: (post: MattermostPost, button: HTMLButtonElement | null) => void;
+  onViewThread?: (post: MattermostPost, trigger: HTMLElement | null, rootId: string) => void;
   isPostExcluded?: (post: MattermostPost) => boolean;
-  onOpenPost?: (post: MattermostPost) => void;
+  onOpenPost?: OpenPostFromPane;
   postClickAction: PostClickAction;
   showImagePreviews: boolean;
   highlightTerms: string[];
@@ -3217,6 +3276,9 @@ function PostListItem({
   disclosureMemory: ReturnType<typeof createPostDisclosureMemory>;
   virtualized?: boolean;
   initiallyVisible?: boolean;
+  detailSelectionId?: string;
+  threadPreview?: boolean;
+  replySource?: MattermostPost;
 }): React.JSX.Element {
   const [node, setNode] = useState<HTMLDivElement | null>(null);
   const initialVisibilityRef = useRef(initiallyVisible);
@@ -3238,12 +3300,45 @@ function PostListItem({
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const dragDetectedRef = useRef(false);
   const { post } = entry;
+  const membershipNotice = isJoinLeaveNotice(post);
   const nameFormat = useContext(PostNameContext);
   const mentionNames = useContext(PostMentionNamesContext);
   const { clock, today } = usePostClock();
+  // update_at also changes for reactions and metadata; only edit_at means the post was edited.
+  const editAt = post.edit_at ?? 0;
+  const edited = renderDetails && editAt > 0 && editAt <= 8.64e15;
+  const editedLabel = edited ? <time className="deck-post-edited" dateTime={new Date(editAt).toISOString()}
+    title={i18n.t("deck.postEditedAt", { time: clock.relative(editAt, today) })}>{i18n.t("deck.postEdited")}</time> : null;
   const previousEntry = displayEntries[entryIndex - 1];
-  const groupedWithPrevious = !compactMode && previousEntry?.type === "post" && shouldGroupAdjacentPosts(previousEntry.post, post);
+  const inSamePostRun = (!compactMode || groupAdjacentMeta) && previousEntry?.type === "post" &&
+    shouldGroupAdjacentPosts(previousEntry.post, post);
+  const groupedWithPrevious = !compactMode && inSamePostRun;
   const isReplyPost = Boolean(post.root_id?.trim());
+  const feedReply = isReplyPost && !threadPreview && !membershipNotice;
+  const knownThread = onViewThread ? getConfirmedPostThread(post) : null;
+  const showReplyMarker = renderDetails && feedReply && !groupedWithPrevious;
+  const sourceText = showReplyMarker && replySource ? replySourceExcerpt(replySource, mentionNames) : "";
+  const openInlineReply = showReplyMarker && knownThread?.isReply && onViewThread
+    ? (button: HTMLButtonElement) => onViewThread(post, button, knownThread.rootId)
+    : undefined;
+  const replyContent = showReplyMarker ? <>
+    <svg className="deck-post-reply-indicator" data-deck-post-reply-indicator="" viewBox="0 0 16 16" role="img"
+      aria-hidden={openInlineReply ? true : undefined} aria-label={i18n.t("deck.inlineReplyBadge")}
+      fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 3v4a2 2 0 0 0 2 2h7m-3-3 3 3-3 3" />
+    </svg>
+    {sourceText ? <span className="deck-post-reply-source" dir="auto" data-deck-post-reply-source="">{sourceText}</span> : null}
+  </> : null;
+  const replyMarker = showReplyMarker ? openInlineReply ? (
+    <button type="button" className="deck-post-reply-context" data-deck-post-reply-open={post.id}
+      aria-label={sourceText ? i18n.t("deck.openPostThread") + ": " + sourceText : i18n.t("deck.openPostThread")}
+      onClick={event => { event.stopPropagation(); openInlineReply(event.currentTarget); }}
+      onPointerDown={event => event.stopPropagation()}
+      onKeyDown={event => event.stopPropagation()}>
+      {replyContent}
+    </button>
+  ) : <span className="deck-post-reply-context">{replyContent}</span> : null;
+  const replyTimeClass = replyMarker ? "deck-post-time-meta deck-post-time-meta--reply" : "deck-post-time-meta";
   const hasFiles = (post.file_ids?.length ?? 0) > 0;
   const mattermostPostStyle = useContext(PostStyleContext);
   const readableBody = !compactMode && !renderBody && Boolean(post.message.trim()) &&
@@ -3251,22 +3346,41 @@ function PostListItem({
   const showPostReactions = useContext(ShowPostReactionsContext);
   const hasReactionData = showPostReactions && ((post.metadata?.reactions?.length ?? 0) > 0 ||
     (post.has_reactions === true && post.metadata?.reactions == null));
-  const separateKeyboardOpen = readableBody || hasReactionData;
+  const separateKeyboardOpen = readableBody || hasReactionData || Boolean(openInlineReply);
   const defaultBody = useMemo(
     () => !renderDetails || renderBody || readableBody ? null : renderPostSnippet(post.message, highlightTerms, undefined, mentionNames),
     [renderBody, renderDetails, readableBody, post.message, highlightTerms, mentionNames],
   );
   const body = renderDetails && renderBody ? renderBody(post, { isVisible }) : defaultBody;
   const isEmpty = !renderBody && !post.message.trim();
-  const combinePostActions = mattermostPostStyle && Boolean(renderActions);
+  const systemLabel = membershipNotice ? i18n.t("deck.postSystemAuthor") : null;
+  const postLinkLabels = useContext(PostLinkLabelsContext);
+  const threadAction = onViewThread && knownThread ? {
+    open: (button: HTMLButtonElement | null) => onViewThread(post, button, knownThread.rootId),
+    label: knownThread.replyCount === undefined ? i18n.t("deck.openPostThread") :
+      i18n.t("deck.openPostThreadCount", { count: knownThread.replyCount }),
+  } : null;
+  const viewAround: OpenPostSurrounding | undefined = onViewSurrounding
+    ? button => onViewSurrounding(post, button) : undefined;
   const canOpenPost = Boolean(onOpenPost && postClickAction !== "none");
-  const activatePost = () => {
+  const canReadReplyInDeck = postClickAction === "ask" && !!onViewThread && knownThread?.isReply === true;
+  const activatePost = (trigger: HTMLElement) => {
     if (!onOpenPost || postClickAction === "none") return;
-    onOpenPost(post);
+    const readThreadInDeck = canReadReplyInDeck && knownThread && onViewThread
+      ? () => {
+        // A recycled row must not open the previous card's thread.
+        if (trigger.isConnected && trigger.closest<HTMLElement>("[data-deck-post-id]")?.dataset.deckPostId === post.id) {
+          const focusTarget = trigger.matches("button,[tabindex]") ? trigger :
+            trigger.querySelector<HTMLElement>(".deck-post-keyboard-open,[data-deck-post-menu]");
+          onViewThread(post, focusTarget, knownThread.rootId);
+        }
+      }
+      : undefined;
+    onOpenPost(post, readThreadInDeck);
   };
 
   return (
-    <Row data-deck-entry-key={virtualized ? entry.key : undefined} role={virtualized ? "listitem" : undefined} className="deck-post-item" data-deck-post-id={post.id} data-deck-post-rendered={renderDetails ? "true" : "false"} data-deck-post-initial-visible={initialVisibilityRef.current ? "true" : "false"}
+    <Row data-deck-entry-key={virtualized ? entry.key : undefined} role={virtualized ? "listitem" : undefined} className="deck-post-item" data-deck-post-id={post.id} data-deck-post-thread-selected={detailSelectionId === post.id || undefined} data-deck-join-leave-notice={membershipNotice || undefined} data-deck-post-rendered={renderDetails ? "true" : "false"} data-deck-post-initial-visible={initialVisibilityRef.current ? "true" : "false"}
       onFocusCapture={() => setFocusWithin(true)}
       onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusWithin(false); }}>
     <div
@@ -3274,10 +3388,11 @@ function PostListItem({
       key={entry.key}
       role={canOpenPost && !separateKeyboardOpen ? "button" : undefined}
       tabIndex={canOpenPost && !separateKeyboardOpen ? 0 : undefined}
-      aria-label={!renderDetails ? `${getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}: ${summarisePost(post.message)}` : undefined}
+      aria-label={!renderDetails ? `${systemLabel ?? getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}: ${summarisePost(post.message)}` : undefined}
       style={!renderDetails ? { height: measuredHeightRef.current ?? (compactMode ? 34 : 120), boxSizing: "border-box" } : undefined}
       data-deck-post-excluded={isPostExcluded?.(post) ? "true" : undefined}
-      className={`deck-card deck-card--post${renderActions ? " deck-card--mention-actions" : ""}${isPostExcluded?.(post) ? " deck-card--excluded" : ""}${compactMode ? " deck-card--post-compact" : ""}${groupedWithPrevious ? " deck-card--post-grouped" : ""}${isReplyPost ? " deck-card--reply" : ""}${onOpenPost && postClickAction !== "none" ? " deck-card--clickable" : ""}`}
+      data-deck-feed-reply={feedReply || undefined}
+      className={`deck-card deck-card--post deck-card--mention-actions${membershipNotice ? " deck-card--join-leave" : ""}${isPostExcluded?.(post) ? " deck-card--excluded" : ""}${compactMode ? " deck-card--post-compact" : ""}${groupedWithPrevious ? " deck-card--post-grouped" : ""}${isReplyPost ? " deck-card--reply" : ""}${onOpenPost && postClickAction !== "none" ? " deck-card--clickable" : ""}`}
       onPointerDown={
         onOpenPost && postClickAction !== "none"
           ? (event) => {
@@ -3326,7 +3441,7 @@ function PostListItem({
               if (suppressActivation) {
                 return;
               }
-              activatePost();
+              activatePost(event.currentTarget);
             }
           : undefined
       }
@@ -3336,7 +3451,7 @@ function PostListItem({
               if (event.target !== event.currentTarget) return;
               if (event.key !== "Enter" && event.key !== " ") return;
               event.preventDefault();
-              activatePost();
+              activatePost(event.currentTarget);
             }
           : undefined
       }
@@ -3346,15 +3461,22 @@ function PostListItem({
         // Keep the keyboard opener separate from the post's links and disclosure.
         <button type="button" className="deck-post-keyboard-open" onClick={event => {
           event.stopPropagation();
-          activatePost();
-        }}>{i18n.t("deck.postOpenInMattermost")}</button>
+          activatePost(event.currentTarget);
+        }}>{i18n.t(canReadReplyInDeck ? "deck.openReplyChoice" : "deck.postOpenInMattermost")}</button>
       ) : null}
-      {renderActions && !combinePostActions ? <div className="deck-mention-actions">{renderActions(post)}</div> : null}
       {!compactMode && !groupedWithPrevious ? (
         <div className="deck-card-header">
-          <strong>{clock.relative(post.create_at, today)}</strong>
+          {editedLabel || replyMarker ? <span className={replyTimeClass}>
+            <strong>{clock.relative(post.create_at, today)}</strong>{editedLabel}{replyMarker}
+          </span> : <strong>{clock.relative(post.create_at, today)}</strong>}
           <span className="deck-card-author">
-            {deferRemoteContent ? (
+            {membershipNotice ? (
+              <span className="deck-card-avatar deck-card-avatar--system" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                  <circle cx="10" cy="10" r="7.2" /><path d="M10 9.3v4.2m0-7v.2" />
+                </svg>
+              </span>
+            ) : deferRemoteContent ? (
               <span
                 className="deck-card-avatar deck-card-avatar--placeholder"
                 aria-hidden="true"
@@ -3370,25 +3492,32 @@ function PostListItem({
               />
             )}
             <span className="deck-card-author-label">
-              {deferRemoteContent && !userDirectory[post.user_id]
+              {systemLabel ?? (deferRemoteContent && !userDirectory[post.user_id]
                 ? "…"
-                : getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}
+                : getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat))}
             </span>
           </span>
         </div>
       ) : null}
-      {mattermostPostStyle && groupedWithPrevious ? (
+      {groupedWithPrevious && editedLabel ? (
+        <div className="deck-post-time-meta deck-post-time-meta--grouped">
+          <time dateTime={new Date(post.create_at).toISOString()}>{clock.time(post.create_at).replace(/[\u00a0\u202f]/g, " ")}</time>
+          {editedLabel}
+        </div>
+      ) : mattermostPostStyle && groupedWithPrevious ? (
         <time className="deck-grouped-post-time" dateTime={new Date(post.create_at).toISOString()}>
           {clock.time(post.create_at).replace(/[\u00a0\u202f]/g, " ")}
         </time>
       ) : null}
-      {renderMeta ? <div className="deck-card-meta">{renderMeta(post)}</div> : null}
-      {(!isEmpty || !hasFiles) ? (
+      {renderMeta && !(groupAdjacentMeta && inSamePostRun) ? <div className="deck-card-meta">{renderMeta(post)}</div> : null}
+      {(!isEmpty || !hasFiles || (compactMode && edited)) ? (
         compactMode ? (
           <p className="deck-post-compact-line">
-            <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>
-            <span className="deck-post-compact-author" style={{ color: getCompactAuthorColor(post.user_id, currentUserId) }}>
-              {getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}:
+            {editedLabel || replyMarker ? <span className={replyTimeClass}>
+              <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>{editedLabel}{replyMarker}
+            </span> : <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>}
+            <span className="deck-post-compact-author" style={membershipNotice ? undefined : { color: getCompactAuthorColor(post.user_id, currentUserId) }}>
+              {systemLabel ?? getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}:
             </span>
             <span className="deck-post-compact-body">{body}</span>
           </p>
@@ -3407,15 +3536,18 @@ function PostListItem({
         <PostReactions key={post.id + ":" + (currentUserId ?? "")}
           post={post} currentUserId={currentUserId} allowFetch={!deferRemoteContent} />
       ) : null}
-      {combinePostActions ? (
-        <div className="deck-mention-actions deck-mention-actions--with-favorite">
-          <FavoriteButton post={post} />
-          {renderActions?.(post)}
-        </div>
-      ) : null}
+      <div className={"deck-mention-actions deck-mention-actions--with-favorite" + (mattermostPostStyle ? "" : " deck-post-actions--bottom")}>
+        {threadAction && !compactMode && <button type="button" className="deck-icon-button deck-icon-button--ghost deck-post-thread-overlay"
+          data-deck-post-thread-overlay={post.id} aria-label={threadAction.label} data-deck-tooltip={threadAction.label}
+          onClick={event => { event.stopPropagation(); threadAction.open(event.currentTarget); }} onPointerDown={event => event.stopPropagation()}
+          onKeyDown={event => event.stopPropagation()}><PostThreadIcon /></button>}
+        <FavoriteButton post={post} />
+        <PostThreadActionContext.Provider value={threadAction}>
+          {renderActions ? renderActions(post, viewAround) : <PostLinkMenu postId={post.id} labels={postLinkLabels} onViewSurrounding={viewAround} />}
+        </PostThreadActionContext.Provider>
+      </div>
       </> : <span className="deck-post-placeholder" aria-hidden="true">{summarisePost(post.message) || "…"}</span>}
     </div>
-    {renderDetails && !combinePostActions ? <FavoriteButton post={post} /> : null}
     </Row>
   );
 }
@@ -3429,6 +3561,7 @@ function PostList({
   loadingMore = false,
   onLoadMore,
   renderMeta,
+  groupAdjacentMeta = false,
   renderBody,
   renderActions,
   isPostExcluded,
@@ -3456,6 +3589,10 @@ function PostList({
   alwaysFollowNewPosts = false,
   arrivalPane,
   emptyState,
+  disablePostDetails = false,
+  detailSelectionId,
+  threadPreview = false,
+  replyContextPosts,
 }: {
   posts: MattermostPost[];
   paneSearch?: PaneSearchState;
@@ -3465,10 +3602,11 @@ function PostList({
   loadingMore?: boolean;
   onLoadMore?: () => void;
   renderMeta?: (post: MattermostPost) => React.ReactNode;
+  groupAdjacentMeta?: boolean;
   renderBody?: (post: MattermostPost, options: { isVisible: boolean }) => React.ReactNode;
-  renderActions?: (post: MattermostPost) => React.ReactNode;
+  renderActions?: (post: MattermostPost, onViewSurrounding?: OpenPostSurrounding) => React.ReactNode;
   isPostExcluded?: (post: MattermostPost) => boolean;
-  onOpenPost?: (post: MattermostPost) => void;
+  onOpenPost?: OpenPostFromPane;
   postClickAction: PostClickAction;
   showImagePreviews?: boolean;
   language?: DeckLanguage;
@@ -3492,6 +3630,10 @@ function PostList({
   alwaysFollowNewPosts?: boolean;
   arrivalPane?: { id: string; title: string; subtitle: string; scope?: string };
   emptyState?: React.ReactNode;
+  disablePostDetails?: boolean;
+  detailSelectionId?: string;
+  threadPreview?: boolean;
+  replyContextPosts?: ReadonlyMap<string, MattermostPost>;
 }): React.JSX.Element {
   const text = useAppText();
   const disclosureScope = JSON.stringify([getMattermostUrl("/"), currentUserId, disclosureTarget]);
@@ -3499,6 +3641,10 @@ function PostList({
   const [virtualViewport, setVirtualViewport] = useState<HTMLDivElement | null>(null);
   const setViewport = useCallback((node: HTMLDivElement | null) => { viewportRef.current = node; setVirtualViewport(node); }, []);
   const posts = paneSearch?.posts ?? originalPosts;
+  const replySources = useMemo(
+    () => threadPreview ? undefined : indexReplySources(originalPosts, posts, replyContextPosts),
+    [originalPosts, posts, replyContextPosts, threadPreview],
+  );
   const filterQuery = paneSearch?.query.trim() ?? "";
   const previousFilterQueryRef = useRef(filterQuery);
   const reversedFooterHeightRef = useRef(0);
@@ -3520,6 +3666,7 @@ function PostList({
     jumpToLatestLabel ?? text.jumpToLatest;
   const resolvedNewPostsLabel = newPostsLabel ?? text.newPosts;
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const detail = usePostDetail(getMattermostUrl("/"), disablePostDetails ? null : currentUserId, JSON.stringify([disclosureTarget, filterQuery]), viewportRef);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [newPostCount, setNewPostCount] = useState(0);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
@@ -3572,14 +3719,19 @@ function PostList({
     markInteraction();
   }, [clearNewPosts, floatingNewPosts, markInteraction]);
 
+  const { until: arrivalMuteUntil } = usePaneArrivalMute(arrivalPane?.id);
+  const postNoticesMuted = arrivalMuteUntil !== null;
+  const visibleNewPostCount = postNoticesMuted ? 0 : newPostCount;
   const arrivals = usePaneArrivals({
     pane: arrivalPane, posts, feedKey: disclosureScope + (arrivalPane?.scope ?? ""),
-    blocked: Boolean(filterQuery) || suppressNewPostNotifications,
+    blocked: Boolean(filterQuery) || suppressNewPostNotifications || postNoticesMuted,
     viewport: viewportRef, reversed: reversedPostOrder, scrollToLatest,
   });
-  const entries = useMemo(() => insertArrivalSeparator(
-    buildPostListEntries(posts, lastViewedAt, clock, today, todayLabel), arrivals.boundary),
-    [posts, lastViewedAt, clock, today, todayLabel, arrivals.boundary]);
+  const entries = useMemo(() => {
+    const list = buildPostListEntries(posts, lastViewedAt, clock, today, todayLabel);
+    if (threadPreview && posts.length > 1) list.splice(1, 0, { type: "thread-replies-separator", key: "thread-replies-separator" });
+    return insertArrivalSeparator(list, arrivals.boundary);
+  }, [posts, lastViewedAt, clock, today, todayLabel, arrivals.boundary, threadPreview]);
   const displayEntries = useMemo(
     () => reversedPostOrder ? [...entries].reverse() : entries,
     [entries, reversedPostOrder],
@@ -3637,6 +3789,8 @@ function PostList({
 
     const filterChanged = previousFilterQueryRef.current !== filterQuery;
     previousFilterQueryRef.current = filterQuery;
+    // Follow/scroll and update baselines as usual, but never build a backlog of notices while muted.
+    if (postNoticesMuted) clearNewPosts();
     if (filterChanged) {
       const viewport = viewportRef.current;
       if (viewport) viewport.scrollTop = reversedPostOrderRef.current ? viewport.scrollHeight : 0;
@@ -3662,7 +3816,7 @@ function PostList({
         setLocalFollowLatest(value => value + 1);
         clearNewPosts();
         setShowJumpToLatest(false);
-      } else if (alwaysFollowNewPosts || isAtLatestMentionEdge(viewport.scrollTop, viewport.scrollHeight, viewport.clientHeight, reversedPostOrder)) {
+      } else if (postNoticesMuted || alwaysFollowNewPosts || isAtLatestMentionEdge(viewport.scrollTop, viewport.scrollHeight, viewport.clientHeight, reversedPostOrder)) {
         clearNewPosts();
       } else {
         for (const post of newAtLatest) unseen.add(post.id);
@@ -3695,7 +3849,7 @@ function PostList({
         (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight) < 24;
 
       if (Date.now() - lastInteractionAtRef.current < IDLE_AUTOSCROLL_MS && !isNearBottom) {
-        setNewPostCount((current) => current + Math.max(1, posts.length - previousCount));
+        if (!postNoticesMuted) setNewPostCount((current) => current + Math.max(1, posts.length - previousCount));
         setShowJumpToLatest(true);
         return;
       }
@@ -3711,7 +3865,7 @@ function PostList({
       const isNearTop = !viewport || viewport.scrollTop < 24;
 
       if (Date.now() - lastInteractionAtRef.current < IDLE_AUTOSCROLL_MS && !isNearTop) {
-        setNewPostCount((current) => current + Math.max(1, posts.length - previousCount));
+        if (!postNoticesMuted) setNewPostCount((current) => current + Math.max(1, posts.length - previousCount));
         setShowJumpToLatest(true);
         return;
       }
@@ -3723,7 +3877,7 @@ function PostList({
       setNewPostCount(0);
       setShowJumpToLatest(false);
     }
-  }, [posts, suppressNewPostNotifications, filterQuery, floatingNewPosts, alwaysFollowNewPosts, clearNewPosts, reversedPostOrder]);
+  }, [posts, suppressNewPostNotifications, filterQuery, floatingNewPosts, alwaysFollowNewPosts, clearNewPosts, reversedPostOrder, postNoticesMuted]);
 
   const Separator = "div";
   const renderEntry = (entry: PostListEntry, entryIndex: number): React.ReactNode => {
@@ -3733,6 +3887,12 @@ function PostList({
           <span>{entry.label}</span>
         </Separator>
       );
+    }
+
+    if (entry.type === "thread-replies-separator") {
+      return <Separator key={entry.key} className="deck-list-separator deck-list-separator--thread-replies" data-deck-thread-replies-heading="">
+        <span>{i18n.t("deck.postThreadRepliesHeading")}</span>
+      </Separator>;
     }
 
     if (entry.type === "arrival-separator") {
@@ -3771,6 +3931,8 @@ function PostList({
 
     const deferRemoteContent =
       deferredPostIds?.has(entry.post.id) ?? false;
+    const source = replySources ? resolveReplySource(entry.post, replySources) : undefined;
+    const visibleSource = source && !isPostExcluded?.(source) ? source : undefined;
     return (
       <PostListItem
         key={entry.key}
@@ -3780,8 +3942,14 @@ function PostList({
         userDirectory={userDirectory}
         compactMode={compactMode}
         renderMeta={renderMeta}
+        groupAdjacentMeta={groupAdjacentMeta}
         renderBody={filterQuery ? filteredRenderBody : renderBody}
         renderActions={renderActions}
+        onViewSurrounding={currentUserId && !disablePostDetails ? detail.open : undefined}
+        onViewThread={currentUserId && !disablePostDetails ? detail.open : undefined}
+        detailSelectionId={detailSelectionId}
+        threadPreview={threadPreview}
+        replySource={visibleSource}
         isPostExcluded={isPostExcluded}
         onOpenPost={onOpenPost}
         postClickAction={postClickAction}
@@ -3821,26 +3989,27 @@ function PostList({
     : suppressEndState && !filterQuery && reversedFooterHeightRef.current > 0
       ? <div aria-hidden="true" style={{ height: reversedFooterHeightRef.current }} />
       : null;
-  if (posts.length === 0 && emptyState && !filterQuery) return <>{emptyState}</>;
+  if (!detail.isOpen && posts.length === 0 && emptyState && !filterQuery) return <>{emptyState}</>;
   return (
     <div
       className="deck-post-list"
-      aria-busy={busy || undefined}
+      aria-busy={busy && !detail.isOpen || undefined}
     >
-      {newPostCount > 0 || showJumpToLatest ? (
-        <div className={`deck-list-floating-action${floatingNewPosts && newPostCount > 0 ? ` deck-list-floating-action--notice${reversedPostOrder ? " deck-list-floating-action--bottom" : ""}` : ""}`}>
+      <div className="deck-post-surrounding-base" inert={detail.isOpen || undefined} aria-hidden={detail.isOpen || undefined}>
+      {visibleNewPostCount > 0 || showJumpToLatest ? (
+        <div className={`deck-list-floating-action${floatingNewPosts && visibleNewPostCount > 0 ? ` deck-list-floating-action--notice${reversedPostOrder ? " deck-list-floating-action--bottom" : ""}` : ""}`}>
           <button
             type="button"
             className="deck-new-posts-button"
-            data-new-post-count={newPostCount}
+            data-new-post-count={visibleNewPostCount}
             onClick={() => { arrivals.acknowledge(); scrollToLatest(); }}
-            data-deck-tooltip={newPostCount > 0 ? resolvedNewPostsLabel(newPostCount) : resolvedJumpToLatestLabel}
-            aria-label={newPostCount > 0 ? resolvedNewPostsLabel(newPostCount) : resolvedJumpToLatestLabel}
+            data-deck-tooltip={visibleNewPostCount > 0 ? resolvedNewPostsLabel(visibleNewPostCount) : resolvedJumpToLatestLabel}
+            aria-label={visibleNewPostCount > 0 ? resolvedNewPostsLabel(visibleNewPostCount) : resolvedJumpToLatestLabel}
           >
             <JumpToLatestIcon reversed={reversedPostOrder} />
-            {floatingNewPosts && newPostCount > 0 ? <span>{resolvedNewPostsLabel(newPostCount)}</span> : null}
+            {floatingNewPosts && visibleNewPostCount > 0 ? <span>{resolvedNewPostsLabel(visibleNewPostCount)}</span> : null}
           </button>
-          {floatingNewPosts && newPostCount > 0 ? (
+          {floatingNewPosts && visibleNewPostCount > 0 ? (
             <button type="button" className="deck-new-posts-dismiss" aria-label={text.close} data-deck-tooltip={text.close} onClick={clearNewPosts}>×</button>
           ) : null}
         </div>
@@ -3848,7 +4017,7 @@ function PostList({
       <div
         ref={setViewport}
         className="deck-list-viewport"
-        tabIndex={listId ? -1 : undefined}
+        tabIndex={-1}
         onScroll={(event) => {
           const el = event.currentTarget;
           const nearEdge = reversedPostOrder
@@ -3873,6 +4042,18 @@ function PostList({
           leadingContent={bottomAligned ? reversedLeadingContent : undefined} renderEntry={renderEntry} /> : null}
         {!reversedPostOrder && footerNode}
       </div>
+      </div>
+      {detail.isOpen && (detail.threadPostId
+        ? <PostThreadPreview thread={detail.thread} loading={detail.loading} close={detail.close}
+            retry={detail.retry} loadMore={detail.loadMoreThread} users={userDirectory} selectedId={detail.threadPostId}>
+            {threadPosts => <PostList posts={threadPosts} userDirectory={userDirectory}
+              currentUserId={currentUserId} disclosureTarget={`thread:${detail.thread?.root.id}`}
+              compactMode={preferCompact} postClickAction={postClickAction} onOpenPost={onOpenPost}
+              showImagePreviews={showImagePreviews} language={language} suppressEndState
+              disablePostDetails threadPreview suppressNewPostNotifications detailSelectionId={detail.threadPostId} />}
+          </PostThreadPreview>
+        : <PostSurroundingPanel window={detail.window} loading={detail.loading}
+            reply={detail.reply} close={detail.close} retry={detail.retry} compact={compactMode} users={userDirectory} />)}
     </div>
   );
 }
@@ -7160,77 +7341,80 @@ function MentionsColumn({
       {exclusions.error ? <div className="deck-exclusion-error" role="alert"><span>{language === "ja" ? "表示の除外を読み込み・保存できませんでした" : "Could not load or save display exclusions"}: {exclusions.error}</span><button type="button" className="deck-exclusion-link" onClick={() => void exclusions.retry()}>{language === "ja" ? "再試行" : "Retry"}</button></div> : null}
       {exclusionFeedback ? <div className="deck-exclusion-feedback" role="status"><span>{exclusionFeedback.text}</span><button type="button" className="deck-exclusion-link" disabled={exclusionUndoBusy} onClick={async () => { setExclusionUndoBusy(true); try { await exclusionFeedback.undo(); setExclusionFeedback(null); } catch { /* Shared store exposes the failure. */ } finally { setExclusionUndoBusy(false); } }}>{language === "ja" ? "取り消す" : "Undo"}</button></div> : null}
       {showControls ? (
-        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={column.mentionReview ? reviewText.title : text.addMentions} onRemove={() => onRemove(column.id)}>
-          {!column.mentionReview ? <details className="deck-controls-disclosure deck-review-mode-disclosure">
-            <summary>{language === "ja" ? "タブの作成・切替" : "Create or switch tabs"}</summary>
-            <div className="deck-review-mode-actions">
-              <MentionModeAction kind="duplicate" label={reviewText.create} onClick={onCreateReview}
-                explanation={language === "ja" ? "元のペインを残し、同じ対象チームの要確認タブを隣に追加します。取得データを共有します。既読とは独立して確認し、元に戻す・確認済み履歴から未確認に戻すことができます。同じ投稿の確認状態は、このブラウザーに保存され、要確認タブ間で共有されます。" : "Keeps the original pane and adds an adjacent review pane for the same team, sharing fetched data. Confirmation is separate from reading. Undo or reopen posts from confirmed history. Confirmation state is saved in this browser and shared across review panes."} />
-              <MentionModeAction kind="convert" label={language === "ja" ? "要確認モードに変更" : "Switch to review mode"}
-                onClick={() => onUpdate(column.id, { mentionReview: true })}
-                explanation={language === "ja" ? "このペインだけを要確認モードに変更します。タブを追加せず、対象チーム・名前・位置を維持します。既読とは独立して確認し、元に戻す・確認済み履歴から未確認に戻すことができます。確認状態は、このブラウザーに保存され、要確認タブ間で共有されます。通常メンションに戻しても履歴は残ります。" : "Changes only the current pane to review mode, preserving its team, name and position without adding a tab. Confirmation is separate from reading. Undo or reopen posts from confirmed history. State is saved in this browser and shared across review panes; switching back keeps the history."} />
-            </div>
-          </details> : <details className="deck-controls-disclosure deck-review-mode-disclosure">
-            <summary>{language === "ja" ? "確認履歴・モード" : "Review history and mode"}</summary>
-            <button type="button" className="deck-button deck-button--secondary deck-review-create" data-deck-review-history aria-pressed={showConfirmed} onClick={() => setShowConfirmed(value => !value)}>{showConfirmed ? reviewText.pending : reviewText.history}</button>
-            <button type="button" data-deck-exit-review className="deck-button deck-button--secondary deck-review-create"
-              onClick={() => onUpdate(column.id, { mentionReview: false })}>{language === "ja" ? "通常メンションに戻す" : "Back to normal mentions"}</button>
-            <p className="deck-review-note">{language === "ja" ? "取得範囲は通常のメンションと同じです。取得済みの投稿は、既読にしても明示的に確認するまで残ります。確認状態と履歴は通常メンションに戻しても保持します。" : "Uses the same retrieval range as Mentions. Collected posts remain pending until explicitly confirmed, even after reading. Switching back keeps confirmations and history."}</p>
-          </details>}
-          <div className="deck-controls">
-            <div className="deck-pane-targets">
-              <div className="deck-field">
-                <span id={mentionsTeamLabelId}>{text.teamLabel}</span>
-                <CustomSelect
-                  options={teamOptions}
-                  value={column.teamId ?? ""}
-                  placeholder={text.allTeams}
-                  variant="pane-target"
-                  ariaLabelledBy={mentionsTeamLabelId}
-                  allowClear={false}
-                  onChange={(teamId) => onUpdate(column.id, { teamId: teamId || undefined })}
-                />
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={column.mentionReview ? reviewText.title : text.addMentions} onRemove={() => onRemove(column.id)}
+          management={<PaneManagementActions paneId={column.id} />}>
+          <PaneSettingsGroup section="source" title={i18n.t("deck.paneSettingsPosts")}>
+            {!column.mentionReview ? <details className="deck-controls-disclosure deck-review-mode-disclosure">
+              <summary>{language === "ja" ? "タブの作成・切替" : "Create or switch tabs"}</summary>
+              <div className="deck-review-mode-actions">
+                <MentionModeAction kind="duplicate" label={reviewText.create} onClick={onCreateReview}
+                  explanation={language === "ja" ? "元のペインを残し、同じ対象チームの要確認タブを隣に追加します。取得データを共有します。既読とは独立して確認し、元に戻す・確認済み履歴から未確認に戻すことができます。同じ投稿の確認状態は、このブラウザーに保存され、要確認タブ間で共有されます。" : "Keeps the original pane and adds an adjacent review pane for the same team, sharing fetched data. Confirmation is separate from reading. Undo or reopen posts from confirmed history. Confirmation state is saved in this browser and shared across review panes."} />
+                <MentionModeAction kind="convert" label={language === "ja" ? "要確認モードに変更" : "Switch to review mode"}
+                  onClick={() => onUpdate(column.id, { mentionReview: true })}
+                  explanation={language === "ja" ? "このペインだけを要確認モードに変更します。タブを追加せず、対象チーム・名前・位置を維持します。既読とは独立して確認し、元に戻す・確認済み履歴から未確認に戻すことができます。確認状態は、このブラウザーに保存され、要確認タブ間で共有されます。通常メンションに戻しても履歴は残ります。" : "Changes only the current pane to review mode, preserving its team, name and position without adding a tab. Confirmation is separate from reading. Undo or reopen posts from confirmed history. State is saved in this browser and shared across review panes; switching back keeps the history."} />
               </div>
+            </details> : <details className="deck-controls-disclosure deck-review-mode-disclosure">
+              <summary>{language === "ja" ? "確認履歴・モード" : "Review history and mode"}</summary>
+              <button type="button" className="deck-button deck-button--secondary deck-review-create" data-deck-review-history aria-pressed={showConfirmed} onClick={() => setShowConfirmed(value => !value)}>{showConfirmed ? reviewText.pending : reviewText.history}</button>
+              <button type="button" data-deck-exit-review className="deck-button deck-button--secondary deck-review-create"
+                onClick={() => onUpdate(column.id, { mentionReview: false })}>{language === "ja" ? "通常メンションに戻す" : "Back to normal mentions"}</button>
+              <p className="deck-review-note">{language === "ja" ? "取得範囲は通常のメンションと同じです。取得済みの投稿は、既読にしても明示的に確認するまで残ります。確認状態と履歴は通常メンションに戻しても保持します。" : "Uses the same retrieval range as Mentions. Collected posts remain pending until explicitly confirmed, even after reading. Switching back keeps confirmations and history."}</p>
+            </details>}
+            <div className="deck-controls">
+              <div className="deck-pane-targets">
+                <div className="deck-field">
+                  <span id={mentionsTeamLabelId}>{text.teamLabel}</span>
+                  <CustomSelect
+                    options={teamOptions}
+                    value={column.teamId ?? ""}
+                    placeholder={text.allTeams}
+                    variant="pane-target"
+                    ariaLabelledBy={mentionsTeamLabelId}
+                    allowClear={false}
+                    onChange={(teamId) => onUpdate(column.id, { teamId: teamId || undefined })}
+                  />
+                </div>
+              </div>
+              {!column.mentionReview ? <label className="deck-toggle">
+                <input
+                  type="checkbox"
+                  checked={Boolean(column.unreadOnly)}
+                  onChange={(event) => onUpdate(column.id, { unreadOnly: event.currentTarget.checked })}
+                />
+                <span>{text.unreadOnly}</span>
+              </label> : null}
             </div>
-            {!column.mentionReview ? <label className="deck-toggle">
-              <input
-                type="checkbox"
-                checked={Boolean(column.unreadOnly)}
-                onChange={(event) => onUpdate(column.id, { unreadOnly: event.currentTarget.checked })}
-              />
-              <span>{text.unreadOnly}</span>
-            </label> : null}
-          </div>
 
-          <MentionExclusionControls key={exclusionContext} rules={exclusions} directory={userDirectory} channelLabels={exclusionChannelLabels} showExcluded={showExcluded} onShowExcluded={setShowExcluded} language={language} onFeedback={setExclusionFeedback} />
-          <details className="deck-controls-disclosure deck-mention-scope-disclosure">
-            <summary>{language === "ja" ? "このペインについて" : "About this pane"}</summary>
-            <article className="deck-card deck-card--muted">
-              <strong>{text.scope}</strong>
-              <p>{selectedTeam ? selectedTeam.display_name || selectedTeam.name : text.allTeams}</p>
-            </article>
-            <article className="deck-card deck-card--muted">
-              <strong>{column.mentionReview ? reviewText.title : text.addMentions}</strong>
-              <p>{column.mentionReview ? `${reviewText.pending}: ${reviewPendingCount}` : text.mentionBadge(mentionCount, Boolean(column.teamId))}</p>
-            </article>
-            {column.unreadOnly && !column.mentionReview ? (
+            <MentionExclusionControls key={exclusionContext} rules={exclusions} directory={userDirectory} channelLabels={exclusionChannelLabels} showExcluded={showExcluded} onShowExcluded={setShowExcluded} language={language} onFeedback={setExclusionFeedback} />
+            <details className="deck-controls-disclosure deck-mention-scope-disclosure">
+              <summary>{language === "ja" ? "このペインについて" : "About this pane"}</summary>
               <article className="deck-card deck-card--muted">
-                <strong>{text.unreadOnly}</strong>
-                <p>{text.unreadOnlyNote}</p>
+                <strong>{text.scope}</strong>
+                <p>{selectedTeam ? selectedTeam.display_name || selectedTeam.name : text.allTeams}</p>
               </article>
-            ) : null}
-            {!column.teamId ? (
-              <article className="deck-card">
-                <strong>{text.allTeams}</strong>
-                <p>{text.allTeamsNote}</p>
+              <article className="deck-card deck-card--muted">
+                <strong>{column.mentionReview ? reviewText.title : text.addMentions}</strong>
+                <p>{column.mentionReview ? `${reviewText.pending}: ${reviewPendingCount}` : text.mentionBadge(mentionCount, Boolean(column.teamId))}</p>
               </article>
-            ) : null}
-          </details>
+              {column.unreadOnly && !column.mentionReview ? (
+                <article className="deck-card deck-card--muted">
+                  <strong>{text.unreadOnly}</strong>
+                  <p>{text.unreadOnlyNote}</p>
+                </article>
+              ) : null}
+              {!column.teamId ? (
+                <article className="deck-card">
+                  <strong>{text.allTeams}</strong>
+                  <p>{text.allTeamsNote}</p>
+                </article>
+              ) : null}
+            </details>
+          </PaneSettingsGroup>
 
-          <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
-            onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} />
-
-          <PaneManagementActions paneId={column.id} />
+          <PaneSettingsGroup section="update" title={i18n.t("deck.paneSettingsUpdate")}>
+            <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
+              onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} />
+          </PaneSettingsGroup>
         </PaneSettingsPopover>
       ) : null}
 
@@ -7279,7 +7463,7 @@ function MentionsColumn({
           ) : null}
           {((!column.mentionReview || review.ready) && !mentionLoadProgress.active &&
             (!mentionDisplaySnapshot || column.mentionReview)) || visiblePosts.length > 0 || mentionDisplaySnapshot ? (
-            <PostList paneSearch={paneSearch}
+            <PostList paneSearch={paneSearch} replyContextPosts={mentionPostDirectory}
               posts={visiblePosts}
               emptyState={<article className="deck-card">
                 <strong>{column.mentionReview ? (showConfirmed ? reviewText.history : reviewText.empty) : text.noMentions}</strong>
@@ -7291,17 +7475,18 @@ function MentionsColumn({
               loadingMore={postState.loadingMore}
               onLoadMore={handleLoadMore}
               isPostExcluded={isExcluded}
-              renderActions={post => {
+              renderActions={(post, onViewSurrounding) => {
                 const rootPost = mentionPostDirectory.get(post.root_id || post.id);
-                return <div className="deck-post-action-group">{column.mentionReview ? <button type="button" className="deck-icon-button deck-icon-button--ghost deck-review-confirm" data-deck-review-confirm={!showConfirmed ? post.id : undefined} data-deck-review-restore={showConfirmed ? post.id : undefined} disabled={reviewBusy || !review.ready} aria-label={showConfirmed ? reviewText.restore : reviewText.confirm} data-deck-tooltip={showConfirmed ? reviewText.restore : reviewText.confirm} onClick={event => { event.stopPropagation(); void changeConfirmation(post.id, !showConfirmed); }} onKeyDown={event => event.stopPropagation()}>{showConfirmed ? "↶" : <svg className="deck-type-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}</button> : null}<MentionPostMenu key={exclusionContext} post={post} user={userDirectory[post.user_id]} rootPost={rootPost} rootUser={rootPost ? userDirectory[rootPost.user_id] : undefined} channelLabel={exclusionChannelLabels[post.channel_id] || post.channel_id} rules={exclusions} language={language} onFeedback={setExclusionFeedback} /></div>;
+                return <div className="deck-post-action-group">{column.mentionReview ? <button type="button" className="deck-icon-button deck-icon-button--ghost deck-review-confirm" data-deck-review-confirm={!showConfirmed ? post.id : undefined} data-deck-review-restore={showConfirmed ? post.id : undefined} disabled={reviewBusy || !review.ready} aria-label={showConfirmed ? reviewText.restore : reviewText.confirm} data-deck-tooltip={showConfirmed ? reviewText.restore : reviewText.confirm} onClick={event => { event.stopPropagation(); void changeConfirmation(post.id, !showConfirmed); }} onKeyDown={event => event.stopPropagation()}>{showConfirmed ? "↶" : <svg className="deck-type-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}</button> : null}<MentionPostMenu key={exclusionContext} post={post} user={userDirectory[post.user_id]} rootPost={rootPost} rootUser={rootPost ? userDirectory[rootPost.user_id] : undefined} channelLabel={exclusionChannelLabels[post.channel_id] || post.channel_id} rules={exclusions} language={language} linkLabels={text.postLinkMenuLabels} onViewSurrounding={onViewSurrounding} onFeedback={setExclusionFeedback} /></div>;
               }}
               renderMeta={post => <span className="deck-review-post-meta"><span>{renderPostMeta(post)}{isExcluded(post) ? <span className="deck-excluded-badge">{language === "ja" ? "除外中" : "Excluded"}</span> : null}</span></span>}
-              onOpenPost={(post) => {
+              onOpenPost={(post, readThreadInDeck) => {
                 const channel = channelDirectory[post.channel_id];
                 const teamId = channel?.team_id;
                 onOpenPost(post, {
                   teamName: teamId ? teamDirectory[teamId]?.name : selectedTeam?.name,
                   channelName: channel?.name,
+                  readThreadInDeck,
                 });
               }}
               postClickAction={postClickAction}
@@ -7401,9 +7586,191 @@ function PinnedPostList({ posts, ensureUsers, ...list }: Pick<React.ComponentPro
   return <PostList {...list} posts={posts} suppressEndState suppressNewPostNotifications />;
 }
 
+function MergedWatchColumn({
+  column, currentUserId, realtimeEnabled, teams, userDirectory, ensureUsers, postedEvents, deletedPostIds,
+  reconnectNonce, pollingIntervalSeconds, onUpdate, onRemove, onOpenPost, postClickAction, compactMode,
+  columnColors, showImagePreviews, language, highlightTerms, isFocusedPane, onToggleFocus,
+}: {
+  column: DeckColumn;
+  currentUserId: string | null;
+  realtimeEnabled: boolean;
+  teams: MattermostTeam[];
+  userDirectory: Record<string, MattermostUser>;
+  ensureUsers: (ids: string[]) => Promise<void>;
+  postedEvents: PostedEvent[];
+  deletedPostIds: string[];
+  reconnectNonce: number;
+  pollingIntervalSeconds: number;
+  onUpdate: (id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelIds" | "teamLabel">>) => void;
+  onRemove: (id: string) => void;
+  onOpenPost: (post: MattermostPost, target?: OpenPostTarget) => void;
+  postClickAction: PostClickAction;
+  compactMode: boolean;
+  columnColors: ColumnColorSettings;
+  showImagePreviews: boolean;
+  language: DeckLanguage;
+  highlightTerms: string[];
+  isFocusedPane: boolean;
+  onToggleFocus: (id: string) => void;
+}): React.JSX.Element {
+  const text = useAppText();
+  const { t } = useTranslation();
+  const [section, setSection] = useState<HTMLElement | null>(null);
+  const sectionVisible = useElementVisibility(section, { defaultVisible: false });
+  const documentVisible = useMergedWatchDocumentVisible(true);
+  const visible = sectionVisible && documentVisible;
+  const [paused, setPaused] = useState(false);
+  const [manualRefresh, setManualRefresh] = useState(0);
+  const requestRefresh = () => setManualRefresh(previous => previous + 1);
+  const paneHeader = usePaneHeaderSettings(column.id);
+  const selected = useMemo(() => normaliseMergedWatchChannels(column.channelIds), [column.channelIds]);
+  const team = teams.find(item => item.id === column.teamId);
+  const enabledTeam = team?.id;
+  const baseUrl = getMattermostUrl("/");
+  const filterScope = JSON.stringify([baseUrl, currentUserId, enabledTeam]);
+  const [channelFilter, setChannelFilter] = useState<{ scope: string; channelId: string } | null>(null);
+  const feed = useMergedWatchFeed({
+    baseUrl, accountId: currentUserId, teamId: enabledTeam,
+    selectedIds: selected, visible, paused, manualRefresh, reconnectNonce,
+    interval: getSyncInterval(realtimeEnabled, pollingIntervalSeconds, visible),
+    events: postedEvents, deletedPostIds,
+  });
+  const title = t("deck.addMergedWatch");
+  const channelById = useMemo(() => new Map(feed.selectedChannels.map(channel => [channel.id, channel])), [feed.selectedChannels]);
+  // This scope is presentation only. The feed and permission reconciliation
+  // still run for every configured source, whether a chip is pressed or not.
+  const filterIsCurrent = !channelFilter || channelFilter.scope === filterScope &&
+    selected.includes(channelFilter.channelId) && !feed.unavailableChannelIds.has(channelFilter.channelId) &&
+    (!feed.authorised || channelById.has(channelFilter.channelId)) &&
+    !isMergedWatchSourceUnavailable(feed.rosterError);
+  const activeChannelId = filterIsCurrent ? channelFilter?.channelId ?? null : null;
+  useEffect(() => {
+    if (!filterIsCurrent) setChannelFilter(current => current === channelFilter ? null : current);
+  }, [channelFilter, filterIsCurrent]);
+  const visiblePosts = useMemo(() => activeChannelId
+    ? feed.posts.filter(post => post.channel_id === activeChannelId) : feed.posts, [activeChannelId, feed.posts]);
+  const paneSearch = usePaneSearch(visiblePosts, userDirectory);
+  const addOptions = useMemo(() => feed.channels.filter(channel => !selected.includes(channel.id))
+    .map(channel => ({ value: channel.id, label: channel.display_name || channel.name }))
+    .sort((a, b) => a.label.localeCompare(b.label, language)), [feed.channels, language, selected]);
+  const selectedTitle = t("deck.mergedWatchSelected", { count: feed.selectedChannels.length });
+  const labelFor = (channel: MattermostChannel) => channel.display_name || channel.name;
+  const emptyMessage = !enabledTeam || !selected.length
+    ? t("deck.mergedWatchSetup")
+    : activeChannelId ? t("deck.mergedWatchFilterEmpty")
+      : (feed.sourcesFailed || feed.authorised && !feed.selectedChannels.length)
+        ? t("deck.mergedWatchUnavailable") : t("deck.mergedWatchEmpty");
+
+  useEffect(() => {
+    if (isFocusedPane) paneHeader.setShowControls(false);
+  }, [isFocusedPane, paneHeader.setShowControls]);
+  useEffect(() => {
+    if (!visible || !feed.posts.length) return;
+    void ensureUsers([...new Set(feed.posts.map(post => post.user_id))]);
+  }, [ensureUsers, feed.posts, visible]);
+
+  return <section ref={setSection} data-deck-merged-watch="" className={`deck-column deck-column--channel deck-column--merged-watch${isFocusedPane ? " deck-column--pane-focused" : ""}`}
+    style={getColumnAccentStyle(column.type, columnColors)}>
+    <header className="deck-column-header">
+      <div className="deck-column-heading">
+        <PaneTitle title={title} {...paneHeader.titleProps} paused={paused}>
+          <span className="deck-title-with-icon"><ColumnTypeBadge type={column.type} /><span>{title}</span></span>
+        </PaneTitle>
+        <p>{selectedTitle}</p>
+      </div>
+      <div className="deck-column-actions">
+        <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
+        <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
+      </div>
+    </header>
+    <div className="deck-column-body">
+      {paneHeader.showControls && <PaneSettingsPopover {...paneHeader.popoverProps}
+        paneName={title} onRemove={() => onRemove(column.id)} maxWidth={320}
+        management={<PaneManagementActions paneId={column.id} />}>
+        <PaneSettingsGroup section="source" title={t("deck.paneSettingsPosts")}>
+          <div className="deck-controls deck-pane-targets">
+            <TeamSelect teams={teams} teamId={enabledTeam} language={language} paneTarget onChange={id => {
+              if ((id || undefined) === enabledTeam) return;
+              const next = teams.find(candidate => candidate.id === id);
+              onUpdate(column.id, { teamId: next?.id, teamLabel: next ? next.display_name || next.name : undefined, channelIds: [] });
+            }} />
+            {selected.length > 0 && <div className="deck-merged-watch-chips" role="group" aria-label={selectedTitle}>
+              {feed.selectedChannels.map(channel => <button type="button" key={channel.id}
+                className="deck-merged-watch-chip deck-merged-watch-chip--remove" data-deck-tooltip={labelFor(channel)}
+                onClick={() => onUpdate(column.id, { channelIds: selected.filter(id => id !== channel.id) })}
+                aria-label={t("deck.mergedWatchRemoveChannel", { name: labelFor(channel) })}>
+                <span># {labelFor(channel)}</span><CloseIcon />
+              </button>)}
+              {feed.authorised && feed.selectedChannels.length < selected.length && <button type="button"
+                className="deck-button deck-button--secondary" onClick={() =>
+                  onUpdate(column.id, { channelIds: feed.selectedChannels.map(channel => channel.id) })}>
+                {t("deck.mergedWatchRemoveUnavailable")}
+              </button>}
+            </div>}
+            <div className="deck-field" data-merged-watch-add-channel="">
+              <span>{t("deck.mergedWatchAddChannel")}</span>
+              <CustomSelect variant="pane-target" ariaLabel={t("deck.mergedWatchAddChannel")} options={addOptions} value=""
+                disabled={!feed.authorised || !addOptions.length || selected.length >= MERGED_WATCH_MAX_CHANNELS}
+                placeholder={selected.length >= MERGED_WATCH_MAX_CHANNELS ? t("deck.mergedWatchLimit") : text.selectChannel}
+                onChange={id => {
+                  if (!addOptions.some(option => option.value === id)) return;
+                  onUpdate(column.id, { channelIds: normaliseMergedWatchChannels([...selected, id]) });
+                }} />
+            </div>
+          </div>
+        </PaneSettingsGroup>
+        <PaneSettingsGroup section="update" title={t("deck.paneSettingsUpdate")}>
+          <PaneUpdateControls paused={paused} onPause={() => setPaused(previous => !previous)}
+            onRefresh={requestRefresh} refreshing={feed.refreshing} disabled={!enabledTeam} />
+        </PaneSettingsGroup>
+      </PaneSettingsPopover>}
+      <div className="deck-channel-feed">
+        <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
+        {feed.selectedChannels.length > 0 && <div className="deck-merged-watch-chips deck-merged-watch-chips--header" role="group"
+          aria-label={t("deck.mergedWatchFilterByChannel")}>
+          <button type="button" className="deck-merged-watch-chip deck-merged-watch-filter"
+            data-merged-watch-filter="all" aria-pressed={activeChannelId === null}
+            onClick={() => setChannelFilter(null)}><span>{t("deck.mergedWatchFilterAll")}</span></button>
+          {feed.selectedChannels.map(channel => <button key={channel.id} type="button"
+            data-merged-watch-channel-id={channel.id} data-merged-watch-filter={channel.id}
+            className="deck-merged-watch-chip deck-merged-watch-filter" data-deck-tooltip={labelFor(channel)}
+            aria-pressed={activeChannelId === channel.id} disabled={feed.unavailableChannelIds.has(channel.id)}
+            onClick={() => setChannelFilter({ scope: filterScope, channelId: channel.id })}><span># {labelFor(channel)}</span></button>)}
+        </div>}
+        {feed.rosterError ? <PaneErrorState title={text.failedToLoadChannels}
+          error={getLocalizedApiErrorMessage(feed.rosterError, text.failedToLoadChannels)} onRetry={requestRefresh} />
+          : (!enabledTeam || !selected.length) ? <div className="deck-pane-setup-empty">
+            {!paneHeader.showControls && <button type="button" className="deck-button deck-button--secondary"
+              onClick={() => paneHeader.setShowControls(true)}>{t("deck.mergedWatchSetup")}</button>}
+          </div>
+          : (feed.rosterLoading || feed.sourcesPending && !paused) && !feed.posts.length ? <ColumnLoadingState
+              title={text.loadingChannelPosts} detail={text.loadingChannelPostsDesc} />
+          : <>
+            {feed.sourcesFailed && feed.posts.length > 0 && <span className="deck-merged-watch-status" role="status">
+              {t("deck.mergedWatchPartial")}
+            </span>}
+            <PostList paneSearch={paneSearch} posts={visiblePosts}
+              emptyState={<article className="deck-card"><p>{emptyMessage}</p></article>}
+              userDirectory={userDirectory} compactMode={compactMode} showImagePreviews={showImagePreviews}
+              postClickAction={postClickAction} language={language} highlightTerms={highlightTerms}
+              currentUserId={currentUserId} disclosureTarget={`merged:${enabledTeam}:${selected.join(",")}`}
+              reversedPostOrder={false} suppressEndState groupAdjacentMeta listId={`mattermost-deck-merged-${column.id}`}
+              renderMeta={post => {
+                const channel = channelById.get(post.channel_id);
+                return channel ? <span className="deck-merged-watch-post-source"
+                  data-deck-tooltip={labelFor(channel)} data-merged-watch-source={channel.id}># {labelFor(channel)}</span> : null;
+              }}
+              onOpenPost={(post, readThreadInDeck) => onOpenPost(post, { readThreadInDeck, teamName: team?.name, channelName: channelById.get(post.channel_id)?.name })} />
+          </>}
+      </div>
+    </div>
+  </section>;
+}
+
 function ChannelWatchColumn({
   column,
   mode,
+  shareWithMergedWatch = false,
   currentUserId,
   currentTeamId,
   currentChannelId,
@@ -7435,6 +7802,7 @@ function ChannelWatchColumn({
 }: {
   column: DeckColumn;
   mode: "channel" | "dm";
+  shareWithMergedWatch?: boolean;
   currentUserId: string | null;
   currentTeamId?: string;
   currentChannelId?: string;
@@ -7485,6 +7853,7 @@ function ChannelWatchColumn({
   loadMoreContextRef.current = loadMoreContext;
   const [memberDirectory, setMemberDirectory] = useState<Record<string, string[]>>({});
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [mergedSourceRefreshNonce, setMergedSourceRefreshNonce] = useState(0);
   const { isRefreshing, startRefresh, finishRefresh } = useRefreshIndicator();
   const [paused, setPaused] = useState(false);
   const [lastViewedAt, setLastViewedAt] = useState<number | null>(null);
@@ -7743,6 +8112,20 @@ function ChannelWatchColumn({
     });
   }, [mode, onRememberTarget, selectedChannel, selectedChannelKindLabel, selectedChannelLabel, selectedTeam]);
 
+  const mergedSourceKey = mode === "channel" && currentUserId && column.channelId
+    ? mergedWatchSourceKey(getMattermostUrl("/"), currentUserId, column.channelId) : null;
+  const lastMergedWatchSource = useRef<{ key: string; result: MergedWatchFeedResult } | undefined>(undefined);
+  const actualSourceVisible = useElementVisibility(shareWithMergedWatch ? sectionNode : null, { defaultVisible: false });
+  const sourceDocumentVisible = useMergedWatchDocumentVisible(shareWithMergedWatch);
+  const refreshMergedSource = useCallback(() => setMergedSourceRefreshNonce(previous => previous + 1), []);
+  useLayoutEffect(() => {
+    if (!mergedSourceKey || !shareWithMergedWatch || !actualSourceVisible || !sourceDocumentVisible || paused) return;
+    const stop = mergedWatchSources.registerProducer(mergedSourceKey, refreshMergedSource);
+    const last = lastMergedWatchSource.current;
+    if (last?.key === mergedSourceKey) mergedWatchSources.publish(mergedSourceKey, last.result);
+    return stop;
+  }, [mergedSourceKey, shareWithMergedWatch, actualSourceVisible, sourceDocumentVisible, paused, refreshMergedSource]);
+
   const channelPostPollingIntervalMs = useMemo(
     () => getSyncInterval(realtimeEnabled, pollingIntervalSeconds, isPaneVisible),
     [isPaneVisible, pollingIntervalSeconds, realtimeEnabled],
@@ -7769,6 +8152,11 @@ function ChannelWatchColumn({
         if (isCancelled()) {
           return;
         }
+        if (mergedSourceKey) {
+          const result = { status: "ready", posts: latestPosts.slice(0, POSTS_PAGE_SIZE), startedAt: requestStartedAt } as const;
+          lastMergedWatchSource.current = { key: mergedSourceKey, result };
+          mergedWatchSources.publish(mergedSourceKey, result);
+        }
         void ensureUsers(latestPosts.map((post) => post.user_id));
         const deletedPostIdSet = new Set(deletedPostIdsRef.current);
         setPostState((current) => {
@@ -7791,6 +8179,16 @@ function ChannelWatchColumn({
       } catch (error) {
         if (isCancelled()) {
           return;
+        }
+        if (mergedSourceKey) {
+          const unavailable = isMergedWatchSourceUnavailable(error);
+          const last = lastMergedWatchSource.current;
+          if (unavailable || !isTransientMattermostFailure(error) ||
+            !mergedWatchSources.hasWindow(mergedSourceKey) && !(last?.key === mergedSourceKey && last.result.status === "ready")) {
+            const result = { status: unavailable ? "unavailable" : "error", startedAt: requestStartedAt } as const;
+            lastMergedWatchSource.current = { key: mergedSourceKey, result };
+            mergedWatchSources.publish(mergedSourceKey, result);
+          }
         }
         setPostState((current) => isTransientMattermostFailure(error) && current.posts.length > 0
           ? { ...current, status: "ready", error: null, loadingMore: false }
@@ -7831,6 +8229,8 @@ function ChannelWatchColumn({
         paused,
         reconnectNonce,
         refreshNonce,
+        mergedSourceKey,
+        mergedSourceRefreshNonce,
       ],
     },
   );
@@ -8022,98 +8422,101 @@ function ChannelWatchColumn({
 
       {showControls ? (
         <PaneSettingsPopover {...paneHeader.popoverProps}
-          paneName={hasConfiguredTarget ? selectedChannelLabel ?? undefined : undefined} onRemove={() => onRemove(column.id)} maxWidth={mode === "channel" ? 320 : undefined}>
-      {canWatchCurrentChannel ? (
-        <div className="deck-watch-current-section">
-          <small className="deck-watch-current-target" id={currentWatchTargetId}>
-            {[currentTeamLabel, currentChannelLabel].filter(Boolean).join(" / ")}
-          </small>
-          <button
-            type="button"
-            className="deck-button deck-watch-current"
-            aria-describedby={currentWatchTargetId}
-            onClick={() => {
-              // The host can navigate before React sees the next route.
-              if (resolvedRouteIdentity !== getCurrentRouteIdentity()) return;
-              onUpdate(column.id, {
-                teamId: currentTeamId,
-                channelId: currentChannelId,
-                teamLabel: currentTeamLabel ?? undefined,
-                channelLabel: currentChannelLabel ?? undefined,
-              });
-              setShowControls(false);
-              controlsToggleRef.current?.focus({ preventScroll: true });
-            }}
-          >
-            <span>{text.watchCurrentChannel}</span>
-            <ArrowIcon direction="right" />
-          </button>
-        </div>
-      ) : null}
+          paneName={hasConfiguredTarget ? selectedChannelLabel ?? undefined : undefined} onRemove={() => onRemove(column.id)} maxWidth={mode === "channel" ? 320 : undefined}
+          management={<PaneManagementActions paneId={column.id} />}>
+          <PaneSettingsGroup section="source" title={i18n.t("deck.paneSettingsPosts")}>
+                  {canWatchCurrentChannel ? (
+                    <div className="deck-watch-current-section">
+            <small className="deck-watch-current-target" id={currentWatchTargetId}>
+              {[currentTeamLabel, currentChannelLabel].filter(Boolean).join(" / ")}
+            </small>
+            <button
+              type="button"
+              className="deck-button deck-watch-current"
+              aria-describedby={currentWatchTargetId}
+              onClick={() => {
+                // The host can navigate before React sees the next route.
+                if (resolvedRouteIdentity !== getCurrentRouteIdentity()) return;
+                onUpdate(column.id, {
+                  teamId: currentTeamId,
+                  channelId: currentChannelId,
+                  teamLabel: currentTeamLabel ?? undefined,
+                  channelLabel: currentChannelLabel ?? undefined,
+                });
+                setShowControls(false);
+                controlsToggleRef.current?.focus({ preventScroll: true });
+              }}
+            >
+              <span>{text.watchCurrentChannel}</span>
+              <ArrowIcon direction="right" />
+            </button>
+                    </div>
+                  ) : null}
 
-          <div className="deck-controls deck-pane-targets">
-            {mode === "channel" ? (
-              <TeamSelect
-                teams={teams}
-                teamId={column.teamId}
-                onChange={(teamId) => {
-                  if ((teamId || undefined) === column.teamId) return;
-                  const nextTeam = teamDirectory[teamId];
-                  onUpdate(column.id, {
-                    teamId: teamId || undefined,
-                    teamLabel: nextTeam ? nextTeam.display_name || nextTeam.name : undefined,
-                    channelId: undefined,
-                    channelLabel: undefined,
-                  });
+            <div className="deck-controls deck-pane-targets">
+              {mode === "channel" ? (
+                <TeamSelect
+                  teams={teams}
+                  teamId={column.teamId}
+                  onChange={(teamId) => {
+                    if ((teamId || undefined) === column.teamId) return;
+                    const nextTeam = teamDirectory[teamId];
+                    onUpdate(column.id, {
+                      teamId: teamId || undefined,
+                      teamLabel: nextTeam ? nextTeam.display_name || nextTeam.name : undefined,
+                      channelId: undefined,
+                      channelLabel: undefined,
+                    });
+                  }}
+                  language={language}
+                  paneTarget
+                />
+              ) : null}
+              <div className="deck-field">
+                <span id={targetChannelLabelId}>{mode === "dm" ? text.addDmWatch : text.channelLabel}</span>
+                <CustomSelect
+                  variant="pane-target"
+                  ariaLabelledBy={targetChannelLabelId}
+                  options={channelOptions}
+                  value={column.channelId ?? ""}
+                  disabled={(mode === "channel" && (!column.teamId || channelState.scope !== channelDirectoryScope)) || channelState.status === "loading"}
+                  placeholder={mode === "dm" ? text.selectDm : text.selectChannel}
+                  onChange={(channelId) => {
+                    const channel = channelState.channels.find((entry) => entry.id === channelId);
+                    onUpdate(column.id, {
+                      channelId: channelId || undefined,
+                      channelLabel: channel ? getChannelLabel(channel, userDirectory, memberDirectory, currentUserId, nameFormat) : undefined,
+                      teamLabel: selectedTeam ? selectedTeam.display_name || selectedTeam.name : undefined,
+                    });
+                  }}
+                />
+              </div>
+            </div>
+
+            {!column.channelId && channelState.status === "error" ? (
+              <PaneErrorState
+                title={text.failedToLoadChannels}
+                error={channelState.error ?? text.unknownError}
+                onRetry={() => {
+                  startRefresh();
+                  setRefreshNonce((current) => current + 1);
                 }}
-                language={language}
-                paneTarget
               />
             ) : null}
-            <div className="deck-field">
-              <span id={targetChannelLabelId}>{mode === "dm" ? text.addDmWatch : text.channelLabel}</span>
-              <CustomSelect
-                variant="pane-target"
-                ariaLabelledBy={targetChannelLabelId}
-                options={channelOptions}
-                value={column.channelId ?? ""}
-                disabled={(mode === "channel" && (!column.teamId || channelState.scope !== channelDirectoryScope)) || channelState.status === "loading"}
-                placeholder={mode === "dm" ? text.selectDm : text.selectChannel}
-                onChange={(channelId) => {
-                  const channel = channelState.channels.find((entry) => entry.id === channelId);
-                  onUpdate(column.id, {
-                    channelId: channelId || undefined,
-                    channelLabel: channel ? getChannelLabel(channel, userDirectory, memberDirectory, currentUserId, nameFormat) : undefined,
-                    teamLabel: selectedTeam ? selectedTeam.display_name || selectedTeam.name : undefined,
-                  });
-                }}
-              />
-            </div>
-          </div>
 
-          {!column.channelId && channelState.status === "error" ? (
-            <PaneErrorState
-              title={text.failedToLoadChannels}
-              error={channelState.error ?? text.unknownError}
-              onRetry={() => {
-                startRefresh();
-                setRefreshNonce((current) => current + 1);
-              }}
-            />
-          ) : null}
+            {memberChannel && currentUserId && selectedTeam && <ChannelPaneDetails key={memberScope}
+              channel={memberChannel} teamName={selectedTeam.name} onOpen={() => setShowControls(false)}
+              onShowPins={() => {
+                setShowControls(false);
+                setOpenedPinScope(pinScope);
+              }} />}
+          </PaneSettingsGroup>
 
-          {memberChannel && currentUserId && selectedTeam && <ChannelPaneDetails key={memberScope}
-            channel={memberChannel} teamName={selectedTeam.name} onOpen={() => setShowControls(false)}
-            onShowPins={() => {
-              setShowControls(false);
-              setOpenedPinScope(pinScope);
-            }} />}
-
-          <PaneUpdateControls paused={paused} onPause={() => {
-            setPaused(current => !current);
-          }} onRefresh={triggerRefresh} refreshing={isRefreshing} disabled={!hasConfiguredTarget} />
-
-          <PaneManagementActions paneId={column.id} />
+          <PaneSettingsGroup section="update" title={i18n.t("deck.paneSettingsUpdate")}>
+            <PaneUpdateControls paused={paused} onPause={() => {
+              setPaused(current => !current);
+            }} onRefresh={triggerRefresh} refreshing={isRefreshing} disabled={!hasConfiguredTarget} />
+          </PaneSettingsGroup>
         </PaneSettingsPopover>
       ) : null}
 
@@ -8152,7 +8555,7 @@ function ChannelWatchColumn({
           hasMore={postState.hasMore}
           loadingMore={postState.loadingMore}
           onLoadMore={handleLoadMore}
-          onOpenPost={(post) => onOpenPost(post, { teamName: selectedTeam?.name, channelName: selectedChannel?.name })}
+          onOpenPost={(post, readThreadInDeck) => onOpenPost(post, { readThreadInDeck, teamName: selectedTeam?.name, channelName: selectedChannel?.name })}
           postClickAction={postClickAction}
           showImagePreviews={showImagePreviews}
           language={language}
@@ -8181,7 +8584,7 @@ function ChannelWatchColumn({
           ensureUsers={ensureUsers} currentUserId={currentUserId} compactMode={compactMode} language={language}
           postClickAction={postClickAction} showImagePreviews={showImagePreviews} highlightTerms={highlightTerms}
           disclosureTarget={"pins:" + pinScope}
-          onOpenPost={post => onOpenPost(post, { teamName: selectedTeam.name, channelName: selectedChannel?.name })} />} />}
+          onOpenPost={(post, readThreadInDeck) => onOpenPost(post, { readThreadInDeck, teamName: selectedTeam.name, channelName: selectedChannel?.name })} />} />}
       </div>
     </section>
   );
@@ -8390,6 +8793,35 @@ function SearchLikeColumn({
   const paneHeader = usePaneHeaderSettings(column.id);
   const { showControls, setShowControls } = paneHeader;
   const [draftQuery, setDraftQuery] = useState(column.query ?? "");
+  const nameFormat = useContext(PostNameContext);
+  const filterChannelScope = JSON.stringify([getMattermostUrl("/"), currentUserId, column.teamId]);
+  const [filterChannelRequest, setFilterChannelRequest] = useState<{ scope: string } | null>(null);
+  const [filterChannelResult, setFilterChannelResult] = useState<{ scope: string; values: SearchFilterOption[] } | null>(null);
+  const filterUserOptions = useMemo<SearchFilterOption[]>(() => showControls ? Object.values(userDirectory)
+    .filter(user => Boolean(user.username))
+    .map(user => ({ value: user.username, label: getUserLabel(user, user.id, nameFormat) }))
+    .sort((a, b) => a.label.localeCompare(b.label)) : [], [nameFormat, showControls, userDirectory]);
+  const requestFilterChannels = () => {
+    if (column.teamId && currentUserId && filterChannelResult?.scope !== filterChannelScope) {
+      setFilterChannelRequest({ scope: filterChannelScope });
+    }
+  };
+  useEffect(() => {
+    const teamId = column.teamId;
+    if (!showControls || !teamId || filterChannelRequest?.scope !== filterChannelScope || filterChannelResult?.scope === filterChannelScope) return;
+    let active = true;
+    // This is a pick-list, not a background refresh: only ask when opening
+    // the channel filter. A failed lookup still allows typing a channel slug.
+    void getChannelsForCurrentUser(teamId).then(channels => {
+      if (active) setFilterChannelResult({ scope: filterChannelScope, values: channels.filter(isStandardChannel)
+        .map(channel => ({ value: channel.name, label: channel.display_name || channel.name }))
+        .sort((a,b) => a.label.localeCompare(b.label)) });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [column.teamId, filterChannelRequest, filterChannelResult?.scope, filterChannelScope, showControls]);
+  useEffect(() => {
+    if (!showControls) setFilterChannelRequest(null);
+  }, [showControls]);
   const [savedSearches, setSavedSearches] = useState<string[]>([]);
   const searchesLoadedRef = useRef(false);
   const [hasCompletedInitialLoad, setHasCompletedInitialLoad] = useState(false);
@@ -8654,89 +9086,95 @@ function SearchLikeColumn({
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
 
       {showControls ? (
-        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={ready ? title : undefined} onRemove={() => onRemove(column.id)}>
-          <div className="deck-controls">
-            <div className="deck-pane-targets">
-              <TeamSelect paneTarget teams={teams} teamId={column.teamId} onChange={(teamId) => onUpdate(column.id, { teamId: teamId || undefined })} language={language} />
-            </div>
-            <label className="deck-field">
-              <span>{text.queryLabel}</span>
-              <input
-                className="deck-input"
-                value={draftQuery}
-                enterKeyHint="search"
-                placeholder={text.searchTerms}
-                onChange={(event) => setDraftQuery(event.target.value)}
-                onFocus={stopDeckInputPropagation}
-                onClick={stopDeckInputPropagation}
-                onPointerDown={stopDeckInputPropagation}
-                onKeyDown={(event) => {
-                  event.stopPropagation();
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
-                    event.preventDefault();
-                    handleApplyQuery();
-                  }
-                }}
-                onKeyUp={stopDeckInputPropagation}
-              />
-            </label>
-            <div className="deck-inline-actions">
-              <button type="button" className="deck-load-more" onClick={handleApplyQuery} disabled={!column.teamId || !draftQuery.trim()}>
-                {text.applySearch}
-              </button>
-              <button
-                type="button"
-                className="deck-icon-button deck-icon-button--ghost"
-                onClick={handleSaveSearch}
-                disabled={!draftQuery.trim() || savedSearches.includes(draftQuery.trim())}
-                data-deck-tooltip={text.saveSearchQuery}
-                aria-label={text.saveSearchQuery}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-                </svg>
-              </button>
-            </div>
-            {savedSearches.length > 0 && (
-              <div className="deck-saved-searches">
-                <span className="deck-saved-searches-label">{text.savedSearches}</span>
-                <div className="deck-saved-searches-list">
-                  {savedSearches.map((q) => (
-                    <div key={q} className="deck-saved-search-chip">
-                      <button
-                        type="button"
-                        className="deck-saved-search-apply"
-                        onClick={() => {
-                          setDraftQuery(q);
-                          onUpdate(column.id, { query: q });
-                        }}
-                        aria-label={q} data-deck-tooltip={q}
-                      >
-                        {q}
-                      </button>
-                      <button
-                        type="button"
-                        className="deck-saved-search-delete"
-                        onClick={() => handleDeleteSavedSearch(q)}
-                        aria-label={text.removeSavedSearch(q)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={ready ? title : undefined} onRemove={() => onRemove(column.id)}
+          management={<PaneManagementActions paneId={column.id} />}>
+          <PaneSettingsGroup section="source" title={i18n.t("deck.paneSettingsPosts")}>
+            <div className="deck-controls">
+              <div className="deck-pane-targets">
+                <TeamSelect paneTarget teams={teams} teamId={column.teamId} onChange={(teamId) => onUpdate(column.id, { teamId: teamId || undefined })} language={language} />
               </div>
-            )}
-          </div>
-          <details className="deck-controls-disclosure">
-            <summary>{text.searchSyntax}</summary>
-            <p>{text.searchSyntaxDesc}</p>
-          </details>
+              <label className="deck-field">
+                <span>{text.queryLabel}</span>
+                <input
+                  className="deck-input"
+                  value={draftQuery}
+                  enterKeyHint="search"
+                  placeholder={text.searchTerms}
+                  onChange={(event) => setDraftQuery(event.target.value)}
+                  onFocus={stopDeckInputPropagation}
+                  onClick={stopDeckInputPropagation}
+                  onPointerDown={stopDeckInputPropagation}
+                  onKeyDown={(event) => {
+                    event.stopPropagation();
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+                      event.preventDefault();
+                      handleApplyQuery();
+                    }
+                  }}
+                  onKeyUp={stopDeckInputPropagation}
+                />
+              </label>
+              <div className="deck-inline-actions">
+                <button type="button" className="deck-load-more" onClick={handleApplyQuery} disabled={!column.teamId || !draftQuery.trim()}>
+                  {text.applySearch}
+                </button>
+                <button
+                  type="button"
+                  className="deck-icon-button deck-icon-button--ghost"
+                  onClick={handleSaveSearch}
+                  disabled={!draftQuery.trim() || savedSearches.includes(draftQuery.trim())}
+                  data-deck-tooltip={text.saveSearchQuery}
+                  aria-label={text.saveSearchQuery}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                  </svg>
+                </button>
+              </div>
+              <SearchFilterControls query={draftQuery} onChange={setDraftQuery} users={filterUserOptions}
+              channels={filterChannelResult?.scope === filterChannelScope ? filterChannelResult.values : undefined}
+              onRequestChannels={requestFilterChannels} strings={text.searchFilterStrings} />
+            {savedSearches.length > 0 && (
+                <div className="deck-saved-searches">
+                  <span className="deck-saved-searches-label">{text.savedSearches}</span>
+                  <div className="deck-saved-searches-list">
+                    {savedSearches.map((q) => (
+                      <div key={q} className="deck-saved-search-chip">
+                        <button
+                          type="button"
+                          className="deck-saved-search-apply"
+                          onClick={() => {
+                            setDraftQuery(q);
+                            onUpdate(column.id, { query: q });
+                          }}
+                          aria-label={q} data-deck-tooltip={q}
+                        >
+                          {q}
+                        </button>
+                        <button
+                          type="button"
+                          className="deck-saved-search-delete"
+                          onClick={() => handleDeleteSavedSearch(q)}
+                          aria-label={text.removeSavedSearch(q)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+            <details className="deck-controls-disclosure">
+              <summary>{text.searchSyntax}</summary>
+              <p>{text.searchSyntaxDesc}</p>
+            </details>
+          </PaneSettingsGroup>
 
-          <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
-            onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} disabled={!ready} />
-
-          <PaneManagementActions paneId={column.id} />
+          <PaneSettingsGroup section="update" title={i18n.t("deck.paneSettingsUpdate")}>
+            <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
+              onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} disabled={!ready} />
+          </PaneSettingsGroup>
         </PaneSettingsPopover>
       ) : null}
 
@@ -8779,7 +9217,8 @@ function SearchLikeColumn({
             const snippet = buildSearchSnippet(post.message, query);
             return isVisible ? renderPostSnippet(post.message, highlightTerms, query, mentionNames) : snippet;
           }}
-          onOpenPost={(post) => onOpenPost(post, {
+          onOpenPost={(post, readThreadInDeck) => onOpenPost(post, {
+            readThreadInDeck,
             teamName: selectedTeam?.name,
             channelName: searchChannelDirectory[post.channel_id]?.name,
           })}
@@ -8829,13 +9268,13 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
     {showControls ? (
-        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.addFavorites} onRemove={() => props.onRemove(column.id)}>
-    <p className="deck-favorites-status" role="status">{favorites.refreshing ? text.loading : i18n.t("deck.favoritesCacheHint")}</p>
-
-          <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
-            onRefresh={() => void favorites.refresh(true)} refreshing={favorites.refreshing} disabled={!favorites.ready} />
-
-          <PaneManagementActions paneId={column.id} />
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.addFavorites} onRemove={() => props.onRemove(column.id)}
+          management={<PaneManagementActions paneId={column.id} />}>
+          <PaneSettingsGroup section="update" title={i18n.t("deck.paneSettingsUpdate")}>
+                <p className="deck-favorites-status" role="status">{favorites.refreshing ? text.loading : i18n.t("deck.favoritesCacheHint")}</p>
+            <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
+              onRefresh={() => void favorites.refresh(true)} refreshing={favorites.refreshing} disabled={!favorites.ready} />
+          </PaneSettingsGroup>
         </PaneSettingsPopover>
       ) : null}
     {!favorites.ready ? <p>{text.loading}</p> : favorites.entries.length === 0 ? <article className="deck-card"><p>{i18n.t("deck.favoritesEmpty")}</p></article> : null}
@@ -8844,7 +9283,8 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
       <button type="button" className="deck-button" onClick={() => void favorites.remove(f.id)}>{i18n.t("deck.favoriteRemove")}</button>
     </article>)}</div> : null}
     {posts.length ? <PostList paneSearch={paneSearch} posts={posts} userDirectory={userDirectory} compactMode={compactMode}
-      onOpenPost={post => onOpenPost(post, {
+      onOpenPost={(post, readThreadInDeck) => onOpenPost(post, {
+        readThreadInDeck,
         teamName: props.teams.find(t => t.id === channels[post.channel_id]?.team_id)?.name,
         // Favorites span channels: always use a permalink rather than the
         // currently open channel's thread route.
@@ -9076,12 +9516,12 @@ function SavedPostsColumn({
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
       {showControls ? (
-        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.addSaved} onRemove={() => onRemove(column.id)}>
-
-          <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
-            onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} />
-
-          <PaneManagementActions paneId={column.id} />
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.addSaved} onRemove={() => onRemove(column.id)}
+          management={<PaneManagementActions paneId={column.id} />}>
+          <PaneSettingsGroup section="update" title={i18n.t("deck.paneSettingsUpdate")}>
+            <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
+              onRefresh={() => { startRefresh(); setRefreshNonce(current => current + 1); }} refreshing={isRefreshing} />
+          </PaneSettingsGroup>
         </PaneSettingsPopover>
       ) : null}
       {postState.status === "error" ? (
@@ -9112,7 +9552,7 @@ function SavedPostsColumn({
           hasMore={postState.hasMore}
           loadingMore={postState.loadingMore}
           onLoadMore={handleLoadMore}
-          onOpenPost={(post) => onOpenPost(post, { resolveOwningTeam: true })}
+          onOpenPost={(post, readThreadInDeck) => onOpenPost(post, { readThreadInDeck, resolveOwningTeam: true })}
           postClickAction={postClickAction}
           showImagePreviews={showImagePreviews}
           language={language}
@@ -9133,6 +9573,8 @@ function DiagnosticsColumn({
   apiHealth,
   realtimeEnabled,
   realtimeAuthFailed,
+  connectionNotice,
+  onRetryConnection,
   onRemove,
   onOpenSettings,
   columnColors,
@@ -9146,6 +9588,8 @@ function DiagnosticsColumn({
   apiHealth: ApiHealth;
   realtimeEnabled: boolean;
   realtimeAuthFailed: boolean;
+  connectionNotice: DeckConnectionNotice | null;
+  onRetryConnection: () => void;
   onRemove: (id: string) => void;
   onOpenSettings: () => void;
   columnColors: ColumnColorSettings;
@@ -9161,6 +9605,7 @@ function DiagnosticsColumn({
   const paneHeader = usePaneHeaderSettings(column.id);
   const { showControls, setShowControls } = paneHeader;
   const syncLogs = useSyncLogs(syncLogStore);
+  const lastPostSyncSuccessAt = React.useSyncExternalStore(subscribePostSyncSuccess, lastPostSyncSuccess, lastPostSyncSuccess);
   const diagnosticsLogs = useMemo(() => buildDiagnosticsLogEntries(syncLogs), [syncLogs]);
   useEffect(() => {
     if (isFocusedPane) {
@@ -9181,17 +9626,20 @@ function DiagnosticsColumn({
       </header>
       <div className="deck-column-body">
       {showControls ? (
-        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.diagnosticsTitle} onRemove={() => onRemove(column.id)}>
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.diagnosticsTitle} onRemove={() => onRemove(column.id)}
+          management={<>
           <button type="button" className="deck-button deck-button--secondary deck-pane-refresh" aria-label={text.settingsButton} data-deck-tooltip={text.settingsButton} onClick={onOpenSettings}>
             <SettingsIcon />{text.settingsButton}
           </button>
-
-          <PaneManagementActions paneId={column.id} />
+            <PaneManagementActions paneId={column.id} />
+          </>}>
         </PaneSettingsPopover>
       ) : null}
       <DiagnosticsPaneBody apiHealth={apiHealth} wsStatus={wsStatus}
         realtimeEnabled={realtimeEnabled} realtimeAuthFailed={realtimeAuthFailed}
-        runtimeMetrics={runtimeMetrics} logs={diagnosticsLogs} language={language}
+        runtimeMetrics={runtimeMetrics} logs={diagnosticsLogs} recentFailureLogs={syncLogs} language={language}
+        connectionNotice={connectionNotice} canRetryConnection={canRetryDeckConnectionNotice(connectionNotice)}
+        onRetryConnection={onRetryConnection} lastPostSyncSuccessAt={lastPostSyncSuccessAt}
         onPerformanceToggle={setShowPerformance} />
       </div>
     </section>
@@ -9337,29 +9785,58 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   });
   const initialLayout = useInitialLayout(cacheServerScope, state.userId, state.status === "ready", state.currentTeamId, state.currentChannelId);
   const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn] = useDeckLayout(initialLayout.layoutKey, initialLayout.failed, initialLayout.waitingForChannel);
+  const mergedWatchChannelIds = useMemo(() => new Set((columns ?? []).flatMap(column =>
+    column.type === "mergedWatch" ? normaliseMergedWatchChannels(column.channelIds) : [])), [columns]);
+  // A temporary preference belongs to the signed-in account and active layout profile in this tab.
+  // It survives ordinary feed readiness changes; a sign-out or account/profile change drops it.
+  const arrivalMuteStore = useMemo(() => createPaneArrivalMuteStore(),
+    [cacheServerScope, state.userId, state.sessionExpired, deckSettings.activeProfileId]);
+  const arrivalMuteTargets = useMemo(() => getPaneArrivalMuteTargets(columns ?? []), [columns]);
+  const arrivalMuteContext = useMemo(() => ({ store: arrivalMuteStore, targets: arrivalMuteTargets }),
+    [arrivalMuteStore, arrivalMuteTargets]);
+  useLayoutEffect(() => {
+    const stop = arrivalMuteStore.start();
+    const doc = shadowRoot?.ownerDocument ?? document;
+    const view = doc.defaultView;
+    doc.addEventListener("visibilitychange", arrivalMuteStore.refresh);
+    view?.addEventListener("pageshow", arrivalMuteStore.refresh);
+    view?.addEventListener("focus", arrivalMuteStore.refresh);
+    return () => {
+      doc.removeEventListener("visibilitychange", arrivalMuteStore.refresh);
+      view?.removeEventListener("pageshow", arrivalMuteStore.refresh);
+      view?.removeEventListener("focus", arrivalMuteStore.refresh);
+      stop();
+    };
+  }, [arrivalMuteStore, shadowRoot]);
+  useLayoutEffect(() => {
+    if (columns !== null) arrivalMuteStore.retain(arrivalMuteTargets);
+  }, [arrivalMuteStore, arrivalMuteTargets, columns]);
   const mentionFeedOwnersRef = useRef(new Map<string, string>());
   mentionFeedOwnersRef.current = reconcileMentionFeedOwners(mentionFeedOwnersRef.current, columns ?? [], getMattermostUrl("/"), state.userId);
   const [layoutMode, setLayoutMode] = useState<"row" | "twoRows">("row");
   const [layoutModeReady, setLayoutModeReady] = useState(false);
   const [rowSplit, setRowSplit] = useState(50);
+  const [autoFitPaneWidths, setAutoFitPaneWidths] = useState(false);
   const [rowHeights, setRowHeights] = useState<Array<number | null>>([]);
   const layoutModeKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:mode` : "mattermostDeck.layoutMode.v1";
   const rowSplitKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:rowSplit` : "mattermostDeck.rowSplit.v1";
   const rowHeightKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:rowHeights` : "mattermostDeck.rowHeights.v1";
+  const autoFitPaneWidthsKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:autoFitPaneWidths` : "mattermostDeck.autoFitPaneWidths.v1";
   useEffect(() => {
     let cancelled = false;
     setLayoutModeReady(false);
     if (!initialLayout.layoutKey) return () => { cancelled = true; };
-    void persistUiSetting(Promise.all([loadStoredJson(layoutModeKey, "row"), loadStoredJson(rowSplitKey, 50), loadStoredJson<unknown>(rowHeightKey, [])]).then(([mode, split, heights]) => {
+    void persistUiSetting(Promise.all([loadStoredJson(layoutModeKey, "row"), loadStoredJson(rowSplitKey, 50), loadStoredJson<unknown>(rowHeightKey, []), loadStoredJson<unknown>(autoFitPaneWidthsKey, false)]).then(([mode, split, heights, fitWidths]) => {
       if (!cancelled) {
         setLayoutMode(mode === "twoRows" ? "twoRows" : "row");
         setRowSplit(normaliseRowSplit(split));
         setRowHeights(normaliseDeckRowHeights(heights));
+        setAutoFitPaneWidths(fitWidths === true);
         setLayoutModeReady(true);
       }
     }));
     return () => { cancelled = true; };
-  }, [initialLayout.layoutKey, layoutModeKey, rowSplitKey, rowHeightKey]);
+  }, [initialLayout.layoutKey, layoutModeKey, rowSplitKey, rowHeightKey, autoFitPaneWidthsKey]);
   useEffect(() => {
     if (layoutModeReady && layoutMode === "twoRows" && columns) {
       const initialized = columns.some(column => column.row === undefined) ? initialisePaneRows(columns) : columns;
@@ -9379,6 +9856,10 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     setLayoutMode(mode);
     void persistUiSetting(saveStoredJson(layoutModeKey, mode));
   };
+  const changeAutoFitPaneWidths = (enabled: boolean) => {
+    setAutoFitPaneWidths(enabled);
+    void persistUiSetting(saveStoredJson(autoFitPaneWidthsKey, enabled));
+  };
   const changeRowSplit = (value: number) => {
     const next = normaliseRowSplit(value);
     setRowSplit(next);
@@ -9397,7 +9878,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   };
   const handleFitPaneWidths = () => {
     const viewport = scrollWrapRef.current;
-    if (!viewport || !columns?.length || focusedColumnId) return;
+    if (!viewport || !columns?.length || focusedColumnId || autoFitPaneWidths) return;
     const px = (value: string) => Number.parseFloat(value) || 0;
     const viewportStyle = getComputedStyle(viewport);
     const viewportWidth = viewport.clientWidth - px(viewportStyle.paddingLeft) - px(viewportStyle.paddingRight);
@@ -9424,33 +9905,58 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     }));
   };
 
-  const renderLayoutModeControls = (launcher: "views" | "actions") => <><div className="deck-layout-mode" role="group" aria-label={i18n.t("deck.layoutMode")}>
-    {(["row", "twoRows"] as const).map(mode => <button key={mode} type="button"
-      className="deck-add-item" disabled={!layoutModeReady} aria-pressed={layoutMode === mode}
-      onClick={() => changeLayoutMode(mode)}><ViewMenuIcon kind={mode === "row" ? "row" : "stack"} /><span>{i18n.t(mode === "row" ? "deck.layoutRow" : "deck.layoutTwoRows")}</span></button>)}
-  </div>
-    <button type="button" className="deck-add-item deck-layout-action" data-view-pane-reorder="" disabled={!reorderEntry.enabled}
-      onClick={() => reorderEntry.start(undefined, launcher)}>
-      <PaneReorderGripIcon /><span>{i18n.t("deck.paneReorder")}</span>
-    </button>
-    <button type="button" className="deck-add-item deck-layout-action deck-fit-pane-widths" disabled={!columns?.length || !layoutModeReady || !!focusedColumnId}
-      data-deck-tooltip={i18n.t("deck.fitPaneWidthsHint")} aria-description={i18n.t("deck.fitPaneWidthsHint")}
-      onClick={handleFitPaneWidths}><ViewMenuIcon kind="width" /><span>{i18n.t("deck.fitPaneWidths")}</span></button>
-    <button type="button" className="deck-add-item deck-layout-action deck-reset-pane-widths" disabled={!layoutModeReady || !columns?.some(column => column.width !== undefined)}
-      data-deck-tooltip={i18n.t("deck.resetPaneWidthsHint")} aria-description={i18n.t("deck.resetPaneWidthsHint")}
-      onClick={() => replaceColumns((columns ?? []).map(column => column.width === undefined ? column : { ...column, width: undefined }))}>
-      <ViewMenuIcon kind="reset" /><span>{i18n.t("deck.resetPaneWidths")}</span>
-    </button>
-    {layoutMode === "twoRows" && <>
-      <button type="button" className="deck-add-item deck-layout-action deck-balance-rows" disabled={!columns?.length || !layoutModeReady}
-        data-deck-tooltip={i18n.t("deck.balanceRowsHint")} aria-description={i18n.t("deck.balanceRowsHint")}
-        onClick={() => replaceColumns(balancePaneRows(columns ?? []))}><ViewMenuIcon kind="stack" /><span>{i18n.t("deck.balanceRows")}</span></button>
-      <button type="button" className="deck-add-item deck-layout-action deck-reset-row-heights"
-        data-deck-tooltip={i18n.t("deck.resetRowHeightsHint")} aria-description={i18n.t("deck.resetRowHeightsHint")}
-        disabled={!layoutModeReady || (rowSplit === 50 && !rowHeights.length)}
-        onClick={() => { changeRowSplit(50); changeRowHeights([]); }}><ViewMenuIcon kind="height" /><span>{i18n.t("deck.resetRowHeights")}</span></button>
-    </>}
-  </>;
+  const renderLayoutModeControls = (launcher: "views" | "actions") => {
+    const widthHintId = "deck-pane-width-hint-" + launcher;
+    const canChangePaneWidthMode = layoutModeReady && !!columns?.length && !focusedColumnId;
+    return <>
+      <div className="deck-layout-mode" role="group" aria-label={i18n.t("deck.layoutMode")}>
+        {(["row", "twoRows"] as const).map(mode => <button key={mode} type="button"
+          className="deck-add-item" disabled={!layoutModeReady} aria-pressed={layoutMode === mode}
+          onClick={() => changeLayoutMode(mode)}><ViewMenuIcon kind={mode === "row" ? "row" : "stack"} /><span>{i18n.t(mode === "row" ? "deck.layoutRow" : "deck.layoutTwoRows")}</span></button>)}
+      </div>
+      <button type="button" className="deck-add-item deck-layout-action" data-view-pane-reorder="" disabled={!reorderEntry.enabled}
+        onClick={() => reorderEntry.start(undefined, launcher)}>
+        <PaneReorderGripIcon /><span>{i18n.t("deck.paneReorder")}</span>
+      </button>
+      <div className="deck-view-section">
+        <div className="deck-view-section-title">{i18n.t("deck.paneWidth")}</div>
+        <div className="deck-pane-width-modes" role="group" aria-label={i18n.t("deck.paneWidth")} aria-describedby={widthHintId}>
+          {(["auto", "manual"] as const).map(mode => {
+            const selected = autoFitPaneWidths === (mode === "auto");
+            return <button key={mode} type="button" className="deck-add-item" data-pane-width-mode={mode}
+              disabled={!canChangePaneWidthMode} aria-pressed={selected}
+              onClick={() => { if (!selected) changeAutoFitPaneWidths(mode === "auto"); }}>
+              <span>{i18n.t(mode === "auto" ? "deck.autoFitPaneWidths" : "deck.paneWidthManual")}</span>
+            </button>;
+          })}
+        </div>
+        <p id={widthHintId} className="deck-pane-width-hint">
+          {i18n.t(autoFitPaneWidths ? "deck.autoFitPaneWidthsHint" : "deck.paneWidthManualHint")}
+        </p>
+        {!autoFitPaneWidths && <>
+          <button type="button" className="deck-add-item deck-layout-action deck-fit-pane-widths" disabled={!canChangePaneWidthMode}
+            data-deck-tooltip={i18n.t("deck.fitPaneWidthsHint")} aria-description={i18n.t("deck.fitPaneWidthsHint")}
+            onClick={handleFitPaneWidths}><ViewMenuIcon kind="width" /><span>{i18n.t("deck.fitPaneWidths")}</span></button>
+          <button type="button" className="deck-add-item deck-layout-action deck-reset-pane-widths"
+            disabled={!layoutModeReady || !columns?.some(column => column.width !== undefined)}
+            data-deck-tooltip={i18n.t("deck.resetPaneWidthsHint")} aria-description={i18n.t("deck.resetPaneWidthsHint")}
+            onClick={() => replaceColumns((columns ?? []).map(column => column.width === undefined ? column : { ...column, width: undefined }))}>
+            <ViewMenuIcon kind="reset" /><span>{i18n.t("deck.resetPaneWidths")}</span>
+          </button>
+        </>}
+      </div>
+      {layoutMode === "twoRows" && <div className="deck-view-section">
+        <div className="deck-view-section-title">{i18n.t("deck.rowAdjustments")}</div>
+        <button type="button" className="deck-add-item deck-layout-action deck-balance-rows" disabled={!columns?.length || !layoutModeReady}
+          data-deck-tooltip={i18n.t("deck.balanceRowsHint")} aria-description={i18n.t("deck.balanceRowsHint")}
+          onClick={() => replaceColumns(balancePaneRows(columns ?? []))}><ViewMenuIcon kind="stack" /><span>{i18n.t("deck.balanceRows")}</span></button>
+        <button type="button" className="deck-add-item deck-layout-action deck-reset-row-heights"
+          data-deck-tooltip={i18n.t("deck.resetRowHeightsHint")} aria-description={i18n.t("deck.resetRowHeightsHint")}
+          disabled={!layoutModeReady || (rowSplit === 50 && !rowHeights.length)}
+          onClick={() => { changeRowSplit(50); changeRowHeights([]); }}><ViewMenuIcon kind="height" /><span>{i18n.t("deck.resetRowHeights")}</span></button>
+      </div>}
+    </>;
+  };
 
   realtimeMentionScopeRef.current = {
     hasAllMentionsColumn: (columns ?? []).some(
@@ -9525,6 +10031,10 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [threadLayoutAnnouncement, setThreadLayoutAnnouncement] = useState("");
   const previousThreadLayoutModeRef = useRef<ResponsiveRailMode>("normal");
   const [isResizing, setIsResizing] = useState(false);
+  useLayoutEffect(() => { invalidatePostDisclosureTypography(document); }, [deckSettings.fontScalePercent]);
+  useLayoutEffect(() => {
+    if (isResizing) return pausePostDisclosureForWidthGesture(document);
+  }, [isResizing]);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [headerAddPlacement, setHeaderAddPlacement] = useState<"right" | "below">("right");
   const [showViewsMenu, setShowViewsMenu] = useState(false);
@@ -9664,7 +10174,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const canAddRowFromHeader = layoutModeReady && (columns?.length ?? 0) > 0 && rowCount < MAX_DECK_ROWS;
   const headerAddsRow = headerAddPlacement === "below" && canAddRowFromHeader;
   const headerAddPlacementControl = (
-    <div className="deck-layout-mode deck-add-placement" role="group" aria-label={text.addLabel}>
+    <div className="deck-layout-mode deck-add-placement" role="group" aria-label={i18n.t("deck.addPlacementLabel")}>
       <button type="button" className="deck-add-item" aria-pressed={!headerAddsRow} onClick={() => setHeaderAddPlacement("right")}>
         {i18n.t("deck.addPaneRight")}
       </button>
@@ -9771,6 +10281,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const headerConnectionNotice = state.userId && !state.sessionExpired
     ? connectionNotice ?? (retryingRealtime && showRealtimeRetry ? "realtime-reconnecting" : null)
     : null;
+  const handleConnectionRetry = () => {
+    if (!canRetryDeckConnectionNotice(headerConnectionNotice)) return;
+    if (headerConnectionNotice === "realtime-reconnecting") retryWebSocketRef.current?.();
+    else retryConnection(() => setReconnectNonce(current => current + 1));
+  };
   const syncLogStore = useSyncLogStore();
   const mattermostThemeState = useMattermostThemeStyle(deckSettings.theme);
   const mattermostThemeStyle = mattermostThemeState.style;
@@ -9932,7 +10447,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const shouldSafeStop = shouldSafeStopDeckState(state);
   const openPostDialogRef = useRef<HTMLDialogElement>(null);
   const [openPostDialogOpen, setOpenPostDialogOpen] = useState(false);
-  const pendingOpenPostRef = useRef<(() => void) | null>(null);
+  const pendingOpenPostRef = useRef<{ mattermost?: () => void; deck?: () => void } | null>(null);
+  const openReplyChoice = openPostDialogOpen && !!pendingOpenPostRef.current?.deck;
   const savedPostOpenRef = useRef<AbortController | null>(null);
   const [savedPostOpenStatus, setSavedPostOpenStatus] = useState<"opening" | "error" | null>(null);
   const cancelSavedPostOpen = useCallback(() => {
@@ -9943,7 +10459,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const handleOpenPost = useCallback(
     (post: MattermostPost, target?: OpenPostTarget) => {
       const targetTeam = target?.teamName ?? currentRoute.teamName;
-      if (deckSettings.postClickAction === "none" || (!targetTeam && !target?.resolveOwningTeam)) return;
+      const nativeAvailable = Boolean(targetTeam || target?.resolveOwningTeam);
+      const readInDeck = deckSettings.postClickAction === "ask" ? target?.readThreadInDeck : undefined;
+      if (deckSettings.postClickAction === "none" || (!nativeAvailable && !readInDeck)) return;
       const dialog = openPostDialogRef.current;
       if (deckSettings.postClickAction === "ask" && (!dialog || dialog.open || pendingOpenPostRef.current)) return;
       cancelSavedPostOpen();
@@ -9987,27 +10505,30 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       // Keep confirmation in Deck so embedded/controlled browsers cannot
       // silently dismiss a blocking window.confirm before the user sees it.
       if (dialog) {
-        pendingOpenPostRef.current = open;
+        pendingOpenPostRef.current = {
+          mattermost: nativeAvailable ? open : undefined,
+          deck: readInDeck ? () => { if (window.location.href === sourceUrl) readInDeck(); } : undefined,
+        };
         setOpenPostDialogOpen(true);
       }
     },
     [cancelSavedPostOpen, currentRoute.channelName, currentRoute.teamName, deckSettings.postClickAction, state.teams],
   );
-  const closePostDialog = useCallback((accepted: boolean) => {
+  const closePostDialog = useCallback((choice: "cancel" | "mattermost" | "deck") => {
     const open = pendingOpenPostRef.current;
     pendingOpenPostRef.current = null;
     openPostDialogRef.current?.close();
     setOpenPostDialogOpen(false);
-    if (accepted) open?.();
+    if (choice !== "cancel") open?.[choice]?.();
   }, []);
-  useDeckAreaDialog(openPostDialogOpen, openPostDialogRef, () => closePostDialog(false));
+  useDeckAreaDialog(openPostDialogOpen, openPostDialogRef, () => closePostDialog("cancel"));
   useLayoutEffect(() => {
     const dialog = openPostDialogRef.current;
     if (openPostDialogOpen && pendingOpenPostRef.current && dialog && !dialog.open) dialog.showModal();
   }, [openPostDialogOpen]);
   useEffect(() => {
     cancelSavedPostOpen();
-    closePostDialog(false);
+    closePostDialog("cancel");
   }, [cancelSavedPostOpen, closePostDialog, currentRouteKey, state.userId]);
   useEffect(() => () => savedPostOpenRef.current?.abort(), []);
   useEffect(() => {
@@ -10015,7 +10536,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       if (event.key !== "Escape" || !openPostDialogRef.current?.open) return;
       event.preventDefault();
       event.stopPropagation();
-      closePostDialog(false);
+      closePostDialog("cancel");
     };
     // Let the active Deck dialog handle Escape before Mattermost's
     // document-level keyboard shortcuts can consume it.
@@ -10361,6 +10882,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       },
       onPosted: (event) => {
         const privacyEpoch = bodyCachePrivacyEpoch();
+        if (websocketEffectActive && !deletedPostIdsRef.current.has(event.post.id)) recordPostSyncSuccess(privacyEpoch);
         pendingPostedEventMetadata.delete(event.post.id);
         publishPostedEvent(event, privacyEpoch);
         if (!postedEventNeedsChannelMetadata(event)) {
@@ -10738,7 +11260,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
 
   const handleAddColumn = (
     type: DeckColumnType,
-    defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>,
+    defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>,
   ): string => {
     const fromHeader = !showRailAddMenu && (showAddMenu || (showActionsMenu && isCompactHeader));
     const addingRow = showRailAddMenu ? railAddButtonRef.current?.dataset.addNewRow === "true" : fromHeader && headerAddsRow;
@@ -10779,6 +11301,26 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       },
     );
   }, [handleAddColumn, state.currentChannelId, state.currentTeamId]);
+
+  const renderHeaderAddControls = () => <>
+    <div className="deck-add-menu-title deck-add-location-title">{i18n.t("deck.addPlacementLabel")}</div>
+    {headerAddPlacementControl}
+    <AddPaneMenuActions grouped canWatchCurrent={Boolean(state.currentChannelId)}
+      onAdd={handleAddColumn} onWatchCurrent={handleAddCurrentChannelWatch} />
+    {recentTargets.length > 0 && <DeckMenuSection section="recent" title={text.recentLabel}>
+      {recentTargets.map(target => {
+        const label = formatRecentTargetLabel(target);
+        const description = target.teamLabel ? target.teamLabel + " / " + label : label;
+        return <button key={target.type + ":" + target.teamId + ":" + target.channelId} type="button"
+          className="deck-add-item deck-add-item--recent deck-recent-channel"
+          onClick={() => handleAddColumn(target.type, { teamId: target.teamId || undefined, channelId: target.channelId })}
+          aria-label={description} data-deck-tooltip={description}>
+          <ViewMenuIcon kind="recent" />
+          <span className="deck-recent-channel-label"><span>{label}</span><small>{target.teamLabel}</small></span>
+        </button>;
+      })}
+    </DeckMenuSection>}
+  </>;
 
   useEffect(() => {
     if (!pendingScrollColumnId) {
@@ -10921,7 +11463,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const submitSaveCurrentView = () => {
     const name = saveViewDraft?.trim();
     if (!name || !columns?.length || !layoutModeReady) return;
-    saveView(name, columns, layoutMode, rowSplit, rowHeights);
+    saveView(name, columns, layoutMode, rowSplit, rowHeights, autoFitPaneWidths);
     closeSaveCurrentView();
   };
 
@@ -10952,6 +11494,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     changeLayoutMode(view.layoutMode === "twoRows" ? "twoRows" : "row");
     changeRowSplit(normaliseRowSplit(view.rowSplit));
     changeRowHeights(view.rowHeights);
+    changeAutoFitPaneWidths(view.autoFitPaneWidths === true);
     setShowViewsMenu(false);
     setShowActionsMenu(false);
     setShowRailAddMenu(false);
@@ -10983,7 +11526,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   };
 
   const handleExportLayout = () => {
-    const payload = JSON.stringify({ columns: columns ?? [], layoutMode, rowSplit, rowHeights }, null, 2);
+    const payload = JSON.stringify({ columns: columns ?? [], layoutMode, rowSplit, rowHeights, autoFitPaneWidths }, null, 2);
     const blob = new Blob([payload], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -11010,7 +11553,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
 
     try {
       const raw = await file.text();
-      const parsed = JSON.parse(raw) as { columns?: DeckColumn[]; layoutMode?: unknown; rowSplit?: unknown; rowHeights?: unknown };
+      const parsed = JSON.parse(raw) as { columns?: DeckColumn[]; layoutMode?: unknown; rowSplit?: unknown; rowHeights?: unknown; autoFitPaneWidths?: unknown };
       if (!Array.isArray(parsed.columns)) {
         return;
       }
@@ -11021,6 +11564,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       changeLayoutMode(parsed.layoutMode === "twoRows" ? "twoRows" : "row");
       changeRowSplit(normaliseRowSplit(parsed.rowSplit));
       changeRowHeights(parsed.rowHeights);
+      changeAutoFitPaneWidths(parsed.autoFitPaneWidths === true);
       setShowActionsMenu(false);
       setShowRailAddMenu(false);
     } catch {
@@ -11552,11 +12096,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <PaneSettingsContext.Provider value={paneSettingsContext}>
     <PaneReorderEntryContext.Provider value={reorderEntry}>
     <PostStyleContext.Provider value={isMattermostPostStyle}>
+    <PostLinkLabelsContext.Provider value={text.postLinkMenuLabels}>
     <PostClockContext.Provider value={postClockValue}>
     <PostNameContext.Provider value={nameFormat}>
     <PostMentionNamesContext.Provider value={mentionNames}>
+    <PostSurroundingUsersContext.Provider value={state.userId ? ensureUsers : null}>
     <ShowPostReactionsContext.Provider value={deckSettings.loaded && deckSettings.showPostReactions}>
     <PaneArrivalsContext.Provider value={arrivalRegistry}>
+    <PaneArrivalMuteContext.Provider value={arrivalMuteContext}>
     <DeckTooltipLayer root={shadowRoot} />
     <FavoritesProvider key={`${getMattermostUrl("/")}:${state.userId ?? ""}`} server={getMattermostUrl("/")} userId={state.userId} deletedPostIds={deletedPostIds}>
     <button
@@ -11592,6 +12139,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       data-theme={theme}
       data-theme-preset={isDeckThemePreset(deckSettings.theme) ? deckSettings.theme : undefined}
       data-post-style={deckSettings.postDisplayStyle}
+      data-rail-resizing={isResizing || undefined}
       data-column-color-enabled={deckSettings.columnColorEnabled ? "true" : "false"}
       data-thread-layout-mode={
         threadLayoutOverride &&
@@ -11606,16 +12154,22 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         ref={openPostDialogRef}
         className="deck-post-open-dialog deck-area-dialog"
         aria-labelledby="deck-post-open-question"
-        onClose={event => { if (!event.currentTarget.open) closePostDialog(false); }}
+        onKeyDown={event => event.stopPropagation()}
+        onClose={event => { if (!event.currentTarget.open) closePostDialog("cancel"); }}
         onCancel={(event) => {
           event.preventDefault();
-          closePostDialog(false);
+          closePostDialog("cancel");
         }}
       >
-        <p id="deck-post-open-question">{i18n.t("deck.openPostConfirm")}</p>
-        <div className="deck-post-open-actions">
-          <button type="button" className="deck-button deck-button--secondary" onClick={() => closePostDialog(false)}>{text.cancel}</button>
-          <button type="button" className="deck-button" onClick={(event) => { if (event.detail <= 1) closePostDialog(true); }}>{i18n.t("options.openMattermost")}</button>
+        <p id="deck-post-open-question">{i18n.t(openReplyChoice ? "deck.openReplyChoice" : "deck.openPostConfirm")}</p>
+        <div className={"deck-post-open-actions" + (openReplyChoice ? " deck-post-open-actions--reply" : "")}>
+          <button type="button" className="deck-button deck-button--secondary" data-deck-post-open-cancel=""
+            onClick={() => closePostDialog("cancel")}>{text.cancel}</button>
+          {openReplyChoice && <button type="button" className="deck-button" data-deck-post-open-in-deck=""
+            onClick={event => { if (event.detail <= 1) closePostDialog("deck"); }}>{i18n.t("deck.readThreadInDeck")}</button>}
+          {(!openReplyChoice || pendingOpenPostRef.current?.mattermost) && <button type="button"
+            className={"deck-button" + (openReplyChoice ? " deck-button--secondary" : "")} data-deck-post-open-native=""
+            onClick={event => { if (event.detail <= 1) closePostDialog("mattermost"); }}>{i18n.t("options.openMattermost")}</button>}
         </div>
       </dialog>
       {saveViewDraft !== null && (
@@ -11790,33 +12344,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   <span className="deck-button-label">{text.addLabel}</span>
                 </button>
                 {showAddMenu ? (
-                  <div id={ADD_MENU_ID} className="deck-add-menu">
-                    {headerAddPlacementControl}
-                    <div className="deck-add-menu-title">{text.choosePane}</div>
-                    <AddPaneMenuActions canWatchCurrent={Boolean(state.currentChannelId)}
-                      onAdd={handleAddColumn} onWatchCurrent={handleAddCurrentChannelWatch} />
-                    {recentTargets.length > 0 ? (
-                      <>
-                        <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.recentLabel}</div>
-                        {recentTargets.map((target) => (
-                          <button
-                            key={`${target.type}:${target.teamId}:${target.channelId}`}
-                            type="button"
-                            className="deck-add-item deck-add-item--recent"
-                            onClick={() =>
-                              handleAddColumn(target.type, {
-                                teamId: target.teamId || undefined,
-                                channelId: target.channelId,
-                              })
-                            }
-                            aria-label={`${target.teamLabel} / ${formatRecentTargetLabel(target)}`} data-deck-tooltip={`${target.teamLabel} / ${formatRecentTargetLabel(target)}`}
-                          >
-                            <span>{formatRecentTargetLabel(target)}</span>
-                            <small>{target.teamLabel}</small>
-                          </button>
-                        ))}
-                      </>
-                    ) : null}
+                  <div id={ADD_MENU_ID} className="deck-add-menu deck-add-menu--header-add">
+                    {renderHeaderAddControls()}
                   </div>
                 ) : null}
               </div>
@@ -11846,69 +12375,42 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 </button>
                 {showActionsMenu ? (
                   <div id={ACTIONS_MENU_ID} className="deck-add-menu deck-add-menu--compact">
-                    <div className="deck-add-menu-title">{statusText}</div>
-                    {isCompactHeader ? (
-                      <>
-                        {renderPaneArrivals()}
-                        <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.viewsLabel}</div>
-                        {renderLayoutModeControls("actions")}
-                        {renderSavedViewControls()}
-                        <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.choosePane}</div>
-                        {headerAddPlacementControl}
-                        <AddPaneMenuActions canWatchCurrent={Boolean(state.currentChannelId)}
-                          onAdd={handleAddColumn} onWatchCurrent={handleAddCurrentChannelWatch} />
-                        {recentTargets.length > 0 ? (
-                          <>
-                            <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.recentLabel}</div>
-                            {recentTargets.map((target) => (
-                              <button
-                                key={`${target.type}:${target.teamId}:${target.channelId}`}
-                                type="button"
-                                className="deck-add-item deck-add-item--recent"
-                                onClick={() =>
-                                  handleAddColumn(target.type, {
-                                    teamId: target.teamId || undefined,
-                                    channelId: target.channelId,
-                                  })
-                                }
-                                aria-label={`${target.teamLabel} / ${formatRecentTargetLabel(target)}`} data-deck-tooltip={`${target.teamLabel} / ${formatRecentTargetLabel(target)}`}
-                              >
-                                <span>{formatRecentTargetLabel(target)}</span>
-                                <small>{target.teamLabel}</small>
-                              </button>
-                            ))}
-                          </>
-                        ) : null}
-                      </>
-                    ) : null}
-                    <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.menuLabel}</div>
-                    <button
-                      type="button"
-                      className="deck-add-item"
-                      onClick={() => {
-                        handleOpenSettings();
-                        setShowActionsMenu(false);
-                      }}
-                    >
-                      <SettingsMenuLabel label={text.settingsButton} />
-                    </button>
-                    <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.layoutLabel}</div>
-                    <button type="button" className="deck-add-item" onClick={handleExportLayout}>
-                      {text.exportLayout}
-                    </button>
-                    <button type="button" className="deck-add-item" onClick={handleImportLayout}>
-                      {text.importLayout}
-                    </button>
+                    <div className="deck-add-menu-title deck-more-menu-heading">
+                      <span>{i18n.t("deck.moreMenuTitle")}</span>
+                      <span className="deck-more-menu-status">{statusText}</span>
+                    </div>
+                    {isCompactHeader && <>
+                      <DeckMenuSection section="settings" title={text.settingsLabel}>
+                        <button type="button" className="deck-add-item" data-deck-menu-action="settings"
+                          onClick={() => {
+                            handleOpenSettings();
+                            setShowActionsMenu(false);
+                          }}>
+                          <SettingsMenuLabel label={text.settingsButton} />
+                        </button>
+                      </DeckMenuSection>
+                      {renderPaneArrivals()}
+                      <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.viewsLabel}</div>
+                      {renderLayoutModeControls("actions")}
+                      {renderSavedViewControls()}
+                      <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.choosePane}</div>
+                      {renderHeaderAddControls()}
+                    </>}
+                    <DeckMenuSection section="transfer" title={i18n.t("deck.layoutTransferGroup")}>
+                      <button type="button" className="deck-add-item deck-layout-action" data-deck-menu-action="export" onClick={handleExportLayout}>
+                        <ViewMenuIcon kind="export" /><span>{text.exportLayout}</span>
+                      </button>
+                      <button type="button" className="deck-add-item deck-layout-action" data-deck-menu-action="import" onClick={handleImportLayout}>
+                        <ViewMenuIcon kind="import" /><span>{text.importLayout}</span>
+                      </button>
+                    </DeckMenuSection>
                   </div>
                 ) : null}
               </div>
             </div>}
           </header>
 
-          <ConnectionNotice status={headerConnectionNotice} onRetry={() => {
-            if (headerConnectionNotice === "realtime-reconnecting") retryWebSocketRef.current?.();
-            else retryConnection(() => setReconnectNonce(current => current + 1));
-          }} />
+          <ConnectionNotice status={headerConnectionNotice} onRetry={handleConnectionRetry} />
           {featureUpdateNotice?.id === POST_STYLE_FEATURE_NOTICE.id && (
             <PostStyleUpdateBar applied={isMattermostPostStyle} toggle={postStyleNotice.toggle} dismiss={postStyleNotice.dismiss} />
           )}
@@ -11925,6 +12427,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               {...paneReorder}
               className={`deck-columns${focusedColumnId ? " deck-columns--focus" : layoutMode === "twoRows" && !isInitialLoading && !shouldSafeStop ? " deck-columns--two-rows" : ""}`}
               data-pane-reordering={activeReorder ? "true" : undefined}
+              data-auto-pane-widths={layoutModeReady && autoFitPaneWidths && !focusedColumnId ? "true" : undefined}
               data-row-count={rowCount}
               data-row-sizing={scrollableRows && rowHeights.length ? "fixed" : undefined}
               style={{ minWidth: "100%", "--deck-top-row-grow": rowSplit, "--deck-bottom-row-grow": 100 - rowSplit, "--deck-multi-min-height": `${rowCount * MIN_DECK_ROW_HEIGHT + (rowCount - 1) * 12}px` } as React.CSSProperties}
@@ -12058,6 +12561,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   className: motionClassName,
                   width: normalisePreferredColumnWidth(column.width ?? deckSettings.preferredColumnWidth),
                   focused: isFocusedPane,
+                  autoWidth: layoutModeReady && autoFitPaneWidths && !focusedColumnId,
                   reorder: activeReorder ? (key: string) => {
                     setReorderDraft(draft => draft?.key === reorderKey
                       ? { ...draft, columns: movePaneByKey(draft.columns, column.id, key, layoutMode === "twoRows") } : draft);
@@ -12118,12 +12622,24 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                         />
                       </PaneFrame>
                     );
+                  case "mergedWatch":
+                    return <PaneFrame key={column.id} {...frameProps}>
+                      <MergedWatchColumn column={column} currentUserId={state.userId} realtimeEnabled={effectiveRealtimeEnabled}
+                        teams={state.teams} userDirectory={userDirectory} ensureUsers={ensureUsers} postedEvents={postedEvents}
+                        deletedPostIds={deletedPostIds} reconnectNonce={reconnectNonce} pollingIntervalSeconds={deckSettings.pollingIntervalSeconds}
+                        onUpdate={updateColumn} onRemove={removeColumn} onOpenPost={handleOpenPost}
+                        postClickAction={deckSettings.postClickAction} compactMode={isCompactPostStyle}
+                        columnColors={deckSettings.columnColors} showImagePreviews={deckSettings.showImagePreviews}
+                        language={deckSettings.language} highlightTerms={displayHighlightTerms}
+                        isFocusedPane={isFocusedPane} onToggleFocus={togglePaneFocus} />
+                    </PaneFrame>;
                   case "channelWatch":
                     return (
                       <PaneFrame key={column.id} {...frameProps}>
                         <ChannelWatchColumn
                           column={column}
                           mode="channel"
+                          shareWithMergedWatch={Boolean(column.channelId && mergedWatchChannelIds.has(column.channelId))}
                           currentUserId={state.userId}
                           currentTeamId={state.currentTeamId}
                           currentChannelId={state.currentChannelId}
@@ -12276,6 +12792,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           apiHealth={apiHealth}
                           realtimeAuthFailed={Boolean(realtimeAuthError)}
                           realtimeEnabled={effectiveRealtimeEnabled}
+                          connectionNotice={headerConnectionNotice}
+                          onRetryConnection={handleConnectionRetry}
                           onRemove={removeColumn}
                           onOpenSettings={handleOpenSettings}
                           columnColors={deckSettings.columnColors}
@@ -12306,11 +12824,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       )}
     </aside>
     </FavoritesProvider>
+    </PaneArrivalMuteContext.Provider>
     </PaneArrivalsContext.Provider>
     </ShowPostReactionsContext.Provider>
+    </PostSurroundingUsersContext.Provider>
     </PostMentionNamesContext.Provider>
     </PostNameContext.Provider>
     </PostClockContext.Provider>
+    </PostLinkLabelsContext.Provider>
     </PostStyleContext.Provider>
     </PaneReorderEntryContext.Provider>
     </PaneSettingsContext.Provider>

@@ -11,6 +11,16 @@ export function useAppText() {
     settingsHint: t("deck.settingsHint"),
     settingsLabel: t("deck.settingsLabel"),
     settingsButton: t("deck.settingsButton"),
+    postLinkMenuLabels: {
+      menu: t("deck.postActionsLabel"), copy: t("deck.postCopyLink"),
+      copied: t("deck.postLinkCopied"), manualCopy: t("deck.postLinkManualCopy"),
+    },
+    searchFilterStrings: {
+      heading: t("deck.searchFilterHeading"), sender: t("deck.searchFilterSender"), channel: t("deck.searchFilterChannel"),
+      since: t("deck.searchFilterAfter"), until: t("deck.searchFilterBefore"),
+      senderPlaceholder: t("deck.searchFilterSenderPlaceholder"), channelPlaceholder: t("deck.searchFilterChannelPlaceholder"),
+      apply: t("deck.searchFilterAdd"), cancel: t("deck.cancel"), remove: t("deck.searchFilterRemove"),
+    },
     connectionLog: t("deck.connectionLog"),
     recentLabel: t("deck.recentLabel"),
     addLabel: t("deck.addLabel"),

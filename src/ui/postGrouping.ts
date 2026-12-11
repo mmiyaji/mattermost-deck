@@ -1,4 +1,5 @@
 import type { MattermostPost } from "../mattermost/api";
+import { isJoinLeaveNotice } from "./postSystemStyle";
 
 export const POST_GROUPING_MAX_GAP_MS = 5 * 60 * 1000;
 
@@ -11,11 +12,11 @@ export function shouldGroupAdjacentPosts(
   currentPost: MattermostPost,
   maxGapMs = POST_GROUPING_MAX_GAP_MS,
 ): boolean {
-  if (!previousPost) {
+  if (!previousPost || isJoinLeaveNotice(previousPost) || isJoinLeaveNotice(currentPost)) {
     return false;
   }
 
-  if (previousPost.user_id !== currentPost.user_id) {
+  if (previousPost.user_id !== currentPost.user_id || previousPost.channel_id !== currentPost.channel_id) {
     return false;
   }
 

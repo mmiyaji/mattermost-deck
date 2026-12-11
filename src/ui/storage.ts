@@ -1,4 +1,5 @@
 import { normalisePaneTitle } from "./paneTitleValue";
+import { normaliseMergedWatchChannels } from "./mergedWatchSelection";
 import { normalisePreferredColumnWidth } from "./columnWidth";
 import { createDefaultLayout, isDeckRow, type DeckColumn } from "./layout";
 
@@ -23,6 +24,7 @@ export function isDeckColumn(value: unknown): value is DeckColumn {
     typeof candidate.id === "string" &&
     (candidate.type === "mentions" ||
       candidate.type === "channelWatch" ||
+      candidate.type === "mergedWatch" ||
       candidate.type === "dmWatch" ||
       candidate.type === "keywordWatch" ||
       candidate.type === "search" ||
@@ -58,7 +60,8 @@ function normaliseColumnsOrNull(value: unknown): DeckColumn[] | null {
     id: column.id,
     type: column.type,
     teamId: column.teamId,
-    channelId: column.channelId,
+    channelId: column.type === "mergedWatch" ? undefined : column.channelId,
+    ...(column.type === "mergedWatch" && column.teamId ? { channelIds: normaliseMergedWatchChannels(column.channelIds) } : {}),
     ...(typeof column.teamLabel === "string" ? { teamLabel: column.teamLabel } : {}),
     ...(typeof column.channelLabel === "string" ? { channelLabel: column.channelLabel } : {}),
     query: column.query,

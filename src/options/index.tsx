@@ -2731,8 +2731,9 @@ function OptionsApp(): React.JSX.Element {
     if (releaseNotice.version === "1.6.0") {
       return {
         title: "v1.6.0",
-        added: [t("options.releaseNote160Reactions"), t("options.releaseNote160Arrivals")],
-        changed: [t("options.releaseNote160Reading"), t("options.releaseNote160Panes")],
+        added: [t("options.releaseNote160Reactions"), t("options.releaseNote160Arrivals"),
+          t("options.releaseNote160MergedWatch"), t("options.releaseNote160PostActions")],
+        changed: [t("options.releaseNote160Reading"), t("options.releaseNote160Panes"), t("options.releaseNote160Diagnostics")],
         fixed: [],
       } satisfies ReleaseNotes;
     }

@@ -6,10 +6,10 @@ export const diagnosticsPaneBodyCss = `
 
   .deck-diagnostics-status {
     --deck-diagnostic-indicator: var(--deck-accent);
-    display: flex;
-    align-items: center;
-    gap: 10px;
+    display: grid;
+    gap: 8px;
     padding: 11px 10px;
+    min-width: 0;
     border-radius: 8px;
     background: var(--deck-card-soft);
     border: 1px solid var(--deck-border);
@@ -18,6 +18,7 @@ export const diagnosticsPaneBodyCss = `
   .deck-diagnostics-status[data-state="degraded"] { --deck-diagnostic-indicator: var(--deck-warn); }
   .deck-diagnostics-status[data-state="error"] { --deck-diagnostic-indicator: var(--deck-danger); }
 
+  .deck-diagnostics-status-main { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
   .deck-diagnostics-status-icon {
     display: grid;
     flex: 0 0 28px;
@@ -36,6 +37,45 @@ export const diagnosticsPaneBodyCss = `
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
+
+  .deck-diagnostics-status-content {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+    align-items: center;
+    gap: 5px 8px;
+    padding-inline-start: 36px;
+    color: var(--deck-text-soft);
+    font-size: calc(11px * var(--deck-font-scale));
+    line-height: 1.4;
+  }
+  .deck-diagnostics-status-content time { min-width: 0; overflow-wrap: anywhere; }
+  .deck-column--diagnostics .deck-diagnostics-status-retry {
+    min-width: 0;
+    min-height: 26px;
+    padding: 3px 8px;
+    font-size: calc(11px * var(--deck-font-scale));
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .deck-diagnostics-recent-failure {
+    min-width: 0;
+    padding: 7px 9px;
+    border: 1px solid var(--deck-border);
+    border-radius: 7px;
+    background: var(--deck-card);
+    color: var(--deck-text);
+    font-size: calc(11px * var(--deck-font-scale));
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .deck-diagnostics-recent-failure-label { font-weight: 650; }
+  .deck-diagnostics-recent-failure-meta {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px;
+    margin-block-start: 2px; color: var(--deck-text-soft);
+  }
+  .deck-diagnostics-recent-failure-meta time { font-variant-numeric: tabular-nums; }
 
   .deck-diagnostics-disclosures {
     border: 1px solid var(--deck-border);

@@ -3,8 +3,10 @@ import i18n from "./i18n";
 import { usePointerTooltip } from "./usePointerTooltip";
 import { useDeckAreaDialog } from "./useDeckAreaDialog";
 import { MAX_PANE_TITLE_LENGTH, normalisePaneTitle } from "./paneTitleValue";
+import { usePaneArrivalMute } from "./paneArrivalMute";
+import { usePostClock } from "./postClock";
 
-export const PaneTitleContext = createContext<{ customTitle?: string; onRename: (title: string | undefined) => void }>({ onRename: () => {} });
+export const PaneTitleContext = createContext<{ paneId?: string; customTitle?: string; onRename: (title: string | undefined) => void }>({ onRename: () => {} });
 
 type TitleDisclosure = {
   ref: React.RefObject<HTMLButtonElement | null>;
@@ -24,7 +26,9 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
   renameAction?: React.Ref<() => void>;
   beforeRename?: () => void;
 }): React.JSX.Element {
-  const { customTitle, onRename } = useContext(PaneTitleContext);
+  const { paneId, customTitle, onRename } = useContext(PaneTitleContext);
+  const { until: mutedUntil } = usePaneArrivalMute(paneId);
+  const { clock, today } = usePostClock();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -33,7 +37,9 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
   const tooltip = usePointerTooltip();
   const renameHint = i18n.t("deck.paneSettings");
   const pauseLabel = paused ? i18n.t("deck.panePeriodicRefreshPaused") : undefined;
-  const titleHint = pauseLabel ? renameHint + " · " + pauseLabel : renameHint;
+  const muteLabel = mutedUntil === null ? undefined
+    : i18n.t("deck.paneArrivalMutedUntil", { time: clock.relative(mutedUntil, today) });
+  const titleHint = [renameHint, pauseLabel, muteLabel].filter(Boolean).join(" · ");
   const open = () => { beforeRename?.(); tooltip.dismiss(); setDraft(customTitle ?? ""); setEditing(true); };
   useImperativeHandle(renameAction, () => open);
   const close = () => {
@@ -84,6 +90,9 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
           {content}{paused && <svg className="deck-pane-refresh-paused" data-pane-refresh-paused="" aria-hidden="true"
             viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
             <path d="M6 4v8m4-8v8" />
+          </svg>}{mutedUntil !== null && <svg className="deck-pane-arrival-muted" data-pane-arrival-muted="" aria-hidden="true"
+            viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 3l10 10m-3-2H3.5A8 8 0 0 0 5 7V6m2-3.8c2.7-.7 4 .8 4 3V7c0 .8.2 1.5.5 2.1M7 13a1.15 1.15 0 0 0 2 0" />
           </svg>}{disclosure.chevron}
         </button>
     </h2>

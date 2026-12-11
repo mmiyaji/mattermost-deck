@@ -1,6 +1,7 @@
 export type DeckColumnType =
   | "mentions"
   | "channelWatch"
+  | "mergedWatch"
   | "dmWatch"
   | "keywordWatch"
   | "search"
@@ -19,6 +20,8 @@ export interface DeckColumn {
   type: DeckColumnType;
   teamId?: string;
   channelId?: string;
+  /** Explicitly selected sources for the merged watch. */
+  channelIds?: string[];
   teamLabel?: string;
   channelLabel?: string;
   query?: string;
@@ -40,7 +43,7 @@ export function createDefaultLayout(): DeckColumn[] {
 
 export function createColumn(
   type: DeckColumnType,
-  defaults: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">> = {},
+  defaults: Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">> = {},
 ): DeckColumn {
   return {
     id: `${type}-${crypto.randomUUID()}`,
@@ -55,6 +58,8 @@ export function getColumnTitle(type: DeckColumnType): string {
       return "Mentions";
     case "channelWatch":
       return "Channel Watch";
+    case "mergedWatch":
+      return "Merged Watch";
     case "dmWatch":
       return "DM / Group";
     case "keywordWatch":

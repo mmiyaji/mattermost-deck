@@ -34,6 +34,7 @@ export type PostListEntry =
   | { type: "separator"; key: string; label: string }
   | { type: "unread-separator"; key: string }
   | { type: "arrival-separator"; key: string }
+  | { type: "thread-replies-separator"; key: string }
   | { type: "post"; key: string; post: MattermostPost };
 
 export function buildPostListEntries(posts: MattermostPost[], lastViewedAt: number | null | undefined,

@@ -16,6 +16,7 @@ export interface SavedDeckView {
   rowSplit?: number;
   rowHeights?: Array<number | null>;
   layoutMode?: "row" | "twoRows";
+  autoFitPaneWidths?: boolean;
   id: string;
   name: string;
   columns: DeckColumn[];
@@ -23,9 +24,9 @@ export interface SavedDeckView {
 
 export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked = false, waitingForChannel = false): [
   DeckColumn[] | null,
-  (type: DeckColumnType, defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>, groupRows?: boolean) => string,
+  (type: DeckColumnType, defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>, groupRows?: boolean) => string,
   (id: string) => void,
-  (id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>) => void,
+  (id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>) => void,
   (id: string, direction: "left" | "right") => void,
   (nextColumns: DeckColumn[]) => void,
   (source: string, target: string | null, after: boolean, row?: DeckRow) => void,
@@ -77,7 +78,7 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
   const addColumn = useCallback(
     (
       type: DeckColumnType,
-      defaults: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">> = {},
+      defaults: Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">> = {},
       groupRows = false,
     ): string => {
       const nextColumn = createColumn(type, defaults);
@@ -97,7 +98,7 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
     });
   }, [persistFromCurrent]);
 
-  const updateColumn = useCallback((id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>): void => {
+  const updateColumn = useCallback((id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>): void => {
     persistFromCurrent((current) =>
       current.map((column) =>
         column.id === id
@@ -194,7 +195,7 @@ export function isSavedView(value: unknown): value is SavedDeckView {
 
 export function useSavedViews(): [
   SavedDeckView[],
-  (name: string, columns: DeckColumn[], layoutMode: "row" | "twoRows", rowSplit: number, rowHeights: Array<number | null>) => void,
+  (name: string, columns: DeckColumn[], layoutMode: "row" | "twoRows", rowSplit: number, rowHeights: Array<number | null>, autoFitPaneWidths: boolean) => void,
   (id: string) => void,
   (id: string) => SavedDeckView | undefined,
 ] {
@@ -218,7 +219,7 @@ export function useSavedViews(): [
     };
   }, []);
 
-  const saveView = useCallback((name: string, columns: DeckColumn[], layoutMode: "row" | "twoRows", rowSplit: number, rowHeights: Array<number | null>) => {
+  const saveView = useCallback((name: string, columns: DeckColumn[], layoutMode: "row" | "twoRows", rowSplit: number, rowHeights: Array<number | null>, autoFitPaneWidths: boolean) => {
     if (!viewsLoadedRef.current) { void persistUiSetting(Promise.reject(new Error("Views are not loaded"))); return; }
     const normalized = name.trim();
     if (!normalized) {
@@ -228,8 +229,8 @@ export function useSavedViews(): [
     setViews((current) => {
       const existing = current.find((entry) => entry.name.toLowerCase() === normalized.toLowerCase());
       const nextEntry: SavedDeckView = existing
-        ? { ...existing, columns, layoutMode, rowSplit, rowHeights }
-        : { id: crypto.randomUUID(), name: normalized, columns, layoutMode, rowSplit, rowHeights };
+        ? { ...existing, columns, layoutMode, rowSplit, rowHeights, autoFitPaneWidths }
+        : { id: crypto.randomUUID(), name: normalized, columns, layoutMode, rowSplit, rowHeights, autoFitPaneWidths };
       const next = [nextEntry, ...current.filter((entry) => entry.id !== nextEntry.id)].slice(0, MAX_SAVED_VIEWS);
       void persistUiSetting(saveStoredJson(SAVED_VIEWS_STORAGE_KEY, next));
       return next;

@@ -284,7 +284,10 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     initialTopMostItemIndex={reversed ? { index: "LAST", align: "end" } : 0}
     increaseViewportBy={320}
     alignToBottom={alignShortHistoryToBottom}
-    skipAnimationFrameInResizeObserver={alignShortHistoryToBottom}
+    // Use animation-frame measurement even for bottom-aligned lists. A
+    // shared width change or first layout can resize several panes together;
+    // synchronous list writes inside ResizeObserver cause feedback warnings.
+    skipAnimationFrameInResizeObserver={false}
     context={alignShortHistoryToBottom ? { leadingContent } : undefined}
     components={alignShortHistoryToBottom ? bottomAlignedComponents : components}
     itemContent={(index, entry) => renderEntry(entry, index)}

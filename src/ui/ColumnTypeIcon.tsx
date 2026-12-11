@@ -18,6 +18,10 @@ export function ColumnTypeIcon({ type }: { type: DeckColumnType }): React.JSX.El
           <path d="M1.7 9.9H12.3" />
         </svg>
       );
+    case "mergedWatch":
+      return <svg className="deck-type-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M2 3h3.5L8 7m-6 6h3.5L8 9m1.5-1h4.8m-2.4-2.4L14.3 8l-2.4 2.4" />
+      </svg>;
     case "dmWatch":
       return (
         <svg className="deck-type-icon" viewBox="0 0 16 16" aria-hidden="true">

@@ -19,6 +19,10 @@ export const deckConnectionNoticeLabel = {
   "realtime-reconnecting": "deck.connectionNoticeRealtime",
 } as const;
 
+export function canRetryDeckConnectionNotice(status: DeckConnectionNotice | null): boolean {
+  return status === "unreachable" || status === "realtime-reconnecting";
+}
+
 export function ConnectionNotice({ status, onRetry }: { status: DeckConnectionNotice | null; onRetry: () => void }) {
   const { t } = useTranslation();
   // Keep the live region mounted, but do not reserve space when connected.
@@ -33,6 +37,6 @@ export function ConnectionNotice({ status, onRetry }: { status: DeckConnectionNo
       </> : null}
     </div>
     {status && <button className="deck-connection-notice-retry" type="button"
-      disabled={status === "offline" || status === "reconnecting"} onClick={onRetry}>{t("deck.connectionNoticeRetry")}</button>}
+      disabled={!canRetryDeckConnectionNotice(status)} onClick={onRetry}>{t("deck.connectionNoticeRetry")}</button>}
   </div>;
 }
