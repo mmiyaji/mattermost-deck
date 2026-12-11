@@ -60,17 +60,21 @@ test("review mentions share collection, persist confirmation and survive source 
     const pageErrors: string[] = [];
     page.on("pageerror", error => pageErrors.push(error.message));
     await page.goto(`${origin}/testteam/channels/town-square`);
-    const inspect = (selector: string, click = false) => sw.evaluate(async ({ origin, selector, click }) => {
+    await page.bringToFront();
+    const inspect = (selector: string, click: boolean | "focus" = false) => sw.evaluate(async ({ origin, selector, click }) => {
       const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
       if (!tab?.id) return null;
       const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (selector, click) => {
         const host = document.getElementById("mattermost-deck-root");
         const root = host && (chrome as any).dom.openOrClosedShadowRoot(host);
         const el = root?.querySelector(selector) as HTMLElement | null;
-        if (click) { el?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true })); el?.focus(); el?.click(); }
+        if (click === "focus") {
+          el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+          el?.focus({ preventScroll: true });
+        } else if (click) { el?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true })); el?.focus(); el?.click(); }
         const rect = el?.getBoundingClientRect();
         return el ? { text: el.textContent, expanded: el.getAttribute("aria-expanded") ?? String((el as HTMLDetailsElement).open), count: root!.querySelectorAll(selector).length,
-          left: rect!.left, top: rect!.top, right: rect!.right, bottom: rect!.bottom,
+          left: rect!.left, top: rect!.top, right: rect!.right, bottom: rect!.bottom, focused: root!.activeElement === el,
           order: [...root!.querySelectorAll(".deck-pane-frame")].map((pane: Element) => (pane as HTMLElement).dataset.paneId) } : null;
       }, args: [selector, click] });
       return result.result;
@@ -81,7 +85,12 @@ test("review mentions share collection, persist confirmation and survive source 
     const controlsToggle = (pane: string) => `${pane} [data-pane-settings-toggle]`;
     const openControls = async (pane: string) => {
       const selector = controlsToggle(pane);
-      if ((await inspect(selector))?.expanded !== "true") await inspect(selector, true);
+      if ((await inspect(selector))?.expanded !== "true") {
+        await expect.poll(() => inspect(selector)).not.toBeNull();
+        await inspect(selector, "focus");
+        await expect.poll(async () => (await inspect(selector))?.focused).toBe(true);
+        await page.keyboard.press("Enter");
+      }
       await expect.poll(async () => (await inspect(selector))?.expanded).toBe("true");
       const disclosure = `${pane} .deck-review-mode-disclosure`;
       if ((await inspect(disclosure))?.expanded !== "true") {
@@ -107,8 +116,11 @@ test("review mentions share collection, persist confirmation and survive source 
     await page.screenshot({ path: testInfo.outputPath("mention-review-info.png"), fullPage: true });
     await inspect(`${source} [data-deck-review-info="duplicate"]`, true);
     await expect.poll(() => inspect(`${source} [data-deck-review-help]`)).toBeNull();
-    await inspect(`${source} [data-deck-review-info="duplicate"]`, true);
+    await inspect(`${source} [data-deck-review-info="duplicate"]`, "focus");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => inspect(`${source} [data-deck-review-help]`)).not.toBeNull();
     await page.keyboard.press("Escape");
+    await expect.poll(async () => (await inspect(toggle))?.expanded).toBe("false");
     await expect.poll(() => inspect(`${source} [data-deck-review-help]`)).toBeNull();
     await openControls(source);
     await inspect(`${source} [data-deck-review-info="convert"]`, true);

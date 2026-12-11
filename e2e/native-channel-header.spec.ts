@@ -115,7 +115,7 @@ test("channel header preserves one line and requests channel details only when n
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(url + "/deckqa/channels/town-square");
-    const find = (selector: string, action?: "focus" | "click" | "scrollMiddle") => worker.evaluate(async ({ url, selector, action }) => {
+    const find = (selector: string, action?: "focus" | "click") => worker.evaluate(async ({ url, selector, action }) => {
       const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(url + "/deckqa/"));
       if (!tab?.id) return null;
       const [script] = await chrome.scripting.executeScript({
@@ -127,13 +127,13 @@ test("channel header preserves one line and requests channel details only when n
           if (!root || !element) return null;
           if (action === "focus") element.focus();
           if (action === "click") element.click();
-          if (action === "scrollMiddle") element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) * .45);
           const rect = element.getBoundingClientRect();
           return {
             text: element.textContent?.trim(), label: element.getAttribute("aria-label"), expanded: element.getAttribute("aria-expanded"),
             description: element.getAttribute("aria-description"), checked: element.getAttribute("aria-checked"),
             href: element.getAttribute("href"), imageWidth: element instanceof HTMLImageElement ? element.naturalWidth : undefined,
             inert: element.inert, scrollTop: element.scrollTop,
+            latestGap: element.scrollHeight - element.clientHeight - element.scrollTop,
             primaryButton: element.matches(".deck-button:not(.deck-button--secondary)"),
             focused: root.activeElement === element, left: rect.left, top: rect.top, width: rect.width, height: rect.height,
             bottom: rect.bottom, right: rect.right, clipped: element.scrollWidth > element.clientWidth,
@@ -192,6 +192,16 @@ test("channel header preserves one line and requests channel details only when n
     await expect.poll(() => find(pane0 + pausedIcon)).toBeNull();
     await page.keyboard.press("Escape");
     await expect.poll(() => find(title)).toMatchObject({ expanded: "false", focused: true });
+    // Scroll the channel feed with the popover closed so the wheel reaches the list.
+    const timelineViewport = pane0 + " .deck-channel-feed .deck-list-viewport";
+    await expect.poll(() => find(timelineViewport + " [data-deck-post-id='" + timeline[0].id + "']")).not.toBeNull();
+    await expect.poll(async () => Math.abs((await find(timelineViewport))?.latestGap ?? Infinity)).toBeLessThanOrEqual(2);
+    const timelineBox = (await find(timelineViewport))!;
+    await page.mouse.move(timelineBox.left + timelineBox.width / 2, timelineBox.top + timelineBox.height / 2);
+    await page.mouse.wheel(0, -520);
+    await expect.poll(async () => (await find(timelineViewport))?.latestGap ?? 0).toBeGreaterThan(100);
+    const initialScroll = (await find(timelineViewport))!.scrollTop;
+    expect(initialScroll).toBeGreaterThan(0);
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await find(title))?.expanded).toBe("true");
     await find(pane0 + " [data-channel-info]", "click");
@@ -227,11 +237,6 @@ test("channel header preserves one line and requests channel details only when n
     expect(await find(pane0 + " .deck-channel-info-body dd i")).toBeNull();
     const pinTrigger = pane0 + " [data-channel-pins]";
     const pinView = pane0 + " .deck-column-body [data-channel-pins-view]";
-    const timelineViewport = pane0 + " .deck-list-viewport";
-    await expect.poll(() => find(timelineViewport)).not.toBeNull();
-    await find(timelineViewport, "scrollMiddle");
-    await expect.poll(async () => (await find(timelineViewport))?.scrollTop ?? 0).toBeGreaterThan(0);
-    const initialScroll = (await find(timelineViewport))!.scrollTop;
     await find(pinTrigger, "focus");
     await page.keyboard.press("Enter");
     const pinCard = pinView + " [data-deck-post-id='" + post.id + "']";

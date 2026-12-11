@@ -213,10 +213,25 @@ test("Deck and popup follow every supported configured language", async () => {
       [`mattermostDeck.preferredRailWidth.v1.profile.${profile}`]: "850",
     }), { profile: profileId });
     await mattermostPage.addInitScript(() => window.localStorage.setItem("mattermostDeck.debugLogs", "1"));
+    // Seed a saved layout explicitly. This tests language changes, not the
+    // race between first-use layout hydration and a debug add-column call.
+    await serviceWorker.evaluate(() => chrome.storage.local.set({
+      "mattermostDeck.layout.v1": [{ id: "localization-diagnostics", type: "diagnostics" }],
+    }));
     await login(mattermostPage, state.memberUser.username, state.memberUser.password);
     await expect(mattermostPage.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
     await expect.poll(async () => (await debugRequest<{ stateStatus?: string }>(mattermostPage, "getState")).stateStatus, { timeout: 20_000 }).toBe("ready");
-    await debugRequest(mattermostPage, "addColumn", { type: "diagnostics" });
+    const diagnosticsHeading = () => serviceWorker.evaluate(async url => {
+      const tab = (await chrome.tabs.query({})).find(item => item.url === url);
+      if (tab?.id === undefined) return null;
+      const [entry] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+        const host = document.getElementById("mattermost-deck-root");
+        const root = host && chrome.dom.openOrClosedShadowRoot(host);
+        return root?.querySelector(".deck-column--diagnostics .deck-title-with-icon > span:last-child")?.textContent?.trim() ?? null;
+      } });
+      return entry.result ?? null;
+    }, mattermostPage.url());
+    await expect.poll(diagnosticsHeading, { timeout: 10_000 }).toBe("Diagnostics");
 
     const popupPage = await context.newPage();
     const expectations = [
@@ -244,7 +259,7 @@ test("Deck and popup follow every supported configured language", async () => {
         } });
         return entry.result ?? null;
       }, mattermostPage.url()), { timeout: 10_000 }).toBe(locale.deck.viewsLabel);
-      await expect.poll(() => debugRequest<string>(mattermostPage, "getRenderedText"), { timeout: 10_000 }).toContain(expected.diagnostics);
+      await expect.poll(diagnosticsHeading, { timeout: 10_000 }).toBe(expected.diagnostics);
       await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
       await expect(popupPage.locator("#label-install")).toHaveText(expected.popup);
       await expect(popupPage.locator("html")).toHaveAttribute("lang", expected.language);
