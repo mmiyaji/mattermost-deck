@@ -2,6 +2,7 @@ import { test, expect, chromium } from "@playwright/test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 const baseUrl = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 const stateFile =
@@ -136,6 +137,7 @@ test("mentions column includes @here posts on initial load", async () => {
   );
 
   const marker = `special-mention-${Date.now()}`;
+  const column = { id: "mentions-bootstrap", type: "mentions" } as const;
 
   try {
     const targetChannel = await apiPost<{ id: string }>(
@@ -173,14 +175,32 @@ test("mentions column includes @here posts on initial load", async () => {
       { timeout: 10_000 },
     ).toBe("online");
 
-    const created = await apiPost<{ id: string }>(state.adminUser.token, "/posts", {
+    const nativeMember = () => apiGet<{ mention_count: number; last_viewed_at: number }>(
+      state.memberUser.token, `/channels/${channelId}/members/${state.memberUser.id}`,
+    );
+    // Adding the test member can itself create an unread system mention.
+    // Read that setup message before posting the @here under test.
+    await apiPost(state.memberUser.token, "/channels/members/me/view", {
+      channel_id: channelId,
+      collapsed_threads_supported: true,
+    });
+    await expect.poll(async () => (await nativeMember()).mention_count, { timeout: 10_000 }).toBe(0);
+    const before = await nativeMember();
+    const createAt = Math.max(before.last_viewed_at, Date.now()) + 1;
+    const created = await apiPost<{ id: string; create_at: number }>(state.adminUser.token, "/posts", {
       // Keep the presence browser on another channel. Posting into its active
       // channel marks the message viewed before Deck can exercise bootstrap.
       channel_id: channelId,
+      create_at: createAt,
       message: `Deck mentions bootstrap check @here ${marker}`,
     });
     postId = created.id;
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(created.create_at).toBe(createAt);
+    await expect.poll(async () => {
+      const member = await nativeMember();
+      return { mentions: member.mention_count, unread: member.last_viewed_at < created.create_at };
+    }, { timeout: 10_000, message: "Mattermost records this unread @here before Deck starts" })
+      .toEqual({ mentions: 1, unread: true });
 
     context = await chromium.launchPersistentContext(userDataDir, {
       channel: "chromium",
@@ -192,14 +212,11 @@ test("mentions column includes @here posts on initial load", async () => {
     });
     const [existingSw] = context.serviceWorkers();
     const sw = existingSw ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
-    await sw.evaluate((serverUrl: string) => {
-      return new Promise<void>((resolve) => {
-        chrome.storage.local.set({
-          "mattermostDeck.serverUrl.v1": serverUrl,
-          "mattermostDeck.layout.v1": [{ id: "mentions-bootstrap", type: "mentions" }],
-        }, () => resolve());
-      });
-    }, baseUrl);
+    await (await waitForInstalledOptions(context, sw)).close();
+    await sw.evaluate(({ serverUrl, pane }) => chrome.storage.local.set({
+      "mattermostDeck.serverUrl.v1": serverUrl,
+      "mattermostDeck.layout.v1": [pane],
+    }), { serverUrl: baseUrl, pane: column });
 
     const page = await context.newPage();
     await page.addInitScript(() => {
@@ -208,23 +225,28 @@ test("mentions column includes @here posts on initial load", async () => {
     await login(page, state.memberUser.username, state.memberUser.password);
 
     await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
-    await expect
-      .poll(async () => {
-        const result = await debugRequest<{ stateStatus?: string }>(page, "getState");
-        return result?.stateStatus ?? "missing";
-      }, { timeout: 20_000 })
-      .toBe("ready");
+    // Host authentication may be ready before the async persisted layout is
+    // mounted. Require the exact preconfigured pane, not any default pane.
+    await expect.poll(async () => {
+      const state = await debugRequest<{
+        stateStatus: string;
+        columns: Array<{ id: string; type: string }>;
+      }>(page, "getState");
+      return { status: state?.stateStatus, columns: state?.columns };
+    }, { timeout: 20_000, message: "Authenticated Deck has mounted the configured mentions pane" })
+      .toMatchObject({ status: "ready", columns: expect.arrayContaining([expect.objectContaining(column)]) });
 
-    const stateSnapshot = await debugRequest<{ columns: Array<{ id: string; type: string }> }>(page, "getState");
-    const mentionsColumn = stateSnapshot.columns.find((column) => column.type === "mentions");
-    expect(mentionsColumn).toBeTruthy();
-
-    await expect
-      .poll(async () => {
-        const columnState = await debugRequest<{ postMessages?: string[] } | null>(page, "getColumnState", { id: mentionsColumn!.id });
-        return columnState?.postMessages ?? [];
-      }, { timeout: 60_000 })
-      .toContainEqual(expect.stringContaining(marker));
+    await expect.poll(async () => {
+      return await debugRequest<{
+        postIds?: string[];
+        postMessages?: string[];
+        displayedPostIds?: string[];
+      } | null>(page, "getColumnState", { id: column.id });
+    }, { timeout: 60_000 }).toMatchObject({
+      postIds: expect.arrayContaining([postId]),
+      postMessages: expect.arrayContaining([expect.stringContaining(marker)]),
+      displayedPostIds: expect.arrayContaining([postId]),
+    });
   } finally {
     await context?.close().catch(() => undefined);
     await presenceContext?.close().catch(() => undefined);
