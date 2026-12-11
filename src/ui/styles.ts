@@ -2944,6 +2944,7 @@ export const railCssText = `
   .deck-shell[data-post-style="mattermost"] .deck-post-disclosure-body { margin: 2px 0 0; font-size: calc(13px * var(--deck-font-scale)); line-height: 1.45; }
   .deck-post-disclosure { position: relative; min-width: 0; }
   .deck-post-disclosure-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .deck-shell[data-post-style="standard"] .deck-post-disclosure-body { margin: 8px 0 0; line-height: 1.45; }
   .deck-post-disclosure-content { display: contents; }
   /* Card titles are blocks, but emphasis within posts must stay on the line. */
   .deck-card .deck-post-disclosure-body strong,
@@ -2991,7 +2992,7 @@ export const railCssText = `
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;
   }
-  .deck-shell[data-post-style="mattermost"] .deck-card--post .deck-post-disclosure-probe {
+  .deck-shell .deck-card--post .deck-post-disclosure-probe {
     position: absolute;
     inset: 0 auto auto 0;
     margin: 0;

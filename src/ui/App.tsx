@@ -1,3 +1,4 @@
+import { mayHavePostMarkdownBlock } from "./postMarkdown";
 import { ConnectionBadge, type ApiHealth } from "./ConnectionBadge";
 import { ConnectionNotice, syncConnectionFailed, type DeckConnectionNotice } from "./ConnectionNotice";
 import { getDeckThemePresetStyle, isDeckThemePreset } from "./deckThemePresets";
@@ -3244,7 +3245,8 @@ function PostListItem({
   const isReplyPost = Boolean(post.root_id?.trim());
   const hasFiles = (post.file_ids?.length ?? 0) > 0;
   const mattermostPostStyle = useContext(PostStyleContext);
-  const readableBody = mattermostPostStyle && !compactMode && !renderBody && Boolean(post.message.trim());
+  const readableBody = !compactMode && !renderBody && Boolean(post.message.trim()) &&
+    (mattermostPostStyle || mayHavePostMarkdownBlock(post.message));
   const showPostReactions = useContext(ShowPostReactionsContext);
   const hasReactionData = showPostReactions && ((post.metadata?.reactions?.length ?? 0) > 0 ||
     (post.has_reactions === true && post.metadata?.reactions == null));

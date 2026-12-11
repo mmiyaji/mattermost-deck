@@ -36,6 +36,11 @@ export function mayHavePostMarkdown(text: string): boolean {
   return text.length <= MAX_MARKDOWN_LENGTH && markdownCandidate.test(text);
 }
 
+/** Keep normal cards concise unless a post needs multiline Markdown structure. */
+export function mayHavePostMarkdownBlock(text: string): boolean {
+  return text.length <= MAX_MARKDOWN_LENGTH && blockCandidate.test(text);
+}
+
 export function parsePostMarkdown(text: string): PostMarkdownRun[] {
   if (!mayHavePostMarkdown(text)) return [{ text }];
   const md = parser ??= new MarkdownIt("zero", { html: false, maxNesting: 12 })

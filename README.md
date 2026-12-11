@@ -36,7 +36,7 @@ Example: a two-row layout with custom pane titles:
 
 ## Features
 
-- Expand long posts with **Read more**. In Mattermost-style, hover over a consecutive post or focus an action to see its time in the avatar column. Posts can display bold, italics, inline code, fenced code blocks, lists, and named HTTP(S) links.
+- Expand long posts with **Read more**. In Mattermost-style, hover over a consecutive post or focus an action to see its time in the avatar column. Posts can display bold, italics, inline code, fenced code blocks, lists, and named HTTP(S) links. Standard cards can expand long lists and fenced code blocks; Compact keeps a short inline preview.
 - Select a pane title to open its settings. Settings start closed on first launch and when restoring a saved view. Adding a channel, DM, or search pane without a target opens that pane’s settings automatically.
 - Use the expand button to temporarily fill Deck with one pane. Press it again or press Esc to restore the layout and scroll position.
 - To remove a pane, choose **Remove from Deck** at the bottom of its settings and confirm. This does not delete Mattermost posts.
