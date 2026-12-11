@@ -215,8 +215,41 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
       await cdp.send("Browser.setWindowBounds", { windowId, bounds });
       await expect.poll(async () => (await cdp.send("Browser.getWindowBounds", { windowId })).bounds).toMatchObject({ ...bounds });
     };
+    // Sample before Deck's ordinary window resize handler, not just after
+    // the browser and extension settle. The native view must never overlap
+    // or leave a gap while CSS sees the new viewport but JS still has the old
+    // requested rail width. Briefly hold the event to make this deterministic.
+    await page.evaluate(() => {
+      const beforeDeckResizeHandler = (event: Event) => {
+        if (window.innerWidth >= 1000) return;
+        event.stopImmediatePropagation();
+        if (sampling) return;
+        sampling = true;
+        let maximumDifference = 0;
+        let sampledFrames = 0;
+        const sampleSeam = () => {
+          const nativeRight = document.querySelector("#root")?.getBoundingClientRect().right;
+          const deckLeft = document.getElementById("mattermost-deck-root")?.getBoundingClientRect().left;
+          maximumDifference = Math.max(maximumDifference,
+            nativeRight === undefined || deckLeft === undefined ? Infinity : Math.abs(nativeRight - deckLeft),
+          );
+          if (++sampledFrames < 3) {
+            requestAnimationFrame(sampleSeam);
+            return;
+          }
+          document.documentElement.dataset.deckSeamBeforeResizeHandler = String(maximumDifference);
+          window.removeEventListener("resize", beforeDeckResizeHandler, true);
+          window.dispatchEvent(new Event("resize"));
+        };
+        sampleSeam();
+      };
+      let sampling = false;
+      window.addEventListener("resize", beforeDeckResizeHandler, true);
+    });
     await changeWindow({ width: 980, height: 730 });
     await expect.poll(async () => page.evaluate(() => innerWidth)).toBeLessThan(1000);
+    await expect.poll(async () => page.evaluate(() => document.documentElement.dataset.deckSeamBeforeResizeHandler)).toBeDefined();
+    expect(await page.evaluate(() => Number(document.documentElement.dataset.deckSeamBeforeResizeHandler))).toBeLessThan(1);
     await checkSplitter();
     await changeWindow({ windowState: "maximized" });
     await changeWindow({ windowState: "normal" });

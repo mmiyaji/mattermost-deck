@@ -19,6 +19,7 @@ const ROUTE_EVENT = "mattermost-deck-route-change";
 const BODY_CLASS = "mattermost-deck-body-offset";
 const RAIL_WIDTH_VAR = "--mattermost-deck-rail-width";
 const OFFSET_WIDTH_VAR = "--mattermost-deck-offset-width";
+const VISUAL_OFFSET_WIDTH_VAR = "--mattermost-deck-visual-offset-width";
 const ROOT_WIDTH_EXPR = "clamp(320px, 32vw, 420px)";
 const INITIAL_RENDER_DELAY_MS = 100;
 const MATTERMOST_GUARD_SUCCESS_TTL_MS = 30_000;
@@ -384,38 +385,38 @@ function ensureStyle(): void {
       ${OFFSET_WIDTH_VAR}: var(${RAIL_WIDTH_VAR});
     }
 
+    /* Animate one inherited reservation, not two viewport-dependent widths.
+       CSS responds to the new viewport before the resize event; both edges
+       must still agree while JavaScript is computing the next rail width. */
+    @property ${VISUAL_OFFSET_WIDTH_VAR} {
+      syntax: "<length>";
+      inherits: true;
+      initial-value: 0px;
+    }
+
     body.${BODY_CLASS} {
+      ${VISUAL_OFFSET_WIDTH_VAR}: var(${OFFSET_WIDTH_VAR});
       overflow: hidden !important;
+      transition: ${VISUAL_OFFSET_WIDTH_VAR} 0.22s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
-    #${ROOT_ID} {
-      transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    body.mattermost-deck-resizing #${ROOT_ID},
-    body.mattermost-deck-viewport-resizing #${ROOT_ID},
-    body.mattermost-deck-right-pane-layout-sync #${ROOT_ID} {
+    body.${BODY_CLASS}.mattermost-deck-resizing,
+    body.${BODY_CLASS}.mattermost-deck-viewport-resizing,
+    body.${BODY_CLASS}.mattermost-deck-right-pane-layout-sync {
       transition: none !important;
     }
 
     body.${BODY_CLASS} #root {
-      width: calc(100vw - var(${OFFSET_WIDTH_VAR})) !important;
+      width: max(0px, calc(100vw - var(${VISUAL_OFFSET_WIDTH_VAR}))) !important;
       min-width: 0 !important;
-      max-width: calc(100vw - var(${OFFSET_WIDTH_VAR})) !important;
-      transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1),
-                  max-width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    body.${BODY_CLASS}.mattermost-deck-resizing #root,
-    body.${BODY_CLASS}.mattermost-deck-viewport-resizing #root,
-    body.${BODY_CLASS}.mattermost-deck-right-pane-layout-sync #root {
+      max-width: max(0px, calc(100vw - var(${VISUAL_OFFSET_WIDTH_VAR}))) !important;
       transition: none !important;
     }
 
     /* Mattermost's native announcement can keep a viewport-wide width even
        after the host shrinks. Keep its original dismiss control in the host. */
     body.${BODY_CLASS} :is(#root, #root .channel-view) > .announcement-bar {
-      inline-size: calc(100vw - var(${OFFSET_WIDTH_VAR})) !important;
+      inline-size: max(0px, calc(100vw - var(${VISUAL_OFFSET_WIDTH_VAR}))) !important;
       max-inline-size: 100% !important;
       box-sizing: border-box;
     }
@@ -452,8 +453,7 @@ function ensureStyle(): void {
     }
 
     @media (prefers-reduced-motion: reduce) {
-      #${ROOT_ID},
-      body.${BODY_CLASS} #root {
+      body.${BODY_CLASS} {
         transition: none !important;
       }
     }
@@ -479,7 +479,7 @@ function ensureRoot(): HTMLDivElement {
   root.style.top = "0";
   root.style.right = "0";
   root.style.height = "100vh";
-  root.style.width = `var(${OFFSET_WIDTH_VAR})`;
+  root.style.width = `min(100vw, var(${VISUAL_OFFSET_WIDTH_VAR}))`;
   root.style.zIndex = "2147483646";
   document.body.append(root);
   return root;
