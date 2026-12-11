@@ -588,10 +588,10 @@ async function dismissFirstRunOverlays(page: Page): Promise<void> {
 }
 
 async function dismissOfflineStatusModal(page: Page): Promise<void> {
-  const deadline = Date.now() + 10_000;
+  const deadline = performance.now() + 10_000;
   let lastKnownTitle = "";
 
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     const state = await page.locator("#confirmModal:visible").evaluateAll((modals) => {
       if (modals.length === 0) {
         return { kind: "hidden" as const, title: "" };
@@ -745,7 +745,7 @@ async function collectSample(
   );
 
   return {
-    elapsedMs: Date.now() - startedAt,
+    elapsedMs: performance.now() - startedAt,
     workloadStep,
     jsHeapUsedBytes: heapUsage.usedSize,
     jsHeapTotalBytes: heapUsage.totalSize,
@@ -1016,7 +1016,7 @@ test("large Mattermost data and RHS churn remain memory-bounded", async ({}, tes
   let intentionalShutdown = false;
   let workloadSteps = 0;
   let rhsMutationOperations = 0;
-  let startedAt = Date.now();
+  let startedAt = performance.now();
   let analysis: SoakAnalysis | null = null;
   const report: SoakReport = {
     outcome: "running",
@@ -1183,12 +1183,13 @@ test("large Mattermost data and RHS churn remain memory-bounded", async ({}, tes
     cdp = await context.newCDPSession(page);
     await cdp.send("Performance.enable");
     await cdp.send("HeapProfiler.enable");
+    // Sample elapsed time, not wall time, so clock corrections cannot shorten the soak.
     console.log("[soak] starting timed workload");
-    startedAt = Date.now();
+    startedAt = performance.now();
     const deadline = startedAt + soakDurationMs;
     let nextSampleAt = startedAt;
 
-    while (Date.now() < deadline) {
+    while (performance.now() < deadline) {
       if (pageCrash || contextClosedUnexpectedly || page.isClosed()) {
         throw new Error(
           pageCrash ?? "Browser context or Mattermost page closed unexpectedly",
@@ -1206,7 +1207,7 @@ test("large Mattermost data and RHS churn remain memory-bounded", async ({}, tes
       );
       workloadSteps += 1;
 
-      if (Date.now() >= nextSampleAt && samples.length < maxSamples) {
+      if (performance.now() >= nextSampleAt && samples.length < maxSamples) {
         await stabilizeForMemorySample(page, searchTokens[0]);
         samples.push(await collectSample(
           page,
@@ -1215,10 +1216,10 @@ test("large Mattermost data and RHS churn remain memory-bounded", async ({}, tes
           workloadSteps,
           rootMarker,
         ));
-        nextSampleAt = Date.now() + sampleIntervalMs;
+        nextSampleAt = performance.now() + sampleIntervalMs;
       }
 
-      const remainingMs = deadline - Date.now();
+      const remainingMs = deadline - performance.now();
       if (remainingMs > 0) {
         await page.waitForTimeout(Math.min(workloadGapMs, remainingMs));
       }
@@ -1228,7 +1229,7 @@ test("large Mattermost data and RHS churn remain memory-bounded", async ({}, tes
       samples.length < maxSamples &&
       (
         samples.length === 0 ||
-        (Date.now() - startedAt) - samples.at(-1)!.elapsedMs >= 2_000
+        (performance.now() - startedAt) - samples.at(-1)!.elapsedMs >= 2_000
       )
     ) {
       await stabilizeForMemorySample(page, searchTokens[0]);
@@ -1311,7 +1312,7 @@ test("large Mattermost data and RHS churn remain memory-bounded", async ({}, tes
     report.failure = errorMessage(error);
     throw error;
   } finally {
-    report.actualDurationMs = Date.now() - startedAt;
+    report.actualDurationMs = performance.now() - startedAt;
     report.workloadSteps = workloadSteps;
     report.rhsMutationOperations = rhsMutationOperations;
     report.createdPostCount = createdPostIds.length;
