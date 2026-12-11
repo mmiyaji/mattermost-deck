@@ -25,6 +25,14 @@ for (const { realtime, clockBackwards } of [
     let accountReads = 0;
     let allowWebSocket = true;
     let openedSockets = 0;
+    const missed = { ...post, id: "m".repeat(26), message: "Received through REST catch-up after the socket outage.", create_at: post.create_at + 1 };
+    const live = { ...post, id: "l".repeat(26), message: "Received from the reconnected Deck socket.", create_at: post.create_at + 2 };
+    let catchUpResponses = 0;
+    const writeSocketEvent = (socket: Duplex, message: unknown): void => {
+      const payload = Buffer.from(JSON.stringify(message));
+      const header = payload.length <= 125 ? Buffer.from([0x81, payload.length]) : Buffer.from([0x81, 126, payload.length >> 8, payload.length & 255]);
+      socket.write(Buffer.concat([header, payload]));
+    };
     const socketConnections = new Set<Duplex>();
     const server = createServer(async (req, res) => {
       const route = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
@@ -47,7 +55,11 @@ for (const { realtime, clockBackwards } of [
       } else if (route === "/api/v4/users/me/teams") data = [team];
       else if (route === "/api/v4/users/ids") data = [user];
       else if (route === "/api/v4/system/ping") data = { status: "OK" };
-      else if (route === `/api/v4/channels/${channel.id}/posts`) data = { order: posts.map(post => post.id), posts: Object.fromEntries(posts.map(post => [post.id, post])) };
+      else if (route === `/api/v4/channels/${channel.id}/posts`) {
+        if (posts.some(candidate => candidate.id === missed.id)) catchUpResponses++;
+        // The fresh live ID is never provided by REST.
+        data = { order: posts.map(post => post.id), posts: Object.fromEntries(posts.map(post => [post.id, post])) };
+      }
       else if (route.endsWith("/channels")) data = [channel];
       else if (route.includes("/channels/name/") || route === `/api/v4/channels/${channel.id}`) data = channel;
       else if (route.endsWith(`/members/${user.id}`)) data = { last_viewed_at: Date.now() };
@@ -63,8 +75,7 @@ for (const { realtime, clockBackwards } of [
       socket.on("close", () => socketConnections.delete(socket));
       const accept = createHash("sha1").update(String(request.headers["sec-websocket-key"]) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
       socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n");
-      const hello = Buffer.from(JSON.stringify({ event: "hello", broadcast: { user_id: user.id } }));
-      socket.write(Buffer.concat([Buffer.from([0x81, hello.length]), hello]));
+      writeSocketEvent(socket, { event: "hello", broadcast: { user_id: user.id } });
     });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -126,6 +137,7 @@ for (const { realtime, clockBackwards } of [
             box: shell.getBoundingClientRect().toJSON(),
             visiblePosts,
             posts: root!.querySelector(".deck-post-list")?.textContent,
+            postIds: Array.from(timeline?.querySelectorAll<HTMLElement>("[data-deck-post-id]") ?? [], row => row.dataset.deckPostId),
           };
         } });
         return result ?? null;
@@ -142,9 +154,26 @@ for (const { realtime, clockBackwards } of [
         allowWebSocket = false;
         for (const socket of socketConnections) socket.destroy();
         await expect.poll(read).toMatchObject({ count: 1, status: "realtime-reconnecting", badge: expect.stringContaining("deck-status-badge--pending"), posts: expect.stringContaining(post.message) });
+        // Publish a missed post in the REST timeline while the socket is down.
+        // The extension's intentional refresh on reconnect should catch it up.
+        posts.unshift(missed);
         allowWebSocket = true;
         await retryWithKeyboard();
-        await expect.poll(read, { timeout: 12_000 }).toMatchObject({ count: 0, posts: expect.stringContaining(post.message) });
+        await expect.poll(() => openedSockets).toBeGreaterThan(1);
+        await expect(page.locator("html")).toHaveAttribute("data-fixture-web-socket-status", "connected");
+        await expect.poll(read, { timeout: 12_000 }).toMatchObject({
+          count: 0, posts: expect.stringContaining(post.message), postIds: expect.arrayContaining([missed.id]),
+        });
+        await expect.poll(() => catchUpResponses).toBeGreaterThan(0);
+
+        // Only the new socket, not any REST response, can deliver this ID.
+        expect((await read())?.postIds).not.toContain(live.id);
+        expect(socketConnections.size).toBe(1);
+        for (const socket of socketConnections) writeSocketEvent(socket, { event: "posted",
+          data: { post: JSON.stringify(live), team_id: team.id, channel_type: channel.type },
+          broadcast: { channel_id: channel.id } });
+        await expect.poll(async () => (await read())?.postIds).toContain(live.id);
+        console.log("Deck WS: retained old IDs during outage, caught up with REST, then received a fresh socket-only ID");
       }
 
       await context.setOffline(true);
