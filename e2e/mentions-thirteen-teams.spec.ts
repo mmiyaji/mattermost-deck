@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { RESPONSIVE_PERFORMANCE_PRESET } from "../src/performanceSettings";
 import { readTraceEntries, setTraceCapture } from "./trace-storage";
+import { waitForInstalledOptions } from "./extension-install";
 
 const origin = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 async function api(token: string, method: string, route: string, body?: unknown): Promise<any> {
@@ -65,6 +66,20 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
     const token = await loginToken(user.username, password);
     await api(token, "PUT", `/users/${user.id}/preferences`, [{ user_id: user.id, category: "display_settings", name: "collapsed_reply_threads", value: "on" }]);
     await api(token, "PUT", `/users/${user.id}/patch`, { notify_props: { ...user.notify_props, mention_keys: user.username, channel: "true", comments: "never" } });
+    // Keep synthetic notifications causally ordered even when the fixture
+    // server corrects its wall clock between requests. Mattermost admins may
+    // set create_at without changing the real server read markers.
+    const postAfterFixtureBoundary = async (team: any, message: string, rootId?: string, boundary = 0) => {
+      const createAt = Math.max(team.latestFixtureAt, boundary) + 1;
+      expect(Number.isSafeInteger(createAt)).toBe(true);
+      const post = await api(admin, "POST", "/posts", {
+        channel_id: team.channel.id, message, create_at: createAt,
+        ...(rootId ? { root_id: rootId } : {}),
+      });
+      expect(post.create_at, "Server must honor the sequence of the isolated fixture").toBe(createAt);
+      team.latestFixtureAt = post.create_at;
+      return post;
+    };
     for (let i = 0; i < 13; i++) {
       const team = await api(admin, "POST", "/teams", { name: `load${suffix}${i}`, display_name: `Deck Load ${i}`, type: "O" });
       teams.push(team);
@@ -77,15 +92,23 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
       for (const channel of await api(token, "GET", `/users/me/teams/${team.id}/channels`)) {
         await api(token, "POST", "/channels/members/me/view", { channel_id: channel.id, collapsed_threads_supported: true });
       }
+      // Anchor to all actual pre-existing posts, including the membership
+      // event, and the member's read marker before counting new mentions.
+      const beforeUnread = await api(token, "GET", `/channels/${team.channel.id}/posts?per_page=25`);
+      const readMarker = await api(token, "GET", `/channels/${team.channel.id}/members/${user.id}`);
+      const previous = Object.values(beforeUnread.posts) as { create_at: number }[];
+      expect(previous.length).toBeGreaterThanOrEqual(team.roots.length + 1);
+      team.priorPostsAt = Math.max(...previous.map(post => post.create_at));
+      team.latestFixtureAt = Math.max(team.priorPostsAt, readMarker.last_viewed_at);
       team.replies = [];
       for (const [j, root] of team.roots.entries()) {
-        const reply = await api(admin, "POST", "/posts", { channel_id: team.channel.id, root_id: root.id, message: `@${user.username} load-reply-${i}-${j}` });
+        const reply = await postAfterFixtureBoundary(team, `@${user.username} load-reply-${i}-${j}`, root.id);
         team.replies.push(reply);
         expected.add(reply.id);
       }
       team.direct = [];
       for (const mention of [`@${user.username}`, "@all", "@here"]) {
-        const post = await api(admin, "POST", "/posts", { channel_id: team.channel.id, message: `${mention} load-direct-${i}-${team.direct.length}` });
+        const post = await postAfterFixtureBoundary(team, `${mention} load-direct-${i}-${team.direct.length}`);
         team.direct.push(post);
         expected.add(post.id);
       }
@@ -94,6 +117,7 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
     for (const team of teams) {
       await api(token, "POST", `/users/${user.id}/posts/${team.direct[0].id}/set_unread`, { collapsed_threads_supported: true });
       const member = await api(token, "GET", `/channels/${team.channel.id}/members/${user.id}`);
+      expect(member.last_viewed_at, "Older join and self-post must already be read").toBeGreaterThanOrEqual(team.priorPostsAt);
       expect(member.last_viewed_at).toBeLessThan(Math.min(...team.direct.map((p: any) => p.create_at)));
     }
     await expect.poll(async () => {
@@ -119,6 +143,7 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
     context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true, viewport: { width: 1600, height: 1000 },
       args: [`--disable-extensions-except=${path.resolve("dist")}`, `--load-extension=${path.resolve("dist")}`] });
     sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await waitForInstalledOptions(context, sw);
     await sw.evaluate(({ origin, token, accelerated, responsiveSettings }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.wsPat.v1": token, "mattermostDeck.persistPat.v1": "true",
       "mattermostDeck.language.v1": "en", "mattermostDeck.pollingIntervalSeconds.v1": "3600",
@@ -277,7 +302,7 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
 
     phase = "background-changed-team";
     const beforeChangedTeam = requests.length;
-    const changedTeamPost = await api(admin, "POST", "/posts", { channel_id: teams[6].channel.id, message: `@${user.username} changed-team-only` });
+    const changedTeamPost = await postAfterFixtureBoundary(teams[6], `@${user.username} changed-team-only`);
     expected.add(changedTeamPost.id); pending.add(changedTeamPost.id);
     await debug(page, "reconcileMentions");
     await expect.poll(() => requests.slice(beforeChangedTeam).some(r => /\/teams\/unread$/.test(r.path)), { timeout: 20_000 }).toBe(true);
@@ -342,7 +367,9 @@ test("13 real teams and 78 unread threads preserve mention IDs and badges", asyn
     await assertState("read channel and one thread: unread minus four, review retained");
 
     phase = "new-reply";
-    const added = await api(admin, "POST", "/posts", { channel_id: teams[0].channel.id, root_id: teams[0].roots[0].id, message: `@${user.username} added-during-load` });
+    const afterChannelView = await api(token, "GET", `/channels/${teams[0].channel.id}/members/${user.id}`);
+    expect(afterChannelView.last_viewed_at, "Mattermost acknowledged the channel read").toBeGreaterThanOrEqual(teams[0].latestFixtureAt);
+    const added = await postAfterFixtureBoundary(teams[0], `@${user.username} added-during-load`, teams[0].roots[0].id, afterChannelView.last_viewed_at);
     expect(added.create_at).toBeGreaterThan(readReply.create_at);
     expected.add(added.id); pending.add(added.id);
     await assertState("new reply: cache refreshes and both badges increase");

@@ -14,6 +14,7 @@ for (const scenario of ["search failure", "cancellation"] as const) {
     const post = { id: "p".repeat(26), user_id: "a".repeat(26), channel_id: "r".repeat(26), create_at: Date.now(), message: "@all Scan recovery fixture" };
     const remote = { ...current, id: post.channel_id, name: "remote", display_name: "Remote", last_post_at: post.create_at };
     let scans = 0, searches = 0;
+    // The API burst cache uses a monotonic clock; measure its expiry with one too.
     let lastScanAt = 0;
     const requests: string[] = [];
     let releaseSearch: (() => void) | undefined;
@@ -48,7 +49,7 @@ for (const scenario of ["search failure", "cancellation"] as const) {
         }
         data = { order: [], posts: {} };
       }
-      else if (p === `/channels/${remote.id}/posts`) { scans++; lastScanAt = Date.now(); data = { order: [post.id], posts: { [post.id]: post } }; }
+      else if (p === `/channels/${remote.id}/posts`) { scans++; lastScanAt = performance.now(); data = { order: [post.id], posts: { [post.id]: post } }; }
       else if (p === "/posts/ids") {
         let body = ""; for await (const chunk of req) body += chunk;
         data = (JSON.parse(body) as string[]).includes(post.id) ? [post] : [];
@@ -108,7 +109,7 @@ for (const scenario of ["search failure", "cancellation"] as const) {
       // Resume starts a new poll without invalidating the scan cache, unlike Refresh.
       // Let the independent 1-second GET burst cache expire, so this measures
       // the scan-signature cache rather than a cached channel API response.
-      await expect.poll(() => Date.now() - lastScanAt).toBeGreaterThan(1100);
+      await expect.poll(() => performance.now() - lastScanAt).toBeGreaterThan(1100);
       await inspect(`${pane} button[data-pane-control="pause"][aria-checked="false"]`, true);
       await expect.poll(() => searches).toBe(teams.length * 2);
       await expect.poll(() => scans).toBe(2);
@@ -117,7 +118,7 @@ for (const scenario of ["search failure", "cancellation"] as const) {
       await expect.poll(() => inspect(`${pane} [role="progressbar"]`)).toBeNull();
       await inspect(`${pane} button[data-pane-control="pause"][aria-checked="true"]`, true);
       await expect.poll(() => inspect(`${pane} button[data-pane-control="pause"][aria-checked="false"]`)).not.toBeNull();
-      await expect.poll(() => Date.now() - lastScanAt).toBeGreaterThan(1100);
+      await expect.poll(() => performance.now() - lastScanAt).toBeGreaterThan(1100);
       await inspect(`${pane} button[data-pane-control="pause"][aria-checked="false"]`, true);
       // The known, unchanged team now reuses its successful complete snapshot.
       // Teams omitted from TeamUnread must still search because zero is unknown.
