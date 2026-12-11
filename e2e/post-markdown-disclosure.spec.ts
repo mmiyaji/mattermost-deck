@@ -19,6 +19,7 @@ for (const style of ["mattermost", "standard"] as const) {
       "- [**Release** notes](" + url + ")\n- Second\n- Third\n  - Nested detail\n- Fourth\n- Last bullet\n\n3. Ordered first\n4. Ordered second",
       fence + "txt\n" + code + "\n" + fence,
       "[" + longLabel + "](" + url + ")",
+      "**Important** text",
     ];
     const baseTime = Date.now() - 60_000;
     const posts = samples.map((message, index) => ({
@@ -77,7 +78,7 @@ for (const style of ["mattermost", "standard"] as const) {
             const host = document.querySelector<HTMLElement>("#mattermost-deck-root");
             const root = host && chrome.dom.openOrClosedShadowRoot(host);
             const row = root?.querySelector('[data-deck-post-id="' + id + '"]');
-            const body = row?.querySelector(".deck-post-disclosure-body, .deck-post-compact-body");
+            const body = row?.querySelector(".deck-post-disclosure-body, .deck-post-compact-body") ?? row?.querySelector(".deck-card--post > p");
             if (!row || !body) return null;
             const btn = body.querySelector(".deck-post-disclosure-toggle");
             const links = [...body.querySelectorAll("a")];
@@ -93,6 +94,7 @@ for (const style of ["mattermost", "standard"] as const) {
               strongInLink: links[0]?.querySelector("strong")?.textContent,
               linkCount: links.length, text: body.textContent, code: body.querySelector("pre code")?.textContent,
               inlineCode: body.querySelector("code")?.textContent,
+              boldDisplay: body.querySelector("strong") ? getComputedStyle(body.querySelector("strong")!).display : undefined,
               items: body.querySelectorAll("li").length, nesting: Boolean(body.querySelector("li ul")),
               numberedStart: body.querySelector("ol")?.getAttribute("start"),
               meaningfulProbeLinks: row.querySelectorAll(".deck-post-disclosure-probe a").length,
@@ -103,6 +105,8 @@ for (const style of ["mattermost", "standard"] as const) {
         return result;
       }, { origin, id });
 
+      const shortId = posts[3].id;
+      await expect.poll(async () => (await inspect(shortId))?.boldDisplay).toBe("inline");
       const listId = posts[0].id;
       await expect.poll(async () => (await inspect(listId))?.expanded).toBe("false");
       const listPreview = (await inspect(listId))!;
@@ -165,6 +169,7 @@ for (const style of ["mattermost", "standard"] as const) {
       expect(compactCode).toMatchObject({ linkCount: 0, items: 0, toggle: null, postDialog: false });
       expect(compactCode.code).toBeUndefined();
       expect(compactCode.inlineCode).toContain("const version");
+      expect((await inspect(shortId))?.boldDisplay).toBe("inline");
     } finally {
       await context?.close();
       await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });

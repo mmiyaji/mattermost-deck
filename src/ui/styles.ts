@@ -2948,7 +2948,8 @@ export const railCssText = `
   .deck-post-disclosure-content { display: contents; }
   /* Card titles are blocks, but emphasis within posts must stay on the line. */
   .deck-card .deck-post-disclosure-body strong,
-  .deck-card .deck-post-compact-body strong { display: inline; margin: 0; }
+  .deck-card .deck-post-compact-body strong,
+  .deck-card--post > p strong { display: inline; margin: 0; }
   .deck-markdown-list {
     margin: .12em 0;
     padding-inline-start: 1.6em;
