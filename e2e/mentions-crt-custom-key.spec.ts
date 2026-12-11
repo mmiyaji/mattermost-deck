@@ -468,7 +468,7 @@ test("non-CRT plain reply to my root follows the channel read marker", async ({}
       user_id: state.memberUser.id,
     });
 
-    const root = await apiRequest<{ id: string }>(memberWsToken, "POST", "/posts", {
+    const root = await apiRequest<{ id: string; create_at: number }>(memberWsToken, "POST", "/posts", {
       channel_id: channelId,
       message: `root-owned-by-member-${timestamp}`,
     });
@@ -478,8 +478,29 @@ test("non-CRT plain reply to my root follows the channel read marker", async ({}
       collapsed_threads_supported: false,
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    const reply = await apiRequest<{ id: string; create_at: number }>(adminToken, "POST", "/posts", {
+    // The isolated server may correct its wall clock between the view and the
+    // next post. Admin fixtures can supply explicit timestamps, so make each
+    // new post causally later than the actual server marker. Otherwise the
+    // unread count can rise for a post dated *before* the read marker.
+    let latestFixturePostAt = root.create_at;
+    const postAfterChannelMarker = async (body: { channel_id: string; root_id?: string; message: string }) => {
+      const members = await apiRequest<ChannelMember[]>(
+        memberWsToken,
+        "GET",
+        `/users/me/teams/${state.team.id}/channels/members`,
+      );
+      const member = members.find((entry) => entry.channel_id === body.channel_id);
+      if (!member || !member.last_viewed_at) throw new Error("Fixture requires a channel read marker");
+      const createAt = Math.max(member.last_viewed_at, latestFixturePostAt) + 1;
+      const post = await apiRequest<{ id: string; create_at: number }>(adminToken, "POST", "/posts", {
+        ...body,
+        create_at: createAt,
+      });
+      expect(post.create_at).toBe(createAt);
+      latestFixturePostAt = post.create_at;
+      return post;
+    };
+    const reply = await postAfterChannelMarker({
       channel_id: channelId,
       root_id: rootId,
       message: `plain reply without an at-token ${marker}`,
@@ -614,7 +635,7 @@ test("non-CRT plain reply to my root follows the channel read marker", async ({}
     const baselinePostIds = afterReadState?.visiblePostIds ?? [];
 
     const pollingMarker = `non-crt-polling-delete-${timestamp}`;
-    const pollingReply = await apiRequest<{ id: string }>(adminToken, "POST", "/posts", {
+    const pollingReply = await postAfterChannelMarker({
       channel_id: channelId,
       root_id: rootId,
       message: `polling reply to delete without an at-token ${pollingMarker}`,
@@ -647,10 +668,7 @@ test("non-CRT plain reply to my root follows the channel read marker", async ({}
 
     const pollingEditableMarker = `polling-editable-mention-${timestamp}`;
     const beforeEditablePostIds = (await getColumnState())?.visiblePostIds ?? [];
-    const pollingEditableMention = await apiRequest<{ id: string }>(
-      adminToken,
-      "POST",
-      "/posts",
+    const pollingEditableMention = await postAfterChannelMarker(
       {
         channel_id: channelId,
         message: `@${state.memberUser.username} ${pollingEditableMarker}`,
@@ -713,10 +731,7 @@ test("non-CRT plain reply to my root follows the channel read marker", async ({}
 
     const editableMarker = `realtime-editable-mention-${timestamp}`;
     const restoredMarker = `realtime-restored-mention-${timestamp}`;
-    const editableMention = await apiRequest<{ id: string }>(
-      adminToken,
-      "POST",
-      "/posts",
+    const editableMention = await postAfterChannelMarker(
       {
         channel_id: channelId,
         message: `@${state.memberUser.username} ${editableMarker}`,
@@ -803,7 +818,7 @@ test("non-CRT plain reply to my root follows the channel read marker", async ({}
     const beforeRealtimeReplyIds = new Set(
       (await getColumnState())?.visiblePostIds ?? [],
     );
-    const realtimeReply = await apiRequest<{ id: string }>(adminToken, "POST", "/posts", {
+    const realtimeReply = await postAfterChannelMarker({
       channel_id: channelId,
       root_id: rootId,
       message: `second plain reply without an at-token ${realtimeMarker}`,
