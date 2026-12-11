@@ -146,9 +146,23 @@ export function CustomSelect({
 
   const closeMenu = useCallback((restoreFocus: boolean) => {
     setOpen(false);
-    if (restoreFocus) {
-      window.requestAnimationFrame(() => triggerRef.current?.focus());
-    }
+    const trigger = triggerRef.current;
+    if (!restoreFocus || !trigger) return;
+
+    const { ownerDocument } = trigger;
+    const focusRoot = trigger.getRootNode();
+    const activeElement = () =>
+      (focusRoot instanceof ShadowRoot ? focusRoot.activeElement : null) ?? ownerDocument.activeElement;
+    const focusedBeforeClose = activeElement();
+
+    window.requestAnimationFrame(() => {
+      if (triggerRef.current !== trigger || !trigger.isConnected || trigger.disabled) return;
+      const focusedNow = activeElement();
+      // Another control may already own focus by the time this frame runs.
+      if (!focusedNow || focusedNow === ownerDocument.body || focusedNow === focusedBeforeClose) {
+        trigger.focus();
+      }
+    });
   }, []);
 
   const selectItem = useCallback((itemValue: string) => {

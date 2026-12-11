@@ -85,7 +85,7 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
       history.pushState({}, "", route);
       window.dispatchEvent(new PopStateEvent("popstate"));
     }, route);
-    const read = (command?: "focus" | "race" | "views" | "row" | "stack" | "openWatch" | "openManual" | "openDm" | "openTeamList" | "openChannelList" | "chooseBeta" | "openWatchTeam") => worker.evaluate(async ({ origin, command, selectTeamLabel }) => {
+    const read = (command?: "focus" | "race" | "views" | "row" | "stack" | "openWatch" | "openManual" | "openDm" | "openTeamList" | "openChannelList" | "chooseBeta" | "flushTeamSelectionFrames" | "openWatchTeam") => worker.evaluate(async ({ origin, command, selectTeamLabel }) => {
       const tab = (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(origin));
       if (tab?.id === undefined) return null;
       const [result] = await chrome.scripting.executeScript({
@@ -107,10 +107,26 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
           if (command === "openTeamList") teamButton?.click();
           if (command === "openChannelList") channelButton?.click();
           if (command === "openWatchTeam") watch?.querySelector<HTMLButtonElement>('.deck-pane-targets [role="combobox"]')?.click();
+          const focusFrames = window as Window & { __deckTeamSelectionFrames?: FrameRequestCallback[] };
           if (command === "chooseBeta") {
-            Array.from(manualTargets?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])
-              .find(option => option.textContent?.trim() === "Beta")
-              ?.click();
+            // Model the browser delaying the next paint until the adjacent
+            // chooser is already open. Keep the override scoped to this click.
+            const requestFrame = window.requestAnimationFrame;
+            const pending: FrameRequestCallback[] = [];
+            focusFrames.__deckTeamSelectionFrames = pending;
+            try {
+              window.requestAnimationFrame = callback => pending.push(callback);
+              Array.from(manualTargets?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])
+                .find(option => option.textContent?.trim() === "Beta")
+                ?.click();
+            } finally {
+              window.requestAnimationFrame = requestFrame;
+            }
+          }
+          if (command === "flushTeamSelectionFrames") {
+            const pending = focusFrames.__deckTeamSelectionFrames ?? [];
+            delete focusFrames.__deckTeamSelectionFrames;
+            for (const callback of pending) callback(performance.now());
           }
           const targetRect = manualTargets?.getBoundingClientRect();
           const targetMenu = manualTargets?.querySelector(".mm-custom-select-menu");
@@ -184,6 +200,8 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
             clearChoice: targetMenu?.querySelector("button.mm-custom-select-clear-action")?.textContent?.trim() ?? null,
             hasFilterIcon: !!targetMenu?.querySelector(".mm-custom-select-filter-icon"),
             selectedManualTeam: teamButton?.textContent?.trim(),
+            channelFilterFocused: root.activeElement?.matches(".mm-custom-select-search-input") === true &&
+              root.activeElement.closest(".mm-custom-select")?.contains(channelButton ?? null) === true,
             manualChannelEnabled: channelButton ? !channelButton.disabled : null,
             manualTeam: pane("manual")?.querySelector(".deck-controls")?.textContent?.includes("Alpha") ?? false,
             dmShortcut: Boolean(pane("dm")?.querySelector(".deck-watch-current")),
@@ -225,7 +243,9 @@ test("empty channel panes prioritize a resolved route, and Views switches rows w
     await read("chooseBeta");
     await expect.poll(read, pollOptions).toMatchObject({ teamListOpen: false, selectedManualTeam: "Beta", manualChannelEnabled: true, targetFieldPositions: beforeTeamSelection });
     await read("openChannelList");
-    await expect.poll(read, pollOptions).toMatchObject({ channelListOpen: true, targetMenuFullWidth: true, targetFieldPositions: beforeTeamSelection });
+    await expect.poll(read, pollOptions).toMatchObject({ channelListOpen: true, channelFilterFocused: true });
+    await read("flushTeamSelectionFrames");
+    await expect.poll(read, pollOptions).toMatchObject({ channelListOpen: true, channelFilterFocused: true, targetMenuFullWidth: true, targetFieldPositions: beforeTeamSelection });
     await read("openDm");
     expect(await read()).toMatchObject({ dmShortcut: false });
     await read("views");
