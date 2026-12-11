@@ -607,7 +607,8 @@ function useRefreshIndicator(): {
   const refreshStopTimerRef = useRef<number | null>(null);
 
   const startRefresh = useCallback(() => {
-    refreshStartedAtRef.current = Date.now();
+    // The indicator minimum is an elapsed duration, not a wall-clock deadline.
+    refreshStartedAtRef.current = performance.now();
     setIsRefreshing(true);
   }, []);
 
@@ -616,7 +617,7 @@ function useRefreshIndicator(): {
       setIsRefreshing(false);
       return;
     }
-    const elapsed = Date.now() - refreshStartedAtRef.current;
+    const elapsed = performance.now() - refreshStartedAtRef.current;
     const remaining = Math.max(0, MIN_MANUAL_REFRESH_MS - elapsed);
     if (refreshStopTimerRef.current !== null) {
       window.clearTimeout(refreshStopTimerRef.current);
