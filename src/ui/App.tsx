@@ -9567,6 +9567,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const paneSettingsContext = useMemo(() => ({ id: paneSettingsId, setId: setPaneSettingsId }), [paneSettingsId]);
   const [reorderDraft, setReorderDraft] = useState<{ key: string; from: string; returnTo: "pane" | "views" | "actions"; columns: DeckColumn[] } | null>(null);
   const reorderReturnFocus = useRef<Pick<NonNullable<typeof reorderDraft>, "from" | "returnTo"> | null>(null);
+  const displayedReorderCommit = useRef<DeckColumn[] | null>(null);
   const reorderKey = JSON.stringify([initialLayout.layoutKey, layoutMode, (columns ?? []).map(column => [column.id, column.row])]);
   const activeReorder = reorderDraft?.key === reorderKey && effectiveDrawerOpen && !focusedColumnId ? reorderDraft : null;
   const displayedColumns = useMemo(() => {
@@ -9603,7 +9604,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     const draftChanged = activeReorder.columns.some((column, index) =>
       column.id !== columns?.[index]?.id || column.row !== columns?.[index]?.row);
     reorderReturnFocus.current = { from, returnTo };
-    if (save && draftChanged) replaceColumns(displayedColumns);
+    if (save && draftChanged) {
+      // This exact array already owns the visible draft positions.
+      displayedReorderCommit.current = displayedColumns;
+      replaceColumns(displayedColumns);
+    }
     setReorderDraft(null);
   };
   useEffect(() => {
@@ -10113,6 +10118,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     const nextRects: Record<string, DOMRect> = {};
     const animated: HTMLDivElement[] = [];
     const reduceMotion = getPreferredScrollBehavior() === "auto";
+    const alreadyDisplayed = currentColumns === displayedReorderCommit.current;
+    displayedReorderCommit.current = null;
 
     for (const column of currentColumns) {
       const element = columnRefs.current[column.id];
@@ -10123,7 +10130,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       const nextRect = element.getBoundingClientRect();
       nextRects[column.id] = nextRect;
       const previousRect = previousColumnRectsRef.current[column.id];
-      if (!previousRect || reduceMotion) {
+      if (!previousRect || reduceMotion || alreadyDisplayed) {
         continue;
       }
 

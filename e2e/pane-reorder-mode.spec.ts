@@ -149,6 +149,42 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
       const b = await pos(selector);
       await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2);
     };
+    const confirmWithoutReplay = async (confirm: () => Promise<void>) => {
+      // Test the settled new positions, then sample every visual frame after
+      // the real click. A transient replay must fail even if the final order is valid.
+      await page.waitForTimeout(250);
+      await worker.evaluate(async origin => {
+        const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin + "/deckqa/"));
+        if (tab?.id === undefined) throw new Error("Missing isolated pane fixture");
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+          const host = document.getElementById("mattermost-deck-root");
+          const shadow = host && chrome.dom.openOrClosedShadowRoot(host);
+          const frames = [...shadow?.querySelectorAll(".deck-pane-frame") ?? []];
+          if (frames.length < 2) throw new Error("Missing pane frames");
+          const baseline = frames.map(f => f.getBoundingClientRect());
+          const start = performance.now();
+          const attr = "data-fixture-reorder-confirm-motion";
+          let peak = 0, samples = 0;
+          document.documentElement.removeAttribute(attr);
+          const sample = () => {
+            for (const [i, frame] of frames.entries()) {
+              const rect = frame.getBoundingClientRect();
+              peak = Math.max(peak, Math.abs(rect.x - baseline[i].x), Math.abs(rect.y - baseline[i].y));
+            }
+            samples++;
+            if (performance.now() - start < 600) requestAnimationFrame(sample);
+            else document.documentElement.setAttribute(attr, JSON.stringify({ peak, samples }));
+          };
+          requestAnimationFrame(sample);
+        } });
+      }, origin);
+      await confirm();
+      const documentRoot = page.locator("html");
+      await expect(documentRoot).toHaveAttribute("data-fixture-reorder-confirm-motion", /"samples"/);
+      const evidence = JSON.parse((await documentRoot.getAttribute("data-fixture-reorder-confirm-motion"))!);
+      expect(evidence.samples).toBeGreaterThan(5);
+      expect(evidence.peak, "confirm must not replay pane motion").toBeLessThan(1);
+    };
     const enter = async () => {
       await click(title);
       await expect.poll(() => inspect(entry)).toMatchObject({
@@ -183,7 +219,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await expect.poll(async () => Boolean((await inspect(".deck-drop-placeholder"))?.target?.w)).toBe(true);
     await page.mouse.up();
     await expect.poll(() => inspect(grip)).toMatchObject({ rows: reordered, focused: true });
-    await click("[data-pane-order-done]");
+    await confirmWithoutReplay(() => click("[data-pane-order-done]"));
     await expect.poll(() => inspect()).toMatchObject({ rows: reordered, mode: false });
     await page.reload();
     await expect.poll(readOrder).toEqual(reordered);
@@ -247,7 +283,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     // A second click on a pane never ends the mode.
     await click(grip);
     await expect.poll(() => inspect()).toMatchObject({ rows: original, mode: true });
-    await click(".deck-topbar h1");
+    await confirmWithoutReplay(() => click(".deck-topbar h1"));
     await expect.poll(() => inspect(views)).toMatchObject({ rows: original, mode: false, focused: true });
     await page.reload();
     await expect.poll(readOrder).toEqual(original);
@@ -274,7 +310,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await page.keyboard.press("ArrowRight");
     await expect.poll(readOrder).toEqual(reordered);
     const hostAction = page.locator("#host-action");
-    await hostAction.click();
+    await confirmWithoutReplay(() => hostAction.click());
     await expect.poll(() => inspect(views)).toMatchObject({ rows: reordered, mode: false, focused: true });
     expect(await hostAction.getAttribute("data-clicked")).toBeNull();
     await hostAction.click();
@@ -290,6 +326,12 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await enterFromViews(actions);
     await click("[data-pane-order-cancel]");
     await expect.poll(() => inspect(actions)).toMatchObject({ rows: reordered, mode: false, focused: true });
+    await enterFromViews(actions);
+    await expect.poll(() => inspect('[data-pane-id="channel"] [data-pane-order-grip]')).toMatchObject({ focused: true });
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(readOrder).toEqual(original);
+    await confirmWithoutReplay(() => click("[data-pane-order-done]"));
+    await expect.poll(() => inspect(actions)).toMatchObject({ rows: original, mode: false, focused: true });
     expect(errors).toEqual([]);
   } finally {
     await context.close();
