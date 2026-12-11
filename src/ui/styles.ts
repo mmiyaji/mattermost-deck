@@ -49,6 +49,7 @@ export const railCssText = `
     ${deckBaseLightTokens}
   }
   .deck-shell[data-theme="light"] {
+    --deck-pane-control-scheme: light;
     background: var(--deck-bg);
     color: var(--deck-text);
     border-left-color: var(--deck-border);
@@ -1153,10 +1154,11 @@ export const railCssText = `
     --deck-pane-pad-end: 12px;
     --deck-post-list-bleed-start: 4px;
     --deck-post-list-bleed-end: calc(var(--deck-pane-pad-inline) - 1px);
+    --deck-pane-content-gap: 10px;
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--deck-pane-content-gap);
     height: 100%;
     min-height: 0;
     width: var(--deck-column-width);
@@ -1208,6 +1210,21 @@ export const railCssText = `
     justify-content: space-between;
     align-items: flex-start;
     gap: 8px;
+  }
+
+  /* Paint the Mattermost-style divider in the existing gap without changing the pane geometry. */
+  .deck-column > .deck-column-header {
+    --deck-pane-header-bleed: var(--deck-pane-pad-inline);
+    position: relative;
+  }
+
+  .deck-column > .deck-column-header::after {
+    content: "";
+    position: absolute;
+    inset-inline: calc(0px - var(--deck-pane-header-bleed));
+    inset-block-end: calc(var(--deck-pane-content-gap) * -0.5);
+    border-block-end: 1px solid var(--deck-border);
+    pointer-events: none;
   }
 
   .deck-column-heading {
@@ -1405,6 +1422,12 @@ export const railCssText = `
     align-items: center;
     gap: 8px;
     color: var(--deck-text);
+  }
+
+  /* The rail chrome and the pane surface can have different brightness.
+     Keep the browser's accessible checkbox, using the pane's color scheme. */
+  .deck-pane-settings .deck-toggle > input[type="checkbox"] {
+    color-scheme: var(--deck-pane-control-scheme, inherit);
   }
 
   .deck-field--inline {
@@ -3636,7 +3659,12 @@ ${tooltipCss}
   }
   .deck-channel-members-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   @container (max-width: 240px) {
-    .deck-column-header { margin-inline: -5px; gap: 3px; }
+    .deck-column > .deck-column-header {
+      --deck-pane-header-narrow-offset: 5px;
+      --deck-pane-header-bleed: calc(var(--deck-pane-pad-inline) - var(--deck-pane-header-narrow-offset));
+      margin-inline: calc(0px - var(--deck-pane-header-narrow-offset));
+      gap: 3px;
+    }
     .deck-column-header > .deck-column-actions { gap: 2px; }
     .deck-column-header > .deck-column-actions .deck-icon-button {
       width: 24px; min-width: 24px;
@@ -3853,10 +3881,26 @@ ${tooltipCss}
   .deck-pane-periodic-switch:hover, .deck-pane-remove:hover {
     background: color-mix(in srgb, var(--deck-text) 6%, transparent);
   }
-  .deck-pane-switch-track { display: inline-block; flex: 0 0 auto; width: 28px; height: 16px; position: relative; border-radius: 99px; background: var(--deck-text-faint); }
-  .deck-pane-switch-track::before { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
-  .deck-pane-periodic-switch[aria-checked="true"] .deck-pane-switch-track { background: var(--deck-accent, #2f6fed); }
-  .deck-pane-periodic-switch[aria-checked="true"] .deck-pane-switch-track::before { inset-inline-start: 15px; }
+  /* A link accent can be white in Mattermost dark themes. Use the primary
+     control colors as a pair so the switch thumb remains distinct. */
+  .deck-pane-switch-track {
+    display: inline-block; flex: 0 0 auto; width: 28px; height: 16px; position: relative;
+    border-radius: 99px; background: color-mix(in srgb, var(--deck-text) 58%, var(--deck-panel));
+  }
+  .deck-pane-switch-track::before {
+    content: ""; position: absolute; top: 3px; inset-inline-start: 3px;
+    width: 10px; height: 10px; border-radius: 50%; background: var(--deck-panel);
+  }
+  .deck-pane-periodic-switch[aria-checked="true"] .deck-pane-switch-track { background: var(--deck-button-bg); }
+  .deck-pane-periodic-switch[aria-checked="true"] .deck-pane-switch-track::before {
+    inset-inline-start: 15px; background: var(--deck-button-text);
+  }
+  @media (forced-colors: active) {
+    .deck-pane-switch-track { forced-color-adjust: none; background: Canvas; outline: 1px solid ButtonText; outline-offset: -1px; }
+    .deck-pane-switch-track::before { background: ButtonText; }
+    .deck-pane-periodic-switch[aria-checked="true"] .deck-pane-switch-track { background: Highlight; outline-color: Highlight; }
+    .deck-pane-periodic-switch[aria-checked="true"] .deck-pane-switch-track::before { background: HighlightText; }
+  }
   .deck-pane-settings button.deck-pane-refresh, .deck-pane-move-controls > button {
     display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px;
     padding: 4px 7px; font-size: 12px; white-space: normal;

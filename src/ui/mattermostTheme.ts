@@ -8,6 +8,7 @@ export type MattermostThemeStyle = React.CSSProperties & {
   ["--deck-panel"]?: string;
   ["--deck-panel-2"]?: string;
   ["--deck-popup-bg"]?: string;
+  ["--deck-pane-control-scheme"]?: "light" | "dark";
   ["--deck-card"]?: string;
   ["--deck-card-soft"]?: string;
   ["--deck-border"]?: string;
@@ -394,6 +395,7 @@ export function extractMattermostThemeStyle(): MattermostThemeStyle {
     "--deck-bg-elevated": shellBg,
     "--deck-bg-soft": shellBgSoft,
     "--deck-panel": centerBg,
+    "--deck-pane-control-scheme": relativeLuminance(popupBackground) >= 0.18 ? "light" : "dark",
     "--deck-panel-2": centerBg,
     "--deck-popup-bg": popupBackground,
     "--deck-card": colorMixFallback(centerText, centerBg, 0.04),

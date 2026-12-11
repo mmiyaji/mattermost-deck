@@ -47,3 +47,26 @@ describe("Mattermost header theme extraction", () => {
     },
   );
 });
+
+describe("Mattermost pane checkbox color scheme", () => {
+  it.each([
+    ["#ffffff", "#3f4350", "light"],
+    ["#151923", "#dce1eb", "dark"],
+    ["transparent", "#3f4350", "light"],
+    ["transparent", "#dce1eb", "dark"],
+  ])("uses the readable pane surface independently of the dark global header (%s, %s)", (panel, ink, expected) => {
+    vi.stubGlobal("document", { documentElement: {}, querySelector: () => null });
+    vi.stubGlobal("getComputedStyle", () => ({
+      color: ink,
+      backgroundColor: panel,
+      getPropertyValue: (name: string) => ({
+        "--sidebar-teambar-bg": "#162545",
+        "--center-channel-bg": panel,
+        "--center-channel-color": ink,
+      } as Record<string, string>)[name] ?? "",
+    }));
+    try {
+      expect(extractMattermostThemeStyle()["--deck-pane-control-scheme"]).toBe(expected);
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
