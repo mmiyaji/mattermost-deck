@@ -1108,8 +1108,8 @@ const ADD_PANE_ACTIONS = {
   currentChannel: ["deck.watchCurrentChannel", "deck.watchCurrentChannelHint"],
   dmWatch: ["deck.addDmWatch", "deck.addPaneDmHint"],
   search: ["deck.addSearch", "options.paneTypeSearchDesc"],
-  favorites: ["deck.addFavorites", "deck.addPaneFavoritesHint"],
-  saved: ["deck.addSaved", "options.paneTypeSavedDesc"],
+  favorites: ["deck.addPaneDeckFavorites", "deck.addPaneFavoritesHint"],
+  saved: ["deck.addPaneMattermostSaved", "options.paneTypeSavedDesc"],
   diagnostics: ["deck.addDiagnostics", "deck.recommendedDiagnosticsDesc"],
 } as const;
 

@@ -41,7 +41,7 @@ test("a failed layout read cannot overwrite saved panes before a successful relo
   const extension = path.join(directory, "extension");
   let context: BrowserContext | undefined;
   try {
-    await fs.cp(path.resolve("dist"), extension, { recursive: true });
+    await fs.cp(path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "dist"), extension, { recursive: true });
     const manifestPath = path.join(extension, "manifest.json");
     const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
     // Run in the same isolated extension world before production content.js.
@@ -99,7 +99,7 @@ test("a failed layout read cannot overwrite saved panes before a successful relo
           const button = Array.from(root?.querySelectorAll<HTMLButtonElement>('[role="alert"] button') ?? []).find(value => value.textContent === "Reload");
           button?.click(); return { reloaded: Boolean(button) };
         }
-        const add = Array.from(root?.querySelectorAll<HTMLButtonElement>("#mattermost-deck-add-menu button") ?? []).find(value => value.textContent?.trim() === "Favorites");
+        const add = root?.querySelector<HTMLButtonElement>('#mattermost-deck-add-menu [data-pane-add-kind="favorites"]');
         const alerts = Array.from(root?.querySelectorAll('[role="alert"]') ?? []).map(value => value.textContent).join(" ");
         const paneIds = Array.from(root?.querySelectorAll<HTMLElement>("[data-pane-id]") ?? []).map(value => value.dataset.paneId);
         return { alerts, paneIds, addReady: Boolean(add) };
@@ -114,7 +114,7 @@ test("a failed layout read cannot overwrite saved panes before a successful relo
       const [result] = await chrome.scripting.executeScript({ target: { tabId: tab!.id! }, func: () => {
         const host = document.getElementById("mattermost-deck-root");
         const root = host && (chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot | null;
-        const add = Array.from(root?.querySelectorAll<HTMLButtonElement>("#mattermost-deck-add-menu button") ?? []).find(value => value.textContent?.trim() === "Favorites");
+        const add = root?.querySelector<HTMLButtonElement>('#mattermost-deck-add-menu [data-pane-add-kind="favorites"]');
         add?.click(); return Boolean(add);
       } }); return result.result;
     }, origin);

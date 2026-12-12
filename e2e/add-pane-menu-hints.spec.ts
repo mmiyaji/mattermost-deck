@@ -16,6 +16,8 @@ test("all Add pane launchers explain their choices and emphasize the current cha
   const genericCurrentLabel = "\u73fe\u5728\u306e\u30c1\u30e3\u30f3\u30cd\u30eb\u3092\u76e3\u8996";
   const fullCurrentLabel = "#" + channel.display_name + " \u3092\u76e3\u8996";
   const normalized = (value: string | null | undefined) => value?.replace(/[\u2066-\u2069]/g, "");
+  let releaseSavedResponse!: () => void;
+  const savedResponseGate = new Promise<void>(resolve => { releaseSavedResponse = resolve; });
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (!url.pathname.startsWith("/api/v4/")) {
@@ -24,6 +26,13 @@ test("all Add pane launchers explain their choices and emphasize the current cha
       return;
     }
     const action = url.pathname.slice(7);
+    if (action === "/users/me/posts/flagged") {
+      void savedResponseGate.then(() => {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ order: [], posts: {} }));
+      });
+      return;
+    }
     let data: unknown = [];
     if (action === "/system/ping") data = { status: "OK" };
     else if (action === "/users/me") data = viewer;
@@ -128,6 +137,12 @@ test("all Add pane launchers explain their choices and emphasize the current cha
       expect(menu.groups.filter(group => ["quick", "receive", "browse", "tools"].includes(group!)))
         .toEqual(["quick", "receive", "browse", "tools"]);
       const rows = menu.rows;
+      expect(rows.find(row => row.type === "favorites")).toMatchObject({
+        text: "お気に入り（Deck）", labelInsideButton: true,
+      });
+      expect(rows.find(row => row.type === "saved")).toMatchObject({
+        text: "保存済み（Mattermost）", labelInsideButton: true,
+      });
       rows.forEach(row => {
         expect(row.hint).toBeTruthy();
         if (row.type === "currentChannel") {
@@ -262,7 +277,30 @@ test("all Add pane launchers explain their choices and emphasize the current cha
     await expect.poll(async () => (await snapshot("#" + ids.compact))?.rows.map(row => row.type))
       .toEqual(groupedTypes.filter(type => type !== "currentChannel"));
     expect(namedRouteLookups.some(name => name.includes("unresolved-recipient"))).toBe(false);
+
+    // The scope labels distinguish the pickers without making actual pane titles longer.
+    const compactMenu = "#" + ids.compact;
+    await snapshot(compactMenu + ' [data-pane-add-kind="favorites"]', true);
+    await page.keyboard.press("Enter");
+    const favoritesPane = ".deck-column--favorites";
+    await expect.poll(() => snapshot(favoritesPane + " .deck-title-with-icon")).toMatchObject({ text: "お気に入り" });
+    await expect.poll(() => snapshot(favoritesPane + " .deck-column-heading p")).toMatchObject({ text: "Deckで星を付けた投稿" });
+
+    await click('[aria-controls="' + ids.compact + '"]');
+    await snapshot(compactMenu + ' [data-pane-add-kind="saved"]', true);
+    await page.keyboard.press("Enter");
+    const savedPane = ".deck-column--saved";
+    await expect.poll(() => snapshot(savedPane + " .deck-title-with-icon")).toMatchObject({ text: "保存済み" });
+    await expect.poll(() => snapshot(savedPane + " .deck-column-heading p")).toMatchObject({ text: "Mattermostで保存した投稿" });
+    await expect.poll(() => snapshot(savedPane + " .deck-loading-state")).toMatchObject({
+      text: expect.stringContaining("Mattermostで保存した投稿を読み込んでいます。"),
+    });
+    releaseSavedResponse();
+    await expect.poll(() => snapshot(savedPane + " .deck-card p")).toMatchObject({
+      text: "「Mattermostに保存」を選んだ投稿がここに表示されます。",
+    });
   } finally {
+    releaseSavedResponse();
     await context?.close();
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
     const resolved = path.resolve(profile);
