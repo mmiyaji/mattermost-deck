@@ -2,6 +2,7 @@ import { test, expect, chromium } from "@playwright/test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 const baseUrl = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 const stateFile =
@@ -180,6 +181,7 @@ test("mark read hover style stays legible with Mattermost theme", async () => {
   try {
     const [existingSw] = context.serviceWorkers();
     const sw = existingSw ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
+    await (await waitForInstalledOptions(context, sw)).close();
 
     await sw.evaluate(({ serverUrl, teamId, channelId }) => {
       return new Promise<void>((resolve) => {
