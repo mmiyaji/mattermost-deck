@@ -254,9 +254,11 @@ test("auto width keeps Add in the header on wide and narrow rails, and remembers
     await narrow();
     await expect.poll(() => inspect(HEADER_ADD)).toMatchObject({ compact: true, tails: 0, overlayRows: [], target: { hit: true } });
     await click(HEADER_ADD);
-    await expect.poll(() => inspect()).toMatchObject({ isHeaderMenu: true, selectedRow: "0" });
+    await expect.poll(() => inspect()).toMatchObject({ isHeaderMenu: true, selectedRow: "0", previewRows: ["0"] });
+    await hover(rowButton(1));
+    await expect.poll(() => inspect()).toMatchObject({ selectedRow: "0", previewRows: ["1"] });
     await click(rowButton(1));
-    await expect.poll(() => inspect()).toMatchObject({ selectedRow: "1" });
+    await expect.poll(() => inspect()).toMatchObject({ selectedRow: "1", previewRows: ["1"] });
     // Selecting a destination without adding a pane must not change the remembered choice.
     await escape();
     await expect.poll(() => inspect(HEADER_ADD)).toMatchObject({ isHeaderMenu: false, focused: true, previewRows: [] });

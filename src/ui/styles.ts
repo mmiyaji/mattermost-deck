@@ -9,14 +9,16 @@ import { MAX_DECK_ROWS } from "./layout";
 
 // Preview the destination with CSS, without scrolling or rerendering the pane tree.
 // Pointer, then keyboard focus, then the selected chip each get a single outline.
+// Scope :has() to the topbar: watching the whole shell makes every rich-post
+// measurement pay for chip matching. Notices can sit between these siblings.
 const addPlacementButton = ".deck-add-placement-chips button:not(:disabled)";
 const addPlacementPreview = Array.from({ length: MAX_DECK_ROWS }, (_, row) => {
   const target = `${addPlacementButton}[data-add-target-row="${row}"]`;
   const pane = `[data-deck-add-preview-row="${row}"]`;
   return [
-    `.deck-shell:has(${target}:hover) ${pane}`,
-    `.deck-shell:not(:has(${addPlacementButton}:hover)):has(${target}:focus-visible) ${pane}`,
-    `.deck-shell:not(:has(${addPlacementButton}:hover, ${addPlacementButton}:focus-visible)):has(${target}[aria-pressed="true"]) ${pane}`,
+    `.deck-topbar:has(${target}:hover) ~ .deck-scroll-wrap ${pane}`,
+    `.deck-topbar:not(:has(${addPlacementButton}:hover)):has(${target}:focus-visible) ~ .deck-scroll-wrap ${pane}`,
+    `.deck-topbar:not(:has(${addPlacementButton}:hover, ${addPlacementButton}:focus-visible)):has(${target}[aria-pressed="true"]) ~ .deck-scroll-wrap ${pane}`,
   ].join(",\n");
 }).join(",\n");
 
