@@ -29,6 +29,7 @@ test("favorite cache uses real extension storage, tab locks and account boundari
   await fs.writeFile(path.join(extension, "test.html"), '<div id="root"></div><script type="module" src="test.js"></script>');
   await build({
     entryPoints: ["e2e/fixtures/favorites.tsx"], outfile: path.join(extension, "test.js"), bundle: true, format: "esm",
+    loader: { ".png": "binary" },
     define: { "process.env.NODE_ENV": '"production"' },
     plugins: [{ name: "server-boundary", setup(builder) {
       builder.onResolve({ filter: /mattermost\/api$/ }, () => ({ path: "test-api", namespace: "fixture" }));

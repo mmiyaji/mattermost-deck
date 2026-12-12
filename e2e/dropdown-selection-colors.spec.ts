@@ -112,7 +112,7 @@ test("keeps selected and focused rows distinct in rail palettes", async ({page},
         <CustomSelect ariaLabel="Team" value="design" placeholder="Choose team" allowClear={false} onChange={()=>{}}
           options={[{value:"engineering",label:"Engineering"},{value:"design",label:"Design"},{value:"operations",label:"Operations"},{value:"project",label:"Project"}]}/>
       </div></ShadowRootContext.Provider></I18nextProvider>);
-    });`,loader:"tsx",resolveDir:process.cwd()},bundle:true,write:false,format:"iife",logLevel:"silent"});
+    });`,loader:"tsx",resolveDir:process.cwd()},bundle:true,write:false,format:"iife",loader:{".png":"binary"},logLevel:"silent"});
   await page.route("http://127.0.0.1:8089/**",route=>route.fulfill(route.request().url().endsWith("test.js")
     ? {contentType:"text/javascript",body:bundle.outputFiles[0].text}
     : {contentType:"text/html",body:'<meta charset="utf-8"><main></main><script src="/test.js"></script>'}));
