@@ -255,8 +255,16 @@ async function inspect(worker: Worker, page: Page) {
             const paneButtons = [...menu.querySelectorAll<HTMLElement>("[data-pane-add-kind]")];
             const quick = paneButtons.find(button => button.dataset.paneAddKind === "currentChannel");
             const normal = paneButtons.find(button => button.dataset.paneAddKind === "mentions");
+            const placement = menu.querySelector('.deck-add-placement[role="group"]');
             return {
-              location: menu.querySelector(".deck-add-location-title")?.textContent?.trim(),
+              location: placement?.querySelector(".deck-add-placement-label")?.textContent?.trim(),
+              locationAccessibleName: placement?.getAttribute("aria-label"),
+              selectedDestination: placement?.querySelector('button[aria-pressed="true"]')?.textContent?.trim(),
+              selectedDestinationRow: placement?.querySelector('button[aria-pressed="true"]')?.getAttribute("data-add-target-row"),
+              focusedDestination: placement?.querySelector("button:focus-visible")?.textContent?.trim(),
+              previewedRows: Array.from(root.querySelectorAll<HTMLElement>("[data-deck-add-preview-row]"))
+                .filter(row => getComputedStyle(row.querySelector(":scope > .deck-pane-frame > .deck-column") ?? row).outlineStyle === "solid")
+                .map(row => row.dataset.deckAddPreviewRow),
               heading: menu.querySelector(".deck-more-menu-heading > span:first-child")?.textContent?.trim(),
               status: menu.querySelector(".deck-more-menu-status")?.textContent?.trim(),
               groups: [...menu.querySelectorAll<HTMLElement>("[data-deck-menu-section]")].map(group => group.dataset.deckMenuSection),
@@ -274,7 +282,7 @@ async function inspect(worker: Worker, page: Page) {
             opaque: /^rgb\(/.test(getComputedStyle(menu).backgroundColor),
             paneLeft: topbar && pane ? Math.round(pane.left - topbar.left) : null,
             paneGap: topbar && pane ? Math.round(pane.top - topbar.bottom) : null,
-            titlePadding: Number.parseFloat(getComputedStyle(root.querySelector(".deck-column")!).paddingTop),
+            paneTopPadding: Number.parseFloat(getComputedStyle(root.querySelector(".deck-column")!).paddingTop),
             drawerClickable: !!drawerRect && !!drawer?.contains(root.elementFromPoint(drawerRect.x + drawerRect.width / 2, drawerRect.y + drawerRect.height / 2)),
           } : null,
           paneSettings: [...root.querySelectorAll<HTMLElement>(".deck-pane-settings:popover-open")].map(settings => {
@@ -413,34 +421,61 @@ async function click(worker: Worker, page: Page, selector: string, hover = false
   else await page.mouse.click(bounds!.x, bounds!.y);
 }
 
-test("header Add can create a pane on the right or a new row below", async ({}, testInfo) => {
-  const fixture = await firstUseFixture();
-  try {
-    await fixture.page.setViewportSize({ width: 1800, height: 950 });
-    await fixture.set({ "mattermostDeck.preferredRailWidth.v1": "850" });
-    await fixture.open();
-    await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
-    const trigger = 'button[aria-controls="mattermost-deck-add-menu"]';
-    const menu = "#mattermost-deck-add-menu";
-    await fixture.click(trigger);
-    await fixture.page.screenshot({ path: testInfo.outputPath("header-add-placement.png") });
-    await fixture.click(menu + " .deck-add-placement button:first-child");
-    await fixture.click(menu + ' [data-pane-add-kind="mentions"]');
-    await expect.poll(async () => (await fixture.inspect())?.bounds.length).toBe(3);
-    expect((await fixture.inspect())?.twoRows).toBe(false);
-    await fixture.click(trigger);
-    await fixture.click(menu + " .deck-add-placement button:last-child");
-    await fixture.click(menu + ' [data-pane-add-kind="mentions"]');
-    await expect.poll(fixture.inspect).toMatchObject({ twoRows: true });
-    const { bounds } = (await fixture.inspect())!;
-    expect(bounds).toHaveLength(4);
-    expect(bounds[1].top).toBe(bounds[0].top);
-    expect(bounds[2].top).toBe(bounds[0].top);
-    expect(bounds[3].top).toBeGreaterThan(bounds[0].top);
-    await fixture.page.reload();
-    await expect.poll(fixture.inspect).toMatchObject({ twoRows: true });
-  } finally { await fixture.dispose(); }
-});
+for (const compact of [false, true]) {
+  test(`header Add can create a pane on the right or a new row below (${compact ? "compact" : "full"} header)`, async ({}, testInfo) => {
+    const fixture = await firstUseFixture();
+    try {
+      await fixture.page.setViewportSize({ width: 1800, height: 950 });
+      await fixture.set({ "mattermostDeck.preferredRailWidth.v1": compact ? "430" : "850", "mattermostDeck.autoFitPaneWidths.v1": false });
+      await fixture.open();
+      await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+      const menuId = compact ? "mattermost-deck-actions-menu" : "mattermost-deck-add-menu";
+      const trigger = `button[aria-controls="${menuId}"]`;
+      const menu = "#" + menuId;
+      const rightEnd = menu + ' [data-add-target-row="0"]';
+      const newRow = menu + " .deck-add-placement-new-row";
+      const menuState = async () => (await fixture.inspect())?.headerMenu;
+      await fixture.click(trigger);
+      // The two unassigned starter panes have one visual row; its selected chip must outline row 0.
+      await expect.poll(menuState).toMatchObject({
+        selectedDestination: "Right end", selectedDestinationRow: "0", previewedRows: ["0"],
+      });
+      await fixture.page.screenshot({ path: testInfo.outputPath("header-add-placement.png") });
+      await fixture.click(newRow);
+      await expect.poll(menuState).toMatchObject({ selectedDestination: "New row", previewedRows: [] });
+      await fixture.hover(rightEnd);
+      await expect.poll(menuState).toMatchObject({ selectedDestination: "New row", previewedRows: ["0"] });
+      await fixture.hover(trigger);
+      await fixture.page.keyboard.press("Shift+Tab");
+      await expect.poll(menuState).toMatchObject({
+        selectedDestination: "New row", focusedDestination: "Right end", previewedRows: ["0"],
+      });
+      await fixture.page.keyboard.press("Space");
+      await expect.poll(menuState).toMatchObject({
+        selectedDestination: "Right end", previewedRows: ["0"],
+      });
+      await fixture.click(menu + ' [data-pane-add-kind="mentions"]');
+      await expect.poll(async () => (await fixture.inspect())?.bounds.length).toBe(3);
+      expect((await fixture.inspect())?.twoRows).toBe(false);
+      await fixture.click(trigger);
+      await fixture.click(newRow);
+      await expect.poll(menuState).toMatchObject({ selectedDestination: "New row", previewedRows: [] });
+      await fixture.click(menu + ' [data-pane-add-kind="mentions"]');
+      await expect.poll(fixture.inspect).toMatchObject({ twoRows: true });
+      const { bounds } = (await fixture.inspect())!;
+      expect(bounds).toHaveLength(4);
+      expect(bounds[1].top).toBe(bounds[0].top);
+      expect(bounds[2].top).toBe(bounds[0].top);
+      expect(bounds[3].top).toBeGreaterThan(bounds[0].top);
+      await fixture.page.reload();
+      await expect.poll(fixture.inspect).toMatchObject({ twoRows: true });
+      await fixture.click(trigger);
+      await expect.poll(menuState).toMatchObject({
+        selectedDestination: "Row 2", selectedDestinationRow: "1", previewedRows: ["1"],
+      });
+    } finally { await fixture.dispose(); }
+  });
+}
 
 test("pane settings overlay only opens automatically after adding an unconfigured pane", async () => {
   const fixture = await firstUseFixture();
@@ -661,7 +696,7 @@ for (const compact of [false, true]) {
       const selector = compact ? "#mattermost-deck-actions-menu" : "#mattermost-deck-add-menu";
       await fixture.click(`button[aria-controls="${selector.slice(1)}"]`);
       await expect.poll(async () => (await fixture.inspect())?.popup).toMatchObject({
-        overlaps: true, inFront: true, opaque: true, paneGap: 8, paneLeft: 8, titlePadding: 6, drawerClickable: true,
+        overlaps: true, inFront: true, opaque: true, paneGap: 8, paneLeft: 8, paneTopPadding: 4, drawerClickable: true,
       });
       const width = compact ? 430 : 850;
       await fixture.page.screenshot({ path: testInfo.outputPath("popup-over-panes.png"),
@@ -697,7 +732,7 @@ for (const compact of [false, true]) {
       await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
       await fixture.click(compact ? moreTrigger : addTrigger);
       await expect.poll(async () => (await fixture.inspect())?.headerMenu).toMatchObject({
-        location: "Add to",
+        location: "Add to", locationAccessibleName: "Add to",
         groups: compact ? ["settings", "quick", "receive", "browse", "tools", "recent", "transfer"] : ["quick", "receive", "browse", "tools", "recent"],
         kinds: ["currentChannel", "mentions", "channelWatch", "mergedWatch", "dmWatch", "search", "favorites", "saved", "diagnostics"],
         quickAccent: true, actionsHaveHelp: true, recent: expect.stringContaining("Off Topic"),

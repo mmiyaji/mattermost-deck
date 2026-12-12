@@ -10401,7 +10401,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const headerAddsRow = headerAddPlacement === "below" && canAddRowFromHeader;
   const rememberedAddRow = recentHeaderAddRow.current;
   const preferredHeaderRow = headerAddRowSelection ?? (rememberedAddRow?.key === layoutModeKey ? rememberedAddRow.row : null);
-  const headerExistingRow = autoPaneAdd && preferredHeaderRow !== null && preferredHeaderRow < rowCount
+  const headerExistingRow = layoutMode === "row" ? 0 : autoPaneAdd && preferredHeaderRow !== null && preferredHeaderRow < rowCount
     ? preferredHeaderRow : lastOccupiedRow;
   const chooseExistingHeaderRow = (row: DeckRow) => {
     setHeaderAddRowSelection(row);
