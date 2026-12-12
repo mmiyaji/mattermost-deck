@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mattermost: ["9.5.11", "10.11.22", "11.8.2"]
+        mattermost: ["9.5.11", "10.11.22", "11.8.2", "12.1.1"]
 
     steps:
       - name: Checkout
