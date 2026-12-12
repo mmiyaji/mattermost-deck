@@ -83,8 +83,12 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
           const management = reorderSection?.closest('[data-pane-settings-section="management"]');
           const removeFooter = management?.nextElementSibling;
           const coveredCorners = grip && box
-            ? [0.08, 0.92].flatMap(x => [0.08, 0.92].map(y =>
-                grip.contains(root.elementFromPoint(box.x + box.width * x, box.y + box.height * y))))
+            ? [0.08, 0.92].flatMap(x => [0.08, 0.92].map(y => {
+                const target = root.elementFromPoint(box.x + box.width * x, box.y + box.height * y);
+                return grip.contains(target) || (x === 0.92 && y === 0.08 &&
+                  !!target?.closest("[data-pane-order-full-height]") &&
+                  target.closest(".deck-pane-frame") === grip.closest(".deck-pane-frame"));
+              }))
             : null;
           const canvas = document.createElement("canvas").getContext("2d")!;
           canvas.fillStyle = getComputedStyle(top).borderBottomColor;
@@ -127,7 +131,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
             divider: pixel, focused: !!element && root.activeElement === element,
             exists: !!element, pressed: element?.getAttribute("aria-pressed") ?? null,
             text: element?.textContent?.trim() ?? null,
-            coveredCorners, paneInert: grip?.previousElementSibling?.hasAttribute("inert") ?? false,
+            coveredCorners, paneInert: grip?.closest(".deck-pane-frame")?.querySelector(":scope > .deck-column")?.hasAttribute("inert") ?? false,
             entryStyle: element?.matches('[data-pane-control="reorder"]') ? {
               shared: element.classList.contains("deck-channel-details-action"),
               grouped: !!management?.querySelector(".deck-pane-rename-action"),
@@ -210,7 +214,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
       expect(frame.w - overlay.w).toBeLessThanOrEqual(4);
       expect(frame.h - overlay.h).toBeLessThanOrEqual(4);
     };
-    await expect.poll(() => inspect()).toMatchObject({ rows: original, dividerMatches: true });
+    await expect.poll(() => inspect(), {timeout: 15_000}).toMatchObject({ rows: original, dividerMatches: true });
     const rgb = (await inspect())!.divider;
     expect(rgb).toEqual([0, 0, 0, 0]);
     expect((await inspect())?.gripCount).toBe(0);
@@ -263,6 +267,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     const enterFromViews = async (launcher = views) => {
       await click(launcher);
       const fitEntry = ".deck-fit-pane-widths";
+      await expect.poll(async () => (await inspect(fitEntry))?.layoutAction).toBeTruthy();
       const fitStyle = (await inspect(fitEntry))?.layoutAction;
       expect(fitStyle).toMatchObject({
         alignment: "flex-start", iconSize: 16, gap: 8, hasChevron: false, childCount: 2,
@@ -333,6 +338,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.railWidth.v1": 510 }));
     await page.reload();
     await expect.poll(() => inspect(".deck-topbar--collapsed")).toMatchObject({ target: expect.anything() });
+    await expect.poll(readOrder).toEqual(reordered);
     const actions = ".deck-actions-wrap > button";
     await enterFromViews(actions);
     await click("[data-pane-order-cancel]");

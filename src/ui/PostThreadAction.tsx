@@ -20,6 +20,6 @@ export function getConfirmedPostThread(post: Pick<MattermostPost, "id" | "root_i
 export function PostThreadIcon() {
   return <svg className="deck-type-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"
     fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 3.25h10v7.5H6.25L3 13z" />
+    <path d="M6.25 4 3 7.25l3.25 3.25M3.25 7.25H8c2.85 0 4.5 1.8 5 4.25" />
   </svg>;
 }

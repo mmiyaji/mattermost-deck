@@ -154,6 +154,7 @@ const ctx = await esbuild.context({
     ".ts": "ts",
     ".tsx": "tsx",
     ".json": "json",
+    ".png": "binary",
   },
 });
 

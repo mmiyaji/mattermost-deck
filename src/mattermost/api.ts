@@ -6,7 +6,8 @@ import { addTraceEntry } from "../traceLog";
 import { createPostReactionFallbackBatcher } from "./postReactionFallback";
 import { createChannelMemberCountBatcher } from "./channelMemberCounts";
 import { createPostReactionWriteStore, type PostReactionWriteState } from "./postReactionWrites";
-import { ApiRequestTimeoutError, MattermostApiError, MattermostTransportError } from "./errors";
+import { ApiRequestTimeoutError, MattermostApiError, MattermostTransportError, type MattermostApiMethod } from "./errors";
+import { MATTERMOST_SAVED_POST_ID, parseSavedPostIds, SAVED_POST_CATEGORY } from "./savedPostPreferences";
 import { PERFORMANCE_DEFAULTS, normalizePerformanceSettings, type PerformanceSettings } from "../performanceSettings";
 
 export interface MattermostUser {
@@ -111,6 +112,11 @@ export interface MattermostPost {
   file_ids?: string[];
   has_reactions?: boolean;
   metadata?: {
+    priority?: {
+      priority?: string | null;
+      requested_ack?: boolean;
+      persistent_notifications?: boolean;
+    } | null;
     reactions?: MattermostReaction[] | null;
     emojis?: MattermostCustomEmoji[] | null;
     [key: string]: unknown;
@@ -323,7 +329,7 @@ export function getMattermostUrl(pathname: string): string {
   return new URL(getConfiguredPath(pathname), window.location.origin).toString();
 }
 
-function describeApiPath(pathname: string, method: "GET" | "POST" | "DELETE"): string {
+function describeApiPath(pathname: string, method: MattermostApiMethod): string {
   const normalized = pathname.replace(/\?.*$/, "");
 
   if (normalized === "/users/me") {
@@ -812,7 +818,7 @@ async function performMeasuredFetch<T>(
   priority: ApiRequestPriority = "normal",
   reason: string = describeApiPath(pathname, method),
   requestKey?: string,
-  httpMethod: "GET" | "POST" | "DELETE" = method,
+  httpMethod: MattermostApiMethod = method,
   signal?: AbortSignal,
 ): Promise<ConsumedResponse<T>> {
   signal?.throwIfAborted();
@@ -998,13 +1004,13 @@ async function scheduleApiRequest<T>(
 
 async function apiGet<T>(
   pathname: string,
-  { fresh = false, priority = "normal", reason, transientSignal }: { fresh?: boolean; priority?: ApiRequestPriority; reason?: string; transientSignal?: AbortSignal } = {},
+  { fresh = false, priority = "normal", reason, transientSignal, cacheRevision }: { fresh?: boolean; priority?: ApiRequestPriority; reason?: string; transientSignal?: AbortSignal; cacheRevision?: number } = {},
 ): Promise<T> {
   transientSignal?.throwIfAborted();
   const generation = apiServerGeneration;
   const serverConfigurationGeneration =
     apiServerConfigurationGeneration;
-  const cacheKey = getGenerationCacheKey(pathname, generation);
+  const cacheKey = getGenerationCacheKey(cacheRevision === undefined ? pathname : `${pathname}#revision:${cacheRevision}`, generation);
   const requestPath = getApiPath(pathname);
   // This short-lived in-memory cache measures elapsed time, not wall time.
   const now = schedulerNow();
@@ -2136,8 +2142,8 @@ export async function getPostThreadSince(
   return result.posts;
 }
 
-export async function getFlaggedPosts(page = 0, perPage = 20): Promise<MattermostPost[]> {
-  const payload = await apiGet<MattermostPostList>(`/users/me/posts/flagged?page=${page}&per_page=${perPage}`);
+export async function getFlaggedPosts(page = 0, perPage = 20, cacheRevision?: number): Promise<MattermostPost[]> {
+  const payload = await apiGet<MattermostPostList>(`/users/me/posts/flagged?page=${page}&per_page=${perPage}`, { cacheRevision });
 
   return payload.order
     .map((postId) => payload.posts[postId])
@@ -2145,6 +2151,52 @@ export async function getFlaggedPosts(page = 0, perPage = 20): Promise<Mattermos
       (post): post is MattermostPost =>
         Boolean(post) && (post.delete_at ?? 0) === 0,
     );
+}
+
+async function requestOwnSavedPreferences(userId: string, generation: number, method: "GET" | "PUT" | "POST",
+  suffix: string, body?: (Omit<MattermostPreference, "value"> & { value?: string })[]): Promise<unknown> {
+  const checkAccount = () => {
+    assertApiServerConfiguration(generation);
+    if (configuredMattermostAccount !== userId || !MATTERMOST_SAVED_POST_ID.test(userId)) throw new ApiServerChangedError();
+  };
+  checkAccount();
+  // Let Mattermost bind the URL to the current cookie session and validate the
+  // payload's user ID. A newly signed-in admin cannot mutate the former user's
+  // bookmarks through a stale menu, even before Deck observes the switch.
+  const endpoint = `/users/me/preferences${suffix}`;
+  const requestPath = getApiPath(endpoint);
+  const csrfToken = document.cookie.split("; ").find(entry => entry.startsWith("MMCSRF="))?.slice("MMCSRF=".length);
+  const { response, value } = await performMeasuredFetch(method === "GET" ? "GET" : "POST", endpoint, async () => {
+    checkAccount();
+    return await fetchWithTimeout(requestPath, {
+      method, credentials: "include", redirect: "error", cache: "no-store",
+      headers: {
+        Accept: "application/json", "X-Requested-With": "XMLHttpRequest",
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(csrfToken ? { "X-CSRF-Token": decodeURIComponent(csrfToken) } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    }, async response => (response.ok || (method === "GET" && response.status === 404))
+      ? await response.json() as unknown : null);
+  }, generation, "interactive", `native-saved-post-${method === "GET" ? "read" : method === "PUT" ? "add" : "remove"}`, undefined, method);
+  checkAccount();
+  if (method === "GET" && response.status === 404 && value && typeof value === "object" &&
+      "id" in value && value.id === "api.preference.preferences_category.get.app_error") return [];
+  if (!response.ok) throw new MattermostApiError(method, endpoint, response.status);
+  return value;
+}
+
+export async function getOwnSavedPostIds(userId: string, generation: number): Promise<Set<string>> {
+  return parseSavedPostIds(await requestOwnSavedPreferences(userId, generation, "GET", `/${SAVED_POST_CATEGORY}`), userId);
+}
+
+export async function setOwnSavedPost(postId: string, userId: string, generation: number, saved: boolean): Promise<void> {
+  if (!MATTERMOST_SAVED_POST_ID.test(postId)) throw new Error("invalid_saved_post_id");
+  const result = await requestOwnSavedPreferences(userId, generation, saved ? "PUT" : "POST", saved ? "" : "/delete",
+    [{ user_id: userId, category: SAVED_POST_CATEGORY, name: postId, ...(saved ? { value: "true" } : {}) }]);
+  if (!result || typeof result !== "object" || !("status" in result) || result.status !== "OK") {
+    throw new Error("invalid_saved_post_write_response");
+  }
 }
 
 export async function getTeamUnread(userId: string, includeCollapsedThreads = true): Promise<TeamUnread[]> {

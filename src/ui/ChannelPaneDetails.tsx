@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { handlePaneMouseBack } from "./paneMouseBack";
 import {
   getMattermostUrl, getWatchedChannelMemberPage, getWatchedChannelPinnedPosts,
   WATCHED_CHANNEL_MEMBER_PAGE_SIZE, type MattermostChannel, type MattermostPost,
@@ -228,6 +229,7 @@ export function ChannelPinnedPostsView({ accountId, channelId, onBack, renderPos
   }, []);
 
   return <section ref={region} className="deck-channel-pins-view" aria-labelledby={headingId} data-channel-pins-view=""
+    data-deck-pane-back-surface="" onMouseUpCapture={event => handlePaneMouseBack(event, onBack)}
     onKeyDown={event => {
       if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing ||
           !event.currentTarget.contains(event.target as Node)) return;
@@ -271,8 +273,8 @@ function channelDescription(text: string): React.ReactNode[] {
   return parts;
 }
 
-export function ChannelPaneDetails({ channel, teamName, onOpen, onShowPins }: {
-  channel: MattermostChannel; teamName: string; onOpen: () => void; onShowPins: () => void;
+export function ChannelPaneDetails({ channel, teamName, onOpen, onShowPins, membersAction }: {
+  channel: MattermostChannel; teamName: string; onOpen: () => void; onShowPins: () => void; membersAction?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const [infoOpen, setInfoOpen] = useState(false);
@@ -283,6 +285,7 @@ export function ChannelPaneDetails({ channel, teamName, onOpen, onShowPins }: {
     { name: t("deck.channelHeaderText"), text: typeof channel.header === "string" ? channel.header.trim() : "" },
   ].filter(item => item.text), [t, channel.header, channel.purpose]);
   return <div className="deck-channel-details-actions">
+    {membersAction}
     <button type="button" className="deck-channel-details-action" data-channel-info=""
       aria-expanded={infoOpen} onClick={() => { setCopied(null); setInfoOpen(current => !current); }}>
       <ChannelPaneGlyph name="info" /><span>{t("deck.channelInfo")}</span><ChannelPaneGlyph name="chevron" />

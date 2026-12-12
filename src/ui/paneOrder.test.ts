@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { movePaneRelative, movePaneByKey, initialisePaneRows, balancePaneRows, compactExtraPaneRows } from "./paneOrder";
+import { movePaneRelative, movePaneByKey, initialisePaneRows, balancePaneRows, compactExtraPaneRows, toggleFullHeightPane, dropFullHeightPane, orderWithoutFullHeightPane, swapPaneIntoFullHeight } from "./paneOrder";
 import type { DeckColumn } from "./layout";
 
 const panes: DeckColumn[] = [
@@ -55,4 +55,136 @@ it("uses the nearest slot for arrow moves and keeps panel data intact", () => {
   expect(movePaneByKey(initial, "c", "ArrowRight", true)).toBe(initial);
   expect(movePaneByKey(panes, "a", "ArrowDown", false)).toBe(panes);
   expect(movePaneByKey(panes, "missing", "ArrowLeft", false)).toBe(panes);
+});
+
+
+it("assigns one full-height pane and keeps both panes' original rows and widths", () => {
+  const layout: DeckColumn[] = [
+    { id: "a", type: "channelWatch", row: 2, width: 351 },
+    { id: "b", type: "mentions", row: 0, width: 235 },
+    { id: "c", type: "search", row: 1, width: 303 },
+  ];
+  const selected = toggleFullHeightPane(layout, "a");
+  expect(selected[0]).toEqual({ ...layout[0], fullHeight: true });
+  expect(selected[1]).toBe(layout[1]);
+  const swap = toggleFullHeightPane(selected, "b");
+  expect(swap).toEqual([layout[0], { ...layout[1], fullHeight: true }, layout[2]]);
+  expect(toggleFullHeightPane(swap, "b")).toEqual(layout);
+  expect(toggleFullHeightPane(swap, "unknown")).toBe(swap);
+  const moved = orderWithoutFullHeightPane(selected, "a", ordinary => movePaneByKey(ordinary, "b", "ArrowDown", true));
+  expect(moved.find(c => c.id === "a")).toBe(selected[0]);
+  expect(moved.find(c => c.id === "b")?.row).toBe(1);
+});
+
+
+it("swaps a normal pane into the tall slot and puts the old tall pane in the exact vacancy", () => {
+  const layout: DeckColumn[] = [
+    { id: "tall", type: "channelWatch", channelId: "c", row: 0, fullHeight: true, width: 380 },
+    { id: "top", type: "mentions", row: 0 },
+    { id: "before", type: "favorites", row: 2 },
+    { id: "drag", type: "search", query: "release", row: 2, width: 242 },
+    { id: "after", type: "saved", row: 2 },
+  ];
+  const swapped = swapPaneIntoFullHeight(layout, "drag", "tall");
+  expect(swapped).toEqual([layout[1], layout[2], { ...layout[3], fullHeight: true },
+    { id: "tall", type: "channelWatch", channelId: "c", row: 2, width: 380 }, layout[4]]);
+  expect(swapped[0]).toBe(layout[1]);
+  expect(swapped[1]).toBe(layout[2]);
+  expect(swapped[4]).toBe(layout[4]);
+  expect(layout[0].fullHeight).toBe(true);
+  expect(swapPaneIntoFullHeight(layout, "drag", "top")).toBe(layout);
+  expect(swapPaneIntoFullHeight(layout, "tall", "tall")).toBe(layout);
+  expect(swapPaneIntoFullHeight(layout, "missing", "tall")).toBe(layout);
+});
+
+it("uses effective legacy rows without moving untouched panes across the row boundary", () => {
+  const layout = [{ ...panes[0], fullHeight: true as const }, ...panes.slice(1)];
+  const swapped = swapPaneIntoFullHeight(layout, "c", "a");
+  expect(swapped.map(p => [p.id, p.row, !!p.fullHeight])).toEqual([["b", 0, false], ["c", 1, true], ["a", 1, false]]);
+});
+
+it("clears full height only on a valid row drop and keeps manual width and pane data", () => {
+  const layout: DeckColumn[] = [
+    { id: "a", type: "channelWatch", channelId: "c", fullHeight: true, row: 0, width: 345 },
+    { id: "b", type: "mentions", row: 0, width: 220 },
+    { id: "c", type: "search", query: "release", row: 1, width: 280 },
+  ];
+  expect(dropFullHeightPane(layout, "a", "c", false)).toBe(layout);
+  expect(dropFullHeightPane(layout, "a", "missing", false, 1)).toBe(layout);
+  expect(dropFullHeightPane(layout, "b", "c", false, 1)).toBe(layout);
+  const moved = dropFullHeightPane(layout, "a", "c", false, 1);
+  expect(moved).toEqual([layout[1], { id: "a", type: "channelWatch", channelId: "c", row: 1, width: 345 }, layout[2]]);
+  expect(layout[0]).toHaveProperty("fullHeight", true);
+});
+
+
+it("keeps the tall-only middle row and untouched third row when reordering horizontally", () => {
+  const layout: DeckColumn[] = [
+    { ...panes[0], row: 0 }, { ...panes[1], row: 0 },
+    { id: "tall", type: "saved", row: 1, fullHeight: true, width: 320 },
+    { ...panes[2], row: 2 },
+  ];
+  const pointer = orderWithoutFullHeightPane(layout, "tall", (ordinary, options) =>
+    movePaneRelative(ordinary, "b", "a", false, 0, options));
+  const keyboard = orderWithoutFullHeightPane(layout, "tall", (ordinary, options) =>
+    movePaneByKey(ordinary, "b", "ArrowLeft", true, options));
+  expect(pointer).toEqual([layout[1], layout[0], layout[2], layout[3]]);
+  expect(keyboard).toEqual(pointer);
+  expect(pointer[3]).toBe(layout[3]);
+  expect(toggleFullHeightPane(pointer, "tall").map(p => [p.id, p.row]))
+    .toEqual([["b", 0], ["a", 0], ["tall", 1], ["c", 2]]);
+});
+
+it("reaches an empty trailing row occupied only by the parked tall pane via ArrowDown", () => {
+  const layout: DeckColumn[] = [
+    { ...panes[0], row: 0 }, { ...panes[1], row: 1 }, { ...panes[2], row: 1 },
+    { id: "tall", type: "saved", row: 2, fullHeight: true },
+  ];
+  const moved = orderWithoutFullHeightPane(layout, "tall", (ordinary, options) =>
+    movePaneByKey(ordinary, "b", "ArrowDown", true, options));
+  expect(moved.map(p => [p.id, p.row])).toEqual([["a", 0], ["c", 1], ["b", 2], ["tall", 2]]);
+  expect(moved[3]).toBe(layout[3]);
+});
+
+
+it("compacts a row that was really emptied but not the row occupied by the parked pane", () => {
+  const layout: DeckColumn[] = [
+    { ...panes[0], row: 0 }, { id: "tall", type: "saved", row: 0, fullHeight: true },
+    { ...panes[1], row: 1 }, { ...panes[2], row: 2 },
+  ];
+  const drag = orderWithoutFullHeightPane(layout, "tall", (ordinary, options) =>
+    movePaneRelative(ordinary, "b", "a", false, 0, options));
+  const key = orderWithoutFullHeightPane(layout, "tall", (ordinary, options) =>
+    movePaneByKey(ordinary, "b", "ArrowUp", true, options));
+  expect(drag.map(p => [p.id,p.row])).toEqual([["b", 0], ["tall", 0], ["a", 0], ["c", 1]]);
+  expect(key).toEqual(drag);
+  expect(drag[1]).toBe(layout[1]);
+
+  const parkedInMiddle: DeckColumn[] = [layout[0], { ...layout[1], row: 1 },
+    { ...layout[2], row: 2 }, { ...layout[3], row: 3 }];
+  const preservingParked = orderWithoutFullHeightPane(parkedInMiddle, "tall", (ordinary, options) =>
+    movePaneRelative(ordinary, "b", "a", true, 0, options));
+  expect(preservingParked.map(p => [p.id,p.row])).toEqual([["a", 0], ["tall", 1], ["b", 0], ["c", 2]]);
+  expect(preservingParked[1]).toBe(parkedInMiddle[1]);
+});
+
+it("does not compact previously empty rows or pull a pane past its empty-row drop target", () => {
+  const layout: DeckColumn[] = [
+    { ...panes[0], row: 0, fullHeight: true },
+    { ...panes[1], row: 0 },
+    { ...panes[2], row: 3 },
+  ];
+  const pointer = orderWithoutFullHeightPane(layout, "a", (ordinary, options) =>
+    movePaneRelative(ordinary, "c", null, true, 2, options));
+  const keyboard = orderWithoutFullHeightPane(layout, "a", (ordinary, options) =>
+    movePaneByKey(ordinary, "c", "ArrowUp", true, options));
+  expect(pointer.map(p => [p.id, p.row])).toEqual([["a", 0], ["b", 0], ["c", 2]]);
+  expect(keyboard).toEqual(pointer);
+  expect(pointer[0]).toBe(layout[0]);
+
+  // The same rule applies when the vacated ordinary row was above, not below.
+  const fromAbove = [layout[0], { ...layout[1], row: 1 as const }, layout[2]];
+  const down = orderWithoutFullHeightPane(fromAbove, "a", (ordinary, options) =>
+    movePaneByKey(ordinary, "b", "ArrowDown", true, options));
+  expect(down.map(p => [p.id, p.row])).toEqual([["a", 0], ["b", 2], ["c", 3]]);
 });

@@ -29,6 +29,8 @@ export interface DeckColumn {
   mentionReview?: boolean;
   width?: number;
   row?: DeckRow;
+  /** An optional full-height pane in stacked views; its row and width stay restorable. */
+  fullHeight?: true;
   customTitle?: string;
 }
 

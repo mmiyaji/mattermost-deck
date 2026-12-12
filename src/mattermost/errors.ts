@@ -1,4 +1,4 @@
-export type MattermostApiMethod = "GET" | "POST" | "DELETE";
+export type MattermostApiMethod = "GET" | "POST" | "PUT" | "DELETE";
 
 export class ApiRequestTimeoutError extends Error {
   constructor(readonly stage: "queue" | "network", timeoutMs: number) {

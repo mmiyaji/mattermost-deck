@@ -158,8 +158,10 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
       // Openers toggle state; only retry the click when the control is not present yet.
       await expect.poll(() => inspect({ selector, text, scope })).not.toBeNull();
     }
-    const readyRows = initial.slice(0, 2).map(post => ({ id: post.id, source: post.channel_id, compact: false }));
-    await expect.poll(() => inspect(), { timeout: 15_000, message: "wait for the extension and its first merged feed" }).toMatchObject({ rows: readyRows, chips: channels.slice(0, 2).map(channel => channel.id) });
+    const readyRows = initial.map(post => ({ id: post.id, source: post.channel_id, compact: false }));
+    const bottomLatest = [...readyRows].reverse();
+    await expect.poll(() => inspect(), { timeout: 15_000, message: "Mattermost style initially has newest at the bottom" })
+      .toMatchObject({ rows: bottomLatest.slice(1), chips: channels.slice(0, 2).map(channel => channel.id) });
     expect(requestReads.get(channels[0].id)).toBe(1);
     expect(requestReads.get(channels[1].id)).toBe(1);
     const toggle = "[data-pane-settings-toggle]";
@@ -170,7 +172,7 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
     await openSetup();
     await action("[data-merged-watch-add-channel] button");
     await action('[role="option"]', channels[2].display_name);
-    await expect.poll(() => inspect()).toMatchObject({ chips: channels.map(channel => channel.id), rows: [...readyRows, { id: initial[2].id, source: channels[2].id }] });
+    await expect.poll(() => inspect()).toMatchObject({ chips: channels.map(channel => channel.id), rows: bottomLatest });
     await action(toggle);
     await expect.poll(() => inspect()).toMatchObject({ settings: false });
     const allFilter = '[data-merged-watch-filter="all"]';
@@ -191,10 +193,10 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
     await expect.poll(() => inspect({ selector: allFilter, method: "focus" })).not.toBeNull();
     await page.keyboard.press("Enter");
     await expect.poll(() => inspect()).toMatchObject({ activeFilter: "all", searchCount: "2 / 3",
-      rows: [{ id: initial[1].id }, { id: initial[2].id }] });
+      rows: [{ id: initial[2].id }, { id: initial[1].id }] });
     await expect.poll(() => inspect({ selector: ".deck-pane-search input", method: "focus" })).not.toBeNull();
     await page.keyboard.press("Escape");
-    await expect.poll(() => inspect()).toMatchObject({ activeFilter: "all", rows: [...readyRows, { id: initial[2].id }] });
+    await expect.poll(() => inspect()).toMatchObject({ activeFilter: "all", rows: bottomLatest });
     expect([...requestReads.entries()]).toEqual(readBaseline);
 
     if (!realtime) {
@@ -205,8 +207,10 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
       await page.screenshot({ path: filename, clip: { x, y, width: Math.floor(box.w - 2), height: Math.floor(Math.min(box.h - 2, 400)) } });
       await info.attach("merged-watch", { path: filename, contentType: "image/png" });
     }
+    await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "standard" }));
+    await expect.poll(() => inspect()).toMatchObject({ rows: readyRows });
     await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "compact" }));
-    await expect.poll(() => inspect()).toMatchObject({ rows: [...readyRows, { id: initial[2].id, source: channels[2].id }].map(row => ({ ...row, compact: true })) });
+    await expect.poll(() => inspect()).toMatchObject({ rows: readyRows.map(row => ({ ...row, compact: true })) });
     await action(channelFilter(0));
     await expect.poll(() => inspect()).toMatchObject({ activeFilter: channels[0].id, filterRows: 1,
       rows: [{ id: initial[0].id, source: channels[0].id, compact: true }] });
@@ -230,6 +234,12 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
       const interleaved = (await inspect())!.rows;
       expect(interleaved.slice(0, 3).map(row => row.source)).toEqual([later.channel_id, initial[0].channel_id, initial[1].channel_id]);
       expect([...requestReads.entries()]).toEqual(baselineReads);
+      await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "mattermost" }));
+      await expect.poll(async () => (await inspect())?.rows.map(row => row.id))
+        .toEqual([initial[2].id, initial[1].id, initial[0].id, later.id]);
+      expect([...requestReads.entries()]).toEqual(baselineReads);
+      await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "compact" }));
+      await expect.poll(async () => (await inspect())?.rows[0]).toMatchObject({ id: later.id, compact: true });
       // Even the chip beyond the small pane's visible width remains keyboard reachable.
       await expect.poll(() => inspect({ selector: channelFilter(2), method: "focus" })).not.toBeNull();
       await page.keyboard.press("Space");
@@ -257,7 +267,7 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
         .toEqual([channels[1].id, null, channels[2].id]);
       await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "mattermost" }));
       await expect.poll(async () => (await inspect())?.rows.map(row => ({ compact: row.compact, source: row.source ?? null })))
-        .toEqual([{ compact: false, source: channels[1].id }, { compact: false, source: null }, { compact: false, source: channels[2].id }]);
+        .toEqual([{ compact: false, source: channels[2].id }, { compact: false, source: channels[1].id }, { compact: false, source: null }]);
       expect(requestReads.get(channels[0].id)).toBe(a + 1);
       expect(requestReads.get(channels[1].id)).toBe(b + 1);
       expect((await inspect())?.rows).not.toEqual(expect.arrayContaining([expect.objectContaining({ source: channels[0].id })]));
@@ -274,7 +284,7 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
       await action('[role="option"]', team.display_name, "last");
       await action("[data-merged-watch-add-channel] button", undefined, "last");
       await action('[role="option"]', channels[1].display_name, "last");
-      await expect.poll(() => inspect()).toMatchObject({ secondRows: [later.id, initial[1].id] });
+      await expect.poll(() => inspect()).toMatchObject({ secondRows: [initial[1].id, later.id] });
       expect(requestReads.get(channels[1].id)).toBe(beforeDuplicate);
     }
     expect(errors).toEqual([]);

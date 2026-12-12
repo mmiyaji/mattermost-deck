@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MattermostPost } from "../mattermost/api";
-import { indexReplySources, replySourceExcerpt, resolveReplySource } from "./replySource";
+import { indexReplySources, replySourcePreview, resolveReplySource } from "./replySource";
 
 const parent: MattermostPost = { id: "root", message: "**確認**をお願いします。", channel_id: "channel", user_id: "author", create_at: 1 };
 const reply: MattermostPost = { ...parent, id: "reply", root_id: "root", message: "了解です", create_at: 2 };
@@ -28,12 +28,15 @@ describe("reply source previews", () => {
   });
   it("flattens Markdown and whitespace without leaking a named link's URL", () => {
     const post = { ...parent, message: "**確認**\n [手順](https://example.com/internal) :thumbsup:" };
-    expect(replySourceExcerpt(post, null)).toBe("確認 手順 👍");
+    expect(replySourcePreview(post, null)).toEqual({ brief: "確認 手順 👍", inline: "確認 手順 👍" });
     post.message = "編集済み";
-    expect(replySourceExcerpt(post, null)).toBe("編集済み");
+    expect(replySourcePreview(post, null)).toEqual({ brief: "編集済み", inline: "編集済み" });
   });
   it("caps previews without splitting emoji grapheme clusters", () => {
     const emoji = "👩🏽‍💻";
-    expect(replySourceExcerpt({ ...parent, message: emoji.repeat(130) }, null)).toBe(emoji.repeat(100) + "…");
+    const preview = replySourcePreview({ ...parent, message: emoji.repeat(130) }, null);
+    expect(preview.brief).toBe(emoji.repeat(100) + "…");
+    expect(preview.inline).toBe(emoji.repeat(130));
+    expect(replySourcePreview({ ...parent, message: "a".repeat(4096) }, null).inline).toBe("a".repeat(384) + "…");
   });
 });

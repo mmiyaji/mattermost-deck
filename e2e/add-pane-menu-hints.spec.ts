@@ -8,7 +8,14 @@ import { waitForInstalledOptions } from "./extension-install";
 test("all Add pane launchers explain their choices and emphasize the current channel shortcut", async () => {
   const viewer = { id: "u".repeat(26), username: "tester", notify_props: {} };
   const team = { id: "t".repeat(26), name: "hint-qa", display_name: "Hint QA" };
-  const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "Town Square", type: "O" };
+  const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square",
+    display_name: "Town Square – فريق التصميم / " + "Working notes ".repeat(9).trim(), type: "O" };
+  const group = { id: "g".repeat(26), name: "known-group", display_name: "Akira, Mina", type: "G" };
+  const opaque = { id: "o".repeat(26), team_id: team.id, name: "opaque", display_name: "o".repeat(26), type: "P" };
+  const namedRouteLookups: string[] = [];
+  const genericCurrentLabel = "\u73fe\u5728\u306e\u30c1\u30e3\u30f3\u30cd\u30eb\u3092\u76e3\u8996";
+  const fullCurrentLabel = "#" + channel.display_name + " \u3092\u76e3\u8996";
+  const normalized = (value: string | null | undefined) => value?.replace(/[\u2066-\u2069]/g, "");
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (!url.pathname.startsWith("/api/v4/")) {
@@ -23,8 +30,17 @@ test("all Add pane launchers explain their choices and emphasize the current cha
     else if (action === "/users/ids") data = [viewer];
     else if (action === "/users/me/teams") data = [team];
     else if (action.startsWith("/config/client")) data = { CollapsedThreads: "disabled" };
-    else if (action.includes("/channels/name/") || action === "/channels/" + channel.id) data = channel;
-    else if (action === "/channels/ids" || action.endsWith("/channels")) data = [channel];
+    else if (action.includes("/channels/name/")) {
+      const name = action.split("/").at(-1) ?? "";
+      namedRouteLookups.push(name);
+      data = [channel, group, opaque].find(candidate => candidate.name === name);
+      if (!data) { res.statusCode = 404; data = {}; }
+    }
+    else if (action === "/channels/" + channel.id) data = channel;
+    else if (action === "/channels/" + group.id) data = group;
+    else if (action === "/channels/" + opaque.id) data = opaque;
+    else if (action === "/users/me/channels") data = [group];
+    else if (action === "/channels/ids" || action.endsWith("/channels")) data = [channel, opaque];
     else if (action.endsWith("/posts")) data = { order: [], posts: {} };
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify(data));
@@ -73,13 +89,22 @@ test("all Add pane launchers explain their choices and emphasize the current cha
           if (focus) node.focus();
           const box = node.getBoundingClientRect();
           return { x: box.x, y: box.y, w: box.width, h: box.height, disabled: node.matches(":disabled"), text: node.textContent?.trim(),
+            ariaLabel: node.getAttribute("aria-label"),
             tooltip: root.querySelector(".deck-pointer-tooltip")?.textContent?.trim(),
+            positionLabel: node.querySelector(".deck-add-location-title")?.textContent?.trim(),
+            groups: [...node.querySelectorAll<HTMLElement>("[data-deck-menu-section]")].map(section => section.dataset.deckMenuSection),
+            settings: !!node.querySelector('[data-deck-menu-action="settings"]'),
+            fitsWindow: box.top >= 0 && box.bottom <= innerHeight,
+            scrollable: node.scrollHeight > node.clientHeight,
             rows: [...node.querySelectorAll<HTMLElement>("[data-pane-add-kind]")].map(row => {
               const b = row.getBoundingClientRect();
-              const label = row.querySelector(".deck-menu-label > span:last-child")!.getBoundingClientRect();
+              const name = row.querySelector<HTMLElement>(".deck-menu-label > span:last-child")!;
+              const label = name.getBoundingClientRect();
               const style = getComputedStyle(row);
-              return { type: row.dataset.paneAddKind, text: row.textContent?.trim(),
+              return { type: row.dataset.paneAddKind, text: row.textContent?.trim(), ariaLabel: row.getAttribute("aria-label"),
                 hint: row.getAttribute("aria-description"), tooltip: row.dataset.deckTooltip,
+                ellipsized: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === "ellipsis",
+                labelInsideButton: label.right <= b.right,
                 labelStart: label.x - b.x, height: b.height, bg: style.backgroundColor, radius: style.borderRadius,
                 currentIcon: !!row.querySelector(".deck-current-channel-icon") };
             }),
@@ -97,24 +122,32 @@ test("all Add pane launchers explain their choices and emphasize the current cha
       await page.mouse.click(box.x + box.w / 2, box.y + box.h / 2);
     };
     const groupedTypes = ["currentChannel", "mentions", "channelWatch", "mergedWatch", "dmWatch", "search", "favorites", "saved", "diagnostics"];
-    const railTypes = ["mentions", "channelWatch", "mergedWatch", "currentChannel", "dmWatch", "search", "favorites", "saved", "diagnostics"];
-    const verifyMenu = async (id: string, expectedTypes = groupedTypes) => {
-      await expect.poll(async () => (await snapshot("#" + id))?.rows.map(row => row.type)).toEqual(expectedTypes);
-      const rows = (await snapshot("#" + id))!.rows;
+    const verifyMenu = async (id: string) => {
+      await expect.poll(async () => (await snapshot("#" + id))?.rows.map(row => row.type)).toEqual(groupedTypes);
+      const menu = (await snapshot("#" + id))!;
+      expect(menu.groups.filter(group => ["quick", "receive", "browse", "tools"].includes(group!)))
+        .toEqual(["quick", "receive", "browse", "tools"]);
+      const rows = menu.rows;
       rows.forEach(row => {
         expect(row.hint).toBeTruthy();
-        expect(row.tooltip).toBe(row.hint);
+        if (row.type === "currentChannel") {
+          expect(normalized(row.tooltip)).toBe(fullCurrentLabel + "\n" + row.hint);
+        } else expect(row.tooltip).toBe(row.hint);
         expect(row.tooltip).not.toBe(row.text);
       });
       expect(rows.map(row => row.hint)).toEqual([...new Set(rows.map(row => row.hint))]);
-      const channel = rows.find(row => row.type === "channelWatch")!;
+      const channelRow = rows.find(row => row.type === "channelWatch")!;
       const current = rows.find(row => row.type === "currentChannel")!;
-      expect(current.text).toBe("\u73fe\u5728\u306e\u30c1\u30e3\u30f3\u30cd\u30eb\u3092\u76e3\u8996");
+      expect(normalized(current.text)).toBe(fullCurrentLabel);
+      expect(current.ariaLabel).toBe(fullCurrentLabel);
+      expect(current.text).toContain("\u2068#" + channel.display_name + "\u2069");
+      expect(current.ellipsized).toBe(true);
+      expect(current.labelInsideButton).toBe(true);
       expect(current.currentIcon).toBe(true);
-      expect(current.bg).not.toBe(channel.bg);
-      expect(current.labelStart).toBe(channel.labelStart);
-      expect(current.height).toBe(channel.height);
-      expect(current.radius).toBe(channel.radius);
+      expect(current.bg).not.toBe(channelRow.bg);
+      expect(current.labelStart).toBe(channelRow.labelStart);
+      expect(current.height).toBe(channelRow.height);
+      expect(current.radius).toBe(channelRow.radius);
       return rows;
     };
     await click('[aria-controls="' + ids.header + '"]');
@@ -128,13 +161,16 @@ test("all Add pane launchers explain their choices and emphasize the current cha
     expect((await snapshot(".deck-shell"))?.tooltip).toBeUndefined();
 
     await click('.deck-column-tail > button[aria-controls="' + ids.rail + '"]');
-    const railRows = await verifyMenu(ids.rail, railTypes);
+
+    const railRows = await verifyMenu(ids.rail);
+    expect((await snapshot("#" + ids.rail))?.positionLabel).toBe("右にペインを追加");
     const hintsByType = (rows: typeof headerRows) => Object.fromEntries(rows.map(row => [row.type!, row.hint]));
     expect(hintsByType(railRows)).toEqual(hintsByType(headerRows));
     await page.keyboard.press("Tab");
     const railShortcut = "#" + ids.rail + ' [data-pane-add-kind="currentChannel"]';
     await snapshot(railShortcut, true);
-    await expect.poll(async () => (await snapshot(railShortcut))?.tooltip).toBe(railRows.find(row => row.type === "currentChannel")!.hint);
+    await expect.poll(async () => normalized((await snapshot(railShortcut))?.tooltip))
+      .toBe(fullCurrentLabel + "\n" + railRows.find(row => row.type === "currentChannel")!.hint);
     await page.keyboard.press("Enter");
     await expect.poll(() => snapshot("#" + ids.rail)).toBeNull();
     await expect.poll(() => worker.evaluate(async ({ channelId }) => {
@@ -142,12 +178,90 @@ test("all Add pane launchers explain their choices and emphasize the current cha
       return value.filter(pane => pane.type === "channelWatch" && pane.channelId === channelId).length;
     }, { channelId: channel.id })).toBe(2);
 
+    const below = '.deck-row-add-button[aria-controls="' + ids.rail + '"]';
+    // The right-edge and new-row triggers use identical choices, but keep their fixed destinations.
+    await page.setViewportSize({ width: 1650, height: 490 });
+    await click(below);
+    await verifyMenu(ids.rail);
+    const rowMenu = (await snapshot("#" + ids.rail))!;
+    expect(rowMenu).toMatchObject({ positionLabel: "下に段を追加", fitsWindow: true, scrollable: true });
+    await snapshot("#" + ids.rail + ' [data-pane-add-kind="diagnostics"]', true);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => snapshot("#" + ids.rail)).toBeNull();
+    await expect.poll(() => worker.evaluate(async () => {
+      const value = (await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"] as { type: string; row?: number }[];
+      return value.find(pane => pane.type === "diagnostics")?.row;
+    })).toBe(1);
+
+    // Settings opens from More even in a wide header; then check its narrow placement.
+    await click('[aria-controls="' + ids.compact + '"]');
+    expect(await snapshot(".deck-settings-button")).toBeNull();
+    expect((await snapshot("#" + ids.compact))?.settings).toBe(true);
+    await click("#" + ids.compact + ' [data-deck-menu-action="settings"]');
+    const opened = await waitForInstalledOptions(context!, worker);
+    await opened.close();
+
+    await page.setViewportSize({ width: 1650, height: 950 });
     await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.railWidth.v1": 510 }));
     await page.reload();
     await expect.poll(() => snapshot(".deck-topbar--collapsed")).not.toBeNull();
     await click('[aria-controls="' + ids.compact + '"]');
     const compactRows = await verifyMenu(ids.compact);
     expect(compactRows.map(row => row.hint)).toEqual(headerRows.map(row => row.hint));
+    expect((await snapshot("#" + ids.compact))?.settings).toBe(true);
+
+    const compactShortcut = "#" + ids.compact + ' [data-pane-add-kind="currentChannel"]';
+    const readLayoutLength = () => worker.evaluate(async () =>
+      ((await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"] as unknown[]).length);
+    const layoutLength = await readLayoutLength();
+    // A click on an already-visible shortcut must not act on a previous SPA route.
+    const stale = await worker.evaluate(async ({ origin, selector, next }) => {
+      const tab = (await chrome.tabs.query({})).find(item => item.url?.startsWith(origin));
+      if (!tab?.id) return false;
+      const [response] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [{ selector, next }], func: ({ selector, next }) => {
+          const host = document.getElementById("mattermost-deck-root");
+          const shortcut = host && chrome.dom.openOrClosedShadowRoot(host)?.querySelector<HTMLButtonElement>(selector);
+          if (!shortcut) return false;
+          window.history.replaceState(null, "", next);
+          shortcut.click();
+          return true;
+        },
+      });
+      return response.result;
+    }, { origin, selector: compactShortcut, next: "/hint-qa/channels/" + opaque.name });
+    expect(stale).toBe(true);
+    expect(await readLayoutLength()).toBe(layoutLength);
+
+    // Keep using the existing resolved route ID; an actual group has no # prefix.
+    await page.goto(origin + "/hint-qa/messages/" + group.name);
+    await expect.poll(() => snapshot(".deck-topbar--collapsed")).not.toBeNull();
+    await click('[aria-controls="' + ids.compact + '"]');
+    await expect.poll(() => snapshot(compactShortcut)).toMatchObject({ ariaLabel: group.display_name + " \u3092\u76e3\u8996" });
+    await snapshot(compactShortcut, true);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => worker.evaluate(async id => {
+      const layout = (await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"] as {
+        type: string; teamId?: string; channelId?: string;
+      }[];
+      const pane = layout.find(pane => pane.channelId === id);
+      return pane && { type: pane.type, teamId: pane.teamId ?? null };
+    }, group.id)).toEqual({ type: "dmWatch", teamId: null });
+    expect(await readLayoutLength()).toBe(layoutLength + 1);
+
+    // A known ID with an internal-looking display value keeps the generic action.
+    await page.goto(origin + "/hint-qa/channels/" + opaque.name);
+    await expect.poll(() => snapshot(".deck-topbar--collapsed")).not.toBeNull();
+    await click('[aria-controls="' + ids.compact + '"]');
+    await expect.poll(() => snapshot(compactShortcut)).toMatchObject({ text: genericCurrentLabel, ariaLabel: null });
+
+    // Do not expose an unresolved DM alias, make it selectable, or look up a fake channel name.
+    await page.goto(origin + "/hint-qa/messages/@unresolved-recipient");
+    await expect.poll(() => snapshot(".deck-topbar--collapsed")).not.toBeNull();
+    await click('[aria-controls="' + ids.compact + '"]');
+    await expect.poll(async () => (await snapshot("#" + ids.compact))?.rows.map(row => row.type))
+      .toEqual(groupedTypes.filter(type => type !== "currentChannel"));
+    expect(namedRouteLookups.some(name => name.includes("unresolved-recipient"))).toBe(false);
   } finally {
     await context?.close();
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });

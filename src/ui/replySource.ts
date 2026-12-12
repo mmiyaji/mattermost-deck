@@ -6,7 +6,8 @@ type ReplySnapshot = Pick<MattermostPost, "id" | "channel_id" | "root_id" | "del
 const NO_SOURCES: ReadonlyMap<string, MattermostPost> = new Map();
 const NO_TERMS: string[] = [];
 const PREVIEW_INPUT_LIMIT = 2_048;
-const PREVIEW_GRAPHEMES = 100;
+const SHORT_PREVIEW_GRAPHEMES = 100;
+const INLINE_PREVIEW_GRAPHEMES = 384;
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** Resolve from posts the current pane already knows. This cannot request other history. */
@@ -37,21 +38,26 @@ export function resolveReplySource(post: ReplySnapshot, roots: ReadonlyMap<strin
   return root;
 }
 
-const memo = new WeakMap<MattermostPost, { message: string; names: PostMentionNames | null; excerpt: string }>();
+type ReplySourcePreview = { brief: string; inline: string };
+const memo = new WeakMap<MattermostPost, { message: string; names: PostMentionNames | null; preview: ReplySourcePreview }>();
 
-export function replySourceExcerpt(post: MattermostPost, names: PostMentionNames | null): string {
+export function replySourcePreview(post: MattermostPost, names: PostMentionNames | null): ReplySourcePreview {
   const cached = memo.get(post);
-  if (cached?.message === post.message && cached.names === names) return cached.excerpt;
-  // Use Deck's Markdown and display-name rules, without rendering any links or attachments.
+  if (cached?.message === post.message && cached.names === names) return cached.preview;
+  // Bound formatting work; the inline line breaks only at its actual CSS width.
   const input = post.message.slice(0, PREVIEW_INPUT_LIMIT);
   const clean = formatReadablePost(input, NO_TERMS, names).text.replace(/\s+/gu, " ").trim();
-  let end = clean.length;
+  let briefEnd = clean.length;
+  let inlineEnd = clean.length;
   let count = 0;
   for (const part of graphemes.segment(clean)) {
-    if (count++ === PREVIEW_GRAPHEMES) { end = part.index; break; }
+    if (count === SHORT_PREVIEW_GRAPHEMES) briefEnd = part.index;
+    if (count === INLINE_PREVIEW_GRAPHEMES) { inlineEnd = part.index; break; }
+    count += 1;
   }
-  const excerpt = !clean ? "" : (end < clean.length || input.length < post.message.length)
+  const excerpt = (end: number) => !clean ? "" : end < clean.length || input.length < post.message.length
     ? clean.slice(0, end).trimEnd() + "…" : clean;
-  memo.set(post, { message: post.message, names, excerpt });
-  return excerpt;
+  const preview = { brief: excerpt(briefEnd), inline: excerpt(inlineEnd) };
+  memo.set(post, { message: post.message, names, preview });
+  return preview;
 }

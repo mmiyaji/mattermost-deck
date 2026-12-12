@@ -6,7 +6,7 @@ import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
 for (const variant of ["mm-denim", "mm-onyx", "follow-light", "follow-dark"] as const)
-for (const style of ["mattermost", "compact"] as const)
+for (const style of ["mattermost", "standard", "compact"] as const)
 test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => {
   const followsHost = variant.startsWith("follow-");
   const theme = followsHost ? "mattermost" : variant;
@@ -21,7 +21,11 @@ test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => 
   const dm = { id: "d".repeat(26), name: [user.id, partner.id].sort().join("__"), display_name: "Partner", type: "D", team_id: "" };
   const start = [
     { id: "channel", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 330, row: 0 },
-    { id: "search", type: "search", teamId: team.id, query: "release", width: 200, row: 1 },
+    { id: "search", type: "search", teamId: team.id, query: "release", width: 200, row: 0 },
+    { id: "mentions", type: "mentions", teamId: team.id, width: 222, row: 0 },
+    { id: "diagnostics", type: "diagnostics", width: 265, row: 1 },
+    { id: "search-empty", type: "search", width: 200, row: 1 },
+    { id: "saved", type: "saved", width: 222, row: 1 },
   ];
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -53,7 +57,7 @@ test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => 
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), "deck-header-divider-"));
   const ext = path.resolve(process.env.MM_DECK_EXTENSION_PATH ?? "dist");
   const context = await chromium.launchPersistentContext(profile, {
-    channel: "chromium", headless: true, deviceScaleFactor: 1, viewport: { width: 1440, height: 740 },
+    channel: "chromium", headless: true, deviceScaleFactor: 1, viewport: { width: 1800, height: 740 },
     args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext],
   });
   try {
@@ -61,7 +65,8 @@ test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => 
     const options = await waitForInstalledOptions(context, worker);
     await worker.evaluate(({ origin, start, theme, style }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": theme, "mattermostDeck.postDisplayStyle.v1": style,
-      "mattermostDeck.drawerOpen.v1": 1, "mattermostDeck.railWidth.v1": 530, "mattermostDeck.layoutMode.v1": "twoRows",
+      "mattermostDeck.drawerOpen.v1": 1, "mattermostDeck.railWidth.v1": 900, "mattermostDeck.layoutMode.v1": "twoRows",
+      "mattermostDeck.fontScalePercent.v1": style === "standard" ? "120" : "95",
       "mattermostDeck.layout.v1": start, "mattermostDeck.pollingIntervalSeconds.v1": 3600,
     }), { origin, start, theme, style });
     const page = await context.newPage();
@@ -77,20 +82,55 @@ test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => 
           const root = host && chrome.dom.openOrClosedShadowRoot(host);
           const column = root?.querySelector(`[data-pane-id="${id}"] .deck-column`);
           const header = column?.querySelector<HTMLElement>(":scope > .deck-column-header");
-          if (!column || !header) return null;
+          const content = column?.querySelector<HTMLElement>(":scope > .deck-column-body");
+          if (!column || !header || !content) return null;
           const c = column.getBoundingClientRect();
           const h = header.getBoundingClientRect();
           return { x: Math.ceil(c.x), y: Math.ceil(c.y), w: Math.floor(c.width - 1),
+            bodyOffset: content.getBoundingClientRect().top - c.top,
+            subtitleOverflows: [...header.querySelectorAll("p")].some(p => p.scrollHeight > p.clientHeight + 1),
+            subtitleIndentDelta: (() => {
+              const subtitle = header.querySelector(".deck-column-heading > p, .deck-mention-subtitle > p");
+              const glyph = header.querySelector("h2 .deck-title-type-glyph");
+              return subtitle && glyph
+                ? subtitle.getBoundingClientRect().left + parseFloat(getComputedStyle(subtitle).paddingLeft) -
+                  glyph.getBoundingClientRect().left
+                : null;
+            })(),
+            glyphInset: header.querySelector("h2 .deck-title-type-glyph")!.getBoundingClientRect().left - h.left,
             dividerY: h.bottom + parseFloat(getComputedStyle(column).rowGap) / 2,
+            titleCenter: (() => {
+              const t=header.querySelector("h2")!.getBoundingClientRect();
+              return t.top + t.height / 2;
+            })(),
             overflow: header.scrollWidth - header.clientWidth };
         },
       });
       return script.result ?? null;
     }, { origin, paneId });
+    const positions = new Map<string, NonNullable<Awaited<ReturnType<typeof measure>>>>();
     for (const { id } of start) {
       await expect.poll(() => measure(id), { timeout: 15_000 }).not.toBeNull();
-      const m = (await measure(id))!;
+      positions.set(id, (await measure(id))!);
+    }
+    for (const row of [0, 1]) {
+      const aligned = start.filter(pane => pane.row === row).map(pane => positions.get(pane.id)!);
+      expect(Math.max(...aligned.map(p => p.dividerY)) - Math.min(...aligned.map(p => p.dividerY)),
+        "same-row dividers must align even across pane widths and subtitle states").toBeLessThan(0.1);
+      expect(Math.max(...aligned.map(p => p.titleCenter)) - Math.min(...aligned.map(p => p.titleCenter)),
+        "same-row pane titles share one baseline slot").toBeLessThan(0.5);
+    }
+    for (const { id } of start) {
+      const m = positions.get(id)!;
       expect(m.overflow).toBeLessThanOrEqual(1);
+      expect(m.subtitleOverflows, "a full subtitle line still fits at the configured font size").toBe(false);
+      if (m.subtitleIndentDelta !== null) {
+        expect(Math.abs(m.subtitleIndentDelta), "subtitle aligns with the icon's leading edge").toBeLessThan(0.5);
+      }
+      expect(m.glyphInset, "the shared leading edge is inset without moving the separator")
+        .toBeGreaterThanOrEqual(5);
+      expect(m.bodyOffset, "leave the reclaimed vertical space to the pane content")
+        .toBeLessThanOrEqual(style === "standard" ? 65 : 59);
       const shot = info.outputPath(`Pane-divider-${variant}-${style}-${id}.png`);
       const buf = await page.screenshot({ path: shot, clip: { x: m.x, y: m.y, width: m.w, height: Math.ceil(m.dividerY) - m.y + 80 } });
       const band = Math.round(m.dividerY) - m.y - 1;
@@ -101,7 +141,8 @@ test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => 
         ctx.drawImage(image, 0, 0);
         const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
         const rowColor = (x: number, y: number) => Array.from(pixels.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 3));
-        const base = rowColor(Math.floor(image.width / 2), band + 4);
+        // Sample the clear gap before the pane body; +4 can hit a loading card border.
+        const base = rowColor(Math.floor(image.width / 2), band + 2);
         const candidates = [band - 1, band, band + 1];
         return Math.max(...candidates.map(y => {
           const samples = [4, 9, image.width >> 1, image.width - 10, image.width - 5].map(x => rowColor(x, y));

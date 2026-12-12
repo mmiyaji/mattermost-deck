@@ -1,4 +1,5 @@
-import { indexReplySources, replySourceExcerpt, resolveReplySource } from "./replySource";
+import { indexReplySources, replySourcePreview, resolveReplySource } from "./replySource";
+import { indexReplyParticipation, isReplyLineEmphasized, ReplyNotificationContext } from "./replyLine";
 import { mayHavePostMarkdownBlock } from "./postMarkdown";
 import { ConnectionBadge, type ApiHealth } from "./ConnectionBadge";
 import { ConnectionNotice, canRetryDeckConnectionNotice, syncConnectionFailed, type DeckConnectionNotice } from "./ConnectionNotice";
@@ -8,7 +9,8 @@ import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailW
 import { useInitialLayout } from "./firstUse";
 import { extractMattermostThemeStyle, type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
 import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconExternalLink, IconDownload, IconClose, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
-import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewMenuIcon, ViewsIcon, HamburgerIcon, RefreshIcon, JumpToLatestIcon, SearchIcon, PaneReorderGripIcon } from "./icons";
+import { MentionPaneEmpty } from "./MentionPaneEmpty";
+import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, DeckBrandIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewMenuIcon, ViewsIcon, HamburgerIcon, RefreshIcon, JumpToLatestIcon, SearchIcon, PaneReorderGripIcon } from "./icons";
 import { isInitialPostWindow } from "./postListWindow";
 import { isReviewContextInvalidated } from "./reviewStorageClient";
 import { persistUiSetting, STORAGE_ERROR_EVENT } from "./storageFailure";
@@ -23,8 +25,10 @@ import { mentionFeedOwnerKey, reconcileMentionFeedOwners } from "./mentionFeedOw
 import { useMentionExclusions, isMentionExcluded } from "./mentionExclusions";
 import { MentionExclusionControls, MentionPostMenu, type ExclusionFeedback } from "./MentionExclusionControls";
 import { PostLinkMenu, type PostLinkMenuLabels } from "./PostLinkMenu";
+import { canOfferNativeSave, createNativeSavedPosts, emptySavedListRevision, emptySavedListSubscription, NativeSavedPostsContext } from "./nativeSavedPosts";
 import { getConfirmedPostThread, PostThreadActionContext, PostThreadIcon } from "./PostThreadAction";
 import { PostThreadPreview } from "./PostThreadPreview";
+import { jumpToNativePost } from "./NativePostJump";
 import { PostSurroundingPanel, PostSurroundingUsersContext, usePostDetail, type OpenPostSurrounding } from "./PostSurrounding";
 import { SearchFilterControls, type SearchFilterOption } from "./SearchFilterControls";
 import { useMentionReview } from "./mentionReview";
@@ -34,7 +38,10 @@ import { startVisiblePolling } from "./visiblePolling";
 import { ColumnTypeIcon } from "./ColumnTypeIcon";
 import { preservePaneScroll } from "./paneScroll";
 import { usePaneReorder } from "./usePaneReorder";
-import { movePaneRelative, movePaneByKey, paneRow, initialisePaneRows, balancePaneRows, occupiedPaneRows, compactExtraPaneRows } from "./paneOrder";
+import { useAddedPaneCue } from "./useAddedPaneCue";
+import { MIN_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
+import { shouldScrollFullHeightWorkspace } from "./columnWidth";
+import { movePaneRelative, movePaneByKey, paneRow, initialisePaneRows, balancePaneRows, occupiedPaneRows, compactExtraPaneRows, dropFullHeightPane, orderWithoutFullHeightPane, toggleFullHeightPane, swapPaneIntoFullHeight } from "./paneOrder";
 import { RowSplitter } from "./RowSplitter";
 import { normaliseRowSplit } from "./rowSplit";
 import { RowHeightHandle } from "./RowHeightHandle";
@@ -67,6 +74,9 @@ import {
   getDirectChannelsForCurrentUser,
   getApiPerformanceSnapshot,
   getFlaggedPosts,
+  getMattermostConnectionGeneration,
+  getOwnSavedPostIds,
+  setOwnSavedPost,
   isExactMentionUsernameAbsent,
   getMattermostClientConfig,
   getMentionGroupsForUser,
@@ -122,6 +132,7 @@ import {
   isDeckRow,
   type DeckColumn,
   type DeckColumnType,
+  type DeckRow,
 } from "./layout";
 import {
   loadDeckLayout,
@@ -143,7 +154,7 @@ import { DeckTooltipLayer } from "./DeckTooltipLayer";
 import { PostStyleUpdateBar } from "./PostStyleUpdateBar";
 import { getDeckDiagnosticsSnapshot, recordRenderCommit, recordSpecialMentionScan } from "../diagnostics";
 import { addTraceEntry } from "../traceLog";
-import { CustomSelect, type CustomSelectOption } from "./CustomSelect";
+import { CustomSelect, SelectOptionCheck, type CustomSelectOption } from "./CustomSelect";
 import { useAppText } from "./appText";
 import { mergedWatchSourceKey, mergedWatchSources, type MergedWatchFeedResult } from "./mergedWatchFeed";
 import { normaliseMergedWatchChannels, MERGED_WATCH_MAX_CHANNELS } from "./mergedWatchSelection";
@@ -186,6 +197,8 @@ import {
   type PostListEntry,
 } from "./postHelpers";
 import { shouldGroupAdjacentPosts } from "./postGrouping";
+import { getPostPriority } from "./postPriority";
+import { PostPriorityBadge } from "./PostPriorityBadge";
 import { isJoinLeaveNotice } from "./postSystemStyle";
 import { shouldSuppressPostActivation } from "./postActivation";
 import { createPostDisclosureMemory, invalidatePostDisclosureTypography, pausePostDisclosureForWidthGesture, PostDisclosure } from "./PostDisclosure";
@@ -289,6 +302,7 @@ interface AppState {
   currentChannelId: string | undefined;
   currentTeamLabel: string | null;
   currentChannelLabel: string | null;
+  resolvedRouteChannel: MattermostChannel | null;
   resolvedRouteIdentity: string | null;
   error: string | null;
   sessionExpired: boolean;
@@ -300,6 +314,7 @@ type CurrentRouteContext = Pick<
   | "currentChannelId"
   | "currentTeamLabel"
   | "currentChannelLabel"
+  | "resolvedRouteChannel"
   | "resolvedRouteIdentity"
 >;
 
@@ -1116,9 +1131,9 @@ function DeckMenuSection({ section, title, children }: {
   </div>;
 }
 
-function AddPaneMenuActions({ canWatchCurrent, grouped = false, onAdd, onWatchCurrent }: {
+function AddPaneMenuActions({ canWatchCurrent, currentTarget, onAdd, onWatchCurrent }: {
   canWatchCurrent: boolean;
-  grouped?: boolean;
+  currentTarget?: string;
   onAdd: (type: DeckColumnType) => void;
   onWatchCurrent: () => void;
 }) {
@@ -1128,14 +1143,17 @@ function AddPaneMenuActions({ canWatchCurrent, grouped = false, onAdd, onWatchCu
     if (current && !canWatchCurrent) return null;
     const [label, hint] = ADD_PANE_ACTIONS[type];
     const description = t(hint);
+    const target = current ? currentTarget : undefined;
+    const name = target ? t("deck.watchConversationNamed", { target }) : undefined;
+    // Isolate a user-provided name so mixed-direction text cannot reorder the action.
+    const caption = target ? t("deck.watchConversationNamed", { target: `\u2068${target}\u2069` }) : t(label);
     return <button key={type} type="button" data-pane-add-kind={type}
       className={current ? "deck-add-item deck-add-pane-item deck-add-pane-current" : "deck-add-item deck-add-pane-item"}
-      aria-description={description} data-deck-tooltip={description}
+      aria-label={name} aria-description={description} data-deck-tooltip={name ? caption + "\n" + description : description}
       onClick={current ? onWatchCurrent : () => onAdd(type)}>
-      <ColumnMenuLabel type={type} label={t(label)} />
+      <ColumnMenuLabel type={type} label={caption} />
     </button>;
   };
-  if (!grouped) return <>{(Object.keys(ADD_PANE_ACTIONS) as Array<keyof typeof ADD_PANE_ACTIONS>).map(renderAction)}</>;
   return <>{ADD_PANE_GROUPS.map(([section, title, actions]) =>
     section === "quick" && !canWatchCurrent ? null : (
       <DeckMenuSection key={section} section={section} title={t(title)}>{actions.map(renderAction)}</DeckMenuSection>
@@ -1165,6 +1183,31 @@ function isLikelyDirectChannelRouteName(channelName: string | null): boolean {
   }
 
   return channelName.startsWith("@") || channelName.includes("__");
+}
+
+function currentWatchTargetLabel(
+  channel: MattermostChannel,
+  users: Record<string, MattermostUser>,
+  viewerId: string | null,
+  nameFormat: TeammateNameFormat,
+): string | undefined {
+  const trustedName = (value: string | undefined) => {
+    const name = value?.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim();
+    return name && !/^[a-z0-9]{26}$/i.test(name) && !isLikelyDirectChannelRouteName(name) ? name : undefined;
+  };
+  const label = trustedName(channel.display_name);
+  if (isStandardChannel(channel)) return label && (label.startsWith("#") ? label : "#" + label);
+  if (!isDirectMessageChannel(channel)) return undefined;
+  if (label) return label;
+  // A direct channel sometimes omits display_name. Only use a member already
+  // identified in this account's directory, never an opaque ID or route alias.
+  const members = parseDmChannelUserIds(channel);
+  if (viewerId && members.length === 2 && members.includes(viewerId)) {
+    const peerId = members.find(id => id !== viewerId) ?? viewerId;
+    const person = users[peerId];
+    if (person?.id === peerId) return trustedName(getUserLabel(person, peerId, nameFormat));
+  }
+  return undefined;
 }
 
 function parseDmChannelUserIds(channel: MattermostChannel): string[] {
@@ -1256,6 +1299,7 @@ async function loadCurrentRouteContext(
     currentChannelId: routeChannel?.id,
     currentTeamLabel: routeTeam?.display_name ?? routeTeam?.name ?? route.teamName,
     currentChannelLabel: routeChannel?.display_name ?? routeChannel?.name ?? route.channelName,
+    resolvedRouteChannel: routeChannel,
     resolvedRouteIdentity: getRouteIdentity(route),
   };
 }
@@ -1281,6 +1325,7 @@ function useDeckState(
     currentChannelId: undefined,
     currentTeamLabel: null,
     currentChannelLabel: null,
+    resolvedRouteChannel: null,
     resolvedRouteIdentity: null,
     error: null,
     sessionExpired: false,
@@ -1339,6 +1384,7 @@ function useDeckState(
                   currentChannelId: current.currentChannelId,
                   currentTeamLabel: current.currentTeamLabel,
                   currentChannelLabel: current.currentChannelLabel,
+                  resolvedRouteChannel: current.resolvedRouteChannel,
                   resolvedRouteIdentity: current.resolvedRouteIdentity,
                 }
               : {}),
@@ -1377,6 +1423,7 @@ function useDeckState(
                 currentChannelId: undefined,
                 currentTeamLabel: null,
                 currentChannelLabel: null,
+                resolvedRouteChannel: null,
                 resolvedRouteIdentity: null,
                 error: message,
                 sessionExpired: true,
@@ -3253,6 +3300,7 @@ function PostListItem({
   detailSelectionId,
   threadPreview = false,
   replySource,
+  replyEmphasized = false,
 }: {
   entry: Extract<PostListEntry, { type: "post" }>;
   entryIndex: number;
@@ -3279,6 +3327,7 @@ function PostListItem({
   detailSelectionId?: string;
   threadPreview?: boolean;
   replySource?: MattermostPost;
+  replyEmphasized?: boolean;
 }): React.JSX.Element {
   const [node, setNode] = useState<HTMLDivElement | null>(null);
   const initialVisibilityRef = useRef(initiallyVisible);
@@ -3309,6 +3358,8 @@ function PostListItem({
   const edited = renderDetails && editAt > 0 && editAt <= 8.64e15;
   const editedLabel = edited ? <time className="deck-post-edited" dateTime={new Date(editAt).toISOString()}
     title={i18n.t("deck.postEditedAt", { time: clock.relative(editAt, today) })}>{i18n.t("deck.postEdited")}</time> : null;
+  const priority = renderDetails ? getPostPriority(post) : undefined;
+  const priorityBadge = priority ? <PostPriorityBadge priority={priority} /> : null;
   const previousEntry = displayEntries[entryIndex - 1];
   const inSamePostRun = (!compactMode || groupAdjacentMeta) && previousEntry?.type === "post" &&
     shouldGroupAdjacentPosts(previousEntry.post, post);
@@ -3316,8 +3367,11 @@ function PostListItem({
   const isReplyPost = Boolean(post.root_id?.trim());
   const feedReply = isReplyPost && !threadPreview && !membershipNotice;
   const knownThread = onViewThread ? getConfirmedPostThread(post) : null;
+  const mattermostPostStyle = useContext(PostStyleContext);
   const showReplyMarker = renderDetails && feedReply && !groupedWithPrevious;
-  const sourceText = showReplyMarker && replySource ? replySourceExcerpt(replySource, mentionNames) : "";
+  const sourcePreview = showReplyMarker && replySource ? replySourcePreview(replySource, mentionNames) : undefined;
+  const sourceText = sourcePreview?.inline ?? "";
+  const briefSource = sourcePreview?.brief ?? "";
   const openInlineReply = showReplyMarker && knownThread?.isReply && onViewThread
     ? (button: HTMLButtonElement) => onViewThread(post, button, knownThread.rootId)
     : undefined;
@@ -3325,22 +3379,26 @@ function PostListItem({
     <svg className="deck-post-reply-indicator" data-deck-post-reply-indicator="" viewBox="0 0 16 16" role="img"
       aria-hidden={openInlineReply ? true : undefined} aria-label={i18n.t("deck.inlineReplyBadge")}
       fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 3v4a2 2 0 0 0 2 2h7m-3-3 3 3-3 3" />
+      <path d="M6.25 4 3 7.25l3.25 3.25M3.25 7.25H8c2.85 0 4.5 1.8 5 4.25" />
     </svg>
-    {sourceText ? <span className="deck-post-reply-source" dir="auto" data-deck-post-reply-source="">{sourceText}</span> : null}
+    {!compactMode && sourceText ? <span className="deck-post-reply-source" dir="auto" data-deck-post-reply-source="">{sourceText}</span> : null}
   </> : null;
+  const replyMarkerClass = compactMode ? "deck-post-reply-context deck-post-reply-context--compact" : "deck-post-reply-context";
   const replyMarker = showReplyMarker ? openInlineReply ? (
-    <button type="button" className="deck-post-reply-context" data-deck-post-reply-open={post.id}
-      aria-label={sourceText ? i18n.t("deck.openPostThread") + ": " + sourceText : i18n.t("deck.openPostThread")}
+    <button type="button" className={replyMarkerClass} data-deck-post-reply-open={post.id}
+      data-deck-tooltip={compactMode ? (briefSource || i18n.t("deck.openPostThread")) : undefined}
+      data-deck-tooltip-align={compactMode ? "end" : undefined}
+      aria-label={briefSource ? i18n.t("deck.openPostThread") + ": " + briefSource : i18n.t("deck.openPostThread")}
       onClick={event => { event.stopPropagation(); openInlineReply(event.currentTarget); }}
       onPointerDown={event => event.stopPropagation()}
       onKeyDown={event => event.stopPropagation()}>
       {replyContent}
     </button>
-  ) : <span className="deck-post-reply-context">{replyContent}</span> : null;
-  const replyTimeClass = replyMarker ? "deck-post-time-meta deck-post-time-meta--reply" : "deck-post-time-meta";
+  ) : <span className={replyMarkerClass} data-deck-tooltip={compactMode && briefSource ? briefSource : undefined}
+    data-deck-tooltip-align={compactMode ? "end" : undefined}>{replyContent}</span> : null;
+  const headerReplyMarker = mattermostPostStyle ? replyMarker : null;
+  const replyTimeClass = headerReplyMarker ? "deck-post-time-meta deck-post-time-meta--reply" : "deck-post-time-meta";
   const hasFiles = (post.file_ids?.length ?? 0) > 0;
-  const mattermostPostStyle = useContext(PostStyleContext);
   const readableBody = !compactMode && !renderBody && Boolean(post.message.trim()) &&
     (mattermostPostStyle || mayHavePostMarkdownBlock(post.message));
   const showPostReactions = useContext(ShowPostReactionsContext);
@@ -3378,6 +3436,36 @@ function PostListItem({
       : undefined;
     onOpenPost(post, readThreadInDeck);
   };
+
+  const replyLine = replyEmphasized ? "emphasis" : "muted";
+  const reactions = hasReactionData ? <PostReactions key={post.id + ":" + (currentUserId ?? "")}
+    post={post} currentUserId={currentUserId} allowFetch={!deferRemoteContent} /> : null;
+  const reactionsInReplyBody = feedReply && mattermostPostStyle;
+  const postBody = <>
+      {(!isEmpty || !hasFiles || (compactMode && (edited || priority))) ? (
+        compactMode ? (
+          <p className="deck-post-compact-line">
+            {editedLabel || priorityBadge ? <span className="deck-post-time-meta">
+              <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>{priorityBadge}{editedLabel}
+            </span> : <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>}
+            <span className="deck-post-compact-author" style={membershipNotice ? undefined : { color: getCompactAuthorColor(post.user_id, currentUserId) }}>
+              {systemLabel ?? getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}:
+            </span>
+            <span className="deck-post-compact-body" data-deck-reply-body={feedReply ? replyLine : undefined}>{body}</span>
+          </p>
+        ) : readableBody ? (
+          <PostDisclosure key={`${disclosureMemory.scope}:${post.edit_at ?? 0}:${post.message}`}
+            postId={post.id} message={post.message} editedAt={post.edit_at ?? 0} terms={highlightTerms}
+            viewport={viewport} memory={disclosureMemory} mentionNames={mentionNames} />
+        ) : (
+          <p>{body}</p>
+        )
+      ) : null}
+      {!deferRemoteContent && post.file_ids && post.file_ids.length > 0 ? (
+        <PostFileAttachments fileIds={post.file_ids} postId={post.id} showImagePreviews={showImagePreviews} viewport={viewport} />
+      ) : null}
+      {reactionsInReplyBody && reactions}
+  </>;
 
   return (
     <Row data-deck-entry-key={virtualized ? entry.key : undefined} role={virtualized ? "listitem" : undefined} className="deck-post-item" data-deck-post-id={post.id} data-deck-post-thread-selected={detailSelectionId === post.id || undefined} data-deck-join-leave-notice={membershipNotice || undefined} data-deck-post-rendered={renderDetails ? "true" : "false"} data-deck-post-initial-visible={initialVisibilityRef.current ? "true" : "false"}
@@ -3466,8 +3554,8 @@ function PostListItem({
       ) : null}
       {!compactMode && !groupedWithPrevious ? (
         <div className="deck-card-header">
-          {editedLabel || replyMarker ? <span className={replyTimeClass}>
-            <strong>{clock.relative(post.create_at, today)}</strong>{editedLabel}{replyMarker}
+          {editedLabel || headerReplyMarker || priorityBadge ? <span className={replyTimeClass}>
+            <strong>{clock.relative(post.create_at, today)}</strong>{priorityBadge}{editedLabel}{headerReplyMarker}
           </span> : <strong>{clock.relative(post.create_at, today)}</strong>}
           <span className="deck-card-author">
             {membershipNotice ? (
@@ -3499,10 +3587,10 @@ function PostListItem({
           </span>
         </div>
       ) : null}
-      {groupedWithPrevious && editedLabel ? (
+      {groupedWithPrevious && (priorityBadge || editedLabel) ? (
         <div className="deck-post-time-meta deck-post-time-meta--grouped">
           <time dateTime={new Date(post.create_at).toISOString()}>{clock.time(post.create_at).replace(/[\u00a0\u202f]/g, " ")}</time>
-          {editedLabel}
+          {priorityBadge}{editedLabel}
         </div>
       ) : mattermostPostStyle && groupedWithPrevious ? (
         <time className="deck-grouped-post-time" dateTime={new Date(post.create_at).toISOString()}>
@@ -3510,32 +3598,13 @@ function PostListItem({
         </time>
       ) : null}
       {renderMeta && !(groupAdjacentMeta && inSamePostRun) ? <div className="deck-card-meta">{renderMeta(post)}</div> : null}
-      {(!isEmpty || !hasFiles || (compactMode && edited)) ? (
-        compactMode ? (
-          <p className="deck-post-compact-line">
-            {editedLabel || replyMarker ? <span className={replyTimeClass}>
-              <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>{editedLabel}{replyMarker}
-            </span> : <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>}
-            <span className="deck-post-compact-author" style={membershipNotice ? undefined : { color: getCompactAuthorColor(post.user_id, currentUserId) }}>
-              {systemLabel ?? getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}:
-            </span>
-            <span className="deck-post-compact-body">{body}</span>
-          </p>
-        ) : readableBody ? (
-          <PostDisclosure key={`${disclosureMemory.scope}:${post.edit_at ?? 0}:${post.message}`}
-            postId={post.id} message={post.message} editedAt={post.edit_at ?? 0} terms={highlightTerms}
-            viewport={viewport} memory={disclosureMemory} mentionNames={mentionNames} />
-        ) : (
-          <p>{body}</p>
-        )
-      ) : null}
-      {!deferRemoteContent && post.file_ids && post.file_ids.length > 0 ? (
-        <PostFileAttachments fileIds={post.file_ids} postId={post.id} showImagePreviews={showImagePreviews} viewport={viewport} />
-      ) : null}
-      {hasReactionData ? (
-        <PostReactions key={post.id + ":" + (currentUserId ?? "")}
-          post={post} currentUserId={currentUserId} allowFetch={!deferRemoteContent} />
-      ) : null}
+      {feedReply && (!compactMode || (isEmpty && hasFiles && !edited))
+        ? <div className="deck-post-reply-body" data-deck-reply-body={replyLine}>{postBody}</div>
+        : postBody}
+      {!mattermostPostStyle && replyMarker ? (compactMode ? replyMarker : (
+        <div className="deck-post-reply-footer">{replyMarker}</div>
+      )) : null}
+      {!reactionsInReplyBody && reactions}
       <div className={"deck-mention-actions deck-mention-actions--with-favorite" + (mattermostPostStyle ? "" : " deck-post-actions--bottom")}>
         {threadAction && !compactMode && <button type="button" className="deck-icon-button deck-icon-button--ghost deck-post-thread-overlay"
           data-deck-post-thread-overlay={post.id} aria-label={threadAction.label} data-deck-tooltip={threadAction.label}
@@ -3543,7 +3612,8 @@ function PostListItem({
           onKeyDown={event => event.stopPropagation()}><PostThreadIcon /></button>}
         <FavoriteButton post={post} />
         <PostThreadActionContext.Provider value={threadAction}>
-          {renderActions ? renderActions(post, viewAround) : <PostLinkMenu postId={post.id} labels={postLinkLabels} onViewSurrounding={viewAround} />}
+          {renderActions ? renderActions(post, viewAround) : <PostLinkMenu postId={post.id} labels={postLinkLabels}
+            onViewSurrounding={viewAround} allowNativeSave={canOfferNativeSave(post)} />}
         </PostThreadActionContext.Provider>
       </div>
       </> : <span className="deck-post-placeholder" aria-hidden="true">{summarisePost(post.message) || "…"}</span>}
@@ -3644,6 +3714,11 @@ function PostList({
   const replySources = useMemo(
     () => threadPreview ? undefined : indexReplySources(originalPosts, posts, replyContextPosts),
     [originalPosts, posts, replyContextPosts, threadPreview],
+  );
+  const commentsNotify = useContext(ReplyNotificationContext);
+  const replyParticipation = useMemo(
+    () => indexReplyParticipation(originalPosts, currentUserId, threadPreview ? undefined : commentsNotify, replyContextPosts),
+    [originalPosts, currentUserId, commentsNotify, replyContextPosts, threadPreview],
   );
   const filterQuery = paneSearch?.query.trim() ?? "";
   const previousFilterQueryRef = useRef(filterQuery);
@@ -3933,6 +4008,9 @@ function PostList({
       deferredPostIds?.has(entry.post.id) ?? false;
     const source = replySources ? resolveReplySource(entry.post, replySources) : undefined;
     const visibleSource = source && !isPostExcluded?.(source) ? source : undefined;
+    const root = entry.post.root_id ? replySources?.get(entry.post.root_id) : undefined;
+    const replyEmphasized = !threadPreview && isReplyLineEmphasized(entry.post,
+      root && !isPostExcluded?.(root) ? root : undefined, replyParticipation, currentUserId, commentsNotify);
     return (
       <PostListItem
         key={entry.key}
@@ -3950,6 +4028,7 @@ function PostList({
         detailSelectionId={detailSelectionId}
         threadPreview={threadPreview}
         replySource={visibleSource}
+        replyEmphasized={replyEmphasized}
         isPostExcluded={isPostExcluded}
         onOpenPost={onOpenPost}
         postClickAction={postClickAction}
@@ -4112,6 +4191,42 @@ function PaneFocusButton({ active, onClick }: { active: boolean; onClick: () => 
     aria-label={label} aria-pressed={active}
     data-deck-tooltip={active ? `${label} · Esc` : label}
     onClick={onClick}><FocusIcon active={active} /></button>;
+}
+
+/** Mirrors header actions in the title panel only at the narrow pane breakpoint. */
+function CompactPaneQuickActions({ active, onFocus, paneHeader, search }: {
+  active: boolean; onFocus: () => void; paneHeader: ReturnType<typeof usePaneHeaderSettings>; search?: PaneSearchState;
+}) {
+  function invoke(action: () => void) {
+    paneHeader.setShowControls(false);
+    action();
+  }
+  function activateOnKey(event: React.KeyboardEvent<HTMLButtonElement>, action: () => void) {
+    if ((event.key !== "Enter" && event.key !== " ") || event.nativeEvent.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) invoke(action);
+  }
+  const find = () => {
+    if (!search) return;
+    if (search.open) requestAnimationFrame(() => search.inputRef.current?.focus({ preventScroll: true }));
+    else search.setOpen(true);
+  };
+  const focus = () => {
+    onFocus();
+    requestAnimationFrame(() => paneHeader.controlsToggleRef.current?.focus({ preventScroll: true }));
+  };
+  return <div className="deck-pane-quick-actions">
+    {search && <button type="button" className="deck-channel-details-action" data-pane-quick-action="search"
+      onClick={() => invoke(find)} onKeyDown={event => activateOnKey(event, find)}>
+      <SearchIcon /><span>{i18n.t("deck.paneSearchOpen")}</span>
+    </button>}
+    <button type="button" className="deck-channel-details-action" data-pane-quick-action="focus"
+      onClick={() => invoke(focus)} onKeyDown={event => activateOnKey(event, focus)}>
+      <FocusIcon active={active} /><span>{i18n.t(active ? "deck.paneRestore" : "deck.paneExpand")}</span>
+    </button>
+  </div>;
 }
 
 function PaneUpdateControls({ paused, onPause, onRefresh, refreshing, disabled }: {
@@ -7341,7 +7456,8 @@ function MentionsColumn({
       {exclusions.error ? <div className="deck-exclusion-error" role="alert"><span>{language === "ja" ? "表示の除外を読み込み・保存できませんでした" : "Could not load or save display exclusions"}: {exclusions.error}</span><button type="button" className="deck-exclusion-link" onClick={() => void exclusions.retry()}>{language === "ja" ? "再試行" : "Retry"}</button></div> : null}
       {exclusionFeedback ? <div className="deck-exclusion-feedback" role="status"><span>{exclusionFeedback.text}</span><button type="button" className="deck-exclusion-link" disabled={exclusionUndoBusy} onClick={async () => { setExclusionUndoBusy(true); try { await exclusionFeedback.undo(); setExclusionFeedback(null); } catch { /* Shared store exposes the failure. */ } finally { setExclusionUndoBusy(false); } }}>{language === "ja" ? "取り消す" : "Undo"}</button></div> : null}
       {showControls ? (
-        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={column.mentionReview ? reviewText.title : text.addMentions} onRemove={() => onRemove(column.id)}
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={column.mentionReview ? reviewText.title : text.addMentions}
+          quickActions={<CompactPaneQuickActions active={isFocusedPane} onFocus={() => onToggleFocus(column.id)} paneHeader={paneHeader} search={paneSearch} />} onRemove={() => onRemove(column.id)}
           management={<PaneManagementActions paneId={column.id} />}>
           <PaneSettingsGroup section="source" title={i18n.t("deck.paneSettingsPosts")}>
             {!column.mentionReview ? <details className="deck-controls-disclosure deck-review-mode-disclosure">
@@ -7465,10 +7581,11 @@ function MentionsColumn({
             (!mentionDisplaySnapshot || column.mentionReview)) || visiblePosts.length > 0 || mentionDisplaySnapshot ? (
             <PostList paneSearch={paneSearch} replyContextPosts={mentionPostDirectory}
               posts={visiblePosts}
-              emptyState={<article className="deck-card">
-                <strong>{column.mentionReview ? (showConfirmed ? reviewText.history : reviewText.empty) : text.noMentions}</strong>
-                {column.mentionReview && !showConfirmed ? <p>{i18n.t("deck.mentionReviewEmpty")}</p> : !column.mentionReview ? <p>{column.unreadOnly ? text.noUnreadMentions : text.mentionsWillAppear}</p> : null}
-              </article>}
+              emptyState={column.mentionReview ? <article className="deck-card">
+                <strong>{showConfirmed ? reviewText.history : reviewText.empty}</strong>
+                {!showConfirmed && <p>{i18n.t("deck.mentionReviewEmpty")}</p>}
+              </article> : <MentionPaneEmpty title={text.noMentions}
+                detail={column.unreadOnly ? text.noUnreadMentions : text.mentionsWillAppear} />}
               userDirectory={userDirectory}
               compactMode={compactMode}
               hasMore={postState.hasMore && (Boolean(column.mentionReview) || postState.posts.length < MENTIONS_MAX_BUFFER)}
@@ -7582,14 +7699,22 @@ function PinnedPostList({ posts, ensureUsers, ...list }: Pick<React.ComponentPro
   "language" | "highlightTerms" | "currentUserId" | "disclosureTarget"> & {
   ensureUsers: (ids: string[]) => Promise<void>;
 }) {
+  const { t } = useTranslation();
+  const { postLinkMenuLabels } = useAppText();
   useEffect(() => { void ensureUsers(posts.map(post => post.user_id)); }, [posts, ensureUsers]);
-  return <PostList {...list} posts={posts} suppressEndState suppressNewPostNotifications />;
+  return <PostList {...list} posts={posts} suppressEndState suppressNewPostNotifications
+    renderActions={(post, onViewSurrounding) => <PostLinkMenu postId={post.id} labels={postLinkMenuLabels} onViewSurrounding={onViewSurrounding} allowNativeSave={canOfferNativeSave(post)}>
+      {dismiss => <button type="button" data-deck-native-post-jump="" onClick={() => {
+        dismiss();
+        jumpToNativePost(post.id);
+      }}>{t("deck.postOpenInMattermost")}</button>}
+    </PostLinkMenu>} />;
 }
 
 function MergedWatchColumn({
   column, currentUserId, realtimeEnabled, teams, userDirectory, ensureUsers, postedEvents, deletedPostIds,
   reconnectNonce, pollingIntervalSeconds, onUpdate, onRemove, onOpenPost, postClickAction, compactMode,
-  columnColors, showImagePreviews, language, highlightTerms, isFocusedPane, onToggleFocus,
+  columnColors, showImagePreviews, language, reversedPostOrder, highlightTerms, isFocusedPane, onToggleFocus,
 }: {
   column: DeckColumn;
   currentUserId: string | null;
@@ -7609,6 +7734,7 @@ function MergedWatchColumn({
   columnColors: ColumnColorSettings;
   showImagePreviews: boolean;
   language: DeckLanguage;
+  reversedPostOrder: boolean;
   highlightTerms: string[];
   isFocusedPane: boolean;
   onToggleFocus: (id: string) => void;
@@ -7685,7 +7811,8 @@ function MergedWatchColumn({
     </header>
     <div className="deck-column-body">
       {paneHeader.showControls && <PaneSettingsPopover {...paneHeader.popoverProps}
-        paneName={title} onRemove={() => onRemove(column.id)} maxWidth={320}
+        paneName={title}
+          quickActions={<CompactPaneQuickActions active={isFocusedPane} onFocus={() => onToggleFocus(column.id)} paneHeader={paneHeader} search={paneSearch} />} onRemove={() => onRemove(column.id)} maxWidth={320}
         management={<PaneManagementActions paneId={column.id} />}>
         <PaneSettingsGroup section="source" title={t("deck.paneSettingsPosts")}>
           <div className="deck-controls deck-pane-targets">
@@ -7754,7 +7881,7 @@ function MergedWatchColumn({
               userDirectory={userDirectory} compactMode={compactMode} showImagePreviews={showImagePreviews}
               postClickAction={postClickAction} language={language} highlightTerms={highlightTerms}
               currentUserId={currentUserId} disclosureTarget={`merged:${enabledTeam}:${selected.join(",")}`}
-              reversedPostOrder={false} suppressEndState groupAdjacentMeta listId={`mattermost-deck-merged-${column.id}`}
+              reversedPostOrder={reversedPostOrder} suppressEndState groupAdjacentMeta listId={`mattermost-deck-merged-${column.id}`}
               renderMeta={post => {
                 const channel = channelById.get(post.channel_id);
                 return channel ? <span className="deck-merged-watch-post-source"
@@ -7872,9 +7999,18 @@ function ChannelWatchColumn({
   const [showMembers, setShowMembers] = usePaneSettingsState(membersPopoverId);
   const [openedMemberScope, setOpenedMemberScope] = useState<string | null>(null);
   const [openedPinScope, setOpenedPinScope] = useState<string | null>(null);
+  const pinReturnPosition = useRef<{ scope: string; viewport: HTMLElement; scrollTop: number } | null>(null);
   const pinScope = mode === "channel" && currentUserId && column.teamId && column.channelId
     ? JSON.stringify([channelDirectoryScope, column.channelId]) : null;
   const pinsOpen = pinScope !== null && openedPinScope === pinScope;
+  useLayoutEffect(() => {
+    if (pinsOpen) return;
+    const point = pinReturnPosition.current;
+    pinReturnPosition.current = null;
+    if (point?.scope === pinScope && point.viewport.isConnected && Math.abs(point.viewport.scrollTop - point.scrollTop) > 0.5) {
+      point.viewport.scrollTop = point.scrollTop;
+    }
+  }, [pinScope, pinsOpen]);
   useEffect(() => {
     if (openedPinScope !== null && openedPinScope !== pinScope) setOpenedPinScope(null);
   }, [openedPinScope, pinScope]);
@@ -8074,10 +8210,21 @@ function ChannelWatchColumn({
   const readCount = useCallback(() => currentUserId && memberChannelId
     ? readWatchedChannelMemberCount(currentUserId, memberChannelId) : null, [currentUserId, memberChannelId, memberScope]);
   const memberCount = React.useSyncExternalStore(observeCount, readCount);
+  const formattedMemberCount = memberCount === null ? null : new Intl.NumberFormat(language).format(memberCount);
+  const membersLabel = formattedMemberCount === null ? i18n.t("deck.channelRoster")
+    : i18n.t("deck.channelRosterWithCount", { formattedCount: formattedMemberCount });
   const memberPopoverOpen = showMembers && memberScope !== null && openedMemberScope === memberScope;
   const toggleMembers = () => {
     setOpenedMemberScope(memberScope);
     setShowMembers(current => !current);
+  };
+  const handleMembersKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if ((event.key === " " || event.key === "Enter") && !event.nativeEvent.isComposing &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) toggleMembers();
+    }
   };
 
   useEffect(() => {
@@ -8375,19 +8522,9 @@ function ChannelWatchColumn({
             {memberChannel && <button type="button" className="deck-channel-members-trigger"
               data-pane-members-toggle="" aria-haspopup="dialog" aria-expanded={memberPopoverOpen}
               aria-controls={memberPopoverOpen ? paneSettingsDomId(membersPopoverId) : undefined}
-              aria-label={memberCount === null ? i18n.t("deck.channelRoster") : i18n.t("deck.channelRosterWithCount", {
-                formattedCount: new Intl.NumberFormat(language).format(memberCount),
-              })}
-              onClick={toggleMembers}
-              onKeyDown={event => {
-                if ((event.key === " " || event.key === "Enter") && !event.nativeEvent.isComposing &&
-                    !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-                  event.preventDefault(); event.stopPropagation();
-                  if (!event.repeat) toggleMembers();
-                }
-              }}>
+              aria-label={membersLabel} onClick={toggleMembers} onKeyDown={handleMembersKeyDown}>
               <ChannelPaneGlyph name="members" />
-              {memberCount !== null && <span>{memberCount > 999 ? "999+" : new Intl.NumberFormat(language).format(memberCount)}</span>}
+              {memberCount !== null && <span>{memberCount > 999 ? "999+" : formattedMemberCount}</span>}
             </button>}
           </div>
           <p
@@ -8422,7 +8559,8 @@ function ChannelWatchColumn({
 
       {showControls ? (
         <PaneSettingsPopover {...paneHeader.popoverProps}
-          paneName={hasConfiguredTarget ? selectedChannelLabel ?? undefined : undefined} onRemove={() => onRemove(column.id)} maxWidth={mode === "channel" ? 320 : undefined}
+          paneName={hasConfiguredTarget ? selectedChannelLabel ?? undefined : undefined}
+          quickActions={<CompactPaneQuickActions active={isFocusedPane} onFocus={() => onToggleFocus(column.id)} paneHeader={paneHeader} search={pinsOpen ? undefined : paneSearch} />} onRemove={() => onRemove(column.id)} maxWidth={mode === "channel" ? 320 : undefined}
           management={<PaneManagementActions paneId={column.id} />}>
           <PaneSettingsGroup section="source" title={i18n.t("deck.paneSettingsPosts")}>
                   {canWatchCurrentChannel ? (
@@ -8506,7 +8644,13 @@ function ChannelWatchColumn({
 
             {memberChannel && currentUserId && selectedTeam && <ChannelPaneDetails key={memberScope}
               channel={memberChannel} teamName={selectedTeam.name} onOpen={() => setShowControls(false)}
+              membersAction={<button type="button" className="deck-channel-details-action deck-channel-members-menu-action"
+                data-pane-members-menu="" aria-haspopup="dialog" onClick={toggleMembers} onKeyDown={handleMembersKeyDown}>
+                <ChannelPaneGlyph name="members" /><span>{membersLabel}</span><ChannelPaneGlyph name="chevron" />
+              </button>}
               onShowPins={() => {
+                const viewport = sectionNode?.querySelector<HTMLElement>(".deck-channel-feed .deck-list-viewport");
+                pinReturnPosition.current = pinScope && viewport ? { scope: pinScope, viewport, scrollTop: viewport.scrollTop } : null;
                 setShowControls(false);
                 setOpenedPinScope(pinScope);
               }} />}
@@ -9086,7 +9230,8 @@ function SearchLikeColumn({
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
 
       {showControls ? (
-        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={ready ? title : undefined} onRemove={() => onRemove(column.id)}
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={ready ? title : undefined}
+          quickActions={<CompactPaneQuickActions active={isFocusedPane} onFocus={() => onToggleFocus(column.id)} paneHeader={paneHeader} search={paneSearch} />} onRemove={() => onRemove(column.id)}
           management={<PaneManagementActions paneId={column.id} />}>
           <PaneSettingsGroup section="source" title={i18n.t("deck.paneSettingsPosts")}>
             <div className="deck-controls">
@@ -9268,7 +9413,8 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
     {showControls ? (
-        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.addFavorites} onRemove={() => props.onRemove(column.id)}
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.addFavorites}
+          quickActions={<CompactPaneQuickActions active={props.isFocusedPane} onFocus={() => props.onToggleFocus(column.id)} paneHeader={paneHeader} search={paneSearch} />} onRemove={() => props.onRemove(column.id)}
           management={<PaneManagementActions paneId={column.id} />}>
           <PaneSettingsGroup section="update" title={i18n.t("deck.paneSettingsUpdate")}>
                 <p className="deck-favorites-status" role="status">{favorites.refreshing ? text.loading : i18n.t("deck.favoritesCacheHint")}</p>
@@ -9367,6 +9513,10 @@ function SavedPostsColumn({
     () => Math.max(getSyncInterval(false, pollingIntervalSeconds, isPaneVisible), SEARCH_SYNC_INTERVAL_FLOOR_MS),
     [isPaneVisible, pollingIntervalSeconds],
   );
+  const nativeSavedPosts = useContext(NativeSavedPostsContext);
+  const nativeSavedListRevision = React.useSyncExternalStore(nativeSavedPosts?.subscribeList ?? emptySavedListSubscription,
+    nativeSavedPosts?.getListRevision ?? emptySavedListRevision);
+  const savedRevisionChanged = () => (nativeSavedPosts?.getListRevision() ?? 0) !== nativeSavedListRevision;
 
   useColumnPolling(
     async (isCancelled) => {
@@ -9384,8 +9534,8 @@ function SavedPostsColumn({
         loadingMore: false,
       }));
       try {
-        const latestPosts = await getFlaggedPosts(0, refreshLimit);
-        if (isCancelled()) {
+        const latestPosts = await getFlaggedPosts(0, refreshLimit, nativeSavedListRevision);
+        if (isCancelled() || savedRevisionChanged()) {
           return;
         }
         ensureUsers(latestPosts.map((post) => post.user_id));
@@ -9404,7 +9554,7 @@ function SavedPostsColumn({
         setHasCompletedInitialLoad(true);
         finishRefresh();
       } catch (error) {
-        if (isCancelled()) {
+        if (isCancelled() || savedRevisionChanged()) {
           return;
         }
         setPostState((current) => isTransientMattermostFailure(error) && current.posts.length > 0
@@ -9430,6 +9580,8 @@ function SavedPostsColumn({
         paused,
         reconnectNonce,
         refreshNonce,
+        nativeSavedPosts,
+        nativeSavedListRevision,
       ],
     },
   );
@@ -9456,10 +9608,10 @@ function SavedPostsColumn({
     setPostState((current) => ({ ...current, loadingMore: true, error: null }));
     try {
       const [posts] = await Promise.all([
-        getFlaggedPosts(requestPage, POSTS_PAGE_SIZE),
+        getFlaggedPosts(requestPage, POSTS_PAGE_SIZE, nativeSavedListRevision),
         new Promise((resolve) => window.setTimeout(resolve, MIN_LOAD_MORE_MS)),
       ]);
-      if (loadMoreRequestRef.current !== requestToken) {
+      if (loadMoreRequestRef.current !== requestToken || savedRevisionChanged()) {
         return;
       }
       ensureUsers(posts.map((post) => post.user_id));
@@ -9483,7 +9635,7 @@ function SavedPostsColumn({
         };
       });
     } catch (error) {
-      if (loadMoreRequestRef.current !== requestToken) {
+      if (loadMoreRequestRef.current !== requestToken || savedRevisionChanged()) {
         return;
       }
       setPostState((current) => ({
@@ -9516,7 +9668,8 @@ function SavedPostsColumn({
       <div className="deck-column-body">
       <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
       {showControls ? (
-        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.addSaved} onRemove={() => onRemove(column.id)}
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.addSaved}
+          quickActions={<CompactPaneQuickActions active={isFocusedPane} onFocus={() => onToggleFocus(column.id)} paneHeader={paneHeader} search={paneSearch} />} onRemove={() => onRemove(column.id)}
           management={<PaneManagementActions paneId={column.id} />}>
           <PaneSettingsGroup section="update" title={i18n.t("deck.paneSettingsUpdate")}>
             <PaneUpdateControls paused={paused} onPause={() => setPaused(current => !current)}
@@ -9626,7 +9779,8 @@ function DiagnosticsColumn({
       </header>
       <div className="deck-column-body">
       {showControls ? (
-        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.diagnosticsTitle} onRemove={() => onRemove(column.id)}
+        <PaneSettingsPopover {...paneHeader.popoverProps} paneName={text.diagnosticsTitle}
+          quickActions={<CompactPaneQuickActions active={isFocusedPane} onFocus={() => onToggleFocus(column.id)} paneHeader={paneHeader} />} onRemove={() => onRemove(column.id)}
           management={<>
           <button type="button" className="deck-button deck-button--secondary deck-pane-refresh" aria-label={text.settingsButton} data-deck-tooltip={text.settingsButton} onClick={onOpenSettings}>
             <SettingsIcon />{text.settingsButton}
@@ -9736,6 +9890,13 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const updateUsersRef = useRef(updateUsers);
   useLayoutEffect(() => { updateUsersRef.current = updateUsers; }, [updateUsers]);
   const cacheServerScope = getMattermostUrl("/");
+  const savedUserId = state.sessionExpired ? null : state.userId;
+  const savedConnectionGeneration = getMattermostConnectionGeneration();
+  const nativeSavedPosts = useMemo(() => savedUserId ? createNativeSavedPosts({
+    current: () => savedConnectionGeneration === getMattermostConnectionGeneration(),
+    read: () => getOwnSavedPostIds(savedUserId, savedConnectionGeneration),
+    write: (postId, saved) => setOwnSavedPost(postId, savedUserId, savedConnectionGeneration, saved),
+  }) : null, [cacheServerScope, savedUserId, savedConnectionGeneration]);
   const arrivalTrackingEnabled = deckSettings.loaded && deckSettings.showPaneArrivals && state.status === "ready" && !state.sessionExpired;
   const arrivalRegistry = useMemo(() => arrivalTrackingEnabled ? createPaneArrivals() : null,
     [arrivalTrackingEnabled, cacheServerScope, deckSettings.activeProfileId, state.userId]);
@@ -9840,17 +10001,19 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   useEffect(() => {
     if (layoutModeReady && layoutMode === "twoRows" && columns) {
       const initialized = columns.some(column => column.row === undefined) ? initialisePaneRows(columns) : columns;
-      const next = compactExtraPaneRows(initialized);
+      // Keep the parked row address while a full-height pane is configured.
+      const next = initialized.some(column => column.fullHeight) ? initialized : compactExtraPaneRows(initialized);
       if (next !== columns) replaceColumns(next);
     }
   }, [layoutModeReady, layoutMode, columns, replaceColumns]);
   const moveColumn = (id: string, direction: "left" | "right") => {
     if (layoutMode === "row") { moveColumnInOrder(id, direction); return; }
     const source = columns?.find(column => column.id === id);
-    if (!source) return;
-    const siblings = (columns ?? []).filter(column => column.row === source.row);
+    if (!source || id === fullHeightPaneId) return;
+    const siblings = (columns ?? []).filter(column => column.row === source.row && column.id !== fullHeightPaneId);
     const neighbor = siblings[siblings.indexOf(source) + (direction === "left" ? -1 : 1)];
-    if (neighbor) reorderColumn(id, neighbor.id, direction === "right", source.row);
+    if (neighbor && columns) replaceColumns(orderWithoutFullHeightPane(columns, fullHeightPaneId,
+      (panes, options) => movePaneRelative(panes, id, neighbor.id, direction === "right", source.row, options)));
   };
   const changeLayoutMode = (mode: "row" | "twoRows") => {
     setLayoutMode(mode);
@@ -9885,6 +10048,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     const rowFor = (column: DeckColumn, index: number) => layoutMode === "row" ? 0 : paneRow(column, index, columns.length);
     const counts = new Map<number, number>();
     columns.forEach((column, index) => {
+      if (column.id === fullHeightPaneId) return;
       const row = rowFor(column, index);
       counts.set(row, (counts.get(row) ?? 0) + 1);
     });
@@ -9901,7 +10065,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     }
     if (widths.size) replaceColumns(columns.map((column, index) => {
       const width = widths.get(rowFor(column, index));
-      return width == null || width === column.width ? column : { ...column, width };
+      return column.id === fullHeightPaneId || width == null || width === column.width ? column : { ...column, width };
     }));
   };
 
@@ -9949,7 +10113,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         <div className="deck-view-section-title">{i18n.t("deck.rowAdjustments")}</div>
         <button type="button" className="deck-add-item deck-layout-action deck-balance-rows" disabled={!columns?.length || !layoutModeReady}
           data-deck-tooltip={i18n.t("deck.balanceRowsHint")} aria-description={i18n.t("deck.balanceRowsHint")}
-          onClick={() => replaceColumns(balancePaneRows(columns ?? []))}><ViewMenuIcon kind="stack" /><span>{i18n.t("deck.balanceRows")}</span></button>
+          onClick={() => replaceColumns(orderWithoutFullHeightPane(columns ?? [], fullHeightPaneId, balancePaneRows))}><ViewMenuIcon kind="stack" /><span>{i18n.t("deck.balanceRows")}</span></button>
         <button type="button" className="deck-add-item deck-layout-action deck-reset-row-heights"
           data-deck-tooltip={i18n.t("deck.resetRowHeightsHint")} aria-description={i18n.t("deck.resetRowHeightsHint")}
           disabled={!layoutModeReady || (rowSplit === 50 && !rowHeights.length)}
@@ -10037,11 +10201,13 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   }, [isResizing]);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [headerAddPlacement, setHeaderAddPlacement] = useState<"right" | "below">("right");
+  const [headerAddRowSelection, setHeaderAddRowSelection] = useState<DeckRow | null>(null);
+  const recentHeaderAddRow = useRef<{ key: string; row: DeckRow } | null>(null);
   const [showViewsMenu, setShowViewsMenu] = useState(false);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
   const [showRailAddMenu, setShowRailAddMenu] = useState(false);
   const [railAddAnchor, setRailAddAnchor] = useState<HTMLButtonElement | null>(null);
-  const [railAddMenuPosition, setRailAddMenuPosition] = useState<{ top: number; right: number } | null>(null);
+  const [railAddMenuPosition, setRailAddMenuPosition] = useState<{ top: number | "auto"; bottom: number | "auto"; right: number; maxHeight: number } | null>(null);
   const compactHeaderBreakpoint = COMPACT_HEADER_BREAKPOINT_PX + Math.max(0, deckSettings.fontScalePercent - 95) * 3;
   const isCompactHeader = railWidth < compactHeaderBreakpoint;
   const [focusedColumnId, setFocusedColumnId] = useState<string | null>(null);
@@ -10073,21 +10239,46 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     setFocusedColumnId(id);
   };
   const [pendingScrollColumnId, setPendingScrollColumnId] = useState<string | null>(null);
+  const showAddedPaneCue = useAddedPaneCue(initialLayout.layoutKey, effectiveDrawerOpen);
   const [paneSettingsId, setPaneSettingsId] = useState<string | null>(null);
   const paneSettingsContext = useMemo(() => ({ id: paneSettingsId, setId: setPaneSettingsId }), [paneSettingsId]);
-  const [reorderDraft, setReorderDraft] = useState<{ key: string; from: string; returnTo: "pane" | "views" | "actions"; columns: DeckColumn[] } | null>(null);
+  const [reorderDraft, setReorderDraft] = useState<{
+    key: string; from: string; returnTo: "pane" | "views" | "actions"; columns: DeckColumn[];
+    lastAdded?: { id: string; needsSetup: boolean };
+    keyboardFocus?: { id: string };
+  } | null>(null);
   const reorderReturnFocus = useRef<Pick<NonNullable<typeof reorderDraft>, "from" | "returnTo"> | null>(null);
   const displayedReorderCommit = useRef<DeckColumn[] | null>(null);
-  const reorderKey = JSON.stringify([initialLayout.layoutKey, layoutMode, (columns ?? []).map(column => [column.id, column.row])]);
+  const reorderKey = JSON.stringify([initialLayout.layoutKey, layoutMode, (columns ?? []).map(column => [column.id, column.row, column.fullHeight])]);
   const activeReorder = reorderDraft?.key === reorderKey && effectiveDrawerOpen && !focusedColumnId ? reorderDraft : null;
   const displayedColumns = useMemo(() => {
     if (!activeReorder || !columns) return columns ?? [];
     const latest = new Map(columns.map(column => [column.id, column]));
     return activeReorder.columns.map(column => {
-      const live = latest.get(column.id)!;
-      return live.row === column.row ? live : { ...live, row: column.row };
+      const live = latest.get(column.id) ?? column;
+      return live.row === column.row && live.fullHeight === column.fullHeight ? live
+        : { ...live, row: column.row, fullHeight: column.fullHeight };
     });
   }, [activeReorder, columns]);
+  const configuredFullHeightPaneId = displayedColumns.find(column => column.fullHeight)?.id ?? null;
+  const allowFullHeight = layoutModeReady && layoutMode === "twoRows" && !focusedColumnId && displayedColumns.length > 1;
+  // The outer scroller now keeps both sides reachable at every open rail width.
+  const fullHeightPaneId = allowFullHeight ? configuredFullHeightPaneId : null;
+  const fullHeightPane = fullHeightPaneId ? displayedColumns.find(column => column.id === fullHeightPaneId) : undefined;
+  const fullHeightWorkspaceScroll = Boolean(fullHeightPane && shouldScrollFullHeightWorkspace(railWidth,
+    normalisePreferredColumnWidth(fullHeightPane.width ?? deckSettings.preferredColumnWidth)));
+  const fullHeightSlotRef = useRef<HTMLDivElement | null>(null);
+  const fullHeightSettingsFocus = useRef<string | null>(null);
+  const changeFullHeightPane = (id: string) => {
+    if (!allowFullHeight || !columns) return;
+    if (activeReorder) {
+      setReorderDraft(draft => draft?.key === reorderKey ? { ...draft, columns: toggleFullHeightPane(draft.columns, id) } : draft);
+      return;
+    }
+    setPaneSettingsId(null);
+    fullHeightSettingsFocus.current = id;
+    replaceColumns(toggleFullHeightPane(columns, id));
+  };
   const reorderEntry = {
     enabled: layoutModeReady && Boolean(columns && columns.length > 1),
     start: (id?: string, returnTo: "pane" | "views" | "actions" = "pane") => {
@@ -10112,36 +10303,63 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     if (!activeReorder) return;
     const { from, returnTo } = activeReorder;
     const draftChanged = activeReorder.columns.some((column, index) =>
-      column.id !== columns?.[index]?.id || column.row !== columns?.[index]?.row);
+      column.id !== columns?.[index]?.id || column.row !== columns?.[index]?.row || column.fullHeight !== columns?.[index]?.fullHeight);
     reorderReturnFocus.current = { from, returnTo };
     if (save && draftChanged) {
       // This exact array already owns the visible draft positions.
       displayedReorderCommit.current = displayedColumns;
       replaceColumns(displayedColumns);
+      if (activeReorder.lastAdded) {
+        setPendingScrollColumnId(activeReorder.lastAdded.id);
+        if (activeReorder.lastAdded.needsSetup) {
+          reorderReturnFocus.current = null;
+          setPaneSettingsId(activeReorder.lastAdded.id);
+        }
+      }
     }
+    setShowRailAddMenu(false);
     setReorderDraft(null);
   };
   useEffect(() => {
     if (reorderDraft && (reorderDraft.key !== reorderKey || !effectiveDrawerOpen)) setReorderDraft(null);
   }, [reorderDraft, reorderKey, effectiveDrawerOpen]);
-  const reorderOrigin = activeReorder?.from;
+  const addedReorderPane = activeReorder?.lastAdded?.id;
+  const reorderFocusId = addedReorderPane ?? activeReorder?.from;
   useLayoutEffect(() => {
-    if (!reorderOrigin) return;
-    const grip = columnRefs.current[reorderOrigin]?.querySelector<HTMLButtonElement>("[data-pane-order-grip]");
-    // Existing pane grips are available in this commit. Don't lose an arrow key to the next frame.
-    if (grip) {
-      grip.focus();
+    if (!reorderFocusId) return;
+    const focusGrip = () => {
+      const grip = columnRefs.current[reorderFocusId]?.querySelector<HTMLButtonElement>("[data-pane-order-grip]");
+      // The pending reveal owns scrolling for newly added draft panes.
+      grip?.focus({ preventScroll: Boolean(addedReorderPane) });
+      return Boolean(grip);
+    };
+    // Existing grips are available now, while a new portal may mount after this effect.
+    if (focusGrip()) return;
+    const frame = requestAnimationFrame(() => {
+      if (!focusGrip()) shellRef.current?.querySelector<HTMLButtonElement>("[data-pane-order-done]")?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [reorderFocusId, addedReorderPane]);
+  const paneReorder = usePaneReorder(!focusedColumnId, (source, target, after, row) => {
+    const move = (list: DeckColumn[]) => source === fullHeightPaneId && activeReorder
+      ? dropFullHeightPane(list, source, target, after, row)
+      : orderWithoutFullHeightPane(list, fullHeightPaneId, (panes, options) => movePaneRelative(panes, source, target, after, row, options));
+    if (!activeReorder) {
+      if (columns && fullHeightPaneId) replaceColumns(move(columns));
+      else reorderColumn(source, target, after, row);
       return;
     }
-    const frame = requestAnimationFrame(() => columnRefs.current[reorderOrigin]
-      ?.querySelector<HTMLButtonElement>("[data-pane-order-grip]")?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [reorderOrigin]);
-  const paneReorder = usePaneReorder(!focusedColumnId, (source, target, after, row) => {
-    if (!activeReorder) { reorderColumn(source, target, after, row); return; }
-    setReorderDraft(draft => draft?.key === reorderKey
-      ? { ...draft, columns: movePaneRelative(draft.columns, source, target, after, row) } : draft);
-  }, activeReorder ? () => finishReorder(false) : undefined);
+    setReorderDraft(draft => draft?.key === reorderKey ? { ...draft, columns: move(draft.columns) } : draft);
+  }, activeReorder ? () => finishReorder(false) : undefined, fullHeightPaneId ? (source, target) => {
+    if (target !== fullHeightPaneId) return;
+    if (activeReorder) {
+      setReorderDraft(draft => draft?.key === reorderKey
+        ? { ...draft, columns: swapPaneIntoFullHeight(draft.columns, source, target) } : draft);
+    } else if (columns) {
+      // A direct header drag commits on drop, just like other direct moves.
+      replaceColumns(swapPaneIntoFullHeight(columns, source, target));
+    }
+  } : undefined);
   useEffect(() => {
     if (!focusedColumnId || !shadowRoot || paneSettingsId) return;
     const exitPaneFocus = (event: Event) => {
@@ -10167,28 +10385,62 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const threadScrollLeftRef = useRef<number | null>(null);
   const wasThreadConstrainedRef = useRef(false);
   const deckContentHadFocusRef = useRef(false);
-  const paneOrderKey = JSON.stringify([layoutMode, displayedColumns.map(column => [column.id, column.row])]);
+  const paneOrderKey = JSON.stringify([layoutMode, fullHeightPaneId, displayedColumns.map(column => [column.id, column.row])]);
   const lastOccupiedRow = occupiedPaneRows(displayedColumns).at(-1) ?? 0;
   const rowCount = layoutMode === "twoRows" ? Math.max(2, lastOccupiedRow + 1) : 1;
   const scrollableRows = rowCount > 2 && !focusedColumnId;
+  const autoPaneAdd = layoutModeReady && autoFitPaneWidths;
+  const rowsWithVisiblePanes = useMemo(() => {
+    const rows = new Set<number>();
+    if (autoPaneAdd) displayedColumns.forEach((column, index) => {
+      if (column.id !== fullHeightPaneId) rows.add(layoutMode === "twoRows" ? paneRow(column, index, displayedColumns.length) : 0);
+    });
+    return rows;
+  }, [autoPaneAdd, displayedColumns, fullHeightPaneId, layoutMode]);
   const canAddRowFromHeader = layoutModeReady && (columns?.length ?? 0) > 0 && rowCount < MAX_DECK_ROWS;
   const headerAddsRow = headerAddPlacement === "below" && canAddRowFromHeader;
+  const rememberedAddRow = recentHeaderAddRow.current;
+  const preferredHeaderRow = headerAddRowSelection ?? (rememberedAddRow?.key === layoutModeKey ? rememberedAddRow.row : null);
+  const headerExistingRow = autoPaneAdd && preferredHeaderRow !== null && preferredHeaderRow < rowCount
+    ? preferredHeaderRow : lastOccupiedRow;
+  const chooseExistingHeaderRow = (row: DeckRow) => {
+    setHeaderAddRowSelection(row);
+    setHeaderAddPlacement("right");
+  };
+  const visibleAddRows = autoPaneAdd && layoutMode === "twoRows"
+    ? Array.from({ length: rowCount }, (_, row) => row).filter(isDeckRow)
+    : [headerExistingRow];
+  const placementLabel = i18n.t("deck.addPlacementLabel");
   const headerAddPlacementControl = (
-    <div className="deck-layout-mode deck-add-placement" role="group" aria-label={i18n.t("deck.addPlacementLabel")}>
-      <button type="button" className="deck-add-item" aria-pressed={!headerAddsRow} onClick={() => setHeaderAddPlacement("right")}>
-        {i18n.t("deck.addPaneRight")}
-      </button>
-      <button type="button" className="deck-add-item" aria-pressed={headerAddsRow} disabled={!canAddRowFromHeader}
-        data-deck-tooltip={rowCount >= MAX_DECK_ROWS ? i18n.t("deck.addRowLimit", { count: MAX_DECK_ROWS }) : undefined}
-        onClick={() => setHeaderAddPlacement("below")}>
-        {i18n.t("deck.addRow")}
-      </button>
+    <div className="deck-add-placement" role="group" aria-label={placementLabel}>
+      <div className="deck-add-menu-title deck-add-placement-label" aria-hidden="true">{placementLabel}</div>
+      <div className="deck-add-placement-chips">
+        <div className="deck-add-placement-existing">
+          {visibleAddRows.map(row => {
+            const selected = !headerAddsRow && headerExistingRow === row;
+            const label = layoutMode === "twoRows" ? i18n.t("deck.addPlacementRow", { row: row + 1 })
+              : i18n.t("deck.addPlacementRight");
+            return (
+              <button key={row} type="button" className="deck-add-item" data-add-target-row={row}
+                aria-pressed={selected} onClick={() => chooseExistingHeaderRow(row)}>
+                <span>{label}</span><SelectOptionCheck selected={selected} />
+              </button>
+            );
+          })}
+        </div>
+        <button type="button" className="deck-add-item deck-add-placement-new-row" aria-pressed={headerAddsRow} disabled={!canAddRowFromHeader}
+          data-deck-tooltip={rowCount >= MAX_DECK_ROWS ? i18n.t("deck.addRowLimit", { count: MAX_DECK_ROWS }) : undefined}
+          onClick={() => setHeaderAddPlacement("below")}>
+          <PlusIcon /><span>{i18n.t("deck.addPlacementNewRow")}</span>
+        </button>
+      </div>
     </div>
   );
   const paneRows = useRef<Array<HTMLDivElement | null>>([]);
   const columnRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const previousColumnRectsRef = useRef<Record<string, DOMRect>>({});
   const previousColumnOrderRef = useRef<string[]>([]);
+  const appliedReorderKeyboardFocus = useRef<{ id: string } | undefined>(undefined);
   const addMenuRef = useRef<HTMLDivElement | null>(null);
   const viewsMenuRef = useRef<HTMLDivElement | null>(null);
   const actionsMenuRef = useRef<HTMLDivElement | null>(null);
@@ -10213,16 +10465,39 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   useEffect(() => {
     if (!isReorderingPanes || !shadowRoot) return;
     let pressedOutside = false;
+    let touchGap: { id: number; x: number; y: number; released: boolean } | null = null;
     const isRetargeted = (event: Event, path: EventTarget[]) =>
       event.currentTarget === document && path.includes(shadowRoot.host);
     const isInsidePaneOrControls = (path: EventTarget[]) =>
       path.some(node => node instanceof Element &&
-        node.matches(".deck-pane-frame, .deck-pane-reorder-toolbar") && shellRef.current?.contains(node));
+        node.matches(".deck-pane-frame, .deck-pane-reorder-toolbar, .deck-reorder-add-surface, .deck-add-menu--tail") &&
+        shellRef.current?.contains(node));
+    const isBlankAt = (x: number, y: number) => {
+      const hit = shadowRoot.elementFromPoint(x, y);
+      return hit?.matches(".deck-scroll-wrap, .deck-columns, .deck-spanning-rows, .deck-column-row, .deck-row-scroll, .deck-full-height-slot") &&
+        shellRef.current?.contains(hit);
+    };
     const handlePointerDown = (event: Event) => {
       const pointer = event as PointerEvent;
       const path = pointer.composedPath();
       if (!pointer.isPrimary || pointer.button !== 0 || isRetargeted(pointer, path)) return;
       pressedOutside = !isInsidePaneOrControls(path);
+      touchGap = null;
+      // Chromium can snap a tap in a narrow gap to the nearest pane grip.
+      // Use the physical touch point only for this case; don't retarget other buttons.
+      if (pointer.pointerType === "touch" && event.currentTarget === shadowRoot &&
+        path.some(node => node instanceof Element && node.matches("[data-pane-order-grip]")) &&
+        isBlankAt(pointer.clientX, pointer.clientY)) {
+        touchGap = { id: pointer.pointerId, x: pointer.clientX, y: pointer.clientY, released: false };
+        pointer.stopPropagation();
+      }
+    };
+    const handleTouchGapEnd = (event: Event) => {
+      const pointer = event as PointerEvent;
+      if (!touchGap || touchGap.id !== pointer.pointerId || isRetargeted(pointer, pointer.composedPath())) return;
+      touchGap.released = pointer.type === "pointerup" &&
+        Math.hypot(pointer.clientX - touchGap.x, pointer.clientY - touchGap.y) < 6 &&
+        Boolean(isBlankAt(pointer.clientX, pointer.clientY));
     };
     const handleClick = (event: Event) => {
       const click = event as MouseEvent;
@@ -10230,10 +10505,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       // Internal events need the unretargeted path from the closed Deck root.
       if (isRetargeted(click, path) || click.detail === 0 || click.button !== 0) return;
       const beganOutside = pressedOutside;
+      const tappedGap = touchGap?.released && (click as PointerEvent).pointerType === "touch";
       pressedOutside = false;
+      touchGap = null;
       // A release after dragging may target the grid. Only a new press in
       // the background should save. Keep Done and Cancel independent.
-      if (!beganOutside || isInsidePaneOrControls(path)) return;
+      if (!tappedGap && (!beganOutside || isInsidePaneOrControls(path))) return;
       click.preventDefault();
       click.stopImmediatePropagation();
       saveReorderFromOutside();
@@ -10241,11 +10518,15 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     const targets = [document, shadowRoot];
     for (const target of targets) {
       target.addEventListener("pointerdown", handlePointerDown, true);
+      target.addEventListener("pointerup", handleTouchGapEnd, true);
+      target.addEventListener("pointercancel", handleTouchGapEnd, true);
       target.addEventListener("click", handleClick, true);
     }
     return () => {
       for (const target of targets) {
         target.removeEventListener("pointerdown", handlePointerDown, true);
+        target.removeEventListener("pointerup", handleTouchGapEnd, true);
+        target.removeEventListener("pointercancel", handleTouchGapEnd, true);
         target.removeEventListener("click", handleClick, true);
       }
     };
@@ -10617,20 +10898,39 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     };
   }, [drawerOpen]);
 
+  const keyboardMoveFocus = activeReorder?.keyboardFocus;
   useLayoutEffect(() => {
     const root = paneRows.current[0]?.closest<HTMLElement>(".deck-scroll-wrap");
     if (!root) return;
     const restoreScroll = preservePaneScroll(root);
     const active = shadowRoot?.activeElement;
-    const grip = active instanceof HTMLButtonElement && active.hasAttribute("data-pane-order-grip") ? active : null;
+    const requestedFocus = keyboardMoveFocus !== appliedReorderKeyboardFocus.current ? keyboardMoveFocus : undefined;
+    appliedReorderKeyboardFocus.current = keyboardMoveFocus;
+    // React may delete the source row before this effect moves its pane host.
+    // Restore the keyboard grip even when removing that row already blurred it.
+    const activeInDocument = root.ownerDocument.activeElement;
+    const fellBackToDeck = !active && root.ownerDocument.hasFocus() &&
+      (activeInDocument === shadowRoot?.host || activeInDocument === root.ownerDocument.body);
+    const grip = active instanceof HTMLButtonElement && active.matches("[data-pane-order-grip], [data-pane-order-full-height]")
+      ? active
+      : fellBackToDeck && requestedFocus
+        ? columnRefs.current[requestedFocus.id]?.querySelector<HTMLButtonElement>("[data-pane-order-grip]")
+        : null;
     displayedColumns.forEach((column, index) => {
-      const row = paneRows.current[layoutMode === "twoRows" ? paneRow(column, index, displayedColumns.length) : 0];
+      const row = column.id === fullHeightPaneId ? fullHeightSlotRef.current
+        : paneRows.current[layoutMode === "twoRows" ? paneRow(column, index, displayedColumns.length) : 0];
       const frame = columnRefs.current[column.id];
       if (row && frame) row.insertBefore(frame, row.querySelector(".deck-column-tail"));
     });
     restoreScroll();
     if (grip?.isConnected && shadowRoot?.activeElement !== grip) grip.focus({ preventScroll: true });
-  }, [paneOrderKey]);
+  }, [paneOrderKey, keyboardMoveFocus, shadowRoot]);
+  useLayoutEffect(() => {
+    const id = fullHeightSettingsFocus.current;
+    if (!id) return;
+    fullHeightSettingsFocus.current = null;
+    columnRefs.current[id]?.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]")?.focus({ preventScroll: true });
+  }, [configuredFullHeightPaneId]);
 
   useLayoutEffect(() => {
     const currentColumns = columns ?? [];
@@ -10953,6 +11253,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       },
       onUserUpdated: (user) => { updateUsersRef.current([user]); },
       onDisplayPreferenceChanged: () => setStateRefreshNonce((current) => current + 1),
+      onSavedPostsChanged: nativeSavedPosts?.receive,
       onMentionMetadataChanged: () => {
         debugLog("app.ws.mention-metadata-refresh", {
           reason: "mention-definition-changed",
@@ -11086,6 +11387,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     effectiveRealtimeEnabled,
     realtimeMentionKeys,
     scheduleMentionReconcile,
+    nativeSavedPosts,
     state.sessionExpired,
     state.userId,
     state.username,
@@ -11258,6 +11560,30 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     }
   };
 
+  const toggleRailAdd = (button: HTMLButtonElement) => {
+    const same = railAddButtonRef.current === button;
+    railAddButtonRef.current = button;
+    railAddMenuRef.current = button.closest<HTMLDivElement>("[data-deck-add-surface], .deck-column-tail");
+    setRailAddAnchor(button);
+    setShowAddMenu(false);
+    setShowViewsMenu(false);
+    setShowActionsMenu(false);
+    setShowRailAddMenu(current => !current || !same);
+  };
+
+  const renderEmptyPaneAdd = (row: number) => (
+    <div className="deck-empty-add-surface" data-deck-add-surface="">
+      <button type="button" className="deck-button deck-topbar-button"
+        data-add-row={row} data-deck-add-context="empty" aria-controls={RAIL_ADD_MENU_ID}
+        aria-label={displayedColumns.length && layoutMode === "twoRows" ? i18n.t("deck.addToDeckRow", { row: row + 1 }) : undefined}
+        aria-expanded={showRailAddMenu && railAddAnchor?.dataset.deckAddContext === "empty" &&
+          railAddAnchor.dataset.addRow === String(row)}
+        onClick={event => toggleRailAdd(event.currentTarget)}>
+        <PlusIcon />{i18n.t("deck.addPaneLabel")}
+      </button>
+    </div>
+  );
+
   const handleAddColumn = (
     type: DeckColumnType,
     defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>,
@@ -11266,10 +11592,24 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     const addingRow = showRailAddMenu ? railAddButtonRef.current?.dataset.addNewRow === "true" : fromHeader && headerAddsRow;
     if (addingRow && (!layoutModeReady || rowCount >= MAX_DECK_ROWS)) return "";
     const triggerRow = showRailAddMenu ? Number(railAddButtonRef.current?.dataset.addRow)
-      : fromHeader ? lastOccupiedRow + (addingRow ? 1 : 0) : Number.NaN;
+      : fromHeader ? (addingRow ? lastOccupiedRow + 1 : headerExistingRow) : Number.NaN;
     const row = layoutMode === "twoRows" || columns?.some(column => column.row !== undefined)
       ? isDeckRow(triggerRow) ? triggerRow : 0 : undefined;
+    if (activeReorder && showRailAddMenu && railAddAnchor?.dataset.deckAddContext === "reorder") {
+      const next = createColumn(type, { row, ...defaults });
+      setReorderDraft(draft => draft?.key === reorderKey ? {
+        ...draft,
+        columns: [...draft.columns, next].sort((a, b) => (a.row ?? 0) - (b.row ?? 0)),
+        lastAdded: { id: next.id, needsSetup: needsPaneSetup(type, defaults) },
+      } : draft);
+      setShowRailAddMenu(false);
+      setPendingScrollColumnId(next.id);
+      return next.id;
+    }
     const startingRows = layoutMode === "row" && addingRow;
+    if (fromHeader && autoPaneAdd && isDeckRow(triggerRow)) {
+      recentHeaderAddRow.current = { key: layoutModeKey, row: triggerRow };
+    }
     let nextId: string;
     if (startingRows) {
       const next = createColumn(type, { ...defaults, row: 1 });
@@ -11288,38 +11628,49 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     return nextId;
   };
 
-  const handleAddCurrentChannelWatch = useCallback(() => {
-    if (!state.currentChannelId) {
-      return "";
-    }
+  // Use the same identity guard for rendering and activation: the host can
+  // navigate before the menu and its callback have received the next state.
+  const getCurrentWatchChannel = useCallback(() => {
+    const channel = state.resolvedRouteChannel;
+    return channel && channel.id === state.currentChannelId &&
+      state.resolvedRouteIdentity === getCurrentRouteIdentity() ? channel : null;
+  }, [state.currentChannelId, state.resolvedRouteIdentity, state.resolvedRouteChannel]);
 
-    return handleAddColumn(
-      state.currentTeamId ? "channelWatch" : "dmWatch",
-      {
-        teamId: state.currentTeamId,
-        channelId: state.currentChannelId,
-      },
-    );
-  }, [handleAddColumn, state.currentChannelId, state.currentTeamId]);
+  const handleAddCurrentChannelWatch = useCallback(() => {
+    const channel = getCurrentWatchChannel();
+    if (!channel) return "";
+    const direct = isDirectMessageChannel(channel);
+    return handleAddColumn(direct || !state.currentTeamId ? "dmWatch" : "channelWatch", {
+      teamId: direct ? undefined : state.currentTeamId,
+      channelId: channel.id,
+    });
+  }, [getCurrentWatchChannel, handleAddColumn, state.currentTeamId]);
+
+  const renderAddPaneChoices = () => {
+    const channel = getCurrentWatchChannel();
+    const currentTarget = channel ? currentWatchTargetLabel(channel, userDirectory, state.userId, nameFormat) : undefined;
+    return <>
+      <AddPaneMenuActions canWatchCurrent={Boolean(channel)} currentTarget={currentTarget}
+        onAdd={handleAddColumn} onWatchCurrent={handleAddCurrentChannelWatch} />
+      {recentTargets.length > 0 && <DeckMenuSection section="recent" title={text.recentLabel}>
+        {recentTargets.map(target => {
+          const label = formatRecentTargetLabel(target);
+          const description = target.teamLabel ? target.teamLabel + " / " + label : label;
+          return <button key={target.type + ":" + target.teamId + ":" + target.channelId} type="button"
+            className="deck-add-item deck-add-item--recent deck-recent-channel"
+            onClick={() => handleAddColumn(target.type, { teamId: target.teamId || undefined, channelId: target.channelId })}
+            aria-label={description} data-deck-tooltip={description}>
+            <ViewMenuIcon kind="recent" />
+            <span className="deck-recent-channel-label"><span>{label}</span><small>{target.teamLabel}</small></span>
+          </button>;
+        })}
+      </DeckMenuSection>}
+    </>;
+  };
 
   const renderHeaderAddControls = () => <>
-    <div className="deck-add-menu-title deck-add-location-title">{i18n.t("deck.addPlacementLabel")}</div>
     {headerAddPlacementControl}
-    <AddPaneMenuActions grouped canWatchCurrent={Boolean(state.currentChannelId)}
-      onAdd={handleAddColumn} onWatchCurrent={handleAddCurrentChannelWatch} />
-    {recentTargets.length > 0 && <DeckMenuSection section="recent" title={text.recentLabel}>
-      {recentTargets.map(target => {
-        const label = formatRecentTargetLabel(target);
-        const description = target.teamLabel ? target.teamLabel + " / " + label : label;
-        return <button key={target.type + ":" + target.teamId + ":" + target.channelId} type="button"
-          className="deck-add-item deck-add-item--recent deck-recent-channel"
-          onClick={() => handleAddColumn(target.type, { teamId: target.teamId || undefined, channelId: target.channelId })}
-          aria-label={description} data-deck-tooltip={description}>
-          <ViewMenuIcon kind="recent" />
-          <span className="deck-recent-channel-label"><span>{label}</span><small>{target.teamLabel}</small></span>
-        </button>;
-      })}
-    </DeckMenuSection>}
+    {renderAddPaneChoices()}
   </>;
 
   useEffect(() => {
@@ -11337,13 +11688,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         block: "nearest",
         inline: "end",
       });
+      showAddedPaneCue(element, pendingScrollColumnId);
       setPendingScrollColumnId(null);
     });
 
     return () => {
       window.cancelAnimationFrame(frame);
     };
-  }, [columns, pendingScrollColumnId]);
+  }, [displayedColumns, pendingScrollColumnId, showAddedPaneCue]);
 
   useEffect(() => {
     if (!showAddMenu && !showViewsMenu && !showActionsMenu && !showRailAddMenu) {
@@ -11351,8 +11703,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") {
+      if (event.key !== "Escape" || event.isComposing) {
         return;
+      }
+      if (showRailAddMenu && railAddButtonRef.current?.dataset.deckAddContext === "reorder") {
+        event.preventDefault();
+        event.stopPropagation();
       }
 
       const trigger = showRailAddMenu ? railAddButtonRef.current
@@ -11380,21 +11736,30 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
 
     const shell = shellRef.current;
     const button = railAddAnchor;
-    if (!shell || !button) {
+    if (!shell || !button?.isConnected) {
+      setShowRailAddMenu(false);
       return;
     }
 
     const updatePosition = () => {
       const shellRect = shell.getBoundingClientRect();
       const buttonRect = button.getBoundingClientRect();
-      const estimatedHeight = 360;
       const margin = 12;
-      const belowTop = buttonRect.bottom - shellRect.top + 8;
-      const aboveTop = buttonRect.top - shellRect.top - estimatedHeight - 8;
-      const top = aboveTop >= margin ? aboveTop : Math.max(margin, Math.min(belowTop, shellRect.height - estimatedHeight - margin));
+      const wantedMax = Math.round(Math.min(window.innerHeight * 0.76, 680));
+      const belowTop = Math.max(margin, buttonRect.bottom - shellRect.top + 8);
+      const aboveBottom = Math.max(margin, shellRect.bottom - buttonRect.top + 8);
+      const below = shellRect.height - margin - belowTop;
+      const above = shellRect.height - margin - aboveBottom;
+      const openBelow = below >= wantedMax || below >= above;
+      const available = Math.max(below, above);
+      // A compact rail may have too little room on either side of its trigger.
+      // In that case give the grouped menu the full rail and keep its body scrollable.
+      const overlay = available < 200;
+      const maxHeight = Math.max(0, Math.floor(Math.min(wantedMax, overlay ? shellRect.height - margin * 2 : available)));
       const menuWidth = Math.min(320, shellRect.width - 2 * margin);
       const right = Math.max(margin, Math.min(shellRect.right - buttonRect.right, shellRect.width - menuWidth - margin));
-      setRailAddMenuPosition({ top, right });
+      setRailAddMenuPosition({ top: overlay ? margin : openBelow ? belowTop : "auto",
+        bottom: !overlay && !openBelow ? aboveBottom : "auto", right, maxHeight });
     };
 
     updatePosition();
@@ -11412,6 +11777,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       window.removeEventListener("resize", updatePosition);
     };
   }, [showRailAddMenu, railAddAnchor]);
+
+  useEffect(() => {
+    if (!showRailAddMenu || !railAddMenuPosition || !railAddAnchor?.dataset.deckAddContext) return;
+    // Contextual launchers and the shared menu are not adjacent in the tab order.
+    railAddOverlayMenuRef.current?.querySelector<HTMLButtonElement>("[data-pane-add-kind]")?.focus({ preventScroll: true });
+  }, [showRailAddMenu, railAddAnchor, Boolean(railAddMenuPosition)]);
 
   useEffect(() => {
     if (!showAddMenu && !showViewsMenu && !showActionsMenu && !showRailAddMenu) {
@@ -12097,9 +12468,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <PaneReorderEntryContext.Provider value={reorderEntry}>
     <PostStyleContext.Provider value={isMattermostPostStyle}>
     <PostLinkLabelsContext.Provider value={text.postLinkMenuLabels}>
+    <NativeSavedPostsContext.Provider value={nativeSavedPosts}>
     <PostClockContext.Provider value={postClockValue}>
     <PostNameContext.Provider value={nameFormat}>
     <PostMentionNamesContext.Provider value={mentionNames}>
+    <ReplyNotificationContext.Provider value={state.currentUser?.notify_props?.comments}>
     <PostSurroundingUsersContext.Provider value={state.userId ? ensureUsers : null}>
     <ShowPostReactionsContext.Provider value={deckSettings.loaded && deckSettings.showPostReactions}>
     <PaneArrivalsContext.Provider value={arrivalRegistry}>
@@ -12239,10 +12612,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         aria-label={effectiveDrawerOpen ? text.hideDeck : text.showDeck}
         data-deck-tooltip={effectiveDrawerOpen ? text.hideDeck : text.showDeck}
       >
-        <DrawerToggleIcon open={effectiveDrawerOpen} />
+        {effectiveDrawerOpen ? <DrawerToggleIcon open /> : <>
+          <DeckBrandIcon />
+          <span className="deck-collapsed-banner" aria-hidden="true">{text.title}</span>
+          <DrawerToggleIcon open={false} />
+        </>}
       </button>
-
-      {!effectiveDrawerOpen && <div className="deck-collapsed-banner">Mattermost Deck</div>}
       {contentMounted && (
         <div
           ref={deckContentRef}
@@ -12261,7 +12636,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             });
           }}
         >
-          <header className={`deck-topbar deck-topbar--compact${isCompactHeader ? " deck-topbar--collapsed" : ""}`}>
+          <header className={`deck-topbar deck-topbar--compact${isCompactHeader ? " deck-topbar--collapsed" : ""}`}
+            data-fit-pane-gutter={layoutModeReady && autoFitPaneWidths ? "" : undefined}>
             <div className="deck-topbar-copy">
               <h1>
                 <span>{text.title}</span>
@@ -12277,16 +12653,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               <button type="button" className="deck-button deck-topbar-button" data-pane-order-done="" onClick={() => finishReorder(true)}>{i18n.t("deck.paneReorderDone")}</button>
             </div> : <div className="deck-topbar-actions">
               <ConnectionBadge health={apiHealth} notice={headerConnectionNotice} modeLabel={connectionModeLabel} compact={isCompactHeader} themeStyle={shellStyle} themeMode={resolveTheme(deckSettings.theme)} />
-              <button
-                type="button"
-                className="deck-button deck-button--secondary deck-topbar-button deck-settings-button"
-                onClick={handleOpenSettings}
-                data-deck-tooltip={text.settingsHint}
-                aria-label={text.settingsHint}
-              >
-                <SettingsIcon />
-                <span className="deck-button-label">{text.settingsLabel}</span>
-              </button>
               <div className="deck-add-wrap deck-views-wrap" ref={viewsMenuRef}>
                 <button
                   type="button"
@@ -12320,12 +12686,13 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   </div>
                 ) : null}
               </div>
-              <div className="deck-add-wrap" ref={addMenuRef}>
+              <div className="deck-add-wrap" data-auto-pane-add={autoPaneAdd ? "" : undefined} ref={addMenuRef}>
                 <button
                   type="button"
                   className="deck-button deck-topbar-button"
                   onClick={() => {
                     setHeaderAddPlacement("right");
+                    setHeaderAddRowSelection(null);
                     setShowAddMenu((current) => {
                       const next = !current;
                       if (next) {
@@ -12338,6 +12705,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   }}
                   disabled={columns === null || state.status === "loading"}
                   aria-expanded={showAddMenu}
+                  data-deck-tooltip={isCompactHeader && autoPaneAdd ? i18n.t("deck.addPaneLabel") : undefined}
                   aria-controls={ADD_MENU_ID}
                 >
                   <PlusIcon />
@@ -12366,7 +12734,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                     });
                   }}
                   aria-label={isCompactHeader && displayedArrivals.length ? i18n.t("deck.paneArrivalsMoreLabel", { count: displayedArrivals.length }) : text.moreActionsLabel}
-                  disabled={columns === null || state.status === "loading"}
                   aria-expanded={showActionsMenu}
                   aria-controls={ACTIONS_MENU_ID}
                 >
@@ -12379,31 +12746,33 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                       <span>{i18n.t("deck.moreMenuTitle")}</span>
                       <span className="deck-more-menu-status">{statusText}</span>
                     </div>
-                    {isCompactHeader && <>
-                      <DeckMenuSection section="settings" title={text.settingsLabel}>
-                        <button type="button" className="deck-add-item" data-deck-menu-action="settings"
-                          onClick={() => {
-                            handleOpenSettings();
-                            setShowActionsMenu(false);
-                          }}>
-                          <SettingsMenuLabel label={text.settingsButton} />
-                        </button>
-                      </DeckMenuSection>
+                    <DeckMenuSection section="settings" title={text.settingsLabel}>
+                      <button type="button" className="deck-add-item" data-deck-menu-action="settings"
+                        onClick={() => {
+                          handleOpenSettings();
+                          setShowActionsMenu(false);
+                        }}>
+                        <SettingsMenuLabel label={text.settingsButton} />
+                      </button>
+                    </DeckMenuSection>
+                    {columns !== null && state.status !== "loading" && isCompactHeader && <>
                       {renderPaneArrivals()}
                       <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.viewsLabel}</div>
                       {renderLayoutModeControls("actions")}
                       {renderSavedViewControls()}
-                      <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.choosePane}</div>
-                      {renderHeaderAddControls()}
+                      {!autoPaneAdd && <>
+                        <div className="deck-add-menu-title deck-add-menu-title--secondary">{text.choosePane}</div>
+                        {renderHeaderAddControls()}
+                      </>}
                     </>}
-                    <DeckMenuSection section="transfer" title={i18n.t("deck.layoutTransferGroup")}>
+                    {columns !== null && state.status !== "loading" && <DeckMenuSection section="transfer" title={i18n.t("deck.layoutTransferGroup")}>
                       <button type="button" className="deck-add-item deck-layout-action" data-deck-menu-action="export" onClick={handleExportLayout}>
                         <ViewMenuIcon kind="export" /><span>{text.exportLayout}</span>
                       </button>
                       <button type="button" className="deck-add-item deck-layout-action" data-deck-menu-action="import" onClick={handleImportLayout}>
                         <ViewMenuIcon kind="import" /><span>{text.importLayout}</span>
                       </button>
-                    </DeckMenuSection>
+                    </DeckMenuSection>}
                   </div>
                 ) : null}
               </div>
@@ -12417,6 +12786,10 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           <div
             ref={scrollWrapRef}
             className={`deck-scroll-wrap${scrollableRows ? " deck-scroll-wrap--multi" : ""}`}
+            data-full-height-scroll={fullHeightWorkspaceScroll ? "true" : undefined}
+            tabIndex={fullHeightWorkspaceScroll ? 0 : undefined}
+            role={fullHeightWorkspaceScroll ? "region" : undefined}
+            aria-label={fullHeightWorkspaceScroll ? i18n.t("deck.fullHeightScrollLabel") : undefined}
             onScroll={(event) => {
               if (effectiveDrawerOpen) {
                 lastHorizontalScrollLeftRef.current = event.currentTarget.scrollLeft;
@@ -12425,8 +12798,10 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           >
             <div
               {...paneReorder}
-              className={`deck-columns${focusedColumnId ? " deck-columns--focus" : layoutMode === "twoRows" && !isInitialLoading && !shouldSafeStop ? " deck-columns--two-rows" : ""}`}
+              className={`deck-columns${focusedColumnId ? " deck-columns--focus" : layoutMode === "twoRows" && !isInitialLoading && !shouldSafeStop ? " deck-columns--two-rows" : ""}${fullHeightPaneId && !isInitialLoading && !shouldSafeStop ? " deck-columns--full-height" : ""}`}
               data-pane-reordering={activeReorder ? "true" : undefined}
+              data-pane-header-drag={!focusedColumnId && !activeReorder && displayedColumns.length > 0 &&
+                (displayedColumns.length > 1 || layoutMode === "twoRows") ? "" : undefined}
               data-auto-pane-widths={layoutModeReady && autoFitPaneWidths && !focusedColumnId ? "true" : undefined}
               data-row-count={rowCount}
               data-row-sizing={scrollableRows && rowHeights.length ? "fixed" : undefined}
@@ -12479,32 +12854,20 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                     </article>
                   </section>
                 </div>
-              ) : <>
+              ) : autoPaneAdd && displayedColumns.length === 0 ? renderEmptyPaneAdd(0) : <>
+              <div className="deck-full-height-slot" ref={fullHeightSlotRef} />
+              <div className="deck-spanning-rows">
               {Array.from({ length: rowCount }, (_, index) => index).map(rowIndex => <div key={rowIndex} className="deck-column-row"
                 style={scrollableRows && rowHeights[rowIndex] != null ? { "--deck-row-height": `${rowHeights[rowIndex]}px` } as React.CSSProperties : undefined}>
-                <div className="deck-row-scroll" ref={element => { paneRows.current[rowIndex] = element; }}>
+                <div className="deck-row-scroll" data-deck-add-preview-row={rowIndex} ref={element => { paneRows.current[rowIndex] = element; }}>
+              {autoPaneAdd && !activeReorder && !focusedColumnId && !rowsWithVisiblePanes.has(rowIndex) && renderEmptyPaneAdd(rowIndex)}
 
-              {(layoutMode === "twoRows" || rowIndex === 0) && (
+              {!autoPaneAdd && (layoutMode === "twoRows" || rowIndex === 0) && (
                 <div className="deck-column-tail">
                   <button
                     type="button"
                     className="deck-column-add-button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      const sameButton = railAddButtonRef.current === event.currentTarget;
-                      railAddButtonRef.current = event.currentTarget;
-                      setRailAddAnchor(event.currentTarget);
-                      railAddMenuRef.current = event.currentTarget.parentElement as HTMLDivElement;
-                      setShowRailAddMenu((current) => {
-                        const next = !current || !sameButton;
-                        if (next) {
-                          setShowAddMenu(false);
-                          setShowViewsMenu(false);
-                          setShowActionsMenu(false);
-                        }
-                        return next;
-                      });
-                    }}
+                    onClick={event => toggleRailAdd(event.currentTarget)}
                     aria-label={i18n.t("deck.addPaneRight")}
                     data-deck-tooltip={i18n.t("deck.addPaneRight")}
                     data-add-row={rowIndex}
@@ -12522,16 +12885,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                         data-add-row={layoutMode === "row" ? 1 : lastOccupiedRow + 1} data-add-new-row="true"
                         aria-expanded={showRailAddMenu && railAddButtonRef.current?.dataset.addNewRow === "true"}
                         aria-controls={RAIL_ADD_MENU_ID}
-                        onClick={event => {
-                          const sameButton = railAddButtonRef.current === event.currentTarget;
-                          railAddButtonRef.current = event.currentTarget;
-                          setRailAddAnchor(event.currentTarget);
-                          railAddMenuRef.current = event.currentTarget.closest(".deck-column-tail");
-                          setShowAddMenu(false);
-                          setShowViewsMenu(false);
-                          setShowActionsMenu(false);
-                          setShowRailAddMenu(current => !current || !sameButton);
-                        }}>
+                        onClick={event => toggleRailAdd(event.currentTarget)}>
                         <AddDeckRowIcon />
                       </button>
                     </span>
@@ -12539,11 +12893,31 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 </div>
               )}
               </div>
+                {autoPaneAdd && activeReorder && (
+                  <div className="deck-reorder-add-surface" data-deck-add-surface="">
+                    <button type="button" className="deck-button deck-button--secondary"
+                      data-add-row={rowIndex} data-deck-add-context="reorder" aria-controls={RAIL_ADD_MENU_ID}
+                      aria-label={i18n.t("deck.addToDeckRow", { row: rowIndex + 1 })}
+                      aria-expanded={showRailAddMenu && railAddAnchor?.dataset.deckAddContext === "reorder" &&
+                        railAddAnchor.dataset.addRow === String(rowIndex)}
+                      onClick={event => toggleRailAdd(event.currentTarget)}
+                      onKeyDown={event => {
+                        if (event.key === "Escape" && !showRailAddMenu) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          finishReorder(false);
+                        }
+                      }}>
+                      <PlusIcon />{i18n.t("deck.addToThisRow")}
+                    </button>
+                  </div>
+                )}
                 {rowIndex === 0 && rowCount === 2 && layoutMode === "twoRows" && !focusedColumnId && layoutModeReady
                   ? <RowSplitter value={rowSplit} onChange={changeRowSplit} /> : null}
                 {scrollableRows && layoutModeReady &&
                   <RowHeightHandle rowNumber={rowIndex + 1} height={rowHeights[rowIndex] ?? null} onChange={resizeIndividualRow} />}
               </div>)}
+              </div>
                 {displayedColumns.map((column, index) => {
                 const allColumns = displayedColumns;
                 const setColumnRef = (element: HTMLDivElement | null) => {
@@ -12556,16 +12930,32 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   paneId: column.id,
                   customTitle: column.customTitle,
                   onRename: (customTitle: string | undefined) => updateColumn(column.id, { customTitle }),
-                  getContainer: () => paneRows.current[layoutMode === "twoRows" ? paneRow(column, index, allColumns.length) : 0],
+                  getContainer: () => column.id === fullHeightPaneId ? fullHeightSlotRef.current
+                    : paneRows.current[layoutMode === "twoRows" ? paneRow(column, index, allColumns.length) : 0],
                   frameRef: setColumnRef,
                   className: motionClassName,
                   width: normalisePreferredColumnWidth(column.width ?? deckSettings.preferredColumnWidth),
                   focused: isFocusedPane,
-                  autoWidth: layoutModeReady && autoFitPaneWidths && !focusedColumnId,
-                  reorder: activeReorder ? (key: string) => {
-                    setReorderDraft(draft => draft?.key === reorderKey
-                      ? { ...draft, columns: movePaneByKey(draft.columns, column.id, key, layoutMode === "twoRows") } : draft);
+                  autoWidth: layoutModeReady && autoFitPaneWidths && !focusedColumnId && column.id !== fullHeightPaneId,
+                  fullHeight: column.id === fullHeightPaneId,
+                  fullHeightOption: allowFullHeight ? {
+                    selected: column.id === configuredFullHeightPaneId,
+                    replacing: configuredFullHeightPaneId !== null && column.id !== configuredFullHeightPaneId,
+                    onToggle: () => changeFullHeightPane(column.id),
                   } : undefined,
+                  reorder: activeReorder ? (key: string) => {
+                    if (column.id === fullHeightPaneId) {
+                      if (key === "ArrowRight") changeFullHeightPane(column.id);
+                      return;
+                    }
+                    setReorderDraft(draft => {
+                      if (draft?.key !== reorderKey) return draft;
+                      const next = orderWithoutFullHeightPane(draft.columns, fullHeightPaneId,
+                        (panes, options) => movePaneByKey(panes, column.id, key, layoutMode === "twoRows", options));
+                      return next === draft.columns ? draft : { ...draft, columns: next, keyboardFocus: { id: column.id } };
+                    });
+                  } : undefined,
+                  onConfirmReorder: activeReorder ? () => finishReorder(true) : undefined,
                   onResize: (width: number | undefined) => updateColumn(column.id, { width }),
                 };
                 switch (column.type) {
@@ -12630,7 +13020,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                         onUpdate={updateColumn} onRemove={removeColumn} onOpenPost={handleOpenPost}
                         postClickAction={deckSettings.postClickAction} compactMode={isCompactPostStyle}
                         columnColors={deckSettings.columnColors} showImagePreviews={deckSettings.showImagePreviews}
-                        language={deckSettings.language} highlightTerms={displayHighlightTerms}
+                        language={deckSettings.language} reversedPostOrder={displayPostsNewestAtBottom} highlightTerms={displayHighlightTerms}
                         isFocusedPane={isFocusedPane} onToggleFocus={togglePaneFocus} />
                     </PaneFrame>;
                   case "channelWatch":
@@ -12813,11 +13203,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               ref={railAddOverlayMenuRef}
               id={RAIL_ADD_MENU_ID}
               className="deck-add-menu deck-add-menu--tail"
-              style={{ top: `${railAddMenuPosition.top}px`, right: `${railAddMenuPosition.right}px` }}
+              style={railAddMenuPosition}
             >
-              <div className="deck-add-menu-title">{railAddButtonRef.current?.dataset.addNewRow === "true" ? i18n.t("deck.addRow") : text.choosePane}</div>
-              <AddPaneMenuActions canWatchCurrent={Boolean(state.currentChannelId)}
-                onAdd={handleAddColumn} onWatchCurrent={handleAddCurrentChannelWatch} />
+              <div className="deck-add-menu-title deck-add-location-title">{
+                railAddAnchor?.dataset.deckAddContext === "empty" && displayedColumns.length === 0 ? i18n.t("deck.addPaneLabel")
+                  : railAddAnchor?.dataset.deckAddContext ? i18n.t("deck.addToDeckRow", { row: Number(railAddAnchor.dataset.addRow) + 1 })
+                  : railAddAnchor?.dataset.addNewRow === "true" ? i18n.t("deck.addRow") : i18n.t("deck.addPaneRight")
+              }</div>
+              {renderAddPaneChoices()}
             </div>
           ) : null}
         </div>
@@ -12828,9 +13221,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     </PaneArrivalsContext.Provider>
     </ShowPostReactionsContext.Provider>
     </PostSurroundingUsersContext.Provider>
+    </ReplyNotificationContext.Provider>
     </PostMentionNamesContext.Provider>
     </PostNameContext.Provider>
     </PostClockContext.Provider>
+    </NativeSavedPostsContext.Provider>
     </PostLinkLabelsContext.Provider>
     </PostStyleContext.Provider>
     </PaneReorderEntryContext.Provider>

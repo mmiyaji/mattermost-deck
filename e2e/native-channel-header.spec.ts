@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
+import { dispatchMouseBack } from "./dispatch-mouse-back";
 
 test("channel header preserves one line and requests channel details only when needed", async ({}, info) => {
   const user = { id: "u".repeat(26), username: "qauser" };
@@ -83,7 +84,9 @@ test("channel header preserves one line and requests channel details only when n
     else if (p === "/channels/ids" || p.endsWith("/channels")) data = [first, second];
     else if (p.includes("/channels/name/") || p === "/channels/" + first.id) data = first;
     else if (p === "/channels/" + second.id) data = second;
-    else if (p === "/channels/" + first.id + "/posts") data = { order: timeline.map(row => row.id), posts: timelinePosts };
+    else if (p === "/posts/" + post.id) data = post;
+    else if (p === "/channels/" + first.id + "/posts") data = url.searchParams.has("before") || url.searchParams.has("after")
+      ? { order: [], posts: {} } : { order: timeline.map(row => row.id), posts: timelinePosts };
     else if (p.endsWith("/posts")) data = { order: [], posts: {} };
     else if (p.endsWith("/members/" + user.id)) data = { user_id: user.id, channel_id: first.id, last_viewed_at: 0 };
     else if (p.includes("/threads")) data = { total: 0, threads: [] };
@@ -97,7 +100,7 @@ test("channel header preserves one line and requests channel details only when n
   let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
   try {
     context = await chromium.launchPersistentContext(profile, {
-      channel: "chromium", headless: true, viewport: { width: 1440, height: 900 },
+      channel: "chromium", headless: true, viewport: { width: 1660, height: 900 },
       args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext],
     });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
@@ -108,7 +111,7 @@ test("channel header preserves one line and requests channel details only when n
       "mattermostDeck.pollingIntervalSeconds.v1": "300", "mattermostDeck.drawerOpen.v1": 1,
       "mattermostDeck.preferredRailWidth.v1": "820",
       "mattermostDeck.layout.v1": [first, first, second].map((channel, index) => ({
-        id: "pane" + index, type: "channelWatch", teamId: team.id, channelId: channel.id, width: index === 2 ? 340 : 200,
+        id: "pane" + index, type: "channelWatch", teamId: team.id, channelId: channel.id, width: [200, 260, 340][index],
       })),
     }), { url, team, first, second });
     const page = await context.newPage();
@@ -131,6 +134,8 @@ test("channel header preserves one line and requests channel details only when n
           return {
             text: element.textContent?.trim(), label: element.getAttribute("aria-label"), expanded: element.getAttribute("aria-expanded"),
             description: element.getAttribute("aria-description"), checked: element.getAttribute("aria-checked"),
+            hasPopup: element.getAttribute("aria-haspopup"), visibility: getComputedStyle(element).visibility,
+            iconPath: element.querySelector("svg path")?.getAttribute("d"),
             href: element.getAttribute("href"), imageWidth: element instanceof HTMLImageElement ? element.naturalWidth : undefined,
             inert: element.inert, scrollTop: element.scrollTop,
             latestGap: element.scrollHeight - element.clientHeight - element.scrollTop,
@@ -148,35 +153,78 @@ test("channel header preserves one line and requests channel details only when n
     const title = pane0 + " [data-pane-settings-toggle]";
     const member = pane0 + " [data-pane-members-toggle]";
     const settings = pane0 + " .deck-pane-settings:not(.deck-pane-members)";
+    const memberMenu = settings + " [data-pane-members-menu]";
     const roster = pane0 + " .deck-pane-members";
+    const wideTitleButton = pane2 + " [data-pane-settings-toggle]";
+    const wideMember = pane2 + " [data-pane-members-toggle]";
+    const wideRoster = pane2 + " .deck-pane-members";
+    const removeShortcut = settings + " .deck-pane-settings-header [data-pane-remove-shortcut]";
+    const removeFooter = settings + " .deck-pane-settings-footer .deck-pane-remove";
+    const narrowSearch = settings + ' [data-pane-quick-action="search"]';
+    const narrowFocus = settings + ' [data-pane-quick-action="focus"]';
+    const searchInput = pane0 + " .deck-pane-search input";
+    const removeDialog = ".deck-pane-remove-dialog[open]";
+    const removeCancel = removeDialog + " form > div > button:first-child";
     const click = async (selector: string) => {
       const point = (await find(selector))!;
       await page.mouse.click(point.left + point.width / 2, point.top + point.height / 2);
     };
-    await expect.poll(() => find(member), { timeout: 15_000 }).toMatchObject({ text: "31", label: "Members (31)" });
-    await expect.poll(async () => (await find(pane1 + " [data-pane-members-toggle]"))?.text).toBe("31");
-    await expect.poll(async () => (await find(pane2 + " [data-pane-members-toggle]"))?.text).toBe("0");
+    await expect.poll(() => find(member), { timeout: 15_000 }).toMatchObject({ text: "31", label: "Members (31)", width: 0 });
+    await expect.poll(() => find(pane1 + " [data-pane-members-toggle]"), { timeout: 15_000 }).toMatchObject({ text: "31", width: 0 });
+    await expect.poll(() => find(wideMember), { timeout: 15_000 }).toMatchObject({ text: "0", label: "Members (0)" });
+    expect((await find(wideMember))!.width).toBeGreaterThan(0);
+    expect((await find(pane1))?.width).toBe(260);
     expect(requestBatches).toEqual([[first.id, second.id]]);
     expect(rosterQueries).toEqual([]);
     expect([...rosterAvatarReads]).toEqual([]);
     expect(pins).toBe(0);
     const narrowLabel = (await find(pane0 + " .deck-title-with-icon > span:last-child"))!;
     expect(narrowLabel.clipped).toBe(true);
-    expect(narrowLabel.width).toBeGreaterThanOrEqual(40);
+    expect(narrowLabel.width).toBeGreaterThanOrEqual(135);
     const wideTitle = await find(pane2 + " .deck-title-with-icon > span:last-child");
     expect(wideTitle).toMatchObject({ text: second.display_name, clipped: false });
     expect((await find(pane2))?.width).toBe(340);
     const box = (await find(pane0))!;
     expect(box.width).toBe(200);
-    expect((await find(member))!.right).toBeLessThanOrEqual((await find(pane0 + " .deck-pane-search-toggle"))!.left);
-    expect((await find(pane0 + " [data-pane-control=focus]"))!.right).toBeLessThanOrEqual(box.right);
+    expect(await find(pane0 + " .deck-pane-search-toggle")).toMatchObject({ width: 0 });
+    expect(await find(pane1 + " .deck-pane-search-toggle")).toMatchObject({ width: 0 });
+    expect((await find(wideMember))!.right).toBeLessThanOrEqual((await find(pane2 + " .deck-pane-search-toggle"))!.left);
+    expect(await find(pane0 + " .deck-column-header [data-pane-control=focus]")).toMatchObject({ width: 0 });
     await page.screenshot({ path: info.outputPath("200px-normal-dark.png") });
 
+    await page.keyboard.press("Tab");
     await find(title, "focus");
+    await expect.poll(() => find(".deck-pointer-tooltip strong")).toMatchObject({ text: first.display_name });
     await page.keyboard.press("Space");
     await expect.poll(async () => (await find(title))?.expanded).toBe("true");
+    expect(await find(memberMenu)).toMatchObject({ text: "Members (31)" });
+    expect((await find(memberMenu))!.width).toBeGreaterThan(0);
+    expect((await find(narrowSearch))!.width).toBeGreaterThan(0);
+    expect((await find(narrowFocus))!.width).toBeGreaterThan(0);
+    expect((await find(narrowFocus))!.bottom).toBeLessThanOrEqual((await find(settings + " [data-pane-settings-section=source]"))!.top);
+    expect(rosterQueries).toEqual([]);
     expect((await find(settings))!.top).toBeGreaterThan((await find(pane0 + " .deck-column-header"))!.bottom);
     await page.screenshot({ path: info.outputPath("200px-settings-dark.png") });
+    await find(narrowSearch, "focus");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => find(searchInput)).toMatchObject({ focused: true });
+    await expect.poll(() => find(title)).toMatchObject({ expanded: "false" });
+    await page.keyboard.type("Timeline post 17");
+    await expect.poll(() => find(pane0 + " .deck-pane-search-count")).toMatchObject({ text: "1 / 48" });
+    await page.keyboard.press("Escape");
+    await expect.poll(() => find(searchInput)).toBeNull();
+    await expect.poll(() => find(title)).toMatchObject({ focused: true });
+    await page.keyboard.press("Space");
+    await expect.poll(() => find(narrowFocus)).not.toBeNull();
+    await click(narrowFocus);
+    await expect.poll(() => find(".deck-columns--focus")).not.toBeNull();
+    await expect.poll(() => find(title)).toMatchObject({ focused: true, expanded: "false" });
+    await expect.poll(async () => (await find(pane0 + " .deck-column-header [data-pane-control=focus][aria-pressed=true]"))?.width ?? 0).toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => find(".deck-columns--focus")).toBeNull();
+    await find(title, "focus");
+    await page.keyboard.press("Space");
+    await expect.poll(() => find(narrowSearch)).not.toBeNull();
     const pausedIcon = " [data-pane-refresh-paused]";
     const periodic = settings + " [data-pane-control=pause]";
     expect(await find(pane0 + pausedIcon)).toBeNull();
@@ -185,7 +233,7 @@ test("channel header preserves one line and requests channel details only when n
     await expect.poll(() => find(pane0 + pausedIcon)).not.toBeNull();
     expect((await find(title))?.description).toContain("Periodic refresh paused");
     expect(await find(pane1 + pausedIcon)).toBeNull();
-    expect((await find(pane0 + pausedIcon))!.right).toBeLessThanOrEqual((await find(member))!.left);
+    expect((await find(pane0 + pausedIcon))!.right).toBeLessThanOrEqual((await find(title))!.right);
     expect((await find(title))!.height).toBeLessThanOrEqual((await find(pane0 + " .deck-channel-heading-line"))!.height);
     await page.screenshot({ path: info.outputPath("200px-refresh-paused-dark.png") });
     await find(periodic, "click");
@@ -200,8 +248,7 @@ test("channel header preserves one line and requests channel details only when n
     await page.mouse.move(timelineBox.left + timelineBox.width / 2, timelineBox.top + timelineBox.height / 2);
     await page.mouse.wheel(0, -520);
     await expect.poll(async () => (await find(timelineViewport))?.latestGap ?? 0).toBeGreaterThan(100);
-    const initialScroll = (await find(timelineViewport))!.scrollTop;
-    expect(initialScroll).toBeGreaterThan(0);
+    expect((await find(timelineViewport))!.scrollTop).toBeGreaterThan(0);
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await find(title))?.expanded).toBe("true");
     await find(pane0 + " [data-channel-info]", "click");
@@ -238,6 +285,8 @@ test("channel header preserves one line and requests channel details only when n
     const pinTrigger = pane0 + " [data-channel-pins]";
     const pinView = pane0 + " .deck-column-body [data-channel-pins-view]";
     await find(pinTrigger, "focus");
+    const beforePinScroll = (await find(timelineViewport))!.scrollTop;
+    expect(beforePinScroll).toBeGreaterThan(0);
     await page.keyboard.press("Enter");
     const pinCard = pinView + " [data-deck-post-id='" + post.id + "']";
     const pinBody = pinCard + " .deck-post-disclosure-content";
@@ -263,16 +312,44 @@ test("channel header preserves one line and requests channel details only when n
     expect((await find(pinView))!.right).toBeLessThanOrEqual((await find(pane0))!.right);
     expect(pins).toBe(1);
     await page.screenshot({ path: info.outputPath("200px-pins-in-body-dark.png") });
-    await page.keyboard.press("Escape");
+    const testHistoryLength = await page.evaluate(() => {
+      history.replaceState({ testBack: "previous" }, "");
+      history.pushState({ testBack: "current" }, "");
+      return history.length;
+    });
+    // A detail opened inside pins is the nearest surface. The first Back must
+    // leave pins open and restore the pinned post action; the second closes pins.
+    const pinnedPostMenu = pinCard + " [data-deck-post-menu]";
+    const nested = pinView + " [data-deck-post-surrounding]";
+    await find(pinnedPostMenu, "click");
+    await expect.poll(() => find(pinCard + " [data-deck-native-post-jump]")).toMatchObject({ text: "Open post in Mattermost" });
+    await expect.poll(() => find(pinCard + " [data-deck-post-surrounding-action]", "click")).not.toBeNull();
+    await expect.poll(() => find(nested + " [data-deck-post-surrounding-selected]")).not.toBeNull();
+    const nestedBack = (await find(nested + " [data-deck-post-surrounding-back]"))!;
+    await dispatchMouseBack(page, nestedBack.left + nestedBack.width / 2, nestedBack.top + nestedBack.height / 2);
+    await expect.poll(() => find(nested)).toBeNull();
+    expect(await find(pinView)).not.toBeNull();
+    await expect.poll(() => find(pinnedPostMenu)).toMatchObject({ focused: true });
+    const pinBack = (await find(pinView + " [data-channel-pins-back]"))!;
+    await dispatchMouseBack(page, pinBack.left + pinBack.width / 2, pinBack.top + pinBack.height / 2);
     await expect.poll(() => find(pinView)).toBeNull();
+    expect(await page.evaluate(() => [history.state.testBack, history.length])).toEqual(["current", testHistoryLength]);
     await expect.poll(() => find(title)).toMatchObject({ expanded: "false", focused: true });
-    await expect.poll(async () => Math.abs(((await find(timelineViewport))?.scrollTop ?? 0) - initialScroll)).toBeLessThanOrEqual(2);
+    await expect.poll(async () => Math.abs(((await find(timelineViewport))?.scrollTop ?? 0) - beforePinScroll)).toBeLessThanOrEqual(2);
     expect((await find(pane0 + " .deck-channel-feed"))?.inert).toBe(false);
+    await dispatchMouseBack(page, 40, 70);
+    await expect.poll(() => page.evaluate(() => history.state.testBack)).toBe("previous");
 
-    await find(member, "focus");
+    await find(title, "focus");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => find(memberMenu)).toMatchObject({ text: "Members (31)" });
+    await find(memberMenu, "focus");
     await page.keyboard.press("Space");
     await expect.poll(async () => (await find(roster))?.text).toContain("Fixture 0");
     expect(await find(settings)).toBeNull();
+    expect(await find(roster + " [data-pane-remove-shortcut]")).toBeNull();
+    await expect.poll(() => find(roster)).toMatchObject({ focused: true });
+    expect((await find(roster))!.top).toBeGreaterThan((await find(pane0 + " .deck-column-header"))!.bottom);
     expect(rosterQueries).toEqual([{ channel: first.id, page: "0", size: "30" }]);
     const viewerRow = roster + " .deck-channel-member-row:nth-child(2)";
     const viewerName = await find(viewerRow + " .deck-channel-member-name-line > strong");
@@ -313,13 +390,33 @@ test("channel header preserves one line and requests channel details only when n
     expect(rosterQueries.at(-1)).toEqual({ channel: first.id, page: "1", size: "30" });
     await expect.poll(() => rosterAvatarReads.has(members[30].id)).toBe(true);
     await page.keyboard.press("Escape");
-    await expect.poll(() => find(member)).toMatchObject({ expanded: "false", focused: true });
+    await expect.poll(() => find(title)).toMatchObject({ expanded: "false", focused: true });
     await click(title);
     await expect.poll(async () => (await find(title))?.expanded).toBe("true");
-    await find(settings + " .deck-pane-remove", "click");
-    await expect.poll(() => find(".deck-pane-remove-dialog[open]")).not.toBeNull();
+    const shortcut = (await find(removeShortcut))!;
+    const footer = (await find(removeFooter))!;
+    expect(shortcut).toMatchObject({ text: "", label: "Remove from Deck", hasPopup: "dialog", width: 30, height: 30 });
+    expect(footer).toMatchObject({ text: "Remove from Deck", hasPopup: "dialog", iconPath: shortcut.iconPath });
+    expect(shortcut.top).toBeLessThan(footer.top);
+    expect(shortcut.right).toBeGreaterThan((await find(settings + " .deck-pane-settings-title"))!.right);
+    const removeHint = settings + " .deck-pane-remove-shortcut-hint";
+    await page.mouse.move(shortcut.left + shortcut.width / 2, shortcut.top + shortcut.height / 2);
+    await expect.poll(() => find(removeHint)).toMatchObject({ text: "Remove from Deck", visibility: "visible" });
+    await page.screenshot({ path: info.outputPath("settings-header-remove-tooltip.png") });
+    await find(removeShortcut, "focus");
+    await page.keyboard.press("Space");
+    await expect.poll(() => find(removeCancel)).toMatchObject({ text: "Cancel", focused: true });
+    expect(await find(pane0)).not.toBeNull();
+    await click(removeCancel);
+    await expect.poll(() => find(removeDialog)).toBeNull();
+    await expect.poll(() => find(removeShortcut)).toMatchObject({ focused: true });
+
+    await find(removeFooter, "focus");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => find(removeCancel)).toMatchObject({ focused: true });
     await page.keyboard.press("Escape");
-    await expect.poll(() => find(".deck-pane-remove-dialog[open]")).toBeNull();
+    await expect.poll(() => find(removeDialog)).toBeNull();
+    await expect.poll(() => find(removeFooter)).toMatchObject({ focused: true });
     expect(await find(pane0)).not.toBeNull();
 
     denyCount = true;
@@ -332,10 +429,10 @@ test("channel header preserves one line and requests channel details only when n
     await expect.poll(() => requestBatches.length).toBe(2);
     await expect.poll(() => find(member)).toMatchObject({ text: "", label: "Members" });
     await expect.poll(() => find(pane1 + " [data-pane-members-toggle]")).toMatchObject({ text: "", label: "Members" });
-    if (await find(settings)) await click(title);
-    await expect.poll(() => find(title)).toMatchObject({ expanded: "false" });
+    if (!await find(settings)) await click(title);
+    await expect.poll(() => find(memberMenu)).toMatchObject({ text: "Members" });
     denyRoster = true;
-    await click(member);
+    await click(memberMenu);
     await expect.poll(async () => (await find(roster))?.text).toContain("Could not load");
     expect((await find(roster))?.text).not.toContain("Fixture");
     expect(requestBatches).toEqual([[first.id, second.id], [first.id]]);
@@ -392,6 +489,35 @@ test("channel header preserves one line and requests channel details only when n
     await pendingResponse;
     expect(await find(pinView)).toBeNull();
     expect(pins).toBe(2);
+
+    // The wide launcher remains in the heading and does not duplicate its menu entry.
+    denyRoster = false;
+    await find(wideTitleButton, "focus");
+    await page.keyboard.press("Enter");
+    const wideMemberMenu = pane2 + " [data-pane-members-menu]";
+    await expect.poll(() => find(wideMemberMenu)).toMatchObject({ width: 0, text: "Members (0)" });
+    await page.keyboard.press("Escape");
+    await expect.poll(() => find(wideTitleButton)).toMatchObject({ expanded: "false", focused: true });
+    await find(wideMember, "focus");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await find(wideRoster))?.text).toContain("No members to display.");
+    expect(rosterQueries.at(-1)).toEqual({ channel: second.id, page: "0", size: "30" });
+    await page.keyboard.press("Escape");
+    await expect.poll(() => find(wideMember)).toMatchObject({ expanded: "false", focused: true });
+
+    // The header action is a launcher only; a confirmed removal changes Deck, not Mattermost.
+    await find(wideTitleButton, "focus");
+    await page.keyboard.press("Enter");
+    const wideRemove = pane2 + " [data-pane-remove-shortcut]";
+    await expect.poll(() => find(wideRemove)).toMatchObject({ label: "Remove from Deck" });
+    await click(wideRemove);
+    await expect.poll(() => find(removeCancel)).toMatchObject({ focused: true });
+    expect(await find(pane2)).not.toBeNull();
+    await click(removeDialog + " .deck-pane-remove-confirm");
+    await expect.poll(() => find(pane2)).toBeNull();
+    expect(await find(pane0)).not.toBeNull();
+    expect(await find(pane1)).not.toBeNull();
+    expect(page.url()).toBe(url + "/deckqa/channels/town-square");
     expect(errors).toEqual([]);
   } finally {
     releasePins?.();

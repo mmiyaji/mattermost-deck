@@ -37,14 +37,22 @@ Example: a two-row layout with custom pane titles:
 ## Features
 
 - Expand long posts with **Read more**. In Mattermost-style, hover over a consecutive post or focus an action to see its time in the avatar column. Posts can display bold, italics, inline code, fenced code blocks, lists, and named HTTP(S) links. Standard cards can expand long lists and fenced code blocks; Compact keeps a short inline preview.
+- Click anywhere on the collapsed Deck bar to reopen it. The Deck icon identifies the bar.
+- Open **More actions (☰) → Settings** for Deck-wide settings. The header and row-end **+** menus group pane types the same way; a row-end button fixes where the pane will be added. The quick action names the channel when it can be identified, and the newly added pane is briefly outlined.
 - Select a pane title to open its settings. Settings start closed on first launch and when restoring a saved view. Adding a channel, DM, or search pane without a target opens that pane’s settings automatically.
 - Use the expand button to temporarily fill Deck with one pane. Press it again or press Esc to restore the layout and scroll position.
 - To remove a pane, choose **Remove from Deck** at the bottom of its settings and confirm. This does not delete Mattermost posts.
 - Use **Merged watch**, channel chips, surrounding posts, quiet thread actions, and **Diagnostics**. See [Everyday use](#everyday-use) for the controls.
+- With your pointer over an open thread, pinned-post list, or surrounding-post view, the mouse Back button returns within that pane. Outside the view it remains the browser Back button. From a thread or surrounding-post view, use the arrow in the header to jump to that exact post in Mattermost without closing the Deck view.
+- Use a post's **⋯** menu to save or unsave it in Mattermost. The **Saved** pane uses the same private bookmarks as Mattermost; Deck's ★ Favorites and shared channel pins remain separate.
+- To copy a complete fenced code block, select the copy icon at the top right of that block after expanding the post if needed. In Compact mode, open **Around this post** to see the complete code. If clipboard access is blocked, Deck shows selectable code instead.
+- Deck shows Mattermost’s **Important** and **Urgent** labels beside the timestamp in all post styles when the server provides them. Standard posts have no badge.
+- Deck renders Markdown headings, quotes, strikethrough, read-only task lists, and tables. Expand the post to read a table; wide tables scroll within the table rather than the pane. In Compact mode, use **Around this post** for the expanded layout.
+- Fenced code blocks use the declared language when supported and can recognize common unlabelled snippets. Uncertain, unsupported, and large blocks remain plain text. The upper-right icon copies the original code without changing whitespace or line endings beyond the browser's clipboard normalization.
 - Search panes accept author, channel, and date filters. Use a post's **⋯** menu to copy its link.
 - Rename a pane from its settings, by right-clicking its title, or with F2. Save an empty title to restore the original. Aliases are kept in saved sets and layout exports. The title shows a small pause icon when periodic refresh is off.
 - In a channel pane, select the member count to see the roster or open a person's DM in Mattermost. Pane settings include channel information, pinned posts, and a shortcut to the original channel. Pinned posts open in the pane; **Back to channel** restores the reading position.
-- Drag a pane title to change its position, including between rows. A filled, dashed placeholder shows the destination; release to save, or press Escape to cancel.
+- Drag a pane title to change its position, including between rows. A filled, dashed placeholder shows the destination. Edges that can still scroll horizontally are lightly highlighted while dragging. Release to save, or press Escape to cancel.
 - Each row scrolls horizontally on its own. Drag the divider to adjust the split in two rows. With three or four rows, drag a row’s bottom edge to adjust only that row. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
 - Resize each pane by dragging its right edge (200–800 px). Double-click or press Home on the resize handle to restore the default width; arrow keys adjust it. Saved sets and layout exports retain the widths and arrangement.
 
@@ -81,13 +89,13 @@ Example: a two-row layout with custom pane titles:
 
 ## Arrange and save your workspace
 
-Choose **Reorder panes** from pane settings or **Views** to drag panes or move them with the arrow keys. **Done** or a click outside the panes saves the new layout; **Cancel** or Esc leaves the original layout. **Remove from Deck** is at the bottom of pane settings and never deletes Mattermost posts.
+Choose **Reorder panes** from pane settings or **Views** to drag panes or move them with the arrow keys. **Done**, a click outside the panes, or Enter / Space on a drag handle saves the new layout. **Cancel** or Esc leaves the original layout. In multi-row views, only the far-left column can be full height. When it leaves too little room, scroll the bottom of Deck horizontally to move the tall pane out of view. Each row still scrolls horizontally on its own. Drop a regular pane on the full-height pane to trade places. **Remove from Deck** is at the bottom of pane settings and never deletes Mattermost posts.
 
 Open **Views** to switch between **Single row** and **Stacked rows**. The first stacked layout uses two rows; use **Add a row below** to expand to four. In the header **Add** menu, choose **Add pane to the right** or **Add a row below**, then choose the pane type. The pane-area shortcuts also let you add panes or rows directly.
 
 | Views action | What it does |
 | --- | --- |
-| **Pane width: Auto-fit / Manual** | Auto-fit keeps each row’s panes equally wide as Deck resizes. Manual restores the prior widths and lets you drag pane boundaries. |
+| **Pane width: Auto-fit / Manual** | Auto-fit keeps each row’s panes equally wide as Deck resizes. Choose a row from **Add** in the header instead of a separate button column. Hover or focus a row chip to outline that row without changing the selection. Manual restores the prior widths and the right-edge Add buttons, and lets you drag pane boundaries. |
 | **Equalize pane widths** (Manual) | Fits panes to the available width of each row once, without moving them. |
 | **Restore default pane widths** (Manual) | Clears individual widths and uses the preferred pane width in Settings → Appearance. |
 | **Balance panes across rows** | Redistributes panes across rows while keeping their order. |

@@ -45,6 +45,19 @@ describe("normaliseColumns", () => {
     expect(result.map(column => column.width)).toEqual([360, 200, 800, undefined, undefined, undefined]);
   });
 
+  it("round-trips only one valid full-height pane while preserving its prior row", () => {
+    const input = { columns: [
+      { id: "legacy", type: "mentions", row: 0 },
+      { id: "tall", type: "search", row: 2, width: 344, fullHeight: true },
+      { id: "extra", type: "saved", row: 1, width: 240, fullHeight: true },
+      { id: "invalid", type: "favorites", fullHeight: "true" },
+    ] };
+    const result = normaliseColumns(input);
+    expect(result.map(pane => pane.fullHeight)).toEqual([undefined, true, undefined, undefined]);
+    expect(result[1]).toMatchObject({ row: 2, width: 344 });
+    expect(normaliseColumns(JSON.parse(JSON.stringify(result)))).toEqual(result);
+  });
+
   it("accepts legacy layout payload objects", () => {
     expect(normaliseColumns({ columns: layout })).toEqual(layout);
   });

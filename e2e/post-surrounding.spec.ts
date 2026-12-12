@@ -4,8 +4,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
+import { dispatchMouseBack } from "./dispatch-mouse-back";
 
-for (const style of ["mattermost", "compact"] as const) test("post context in " + style + " only reads on demand and keeps the search position", async ({}, info) => {
+for (const style of ["mattermost", "standard", "compact"] as const) test("post context in " + style + " only reads on demand and keeps the search position", async ({}, info) => {
   const user = { id: "u".repeat(26), username: "aki", first_name: "Aki" };
   const peer = { id: "m".repeat(26), username: "mika", first_name: "Mika" };
   const neighbor = { id: "n".repeat(26), username: "ken", first_name: "Ken", last_name: "Mori" };
@@ -85,7 +86,8 @@ for (const style of ["mattermost", "compact"] as const) test("post context in " 
       "mattermostDeck.postDisplayStyle.v1": style, "mattermostDeck.reversedPostOrder.v1": "true", "mattermostDeck.theme.v1": "mm-denim",
       "mattermostDeck.drawerOpen.v1": 1, "mattermostDeck.railWidth.v1": 600,
       "mattermostDeck.pollingIntervalSeconds.v1": 3600,
-      "mattermostDeck.layout.v1": [{ id: "query", type: "search", teamId, query: "QA", width: 350 }],
+      "mattermostDeck.layout.v1": [{ id: "query", type: "search", teamId, query: "QA",
+        width: style === "mattermost" ? 350 : 200 }],
     }), { origin, teamId: team.id, style });
     const page = await context.newPage();
     const errors: string[] = [];
@@ -93,7 +95,7 @@ for (const style of ["mattermost", "compact"] as const) test("post context in " 
     await page.goto(origin + "/qa/channels/release");
     await options.close();
     await page.bringToFront();
-    const read = (action?: "filter" | "menu" | "open" | "back") => worker.evaluate(async ({ origin, anchorId, action }) => {
+    const read = (action?: "filter" | "menu" | "open") => worker.evaluate(async ({ origin, anchorId, action }) => {
       const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
       if (tab?.id === undefined) return null;
       const [script] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [anchorId, action ?? null], func: (anchorId, action) => {
@@ -104,8 +106,7 @@ for (const style of ["mattermost", "compact"] as const) test("post context in " 
         const viewport = pane.querySelector<HTMLElement>(".deck-list-viewport");
         const menuSelector = '[data-deck-post-menu="' + anchorId + '"]';
         const selector = action === "filter" ? ".deck-pane-search-toggle" : action === "menu" ? menuSelector
-          : action === "open" ? '[data-deck-post-id="' + anchorId + '"] [data-deck-post-surrounding-action]'
-            : action === "back" ? "[data-deck-post-surrounding-back]" : null;
+          : action === "open" ? '[data-deck-post-id="' + anchorId + '"] [data-deck-post-surrounding-action]' : null;
         if (selector) {
           const button = pane.querySelector<HTMLButtonElement>(selector);
           if (!button || button.disabled) return null;
@@ -115,6 +116,12 @@ for (const style of ["mattermost", "compact"] as const) test("post context in " 
         const preview = pane.querySelector("[data-deck-post-surrounding]");
         const selected = preview?.querySelector("[data-deck-post-surrounding-selected]");
         const box = pane.getBoundingClientRect();
+        const menu = pane.querySelector("[data-deck-post-actions-popup]");
+        const menuBox = menu?.getBoundingClientRect();
+        const actionButton = menu?.querySelector("[data-deck-post-surrounding-action]");
+        const actionBox = actionButton?.getBoundingClientRect();
+        const canHitAction = actionBox && actionButton?.contains(root.elementFromPoint(
+          actionBox.x + actionBox.width / 2, actionBox.y + actionBox.height / 2));
         const avatars = Array.from(preview?.querySelectorAll(".deck-card-avatar") ?? []);
         const back = preview?.querySelector("[data-deck-post-surrounding-back]")?.getBoundingClientRect();
         const avatarsAligned = avatars.every(avatar => {
@@ -124,10 +131,20 @@ for (const style of ["mattermost", "compact"] as const) test("post context in " 
         });
         return {
           avatarCount: avatars.length, avatarsAligned,
+          menuInsideWindow: Boolean(menuBox && menuBox.left >= 0 && menuBox.right <= innerWidth &&
+            menuBox.top >= 0 && menuBox.bottom <= innerHeight),
+          menuEscapesPane: Boolean(menuBox && menuBox.width > box.width && menu?.matches(":popover-open")),
+          menuOwnsFocus: Boolean(menu?.contains(root.activeElement)),
+          menuClickPoint: actionBox && canHitAction ? { x: actionBox.x + actionBox.width / 2,
+            y: actionBox.y + actionBox.height / 2 } : null,
           oldScrollTop: viewport?.scrollTop ?? null,
           targetVisible: Boolean(pane.querySelector(menuSelector)),
           menuFocused: root.activeElement?.matches(menuSelector) ?? false,
+          focusReturnedInsidePane: Boolean(root.activeElement &&
+            (root.activeElement.matches(menuSelector + ", .deck-pane-search input") || root.activeElement === viewport)),
           preview: preview?.textContent ?? null, selected: selected?.textContent ?? null,
+          backPoint: back ? { x: back.x + back.width / 2, y: back.y + back.height / 2 } : null,
+          nativeHref: preview?.querySelector<HTMLAnchorElement>("[data-deck-native-post-jump]")?.href ?? null,
           query: pane.querySelector<HTMLInputElement>(".deck-pane-search input")?.value ?? null,
           box: { x: box.x, y: box.y, w: box.width, h: box.height },
         };
@@ -144,12 +161,25 @@ for (const style of ["mattermost", "compact"] as const) test("post context in " 
     expect(requests).toEqual([]);
     expect(authorBatches.flat()).not.toContain(neighbor.id);
     const url = page.url();
+    const historyLength = await page.evaluate(() => {
+      window.history.replaceState({ testBack: "previous" }, "");
+      window.history.pushState({ testBack: "current" }, "");
+      return window.history.length;
+    });
     await expect.poll(() => read("menu")).not.toBeNull();
     expect(requests).toEqual([]);
-    await expect.poll(() => read("open")).not.toBeNull();
+    await expect.poll(() => read()).toMatchObject({ menuInsideWindow: true, menuEscapesPane: style !== "mattermost", menuClickPoint: expect.any(Object) });
+    if (style !== "mattermost") expect(initial.box.w).toBeLessThanOrEqual(202);
+    await expect.poll(() => read()).toMatchObject({ menuOwnsFocus: true });
+    await page.keyboard.press("Escape");
+    await expect.poll(() => read()).toMatchObject({ menuClickPoint: null, focusReturnedInsidePane: true });
+    await expect.poll(() => read("menu")).not.toBeNull();
+    await expect.poll(() => read()).toMatchObject({ menuInsideWindow: true, menuEscapesPane: style !== "mattermost", menuClickPoint: expect.any(Object) });
+    const menuPoint = (await read())!.menuClickPoint!;
+    await page.mouse.click(menuPoint.x, menuPoint.y);
     await expect.poll(() => read()).toMatchObject({
       preview: expect.stringContaining(after.message), selected: expect.stringContaining(anchor.message),
-      avatarCount: style === "compact" ? 0 : 3, avatarsAligned: true,
+      avatarCount: style === "compact" ? 0 : 3, avatarsAligned: true, nativeHref: origin + "/_redirect/pl/" + anchorId,
     });
     const previewState = (await read())!;
     const inContext = previewState.preview!;
@@ -170,10 +200,34 @@ for (const style of ["mattermost", "compact"] as const) test("post context in " 
       await page.screenshot({ path: file, clip: { x, y, width: Math.floor(box.w - 2), height: Math.min(470, Math.floor(box.h - 2), 720 - y) } });
       await info.attach("post-surrounding", { path: file, contentType: "image/png" });
     }
-    await expect.poll(() => read("back")).not.toBeNull();
+    const point = previewState.backPoint!;
+    await dispatchMouseBack(page, point.x, point.y);
     await expect.poll(() => read()).toMatchObject({ preview: null, menuFocused: true, query: "QA" });
+    expect(page.url()).toBe(url);
+    expect(await page.evaluate(() => [window.history.state.testBack, window.history.length])).toEqual(["current", historyLength]);
     expect(Math.abs((await read())!.oldScrollTop! - initial.oldScrollTop!)).toBeLessThanOrEqual(2);
     expect(scans).toBe(initialScans);
+    if (style === "mattermost") {
+      // Explicit native navigation must keep this Deck view alive without a document reload.
+      await page.evaluate(() => { document.documentElement.dataset.nativeJumpTest = "same-document"; });
+      await expect.poll(() => read("menu")).not.toBeNull();
+      await expect.poll(() => read("open")).not.toBeNull();
+      await expect.poll(() => read()).toMatchObject({ nativeHref: origin + "/_redirect/pl/" + anchorId });
+      await worker.evaluate(async origin => {
+        const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+        if (tab?.id === undefined) throw new Error("Missing fixture tab");
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+          const host = document.getElementById("mattermost-deck-root");
+          const jump = host && chrome.dom.openOrClosedShadowRoot(host)?.querySelector<HTMLAnchorElement>("[data-deck-native-post-jump]");
+          if (!jump) throw new Error("Missing native jump");
+          jump.click();
+        } });
+      }, origin);
+      await expect.poll(() => page.url()).toBe(origin + "/_redirect/pl/" + anchorId);
+      await expect(page.locator("html")).toHaveAttribute("data-native-jump-test", "same-document");
+      await expect.poll(() => read()).toMatchObject({ query: "QA", selected: expect.stringContaining(anchor.message) });
+      expect(readMarks).toBe(0);
+    }
     expect(errors).toEqual([]);
   } finally {
     await context?.close();

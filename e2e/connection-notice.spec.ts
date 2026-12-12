@@ -166,12 +166,26 @@ for (const { realtime, clockBackwards } of [
             visiblePosts,
             posts: root!.querySelector(".deck-post-list")?.textContent,
             postIds: Array.from(timeline?.querySelectorAll<HTMLElement>("[data-deck-post-id]") ?? [], row => row.dataset.deckPostId),
-            systemRows: Array.from(timeline?.querySelectorAll<HTMLElement>("[data-deck-join-leave-notice]") ?? [], row => ({
-              id: row.dataset.deckPostId,
-              label: row.querySelector(".deck-card-author-label, .deck-post-compact-author")?.textContent,
-              userAvatar: !!row.querySelector("img.deck-card-avatar"),
-              grouped: !!row.querySelector(".deck-card--post-grouped"),
-            })),
+            systemRows: Array.from(timeline?.querySelectorAll<HTMLElement>("[data-deck-join-leave-notice]") ?? [], row => {
+              const label = row.querySelector(".deck-card-author-label, .deck-post-compact-author");
+              const badge = row.querySelector(".deck-card-avatar--system");
+              const icon = badge?.querySelector("svg");
+              const labelBox = label?.getBoundingClientRect();
+              const badgeBox = badge?.getBoundingClientRect();
+              const authorAvatar = timeline?.querySelector(".deck-card-avatar:not(.deck-card-avatar--system)");
+              const authorBox = authorAvatar?.parentElement?.querySelector(".deck-card-author-label")?.getBoundingClientRect();
+              return {
+                id: row.dataset.deckPostId,
+                label: label?.textContent,
+                userAvatar: !!row.querySelector("img.deck-card-avatar"),
+                grouped: !!row.querySelector(".deck-card--post-grouped"),
+                plainInfoIcon: badge?.getAttribute("aria-hidden") === "true" && !!icon?.querySelector("circle") && !icon?.querySelector("image,use"),
+                badgeSize: Math.round(badgeBox?.width ?? 0),
+                badgeGrowth: badgeBox && authorAvatar ? Math.round(badgeBox.width - authorAvatar.getBoundingClientRect().width) : null,
+                badgeGap: labelBox && badgeBox ? Math.round(labelBox.left - badgeBox.right) : 0,
+                bylineShift: labelBox && authorBox ? Math.round(labelBox.left - authorBox.left) : null,
+              };
+            }),
           };
         } });
         return result ?? null;
@@ -192,7 +206,8 @@ for (const { realtime, clockBackwards } of [
       await expect.poll(read).toMatchObject({
         posts: expect.stringContaining(joinPost.message),
         postIds: expect.arrayContaining([joinPost.id, leavePost.id]),
-        systemRows: [joinPost, leavePost].map(post => ({ id: post.id, label: "システム", userAvatar: false, grouped: false })).reverse(),
+        systemRows: [joinPost, leavePost].map(post => ({ id: post.id, label: "システム", userAvatar: false, grouped: false,
+          plainInfoIcon: true, badgeGrowth: 3, badgeGap: 9, bylineShift: 0 })).reverse(),
       });
       expect((await read())?.posts).toContain(leavePost.message);
       if (!realtime && !clockBackwards) {
@@ -300,8 +315,12 @@ for (const { realtime, clockBackwards } of [
       await context.setOffline(false);
       await expect.poll(read).toMatchObject({ count: 0, posts: expect.stringContaining(post.message) });
       if (!realtime && !clockBackwards) {
+        await sw.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "standard" }));
+        await expect.poll(read).toMatchObject({ systemRows: expect.arrayContaining([joinPost, leavePost].map(post => expect.objectContaining({
+          id: post.id, userAvatar: false, grouped: false, plainInfoIcon: true, badgeSize: 20, badgeGap: 8,
+        }))) });
         await sw.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "compact" }));
-        await expect.poll(read).toMatchObject({ systemRows: [joinPost, leavePost].map(post => ({ id: post.id, label: "システム:", userAvatar: false, grouped: false })) });
+        await expect.poll(read).toMatchObject({ systemRows: [joinPost, leavePost].map(post => ({ id: post.id, label: "システム:", userAvatar: false, grouped: false, plainInfoIcon: false, badgeSize: 0 })) });
       }
     } finally {
       releaseAccount?.();

@@ -1,7 +1,24 @@
 import { diagnosticsPaneBodyCss } from "./diagnosticsPaneBodyStyles";
+import { postCodeBlockCss } from "./postCodeBlockStyles";
+import { postMarkdownStyles } from "./postMarkdownStyles";
+import { mentionPaneEmptyCss } from "./mentionPaneEmptyStyles";
 import { tooltipCss } from "./tooltipCss";
 import { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
 import { deckBaseDarkTokens, deckBaseLightTokens } from "./deckBaseThemeCss";
+import { MAX_DECK_ROWS } from "./layout";
+
+// Preview the destination with CSS, without scrolling or rerendering the pane tree.
+// Pointer, then keyboard focus, then the selected chip each get a single outline.
+const addPlacementButton = ".deck-add-placement-chips button:not(:disabled)";
+const addPlacementPreview = Array.from({ length: MAX_DECK_ROWS }, (_, row) => {
+  const target = `${addPlacementButton}[data-add-target-row="${row}"]`;
+  const pane = `[data-deck-add-preview-row="${row}"]`;
+  return [
+    `.deck-shell:has(${target}:hover) ${pane}`,
+    `.deck-shell:not(:has(${addPlacementButton}:hover)):has(${target}:focus-visible) ${pane}`,
+    `.deck-shell:not(:has(${addPlacementButton}:hover, ${addPlacementButton}:focus-visible)):has(${target}[aria-pressed="true"]) ${pane}`,
+  ].join(",\n");
+}).join(",\n");
 
 export const railCssText = `
   :host {
@@ -105,6 +122,12 @@ export const railCssText = `
     padding-right: 12px;
   }
 
+  /* The pane workspace already supplies the gutter below the compact bar. */
+  .deck-topbar[data-fit-pane-gutter] {
+    min-height: 0;
+    padding-block-end: 0;
+  }
+
   .deck-topbar--collapsed {
     gap: 10px;
   }
@@ -117,9 +140,7 @@ export const railCssText = `
   .deck-collapsed-banner {
     writing-mode: vertical-rl;
     transform: rotate(180deg);
-    margin: auto;
-    padding: 12px 0;
-    color: var(--deck-topbar-text-soft);
+    color: inherit;
     font-size: 12px;
     letter-spacing: 0.18em;
     text-transform: uppercase;
@@ -265,7 +286,8 @@ export const railCssText = `
     background: color-mix(in srgb, var(--deck-accent) 12%, var(--deck-panel));
     font-size: calc(10px * var(--deck-font-scale));
   }
-  [data-deck-arrival-revealed] .deck-column { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+  [data-deck-arrival-revealed] .deck-column,
+  .deck-pane-frame[data-deck-pane-added] > .deck-column { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
 
   .deck-add-menu-title {
     padding: 4px 6px 2px;
@@ -347,7 +369,28 @@ export const railCssText = `
 
   .deck-add-menu--header-add { max-height: min(76vh, 680px); }
   .deck-add-menu .deck-add-location-title { padding: 4px 6px 1px; letter-spacing: normal; text-transform: none; color: var(--deck-text-soft); }
-  .deck-add-menu .deck-add-placement { margin-block-end: 2px; }
+  .deck-add-menu .deck-add-placement { flex: none; min-inline-size: 0; display: grid; gap: 5px; padding-block: 2px; }
+  .deck-add-menu .deck-add-placement-label {
+    padding: 0 6px; color: var(--deck-text-soft); letter-spacing: normal; text-transform: none;
+  }
+  .deck-add-placement-chips, .deck-add-placement-existing {
+    display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px; min-inline-size: 0;
+  }
+  .deck-add-placement-existing { max-inline-size: 100%; }
+  .deck-add-menu .deck-add-placement-chips .deck-add-item {
+    width: auto; max-inline-size: 100%; min-block-size: 30px; justify-content: center; gap: 4px;
+    padding: 3px 7px; font-size: calc(12px * var(--deck-font-scale)); line-height: 1.35;
+    text-align: center; overflow-wrap: anywhere;
+  }
+  .deck-add-menu .deck-add-placement-chips .deck-add-item > span { min-inline-size: 0; }
+  .deck-add-menu .deck-add-placement-chips .deck-add-item > svg {
+    inline-size: 11px; block-size: 11px; flex: 0 0 11px;
+  }
+  .deck-add-placement .deck-add-item:disabled { opacity: .5; cursor: not-allowed; }
+  :is(${addPlacementPreview}) > .deck-pane-frame > .deck-column,
+  :is(${addPlacementPreview}):not(:has(> .deck-pane-frame)) {
+    outline: 2px solid color-mix(in srgb, var(--deck-accent) 68%, transparent); outline-offset: -2px;
+  }
   .deck-add-menu .deck-add-placement [aria-pressed="true"] {
     color: var(--deck-accent); background: var(--deck-accent-soft);
     border-color: color-mix(in srgb, var(--deck-accent) 30%, var(--deck-border));
@@ -387,6 +430,10 @@ export const railCssText = `
     background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-card));
     border-color: color-mix(in srgb, var(--deck-accent) 36%, var(--deck-border));
     font-weight: 600;
+  }
+  .deck-add-pane-current .deck-menu-label { max-inline-size: 100%; }
+  .deck-add-pane-current .deck-menu-label > span:last-child {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start;
   }
   .deck-add-pane-current:hover { background: color-mix(in srgb, var(--deck-accent) 20%, var(--deck-card)); }
   .deck-current-channel-icon { color: var(--deck-accent); }
@@ -630,20 +677,6 @@ export const railCssText = `
     font-size: calc(12px * var(--deck-font-scale));
   }
 
-  .deck-settings-button {
-    flex: none;
-    justify-content: center;
-  }
-
-  .deck-topbar--collapsed .deck-settings-button {
-    width: 36px;
-    padding: 0;
-  }
-
-  .deck-topbar--collapsed .deck-settings-button .deck-button-label {
-    display: none;
-  }
-
   .deck-topbar--collapsed .deck-topbar-actions {
     flex: 0 0 auto;
     gap: 4px;
@@ -653,11 +686,11 @@ export const railCssText = `
     position: relative;
   }
 
-  .deck-topbar--collapsed .deck-actions-wrap {
+  .deck-topbar--collapsed :is(.deck-actions-wrap, [data-auto-pane-add]) {
     position: static;
   }
 
-  .deck-topbar--collapsed .deck-actions-wrap > .deck-add-menu--compact {
+  .deck-topbar--collapsed :is(.deck-actions-wrap > .deck-add-menu--compact, [data-auto-pane-add] > .deck-add-menu--header-add) {
     top: calc(100% + 8px);
     right: 12px;
     width: min(320px, calc(100% - 24px));
@@ -705,7 +738,7 @@ export const railCssText = `
     justify-content: center;
   }
 
-  .deck-topbar--collapsed .deck-topbar-button:not(.deck-settings-button) .deck-button-label {
+  .deck-topbar--collapsed .deck-topbar-button .deck-button-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1231,7 +1264,21 @@ export const railCssText = `
     gap: 8px;
   }
 
+  .deck-column:has(> .deck-column-header) {
+    --deck-pane-content-gap: 6px;
+    padding-block-start: 4px;
+  }
+
   .deck-column-header {
+    /* Common tight rhythm; text scaling and touch still get room to grow. */
+    --deck-pane-title-height: max(28px, calc(20px * var(--deck-font-scale) + 6px));
+    --deck-pane-meta-height: max(18px, calc(18px * var(--deck-font-scale) + 1px));
+    --deck-pane-title-inset: 3px;
+    /* Give the icon and subtitle one shared leading edge, a little further in. */
+    --deck-pane-label-start: calc(var(--deck-pane-title-inset) + 3px);
+    --deck-pane-title-glyph-size: 14px;
+    --deck-pane-title-glyph-gap: 6px;
+    min-block-size: calc(var(--deck-pane-title-height) + var(--deck-pane-meta-height));
     display: flex;
     flex: none;
     justify-content: space-between;
@@ -1277,6 +1324,15 @@ export const railCssText = `
     flex: none;
     gap: 8px;
     margin-left: auto;
+  }
+  .deck-column-header > .deck-column-actions {
+    block-size: var(--deck-pane-title-height);
+  }
+  @media (pointer: coarse) {
+    .deck-column-header {
+      --deck-pane-title-height: max(36px, calc(20px * var(--deck-font-scale) + 8px));
+      --deck-pane-meta-height: max(24px, calc(18px * var(--deck-font-scale) + 3px));
+    }
   }
   .deck-column-header > .deck-badge { flex: none; margin-top: 6px; }
   /* The theme's mention colour can match the pane background, so use the accent for counts. */
@@ -1370,17 +1426,17 @@ export const railCssText = `
   .deck-mention-post-menu-items button { display: block; width: 100%; border: 0; text-align: left; padding: 9px 8px; color: var(--deck-text); background: transparent; font: inherit; font-size: calc(12px * var(--deck-font-scale)); white-space: normal; cursor: pointer; }
   .deck-card--mention-actions:has(.deck-mention-post-menu-items) { content-visibility: visible; z-index: 4; }
   .deck-card--excluded { border-style: dashed; background: var(--deck-panel); }
-  .deck-card--excluded > p, .deck-card--excluded .deck-post-disclosure-body, .deck-card--excluded .deck-card-header { color: var(--deck-text-soft); }
+  .deck-card--excluded > p, .deck-card--excluded > .deck-post-reply-body > p, .deck-card--excluded .deck-post-disclosure-body, .deck-card--excluded .deck-card-header { color: var(--deck-text-soft); }
   .deck-excluded-badge { display: inline-block; margin-left: 7px; padding: 1px 5px; border: 1px solid var(--deck-border); border-radius: 3px; color: var(--deck-text-soft); font-size: calc(10px * var(--deck-font-scale)); white-space: nowrap; }
 
   .deck-column-header h2 {
     font-size: calc(16px * var(--deck-font-scale));
     display: flex;
     align-items: center;
-    min-height: 24px;
+    min-block-size: var(--deck-pane-title-height);
     line-height: 1.25;
-    margin: 2px 0 0;
-    padding-inline: 3px;
+    margin: 0;
+    padding-inline: var(--deck-pane-label-start) var(--deck-pane-title-inset);
     color: var(--deck-text);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1424,8 +1480,11 @@ export const railCssText = `
   }
 
   .deck-column-header p {
-    margin-top: 4px;
+    block-size: var(--deck-pane-meta-height);
+    padding-block-start: 1px;
+    padding-inline-start: var(--deck-pane-label-start);
     font-size: calc(12px * var(--deck-font-scale));
+    line-height: 1.5;
     color: var(--deck-text-faint);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1818,6 +1877,12 @@ export const railCssText = `
     min-width: 0; min-height: 0; background: var(--deck-panel); color: var(--deck-text);
   }
   .deck-post-thread-heading { padding: 3px 3px 6px; border-bottom: 1px solid var(--deck-border); }
+  .deck-post-detail-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; inline-size: 100%; }
+  .deck-column .deck-native-post-jump { flex: none; inline-size: 28px; min-inline-size: 28px; block-size: 28px; padding: 5px; text-decoration: none; }
+  .deck-native-post-jump > svg { inline-size: 16px; block-size: 16px; }
+  @media (pointer: coarse) {
+    .deck-column .deck-native-post-jump { inline-size: 36px; min-inline-size: 36px; block-size: 36px; }
+  }
   .deck-post-thread-preview > .deck-channel-pins-scroll { padding-top: 4px; }
   .deck-shell .deck-post-thread-preview .deck-post-item[data-deck-post-thread-selected] > .deck-card--post {
     background: color-mix(in srgb, var(--deck-accent) 5%, var(--deck-panel));
@@ -1834,7 +1899,7 @@ export const railCssText = `
   }
   .deck-post-surrounding-header .deck-button:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: 1px; }
   .deck-post-surrounding-header svg { flex: none; }
-  .deck-post-surrounding-heading { display: grid; gap: 2px; min-width: 0; color: var(--deck-text-soft);
+  .deck-post-surrounding-heading { display: grid; flex: 1 1 70px; gap: 2px; min-width: 0; color: var(--deck-text-soft);
     font-size: calc(11px * var(--deck-font-scale)); overflow-wrap: anywhere; }
   .deck-post-surrounding-heading > strong { color: var(--deck-text); font-weight: 650; }
   .deck-post-surrounding-viewport {
@@ -2194,16 +2259,20 @@ export const railCssText = `
     line-height: 1.28;
   }
 
-  /* A paint-only accent at the card edge; avatars and body keep the regular layout. */
-  .deck-card--reply[data-deck-feed-reply]::after {
-    content: "";
-    position: absolute;
-    inset-inline-start: 0;
-    inset-block: 0;
-    inline-size: 2px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--deck-accent) 45%, var(--deck-border));
-    pointer-events: none;
+  /* Keep the thread line next to its text; it must not cover the avatar, time, or action rail. */
+  .deck-post-reply-body { display: flow-root; min-inline-size: 0; }
+  [data-deck-reply-body] {
+    border-inline-start: 4px solid color-mix(in srgb, var(--deck-text) 20%, transparent);
+    padding-inline-start: 3px;
+  }
+  [data-deck-reply-body="emphasis"] { border-inline-start-color: var(--deck-highlight-bg, var(--deck-accent)); }
+  .deck-shell[data-post-style="mattermost"] .deck-post-reply-body {
+    --deck-reply-content-gap: 2px;
+    padding-inline-start: 5px;
+  }
+  @media (forced-colors: active) {
+    [data-deck-reply-body] { forced-color-adjust: none; color: CanvasText; border-inline-start-color: GrayText; }
+    [data-deck-reply-body="emphasis"] { border-inline-start-color: Highlight; }
   }
 
   .deck-post-reply-context {
@@ -2212,13 +2281,27 @@ export const railCssText = `
   }
 
   .deck-post-reply-source {
-    display: block; min-inline-size: 0; max-inline-size: 12em;
+    display: block; min-inline-size: 0;
     overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
     font-size: calc(10px * var(--deck-font-scale));
     color: color-mix(in srgb, var(--deck-text-soft) 86%, var(--deck-panel));
   }
 
-  .deck-card--post-compact .deck-post-reply-source { max-inline-size: 6em; }
+  .deck-post-reply-footer { display: flex; margin-block-start: 5px; }
+  .deck-post-time-meta--reply > .deck-post-reply-context { min-inline-size: calc(12px * var(--deck-font-scale)); }
+
+  /* Only a reply reserves its shortcut width. The hover controls can appear beside
+     it without moving the post or sitting on top of the shortcut. */
+  .deck-card--post-compact[data-deck-feed-reply] {
+    --deck-compact-reply-slot: max(26px, calc(22px * var(--deck-font-scale)));
+    padding-inline-end: calc(var(--deck-compact-reply-slot) + 3px);
+    min-block-size: var(--deck-compact-reply-slot);
+  }
+  @media (hover: none), (pointer: coarse) {
+    .deck-card--post-compact[data-deck-feed-reply] {
+      --deck-compact-reply-slot: max(36px, calc(22px * var(--deck-font-scale)));
+    }
+  }
 
   button.deck-post-reply-context {
     appearance: none; border: 0; border-radius: 2px; padding: 0;
@@ -2229,6 +2312,15 @@ export const railCssText = `
   }
   button.deck-post-reply-context:is(:hover, :focus-visible) .deck-post-reply-indicator { color: var(--deck-text); }
   button.deck-post-reply-context:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: 1px; }
+  .deck-post-reply-context.deck-post-reply-context--compact {
+    position: absolute; z-index: 2; inset-block-start: 0; inset-inline-end: 0;
+    inline-size: var(--deck-compact-reply-slot); block-size: var(--deck-compact-reply-slot);
+    justify-content: center; border-radius: 5px;
+  }
+  button.deck-post-reply-context--compact:is(:hover, :focus-visible, :active) {
+    background: var(--deck-overlay-action-hover);
+  }
+  button.deck-post-reply-context--compact:focus-visible { outline-offset: -2px; }
 
 
   .deck-post-reply-indicator {
@@ -2289,6 +2381,7 @@ export const railCssText = `
   .deck-post-open-dialog::backdrop { background: rgb(0 0 0 / 26%); }
   .deck-post-open-dialog p { margin: 0 0 14px; }
   .deck-post-open-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+  .deck-post-open-actions > .deck-button { justify-content: center; text-align: center; }
   .deck-post-open-actions--reply { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .deck-post-open-actions--reply > button { min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
   .deck-post-open-actions--reply > [data-deck-post-open-cancel] { grid-column: 1 / -1; grid-row: 2; justify-self: end; }
@@ -2311,7 +2404,7 @@ export const railCssText = `
   .deck-card--post-compact.deck-card--clickable:hover {
     border-color: transparent;
     box-shadow: none;
-    background: color-mix(in srgb, var(--deck-bg-soft) 86%, transparent);
+    background: color-mix(in srgb, var(--deck-text) 5%, var(--deck-panel));
   }
 
   .deck-card-meta {
@@ -2363,8 +2456,10 @@ export const railCssText = `
 
   .deck-card-avatar--system {
     display: inline-grid; place-items: center; color: var(--deck-text-soft);
+    width: 20px; height: 20px;
     background: color-mix(in srgb, var(--deck-text) 6%, var(--deck-panel));
   }
+  .deck-shell[data-post-style="standard"] .deck-card--join-leave .deck-card-author { gap: 8px; }
   .deck-card--join-leave :is(.deck-card-author-label, .deck-post-compact-author, .deck-post-disclosure-body, .deck-post-compact-body) {
     color: var(--deck-text-soft);
   }
@@ -2400,13 +2495,24 @@ export const railCssText = `
   .deck-post-time-meta--reply { flex-wrap: nowrap; align-items: center; }
   .deck-post-time-meta--reply > :is(strong, .deck-post-compact-time, .deck-post-edited) { flex: none; }
   .deck-card .deck-post-time-meta--reply > strong { margin: 0; }
-  .deck-card--post-compact .deck-post-time-meta--reply { align-self: baseline; }
   .deck-post-edited {
     border-inline-start: 1px solid var(--deck-border); padding-inline-start: 5px;
     font-size: calc(11px * var(--deck-font-scale)); line-height: 1.2;
     color: var(--deck-text-soft); white-space: nowrap; font-weight: 400;
   }
   .deck-card--post-compact .deck-post-edited { font-size: calc(10px * var(--deck-font-scale)); }
+  .deck-post-priority {
+    display: inline-flex; align-items: center; gap: 3px; flex: none; vertical-align: middle;
+    border-radius: 4px; padding: 1px 4px; color: #fff; background: #405fc2;
+    font-size: calc(10px * var(--deck-font-scale)); line-height: 1.2; font-weight: 700; white-space: nowrap;
+  }
+  .deck-post-priority[data-deck-post-priority="urgent"] { background: #b73136; }
+  .deck-post-priority > svg { width: 1em; height: 1em; flex: none; }
+  .deck-post-time-meta:has(> .deck-post-priority) { align-items: center; gap: 2px 5px; }
+  .deck-card .deck-post-time-meta:has(> .deck-post-priority) > strong { margin: 0; white-space: nowrap; }
+  @media (forced-colors: active) {
+    .deck-post-priority { border: 1px solid CanvasText; }
+  }
   .deck-post-time-meta--grouped { font-size: calc(11px * var(--deck-font-scale)); line-height: 1.3; }
   .deck-post-compact-author {
     flex: none;
@@ -2777,7 +2883,21 @@ export const railCssText = `
     border: 1px solid var(--deck-border);
   }
 
-  .deck-topbar--collapsed .deck-topbar-actions > .deck-add-wrap:not(.deck-actions-wrap),
+  .deck-shell--collapsed .deck-drawer-toggle {
+    inset: 0; width: 100%; height: 100%;
+    flex-direction: column; gap: 9px; padding: 6px 0;
+    border: 0; border-radius: 0;
+    background: transparent; color: var(--deck-topbar-text-soft);
+  }
+  .deck-shell--collapsed .deck-drawer-toggle:hover {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+  }
+  .deck-shell--collapsed .deck-drawer-toggle:focus-visible {
+    outline: 2px solid var(--deck-accent); outline-offset: -3px;
+  }
+  .deck-drawer-brand { display: block; flex: none; width: 28px; height: 28px; image-rendering: auto; }
+
+  .deck-topbar--collapsed .deck-topbar-actions > .deck-add-wrap:not(.deck-actions-wrap, [data-auto-pane-add]),
   .deck-topbar--collapsed .deck-eyebrow {
     display: none;
   }
@@ -2820,10 +2940,10 @@ export const railCssText = `
   .deck-column--mentions > .deck-column-header {
     display: grid;
     grid-template-columns: minmax(0, max-content) max-content minmax(max-content, 1fr);
+    grid-template-rows: var(--deck-pane-title-height) var(--deck-pane-meta-height);
     align-items: center;
-    gap: 2px 6px;
+    gap: 0 6px;
   }
-  .deck-column--mentions > .deck-column-header h2 { margin: 0; min-height: 28px; }
   .deck-column--mentions > .deck-column-header .deck-title-with-icon {
     display: flex;
     max-width: 100%;
@@ -2839,8 +2959,8 @@ export const railCssText = `
   /* Keep a single compact slot in both states so reading never jumps. */
   .deck-mention-subtitle {
     grid-column: 1 / -1;
+    align-self: stretch;
     contain: inline-size;
-    height: max(24px, calc(22px * var(--deck-font-scale)));
     min-width: 0;
     display: flex;
     align-items: center;
@@ -2849,8 +2969,6 @@ export const railCssText = `
     width: 100%;
     margin: 0;
   }
-  .deck-mention-subtitle > p { line-height: 1.3; }
-
   /* Leave the subtitle slot fixed, but keep loading copy close to the cards. */
   .deck-mention-subtitle > .deck-column-loading-status { align-self: flex-end; }
 
@@ -2920,7 +3038,7 @@ export const railCssText = `
     min-width: 0;
     max-width: 100%;
     box-sizing: border-box;
-    height: max(24px, calc(22px * var(--deck-font-scale)));
+    block-size: var(--deck-pane-meta-height);
     padding: 0 8px;
     border: 1px solid var(--deck-button-bg);
     border-radius: 6px;
@@ -3093,6 +3211,7 @@ export const railCssText = `
   .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--clickable:focus-visible { outline-offset: -2px; }
   .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--excluded { border-color: var(--deck-border-strong); border-style: dashed; }
   .deck-shell[data-post-style="mattermost"] .deck-card-header { justify-content: flex-start; gap: 7px; min-height: 17px; }
+  .deck-card-header:has(> .deck-post-time-meta--reply) > .deck-card-author { flex: none; max-inline-size: 50%; }
   .deck-shell[data-post-style="mattermost"] .deck-card-header > :is(strong, .deck-post-time-meta) {
     order: 1; margin: 0; font-size: calc(11px * var(--deck-font-scale)); font-weight: 400; color: var(--deck-text-soft); white-space: nowrap;
   }
@@ -3106,6 +3225,17 @@ export const railCssText = `
     height: var(--deck-native-avatar);
     border-radius: 50%;
   }
+  /* Use the notice gutter, not the author photo or a host brand asset.
+     Grow toward the outer edge so the byline and body stay aligned with posts. */
+  .deck-shell[data-post-style="mattermost"] .deck-card-avatar--system {
+    inset-block-start: 7px;
+    inset-inline-start: 1px;
+    width: calc(var(--deck-native-avatar) + 3px);
+    height: calc(var(--deck-native-avatar) + 3px);
+  }
+  .deck-shell[data-post-style="mattermost"] .deck-card-avatar--system > svg {
+    width: 61%; height: 61%;
+  }
   .deck-shell[data-post-style="mattermost"] .deck-card--post:has(.deck-card-header):not(.deck-card--post-grouped) {
     min-height: calc(var(--deck-native-avatar) + 10px);
   }
@@ -3114,6 +3244,15 @@ export const railCssText = `
   .deck-post-disclosure { position: relative; min-width: 0; }
   .deck-post-disclosure-body { white-space: pre-wrap; overflow-wrap: anywhere; }
   .deck-shell[data-post-style="standard"] .deck-post-disclosure-body { margin: 8px 0 0; line-height: 1.45; }
+  /* The gap below the header belongs outside the line, not inside the reply body. */
+  .deck-post-reply-body:has(> :is(p, .deck-post-disclosure):first-child) {
+    margin-block-start: var(--deck-reply-content-gap, 8px);
+  }
+  .deck-post-reply-body:has(> .deck-post-files:first-child) { margin-block-start: 6px; }
+  .deck-card--post > .deck-post-reply-body > :is(p, .deck-post-files):first-child,
+  .deck-card--post > .deck-post-reply-body > .deck-post-disclosure:first-child > .deck-post-disclosure-body {
+    margin-block-start: 0;
+  }
   .deck-post-disclosure-content { display: contents; }
   /* During live auto-fit, an older preview can wrap to more lines before it
      is recut. Cap its temporary height so the list does not churn on every move. */
@@ -3127,7 +3266,7 @@ export const railCssText = `
   /* Card titles are blocks, but emphasis within posts must stay on the line. */
   .deck-card .deck-post-disclosure-body strong,
   .deck-card .deck-post-compact-body strong,
-  .deck-card--post > p strong { display: inline; margin: 0; }
+  .deck-card--post > p strong, .deck-card--post > .deck-post-reply-body > p strong { display: inline; margin: 0; }
   .deck-markdown-list {
     margin: .12em 0;
     padding-inline-start: 1.6em;
@@ -3209,12 +3348,13 @@ export const railCssText = `
     vertical-align: baseline;
     overflow-anchor: none;
     white-space: nowrap;
-    overflow: hidden;
+    /* Keep horizontal ellipsis without clipping a lowered underline on fractional rows. */
+    overflow-x: clip;
+    overflow-y: visible;
     text-overflow: ellipsis;
     cursor: pointer;
     text-decoration: underline;
-    /* Keep the underline inside this clipped single-line button. */
-    text-underline-offset: 0;
+    text-underline-offset: 2px;
   }
   @media (hover: hover) and (pointer: fine) {
     .deck-post-disclosure-toggle:hover {
@@ -3505,6 +3645,17 @@ export const railCssText = `
     background: var(--deck-panel);
   }
   @media (hover: hover) and (pointer: fine) {
+    /* Inline previews use all free width until the floating actions are shown. */
+    .deck-card--post { --deck-reply-thread-buttons: 0; --deck-reply-review-buttons: 0; }
+    .deck-card--post:has(> .deck-mention-actions .deck-post-thread-overlay) { --deck-reply-thread-buttons: 1; }
+    .deck-card--post:has(> .deck-mention-actions .deck-review-confirm) { --deck-reply-review-buttons: 1; }
+    @container (max-width: 240px) {
+      .deck-card--post:has(> .deck-mention-actions .deck-post-thread-overlay) { --deck-reply-thread-buttons: 0; }
+    }
+    .deck-card--post:is(:hover, :has(> .deck-mention-actions :focus-visible, > .deck-mention-actions .deck-mention-post-menu-items))
+      > :is(.deck-card-header:has(> .deck-post-time-meta--reply), .deck-post-reply-footer) {
+      padding-inline-end: min(55%, calc((var(--deck-post-overlay-size, 26px) + 4px) * (2 + var(--deck-reply-thread-buttons) + var(--deck-reply-review-buttons)) + 2px));
+    }
     /* Short grouped rows must not put a clickable button over the next post. */
     .deck-column .deck-mention-actions--with-favorite {
       height: min(var(--deck-combined-post-action-size), calc(100% - var(--deck-combined-post-action-inset)));
@@ -3581,8 +3732,6 @@ export const railCssText = `
     outline: 1px solid var(--deck-accent); outline-offset: 2px;
   }
   :is(.deck-layout-mode, .deck-pane-width-modes) { display: flex; gap: 6px; }
-  .deck-add-placement { margin-bottom: 5px; }
-  .deck-add-placement .deck-add-item:disabled { opacity: .5; cursor: not-allowed; }
   :is(.deck-layout-mode, .deck-pane-width-modes) .deck-add-item {
     flex: 1 1 0;
     min-width: 0;
@@ -3671,13 +3820,49 @@ export const railCssText = `
      persisted manual width untouched, and scroll if minimum widths do not fit. */
   .deck-columns[data-auto-pane-widths="true"] { width: 100%; }
   .deck-columns[data-auto-pane-widths="true"] :is(.deck-column-row, .deck-row-scroll) { width: 100%; min-width: 0; }
-  .deck-columns[data-auto-pane-widths="true"] .deck-pane-frame {
+  /* The workspace already has the outer gutter; do not reserve it twice. */
+  .deck-columns[data-auto-pane-widths="true"] .deck-row-scroll { padding-right: 0; }
+  .deck-columns[data-auto-pane-widths="true"] .deck-pane-frame:not([data-pane-full-height]) {
     flex: 1 0 ${MIN_PREFERRED_COLUMN_WIDTH}px;
     min-width: ${MIN_PREFERRED_COLUMN_WIDTH}px;
     max-width: ${MAX_PREFERRED_COLUMN_WIDTH}px;
   }
-  .deck-columns[data-auto-pane-widths="true"] .deck-pane-frame > .deck-column {
+  .deck-columns[data-auto-pane-widths="true"] .deck-pane-frame:not([data-pane-full-height]) > .deck-column {
     width: 100%; min-width: 0; max-width: 100%;
+  }
+  .deck-full-height-slot { display: none; }
+  .deck-spanning-rows { display: contents; }
+  .deck-columns--full-height { flex-direction: row; }
+  .deck-columns--full-height .deck-full-height-slot {
+    display: flex; align-self: stretch; flex: 0 1 auto; min-width: ${MIN_PREFERRED_COLUMN_WIDTH}px;
+    max-width: calc(100% - ${MIN_PREFERRED_COLUMN_WIDTH + 12}px); min-height: 0;
+  }
+  .deck-columns--full-height .deck-full-height-slot > .deck-pane-frame { height: auto; min-height: 0; max-width: 100%; }
+  .deck-full-height-slot > .deck-pane-frame > .deck-column { width: 100%; min-width: 0; max-width: 100%; }
+  .deck-columns--full-height .deck-spanning-rows {
+    display: flex; flex: 1 1 0; min-width: 0; min-height: 0; flex-direction: column; gap: 12px;
+  }
+  /* Native outer scrolling just reveals a fixed-width workspace. Keep the row
+     scrollers separate, so the post and pane widths do not change per scroll tick. */
+  .deck-scroll-wrap[data-full-height-scroll] {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  .deck-scroll-wrap[data-full-height-scroll]:focus-visible {
+    outline: 1px solid var(--deck-border-strong); outline-offset: -1px;
+  }
+  .deck-scroll-wrap[data-full-height-scroll] .deck-columns--full-height .deck-full-height-slot {
+    flex-shrink: 0;
+    /* The right side has a separate viewport now. Keep the preferred tall
+       width where possible, while leaving a glimpse of the right-hand rows. */
+    max-width: calc(100% - 32px);
+  }
+  .deck-scroll-wrap[data-full-height-scroll] .deck-columns--full-height .deck-spanning-rows {
+    flex: 0 0 100%;
+    /* The padding is part of the scrollable box but does not narrow the rows.
+       Keep both insets when the left pane has scrolled fully out of view. */
+    box-sizing: content-box;
+    padding-inline-end: 8px;
   }
   .deck-view-section {
     flex: none; min-width: 0; display: flex; flex-direction: column; gap: 6px;
@@ -3710,10 +3895,23 @@ export const railCssText = `
     opacity: .58; cursor: default;
   }
 
-  .deck-columns:not(.deck-columns--focus) .deck-column-heading h2 { cursor: grab; user-select: none; touch-action: none; }
+  .deck-columns[data-pane-header-drag] .deck-pane-frame:not([data-pane-full-height]) .deck-column-heading h2 {
+    user-select: none; touch-action: none;
+  }
+  @media (any-hover: hover) and (any-pointer: fine) {
+    .deck-columns[data-pane-header-drag] .deck-pane-frame:not([data-pane-full-height])
+      :is(.deck-column-header, .deck-column-header [data-pane-reorder-trigger]) { cursor: grab; }
+    /* Non-drag controls retain their own cursor instead of inheriting the header's. */
+    :where(.deck-columns[data-pane-header-drag] .deck-column-header)
+      :where(button:not([data-pane-reorder-trigger]), a, input, textarea, select, label, summary, [tabindex],
+        [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"]),
+        :is(p, [data-deck-tooltip]):not(.deck-column-heading > p, .deck-mention-subtitle > p),
+        .deck-badge, .deck-column-loading-status) { cursor: auto; }
+  }
   .deck-columns--dragging, .deck-columns--dragging * { cursor: grabbing !important; user-select: none; }
   .deck-columns--dragging:focus { outline: none; }
   .deck-pane-frame--dragging { display: none; }
+  .deck-pane-frame--dragging[data-pane-full-height] { display: flex; opacity: .38; pointer-events: none; }
   .deck-drop-placeholder {
     flex: none; height: 100%; box-sizing: border-box; min-width: 0;
     border: 2px dashed var(--deck-accent); border-radius: 12px;
@@ -3722,7 +3920,42 @@ export const railCssText = `
     color: var(--deck-text); padding: 18px; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
   }
+  .deck-drop-placeholder[data-full-height-drop] { max-width: 280px; }
+  .deck-full-height-drop-hint {
+    display: block; margin-block-start: 6px; white-space: normal; overflow-wrap: anywhere;
+    line-height: 1.35; font-size: calc(12px * var(--deck-font-scale)); font-weight: 600;
+  }
   .deck-drop-placeholder--outside { opacity: 0.35; }
+  .deck-drop-placeholder--swap-origin {
+    display: grid; place-items: center; padding: 10px;
+    border-color: color-mix(in srgb, var(--deck-accent) 72%, var(--deck-border-strong));
+    background: color-mix(in srgb, var(--deck-accent) 11%, var(--deck-panel));
+    white-space: normal;
+  }
+  .deck-pane-full-height-swap-vacancy {
+    display: grid; gap: 4px; justify-items: center; min-inline-size: 0; max-inline-size: 100%;
+    text-align: center; overflow-wrap: anywhere; font-size: calc(12px * var(--deck-font-scale)); line-height: 1.35;
+  }
+  .deck-pane-full-height-swap-vacancy > span { color: var(--deck-text-soft); font-weight: 600; }
+  .deck-pane-full-height-swap-vacancy > strong {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  /* Use one visual layer in both modes. The real grip remains in place. */
+  [data-pane-full-height-swap-target] > .deck-pane-order-grip { opacity: 0; }
+  .deck-pane-full-height-swap-hint {
+    position: absolute; inset: 2px; z-index: 12; display: grid; place-items: center; padding: 8px;
+    border: 2px solid var(--deck-button-bg); border-radius: 10px;
+    background: color-mix(in srgb, color-mix(in srgb, var(--deck-accent) 24%, var(--deck-panel)) 86%, transparent);
+    pointer-events: none; text-align: center; font-size: calc(12px * var(--deck-font-scale)); font-weight: 700;
+  }
+  .deck-pane-full-height-swap-hint > span {
+    min-width: 0; max-width: 100%; overflow-wrap: anywhere; border-radius: 7px; padding: 9px 13px;
+    color: var(--deck-button-text); background: var(--deck-button-bg);
+  }
+  @media (forced-colors: active) {
+    .deck-pane-full-height-swap-hint, .deck-drop-placeholder--swap-origin { border-color: Highlight; background: Canvas; }
+    .deck-pane-full-height-swap-hint > span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  }
   .deck-drag-ghost {
     position: fixed; left: 0; top: 0; z-index: 10000; pointer-events: none;
     width: max-content; max-width: 280px; padding: 12px 16px;
@@ -3732,10 +3965,25 @@ export const railCssText = `
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); font-weight: 600;
   }
   .deck-drag-ghost--outside { opacity: 0.5; }
+  /* Match the visible scroll port, never its moving contents. Static even
+     without reduced motion; these are edge lights, not controls. */
+  .deck-drag-scroll-edges {
+    position: fixed; pointer-events: none; z-index: 9999; contain: strict;
+  }
+  .deck-drag-scroll-edges::before, .deck-drag-scroll-edges::after {
+    position: absolute; top: 5px; bottom: 5px; width: min(18px, 40%); pointer-events: none;
+    background: linear-gradient(to right, color-mix(in srgb, var(--deck-accent) 30%, transparent), transparent);
+    border-left: 2px solid var(--deck-accent); border-radius: 6px 0 0 6px;
+  }
+  .deck-drag-scroll-edges[data-scroll-edges~="left"]::before { content: ""; left: 0; }
+  .deck-drag-scroll-edges[data-scroll-edges~="right"]::after { content: ""; right: 0; transform: scaleX(-1); }
+  @media (forced-colors: active) {
+    .deck-drag-scroll-edges::before, .deck-drag-scroll-edges::after { border-color: Highlight; }
+  }
 
   /* Keep header tools in their own stable slot across hover and focus states. */
   @media (hover: hover) and (pointer: fine) {
-    .deck-column-header { flex-wrap: nowrap; min-height: 36px; }
+    .deck-column-header { flex-wrap: nowrap; }
     .deck-column-heading { flex: 0 1 auto; }
     .deck-column-heading .deck-title-with-icon { max-width: 100%; }
     .deck-column-heading .deck-title-with-icon > span:last-child:not(:first-child) {
@@ -3752,9 +4000,6 @@ export const railCssText = `
       opacity: 1; pointer-events: auto;
     }
     .deck-column-header > .deck-badge { flex: none; }
-    @container (max-width: 330px) {
-      .deck-column-header { min-height: 28px; }
-    }
   }
 
 .deck-rename-dialog {
@@ -3839,6 +4084,29 @@ ${tooltipCss}
   .deck-pane-settings::backdrop { background: transparent; pointer-events: none; }
   .deck-pane-settings-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .deck-pane-settings-title { margin: 0; font-size: 14px; line-height: 1.4; }
+  .deck-pane-settings-header:has(.deck-pane-remove-shortcut) { position: relative; }
+  .deck-pane-remove-shortcut {
+    display: grid; place-items: center; flex: none; inline-size: 30px; block-size: 30px; padding: 0;
+    border: 0; border-radius: 6px; color: var(--deck-text-soft); background: transparent; cursor: pointer;
+  }
+  .deck-pane-remove-shortcut > svg { inline-size: 14px; block-size: 14px; }
+  .deck-pane-remove-shortcut:is(:hover, :focus-visible) {
+    color: color-mix(in srgb, var(--deck-danger) 84%, var(--deck-text));
+    background: color-mix(in srgb, var(--deck-danger) 10%, var(--deck-panel));
+  }
+  .deck-pane-remove-shortcut:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+  /* Keep this hint in its native settings popover's top layer. */
+  .deck-pane-remove-shortcut-hint {
+    position: absolute; inset-block-start: calc(100% + 4px); inset-inline-end: 0; z-index: 1;
+    inline-size: max-content; max-inline-size: 100%; pointer-events: none; visibility: hidden;
+  }
+  .deck-pane-remove-shortcut:focus-visible + .deck-pane-remove-shortcut-hint { visibility: visible; }
+  @media (hover: hover) and (pointer: fine) {
+    .deck-pane-remove-shortcut:hover + .deck-pane-remove-shortcut-hint { visibility: visible; transition: visibility 0s .45s; }
+  }
+  @media (hover: none), (pointer: coarse) {
+    .deck-pane-remove-shortcut { inline-size: 44px; block-size: 44px; }
+  }
   .deck-pane-settings-group {
     min-width: 0; display: flex; flex-direction: column; gap: 7px;
     border-block-start: 1px solid var(--deck-border); padding-block-start: 8px;
@@ -3867,7 +4135,10 @@ ${tooltipCss}
     color: inherit; background: transparent; font: inherit; text-align: start; cursor: pointer;
   }
   /* The glyph wrapper must not add a text baseline below its SVG. */
-  .deck-pane-title-trigger .deck-title-type-glyph { display: inline-flex; align-items: center; flex: none; }
+  .deck-pane-title-trigger .deck-title-type-glyph {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    inline-size: var(--deck-pane-title-glyph-size);
+  }
   .deck-pane-title-trigger > svg { flex: none; width: 13px; height: 13px; }
   .deck-pane-title-trigger > .deck-chevron { width: 12px; height: 12px; stroke-width: 1.15; }
   .deck-pane-title-trigger > :is(.deck-pane-refresh-paused, .deck-pane-arrival-muted) { color: var(--deck-text-soft); width: 12px; height: 12px; }
@@ -3880,12 +4151,14 @@ ${tooltipCss}
     line-height: 1.4; overflow-wrap: anywhere; }
   .deck-arrival-mute .deck-arrival-mute-hint { margin: 0; padding-inline: 3px; color: var(--deck-text-soft);
     font-size: calc(11px * var(--deck-font-scale)); line-height: 1.4; overflow-wrap: anywhere; }
-  .deck-column-heading .deck-pane-title-trigger > .deck-title-with-icon { min-width: 0; max-width: none; overflow: hidden; }
+  .deck-column-heading .deck-pane-title-trigger > .deck-title-with-icon {
+    min-width: 0; max-width: none; overflow: hidden; gap: var(--deck-pane-title-glyph-gap);
+  }
   .deck-pane-title-trigger:is(:hover, [aria-expanded="true"]) {
     background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-panel));
   }
   .deck-pane-title-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
-  .deck-channel-heading-line { display: flex; align-items: center; gap: 3px; min-width: 0; height: 30px; }
+  .deck-channel-heading-line { display: flex; align-items: center; gap: 3px; min-width: 0; block-size: var(--deck-pane-title-height); }
   .deck-channel-heading-line > h2 { min-width: 0; flex: 0 1 max-content; }
   .deck-channel-members-trigger {
     display: inline-flex; align-items: center; justify-content: center; gap: 3px;
@@ -3901,18 +4174,19 @@ ${tooltipCss}
   @container (max-width: 240px) {
     .deck-column > .deck-column-header {
       --deck-pane-header-narrow-offset: 5px;
+      --deck-pane-title-inset: 2px;
+      --deck-pane-title-glyph-gap: 3px;
       --deck-pane-header-bleed: calc(var(--deck-pane-pad-inline) - var(--deck-pane-header-narrow-offset));
       margin-inline: calc(0px - var(--deck-pane-header-narrow-offset));
-      gap: 3px;
+      column-gap: 3px;
     }
     .deck-column-header > .deck-column-actions { gap: 2px; }
     .deck-column-header > .deck-column-actions .deck-icon-button {
       width: 24px; min-width: 24px;
     }
     .deck-channel-heading-line { gap: 1px; }
-    .deck-column-heading h2 { font-size: calc(14px * var(--deck-font-scale)); padding-inline: 2px; }
+    .deck-column-heading h2 { font-size: calc(14px * var(--deck-font-scale)); }
     .deck-pane-title-trigger { padding-inline: 2px; margin-inline-start: -2px; gap: 2px; }
-    .deck-pane-title-trigger > .deck-title-with-icon { gap: 3px; }
     .deck-channel-members-trigger { padding-inline: 3px; gap: 2px; }
   }
 
@@ -3923,6 +4197,21 @@ ${tooltipCss}
     color: var(--deck-text); background: transparent; text-decoration: none; text-align: start; font: inherit;
     font-size: 12px; cursor: pointer;
   }
+  .deck-pane-quick-actions { display: none; }
+  .deck-pane-quick-actions > button > svg { width: 15px; height: 15px; }
+  .deck-pane-quick-actions > button { font-size: calc(12px * var(--deck-font-scale)); }
+  .deck-pane-quick-actions > button:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+  @media (pointer: coarse) { .deck-pane-quick-actions > button { min-block-size: 40px; } }
+  .deck-channel-members-menu-action { display: none; }
+  @container (max-width: 280px) {
+    /* Let the title use the space even when header icons would be transparent. */
+    .deck-column > .deck-column-header > .deck-column-actions { display: none; }
+    .deck-pane-quick-actions { display: grid; gap: 2px; }
+    .deck-channel-members-trigger { display: none; }
+    .deck-channel-members-menu-action { display: flex; }
+  }
+  @media (pointer: coarse) { .deck-channel-members-menu-action { min-block-size: 40px; } }
+  .deck-channel-members-menu-action:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   .deck-channel-details-action > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .deck-channel-details-action > svg { flex: none; }
   .deck-channel-details-action[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
@@ -4223,6 +4512,73 @@ ${tooltipCss}
     overflow-wrap: anywhere; pointer-events: none;
   }
   .deck-pane-order-handle > svg { flex: none; }
+  .deck-pane-settings .deck-pane-full-height-toggle { width: 100%; text-align: start; }
+  .deck-pane-full-height-toggle > span:first-of-type { flex: 1 1 auto; }
+  .deck-pane-full-height-toggle > .deck-pane-full-height-switch-track {
+    display: block; position: relative; flex: none; width: 28px; height: 16px;
+    margin-inline-start: auto; border-radius: 99px; border: 1px solid var(--deck-border-strong);
+    background: var(--deck-panel-2);
+  }
+  .deck-pane-full-height-switch-track::before {
+    content: ""; position: absolute; inset-block-start: 2px; inset-inline-start: 2px;
+    width: 10px; height: 10px; border-radius: 100%; background: var(--deck-text-soft);
+  }
+  .deck-pane-full-height-toggle[aria-checked="true"] .deck-pane-full-height-switch-track { background: var(--deck-button-bg); }
+  .deck-pane-full-height-toggle[aria-checked="true"] .deck-pane-full-height-switch-track::before {
+    inset-inline-start: 14px; background: var(--deck-button-text);
+  }
+  .deck-pane-full-height-toggle:focus-visible, .deck-pane-order-full-height:focus-visible {
+    outline: 2px solid var(--deck-accent); outline-offset: 1px;
+  }
+  .deck-pane-full-height-hint {
+    display: block; padding: 0 6px 4px 30px; font-size: calc(11px * var(--deck-font-scale));
+    color: var(--deck-text-soft); line-height: 1.35; overflow-wrap: anywhere;
+  }
+  .deck-pane-frame:has(> .deck-pane-order-full-height) {
+    --deck-pane-order-height-max: min(53cqi, calc(185px * var(--deck-font-scale)));
+  }
+  .deck-pane-frame:has(> .deck-pane-order-full-height) > .deck-column > .deck-column-header {
+    padding-inline-end: var(--deck-pane-order-height-max);
+  }
+  .deck-pane-frame:has(> .deck-pane-order-full-height) > .deck-column > .deck-column-header > .deck-column-actions {
+    display: none;
+  }
+  .deck-pane-order-full-height {
+    position: absolute; z-index: 11; inset-block-start: 10px; inset-inline-end: 10px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    max-inline-size: var(--deck-pane-order-height-max); padding: 4px 8px; min-block-size: 28px;
+    border: 1px solid var(--deck-button-bg); border-radius: 6px;
+    background: var(--deck-panel); color: var(--deck-accent-strong); font: inherit;
+    font-size: calc(11px * var(--deck-font-scale)); line-height: 1.25; font-weight: 600; cursor: pointer;
+  }
+  .deck-pane-order-full-height > svg { flex: none; width: 13px; height: 13px; }
+  .deck-pane-order-full-height > span { min-inline-size: 0; overflow-wrap: anywhere; }
+  .deck-pane-order-full-height:hover { background: var(--deck-accent-soft); }
+  .deck-pane-order-full-height[data-pane-order-full-height-active] { background: var(--deck-button-bg); color: var(--deck-button-text); }
+  .deck-pane-order-full-height[data-pane-order-full-height-active]:hover {
+    background: color-mix(in srgb, var(--deck-button-bg) 88%, var(--deck-button-text));
+  }
+  @media (forced-colors: active) {
+    .deck-pane-order-full-height { border-color: ButtonText; }
+  }
+  @media (pointer: coarse) {
+    .deck-pane-order-full-height { min-block-size: 34px; }
+  }
+  .deck-empty-add-surface { flex: 1 1 100%; display: grid; place-items: center; }
+  /* The placeholder owns an empty row during a drag, as in Views move mode. */
+  .deck-columns--dragging .deck-row-scroll > .deck-empty-add-surface { display: none; }
+  .deck-column-row:has(> .deck-reorder-add-surface) { position: relative; }
+  .deck-reorder-add-surface { position: absolute; inset-inline-end: 16px; inset-block-end: 16px; z-index: 12; }
+  .deck-columns--dragging .deck-reorder-add-surface { visibility: hidden; }
+  .deck-reorder-add-surface > button {
+    display: inline-flex; align-items: center; gap: 5px; min-block-size: 30px; padding: 5px 8px;
+    color: var(--deck-accent-strong); font-size: calc(11px * var(--deck-font-scale));
+  }
+  .deck-reorder-add-surface > button > svg { width: 13px; height: 13px; }
+  .deck-reorder-add-surface > button:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: 2px; }
+  @media (pointer: coarse) {
+    .deck-reorder-add-surface > button { min-block-size: 40px; }
+  }
   .deck-columns[data-pane-reordering] .deck-column-actions { visibility: hidden; }
   .deck-columns[data-pane-reordering] :is(.deck-column-tail, .deck-row-resize, .deck-row-splitter) { visibility: hidden; }
   .deck-pane-settings :is(button[data-pane-control], summary):focus-visible { outline: 2px solid var(--deck-accent, #2f6fed); outline-offset: 1px; }
@@ -4277,15 +4633,31 @@ ${tooltipCss}
   .deck-search-filters :is(button,input):focus-visible { outline: 2px solid var(--deck-accent); outline-offset: 1px; }
   .deck-search-filter-editor .deck-load-more:disabled { opacity: .58; }
   .deck-column .deck-post-actions--bottom { inset-block: auto 4px; }
+  .deck-column .deck-card--post-compact[data-deck-feed-reply] .deck-post-actions--bottom {
+    inset-block: 0 auto; inset-inline-end: calc(var(--deck-compact-reply-slot) + 4px);
+  }
   .deck-card--mention-actions:has(.deck-post-link-feedback) .deck-mention-actions { opacity: 1; pointer-events: auto; }
   .deck-mention-post-menu-items { border-radius: 7px; }
   .deck-mention-post-menu-items > button { border-radius: 5px; }
-  .deck-mention-post-menu[data-post-menu-side="above"] .deck-mention-post-menu-items { top: auto; bottom: 100%; }
+  .deck-mention-post-menu-items .deck-native-save-action { display: flex; align-items: center; gap: 6px; }
+  .deck-native-save-action > svg { flex: 0 0 auto; width: 14px; height: 14px; }
+  .deck-native-save-action[aria-disabled="true"] { opacity: .68; cursor: default; }
+  .deck-native-save-error { display: block; padding: 2px 8px 5px; color: var(--deck-text-soft); font-size: .9em; }
+  .deck-mention-post-menu-items[data-deck-post-actions-popup] {
+    position: fixed; inset: auto; margin: 0; min-width: 0; max-width: none;
+    overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+    color: var(--deck-text);
+  }
+  .deck-post-link-feedback { width: max-content; max-width: min(160px, 65vw); }
   .deck-post-link-fallback { display: grid; gap: 4px; min-width: 0; padding: 5px; color: var(--deck-text-soft); font-size: calc(11px * var(--deck-font-scale)); }
   .deck-post-link-fallback input { box-sizing: border-box; width: 100%; min-width: 0; }
   .deck-post-link-feedback { position: absolute; inset-inline-end: 0; inset-block-start: 100%; z-index: 5;
     padding: 5px 7px; border: 1px solid var(--deck-border); border-radius: 5px; background: var(--deck-panel);
     color: var(--deck-text); font-size: calc(11px * var(--deck-font-scale)); white-space: nowrap; }
-  .deck-post-actions--bottom .deck-post-link-feedback { inset-block: auto 100%; }
+  .deck-post-actions--bottom .deck-post-link-feedback,
+  .deck-post-link-feedback[data-above] { inset-block: auto 100%; }
   ${diagnosticsPaneBodyCss}
+  ${postMarkdownStyles}
+  ${postCodeBlockCss}
+  ${mentionPaneEmptyCss}
 `;

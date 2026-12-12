@@ -1,5 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { handlePaneMouseBack } from "./paneMouseBack";
+import { NativePostJump } from "./NativePostJump";
 import {
   getPostSurroundingWindow, getThreadPreviewPage, THREAD_PREVIEW_MAX_POSTS,
   type MattermostPost, type MattermostPostSurroundingWindow, type MattermostThreadPreviewCursor, type MattermostUser,
@@ -11,6 +13,8 @@ import { getUserLabel, PostNameContext } from "./postName";
 import { PostMentionNamesContext } from "./postMentionNames";
 import { isJoinLeaveNotice } from "./postSystemStyle";
 import { usePostClock } from "./postClock";
+import { getPostPriority } from "./postPriority";
+import { PostPriorityBadge } from "./PostPriorityBadge";
 
 export type OpenPostSurrounding = (button: HTMLButtonElement | null) => void;
 export const PostSurroundingUsersContext = createContext<((ids: string[]) => Promise<void>) | null>(null);
@@ -253,7 +257,8 @@ export function PostSurroundingPanel({ window, loading, reply, close, retry, com
   }, [window]);
   const title = t(reply ? "deck.postSurroundingReplyTitle" : "deck.postSurroundingTitle");
   return <section className={"deck-post-surrounding" + (compact ? " deck-post-surrounding--compact" : "")}
-    data-deck-post-surrounding="" aria-labelledby={id}
+    data-deck-post-surrounding="" data-deck-pane-back-surface="" aria-labelledby={id}
+    onMouseUpCapture={event => handlePaneMouseBack(event, close)}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
       event.stopPropagation();
@@ -269,6 +274,7 @@ export function PostSurroundingPanel({ window, loading, reply, close, retry, com
         <strong id={id}>{title}</strong>
         {window?.channelLabel && <span className="deck-post-surrounding-origin"># {window.channelLabel}</span>}
       </div>
+      {window && <NativePostJump postId={window.anchor.id} />}
     </header>
     <div className="deck-post-surrounding-viewport" ref={bindViewport} tabIndex={window ? 0 : -1}
       aria-label={title} aria-busy={loading || undefined}>
@@ -285,6 +291,7 @@ export function PostSurroundingPanel({ window, loading, reply, close, retry, com
             const label = memberNotice ? t("deck.postSystemAuthor") :
               users[post.user_id] ? getUserLabel(users[post.user_id], post.user_id, nameFormat) : t("deck.postSurroundingUnknownUser");
             const stamp = new Date(post.create_at);
+            const priority = getPostPriority(post);
             return <article role="listitem" key={post.id}
               ref={highlighted ? selected : undefined} data-deck-post-surrounding-id={post.id}
               data-deck-post-surrounding-selected={highlighted || undefined} className="deck-post-surrounding-item">
@@ -295,6 +302,7 @@ export function PostSurroundingPanel({ window, loading, reply, close, retry, com
                 <div className="deck-post-surrounding-byline">
                   <b>{label}</b>
                   {Number.isFinite(stamp.getTime()) && <time dateTime={stamp.toISOString()}>{clock.relative(post.create_at, today)}</time>}
+                  {priority && <PostPriorityBadge priority={priority} />}
                   {highlighted && <span className="deck-post-surrounding-target">{t("deck.postSurroundingSelected")}</span>}
                 </div>
                 {post.message?.trim() ? compact && !highlighted

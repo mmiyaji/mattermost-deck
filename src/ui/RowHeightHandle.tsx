@@ -7,7 +7,7 @@ function readGeometry(element: HTMLElement) {
   const parent = element.closest<HTMLElement>(".deck-columns");
   const row = element.closest<HTMLElement>(".deck-column-row");
   if (!parent || !row) return null;
-  const rows = [...parent.querySelectorAll<HTMLElement>(":scope > .deck-column-row")];
+  const rows = [...(row.parentElement?.querySelectorAll<HTMLElement>(":scope > .deck-column-row") ?? [])];
   const index = rows.indexOf(row);
   if (index < 0) return null;
   return { parent, rows, index, sizes: rows.map(node => boundDeckRowHeight(node.getBoundingClientRect().height)) };

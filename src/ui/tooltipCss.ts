@@ -16,4 +16,5 @@ export const tooltipCss = `.deck-tooltip-surface {
   max-width: min(300px, calc(100vw - 16px));
   pointer-events: none;
 }
+.deck-pointer-tooltip[data-deck-tooltip-feedback] { padding: 4px 8px; border-radius: 999px; }
 .deck-pointer-tooltip strong { display: block; margin-bottom: 2px; }`;

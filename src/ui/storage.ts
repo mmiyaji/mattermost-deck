@@ -56,7 +56,9 @@ function normaliseColumnsOrNull(value: unknown): DeckColumn[] | null {
     return null;
   }
 
-  const columns = layoutValue.filter(isDeckColumn).map((column) => ({
+  const validColumns = layoutValue.filter(isDeckColumn);
+  const fullHeightIndex = validColumns.findIndex(column => column.fullHeight === true);
+  const columns = validColumns.map((column, index) => ({
     id: column.id,
     type: column.type,
     teamId: column.teamId,
@@ -69,6 +71,7 @@ function normaliseColumnsOrNull(value: unknown): DeckColumn[] | null {
     unreadOnly: column.unreadOnly,
     ...(column.type === "mentions" && column.mentionReview ? { mentionReview: true } : {}),
     ...(isDeckRow(column.row) ? { row: column.row } : {}),
+    ...(index === fullHeightIndex ? { fullHeight: true as const } : {}),
     ...(typeof column.width === "number" && Number.isFinite(column.width)
       ? { width: normalisePreferredColumnWidth(column.width) } : {}),
   }));

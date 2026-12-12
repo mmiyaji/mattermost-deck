@@ -1,5 +1,5 @@
-import { PaneTitleContext } from "./PaneTitle";
-import { PaneReorderGripIcon } from "./icons";
+import { PaneTitleContext, type PaneFullHeightOption } from "./PaneTitle";
+import { PaneFullHeightIcon, PaneReorderGripIcon } from "./icons";
 import { createPortal } from "react-dom";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import i18n from "./i18n";
@@ -8,7 +8,7 @@ import { pausePostDisclosureForWidthGesture } from "./PostDisclosure";
 import { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH, normalisePreferredColumnWidth } from "./columnWidth";
 
 /** Resize only this frame during a gesture; persist once when the pointer is released. */
-export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, autoWidth, reorder, onResize }: {
+export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, autoWidth, reorder, onConfirmReorder, fullHeight, fullHeightOption, onResize }: {
   paneId: string;
   customTitle?: string;
   onRename: (title: string | undefined) => void;
@@ -20,12 +20,15 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   focused: boolean;
   autoWidth?: boolean;
   reorder?: (arrow: string) => void;
+  onConfirmReorder?: () => void;
+  fullHeight?: boolean;
+  fullHeightOption?: PaneFullHeightOption;
   onResize: (width: number | undefined) => void;
 }): React.JSX.Element | null {
   const [preview, setPreview] = useState<number | null>(null);
   const tooltip = usePointerTooltip({ placement: "side" });
   const resizeHint = i18n.t("deck.resizeColumnHint");
-  const gesture = useRef<{ pointer: number; x: number; width: number; next: number; frame: number | null; resumePreviews: () => void } | null>(null);
+  const gesture = useRef<{ pointer: number; x: number; width: number; max: number; next: number; frame: number | null; resumePreviews: () => void } | null>(null);
   const clearGesture = () => {
     const old = gesture.current;
     gesture.current = null;
@@ -39,6 +42,37 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   const [host] = useState(() => document.createElement("div"));
   const [mounted, setMounted] = useState(false);
   const reordering = reorder !== undefined;
+  const resizeHandle = useRef<HTMLDivElement>(null);
+  // The tall slot can be CSS-clamped below the saved width. Measure only at
+  // gesture start; pushing against that edge must not overwrite the preference.
+  const resizeRange = () => {
+    const visible = fullHeight ? host.offsetWidth || width : width;
+    return { width: visible, max: visible < width ? visible : MAX_PREFERRED_COLUMN_WIDTH };
+  };
+  const fitTallWidth = (requested: number) => {
+    if (!fullHeight) return requested;
+    // Sample the live clamp at commit, even if the last pointer frame has not
+    // painted yet. Otherwise a size the user never saw can be saved.
+    const previousWidth = host.style.width;
+    const requestedWidth = requested + "px";
+    if (previousWidth !== requestedWidth) host.style.width = requestedWidth;
+    const visibleWidth = host.offsetWidth || requested;
+    if (previousWidth !== requestedWidth) host.style.width = previousWidth;
+    return Math.min(requested, visibleWidth);
+  };
+  useLayoutEffect(() => {
+    const handle = resizeHandle.current;
+    if (!fullHeight || !handle) return;
+    // Expose actual geometry without a React render or a layout read on each move.
+    const observer = new ResizeObserver(([entry]) => {
+      const size = Math.round(entry.contentRect.width);
+      if (size > 0) handle.setAttribute("aria-valuenow", String(size));
+    });
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [host, mounted, fullHeight, focused, reordering, autoWidth]);
+  const fullHeightTooltip = reordering && fullHeightOption ? i18n.t(fullHeightOption.selected ? "deck.paneFullHeightClearHint" :
+    fullHeightOption.replacing ? "deck.paneFullHeightReplaceHint" : "deck.paneFullHeightHint") : undefined;
   useLayoutEffect(() => {
     const pane = host.querySelector<HTMLElement>(":scope > .deck-column");
     if (pane) pane.inert = reordering;
@@ -47,9 +81,10 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   useLayoutEffect(() => {
     host.dataset.paneId = paneId;
     host.className = `${className} deck-pane-frame`;
+    host.toggleAttribute("data-pane-full-height", !!fullHeight);
     host.style.setProperty("--deck-column-width", `${preview ?? width}px`);
     host.style.width = focused ? "" : `${preview ?? width}px`;
-  }, [host, paneId, className, preview, width, focused]);
+  }, [host, paneId, className, preview, width, focused, fullHeight]);
   useLayoutEffect(() => {
     const container = getContainer();
     if (container) container.insertBefore(host, container.querySelector(".deck-column-tail"));
@@ -59,25 +94,44 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   useLayoutEffect(() => () => { frameRef(null); host.remove(); }, [host]);
   // A stable portal host keeps pane state and effects alive across row boundaries.
   return mounted ? createPortal(<>
-    <PaneTitleContext.Provider value={{ paneId, customTitle, onRename }}>{children}</PaneTitleContext.Provider>
+    <PaneTitleContext.Provider value={{ paneId, customTitle, onRename, fullHeight, fullHeightOption }}>{children}</PaneTitleContext.Provider>
     {reorder && <button type="button" className="deck-pane-order-grip" data-pane-order-grip=""
       aria-label={i18n.t("deck.paneReorderGrip", { name: customTitle ?? host.querySelector("h2")?.textContent?.trim() ?? "" })}
-      aria-description={i18n.t("deck.paneReorderHint")} aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+      aria-description={i18n.t(fullHeight ? "deck.paneFullHeightReorderHint" : "deck.paneReorderHint") + " " + i18n.t("deck.paneReorderConfirmHint")}
+      aria-keyshortcuts={(fullHeight ? "ArrowRight" : "ArrowLeft ArrowRight ArrowUp ArrowDown") + " Enter Space Escape"}
+      onClick={event => {
+        // Native keyboard and assistive-technology activation, not a pointer tap or drag.
+        if (event.detail === 0) onConfirmReorder?.();
+      }}
       onKeyDown={event => {
-        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key) ||
-          event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+        const confirm = event.key === "Enter" || event.key === " ";
+        const move = fullHeight ? event.key === "ArrowRight" : ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key);
+        if (!confirm && !move) return;
         event.preventDefault();
         event.stopPropagation();
-        reorder(event.key);
+        if (confirm) {
+          if (!event.repeat) onConfirmReorder?.();
+        } else {
+          reorder(event.key);
+        }
       }}>
       <span className="deck-pane-order-handle" aria-hidden="true">
         <PaneReorderGripIcon /><span>{i18n.t("deck.paneReorderDrag")}</span>
       </span>
     </button>}
-    {!focused && !reordering && !autoWidth && <div className="deck-column-resize" data-resizing={preview !== null || undefined} role="separator" tabIndex={0}
+    {reordering && fullHeightOption && <button type="button"
+      className="deck-pane-order-full-height" data-pane-order-full-height=""
+      data-pane-order-full-height-active={fullHeightOption.selected || undefined}
+      aria-description={fullHeightTooltip} data-deck-tooltip={fullHeightTooltip}
+      onClick={event => { event.stopPropagation(); fullHeightOption.onToggle(); }}>
+      <PaneFullHeightIcon /><span>{i18n.t(fullHeightOption.selected ? "deck.paneFullHeightClear" :
+        fullHeightOption.replacing ? "deck.paneFullHeightReplace" : "deck.paneFullHeightSet")}</span>
+    </button>}
+    {!focused && !reordering && !autoWidth && <div ref={resizeHandle} className="deck-column-resize" data-resizing={preview !== null || undefined} role="separator" tabIndex={0}
       aria-label={i18n.t("deck.resizeColumn")}
       aria-orientation="vertical" aria-valuemin={MIN_PREFERRED_COLUMN_WIDTH}
-      aria-valuemax={MAX_PREFERRED_COLUMN_WIDTH} aria-valuenow={preview ?? width}
+      aria-valuemax={MAX_PREFERRED_COLUMN_WIDTH} aria-valuenow={fullHeight ? undefined : preview ?? width}
       aria-description={resizeHint}
       onPointerEnter={event => tooltip.show(event, event.currentTarget, resizeHint)}
       onPointerLeave={tooltip.dismiss}
@@ -87,13 +141,14 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
         event.preventDefault(); event.stopPropagation();
         event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
-        gesture.current = { pointer: event.pointerId, x: event.clientX, width, next: width, frame: null,
+        const range = resizeRange();
+        gesture.current = { pointer: event.pointerId, x: event.clientX, ...range, next: range.width, frame: null,
           resumePreviews: pausePostDisclosureForWidthGesture(event.currentTarget.ownerDocument) };
       }}
       onPointerMove={event => {
         const current = gesture.current;
         if (!current || current.pointer !== event.pointerId) return;
-        current.next = normalisePreferredColumnWidth(current.width + event.clientX - current.x);
+        current.next = Math.min(current.max, normalisePreferredColumnWidth(current.width + event.clientX - current.x));
         if (current.frame === null) {
           current.frame = window.requestAnimationFrame(() => {
             current.frame = null;
@@ -104,7 +159,8 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
       onPointerUp={event => {
         const current = gesture.current;
         if (!current || current.pointer !== event.pointerId) return;
-        const terminalWidth = normalisePreferredColumnWidth(current.width + event.clientX - current.x);
+        const requested = Math.min(current.max, normalisePreferredColumnWidth(current.width + event.clientX - current.x));
+        const terminalWidth = requested === current.width ? requested : fitTallWidth(requested);
         clearGesture();
         event.currentTarget.releasePointerCapture(event.pointerId);
         setPreview(null);
@@ -119,8 +175,18 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
         if (event.key === "Home") onResize(undefined);
-        else if (event.key === "End") onResize(MAX_PREFERRED_COLUMN_WIDTH);
-        else onResize(normalisePreferredColumnWidth(width + (event.key === "ArrowRight" ? 1 : -1) * (event.shiftKey ? 40 : 10)));
+        else if (event.key === "End") {
+          if (event.repeat) return;
+          const current = resizeRange().width;
+          const widest = fitTallWidth(MAX_PREFERRED_COLUMN_WIDTH);
+          if (widest !== current) onResize(widest);
+        } else {
+          const range = resizeRange();
+          const step = (event.key === "ArrowRight" ? 1 : -1) * (event.shiftKey ? 40 : 10);
+          const requested = Math.min(range.max, normalisePreferredColumnWidth(range.width + step));
+          const next = requested === range.width ? requested : fitTallWidth(requested);
+          if (next !== range.width) onResize(next);
+        }
       }} onKeyUp={event => event.stopPropagation()} onKeyPress={event => event.stopPropagation()}
     ><span aria-hidden="true" /></div>}
     {!focused && !reordering && !autoWidth && tooltip.node}

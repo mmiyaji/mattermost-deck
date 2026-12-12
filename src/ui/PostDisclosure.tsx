@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatReadablePost, shouldShowPostEllipsis } from "./postDisclosureText";
+import { formatReadablePost, getCollapsedTableEnd, shouldShowPostEllipsis } from "./postDisclosureText";
 import type { PostMentionNames } from "./postMentionNames";
 import { createReadablePostProbeParts, renderReadablePostParts } from "./postDisclosureRendering";
 import { createPostPreviewMemory } from "./postPreviewMemory";
@@ -214,10 +214,10 @@ export function createPostDisclosureMemory(scope: string) {
   };
 }
 
-function estimateInitialPreview({ text, parts }: ReturnType<typeof formatReadablePost>): number | null {
+function estimateInitialPreview({ text, parts }: ReturnType<typeof formatReadablePost>, ceiling: number): number | null {
   // Keep the initial DOM small for rich posts. The exact three-line cut still
   // comes from the styled probe; this is only the temporary visual preview.
-  let limit = Math.min(text.length, MAX_INITIAL_PREVIEW_UNITS);
+  let limit = Math.min(ceiling, MAX_INITIAL_PREVIEW_UNITS);
   let start = 0;
   for (let line = 0; line < PREVIEW_LINES; line++) {
     const newline = text.indexOf("\n", start);
@@ -225,7 +225,7 @@ function estimateInitialPreview({ text, parts }: ReturnType<typeof formatReadabl
     start = newline + 1;
     if (line + 1 === PREVIEW_LINES) limit = start;
   }
-  if (limit === text.length) return parts.length >= MAX_INITIAL_PREVIEW_PARTS ? limit : null;
+  if (limit === ceiling) return (parts[MAX_INITIAL_PREVIEW_PARTS - 1]?.start ?? ceiling) < ceiling ? limit : null;
   return segmenter.segment(text).containing(limit)?.index ?? limit;
 }
 
@@ -234,6 +234,8 @@ function* getPreviewEnd(
   { text, parts }: ReturnType<typeof formatReadablePost>,
   label: string,
   initialHint: number | null,
+  ceiling: number,
+  mustDisclose: boolean,
 ): Generator<MeasurePhase, number> {
   probe.textContent = "A\n".repeat(PREVIEW_LINES - 1) + "A";
   yield "read";
@@ -257,18 +259,18 @@ function* getPreviewEnd(
   // Most posts need just one layout. For very long messages, keep only a
   // bounded prefix in the measurement DOM unless that prefix actually fits.
   try {
-    if (!text) return 0;
+    if (!ceiling) return 0;
     // Try the short rendered prefix first. It is only a search hint: a
     // measured fit still doubles upward and the exact cut is still probed.
-    let limit = Math.min(text.length, 512, Math.max(32, initialHint ?? 512));
+    let limit = Math.min(ceiling, 512, Math.max(32, initialHint ?? 512));
     const segments = segmenter.segment(text);
-    while (limit < text.length) {
+    while (limit < ceiling) {
       // Never measure half of a composed character (emoji, combining marks).
       const sample = segments.containing(limit)?.index ?? limit;
       if (!(yield* measure(sample, false))) { limit = sample; break; }
-      limit = Math.min(text.length, limit * 2);
+      limit = Math.min(ceiling, limit * 2);
     }
-    if (limit === text.length && (yield* measure(limit, false))) return limit;
+    if (limit === ceiling && (yield* measure(limit, mustDisclose))) return limit;
 
     const ends = [0];
     for (const { index } of segments) {
@@ -316,7 +318,9 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   const contentId = useId();
   const relevantMentionNames = message.includes("@") ? mentionNames : null;
   const formatted = useMemo(() => formatReadablePost(message, terms, relevantMentionNames), [message, terms, relevantMentionNames]);
-  const initialEnd = useMemo(() => estimateInitialPreview(formatted), [formatted]);
+  const tableEnd = useMemo(() => getCollapsedTableEnd(formatted), [formatted]);
+  const previewCeiling = tableEnd ?? formatted.text.length;
+  const initialEnd = useMemo(() => estimateInitialPreview(formatted, previewCeiling), [formatted, previewCeiling]);
   const termsKey = useMemo(() => JSON.stringify(terms), [terms]);
   const mentionTextKey = relevantMentionNames ? formatted.text : null;
   const [expanded, setExpanded] = useState(() => memory.has(postId, message, editedAt));
@@ -379,9 +383,9 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
       const { width, key, canCache } = measurement;
       yield "write";
       probe.style.width = width + "px";
-      const cut = yield* getPreviewEnd(probe, formatted, more, initialEnd);
+      const cut = yield* getPreviewEnd(probe, formatted, more, initialEnd, previewCeiling, tableEnd !== null);
       signature = key.signature;
-      const end = cut === formatted.text.length ? null : cut;
+      const end = cut === previewCeiling ? null : cut;
       if (canCache) memory.previews.set(postId, key, end);
       finish(end);
     };
@@ -396,7 +400,7 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
     const needsMeasurement = measurement !== null && !finishWithoutProbe(measurement);
     if (needsMeasurement && !hasMeasuredPreview.current) setPreviewEnd(undefined);
     return environment.observe(body, bounds.width || null, measure, needsMeasurement);
-  }, [editedAt, formatted, initialEnd, memory, message, more, postId, termsKey, mentionTextKey]);
+  }, [editedAt, formatted, initialEnd, memory, message, more, postId, termsKey, mentionTextKey, previewCeiling, tableEnd]);
 
   useLayoutEffect(() => {
     const adjustment = scrollAdjustment.current;
@@ -437,15 +441,15 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
     };
   }, [expanded, viewport]);
 
-  const hasMore = (previewEnd ?? formatted.text.length) < formatted.text.length;
+  const hasMore = tableEnd !== null || (previewEnd ?? previewCeiling) < formatted.text.length;
   const provisional = !expanded && previewEnd === undefined;
-  const end = expanded ? formatted.text.length : previewEnd ?? (provisional ? initialEnd : null) ?? formatted.text.length;
-  const showEllipsis = hasMore && !expanded && shouldShowPostEllipsis(formatted.text, end);
+  const end = expanded ? formatted.text.length : previewEnd ?? (provisional ? initialEnd : null) ?? previewCeiling;
+  const showEllipsis = hasMore && !expanded && end < previewCeiling && shouldShowPostEllipsis(formatted.text, end);
   return <div className="deck-post-disclosure">
     <div ref={bodyRef} tabIndex={-1} className="deck-post-disclosure-body"
       data-deck-preview-expanded={expanded || undefined} data-deck-preview-provisional={provisional || undefined}>
       <div className="deck-post-disclosure-content" id={contentId} inert={provisional || undefined}>
-        {renderReadablePostParts(formatted.parts, end)}
+        {renderReadablePostParts(formatted.parts, end, false, 0, !provisional && (expanded || !hasMore), expanded)}
       </div>
       {hasMore && <button ref={toggleRef} type="button" className={TOGGLE_CLASS}
         aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? less : more}

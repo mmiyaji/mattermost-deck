@@ -3,6 +3,7 @@ import { recordWebSocketReconnectAttempt } from "../diagnostics";
 import { addTraceEntry } from "../traceLog";
 import { hasMattermostMention } from "./mentions";
 import { isMattermostDisplayPreference } from "./clockPreferences";
+import { parseSavedPostPreferenceEvent, type SavedPreferenceChange } from "./savedPostPreferences";
 
 export interface PostedEvent {
   eventType: "posted" | "post_edited";
@@ -51,6 +52,7 @@ interface HookOptions {
   onPostDeleted?: (postId: string) => void;
   onMentionMetadataChanged?: () => void;
   onDisplayPreferenceChanged?: () => void;
+  onSavedPostsChanged?: (changes: SavedPreferenceChange[]) => void;
   onUserUpdated?: (user: MattermostUser) => void;
   onUnreadChanged?: (change: UnreadStateChange) => void;
   onAuthFailure: (message: string) => void;
@@ -709,6 +711,10 @@ export function connectMattermostWebSocket(options: HookOptions): () => void {
         }
         if (isDisplayPreferenceEvent(payload.event, payload.data, options.userId, payload.broadcast?.user_id)) {
           options.onDisplayPreferenceChanged?.();
+        }
+        if (options.onSavedPostsChanged) {
+          const changes = parseSavedPostPreferenceEvent(payload.event, payload.data, options.userId, payload.broadcast?.user_id);
+          if (changes.length) options.onSavedPostsChanged(changes);
         }
         const posted = parsePostedEvent(payload, options.username, options.userId);
         const deletedPostId = getDeletedPostId(

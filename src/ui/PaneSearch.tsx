@@ -15,7 +15,14 @@ export function usePaneSearch(posts: MattermostPost[], users: Record<string, Mat
   const index = useMemo(() => active ? indexPanePosts(posts, users) : [], [posts, users, active]);
   const filtered = useMemo(() => filterPanePosts(posts, index, query), [posts, index, query]);
   const clear = () => { setDraft(""); setQuery(""); composing.current = false; };
-  const close = () => { clear(); setOpen(false); toggleRef.current?.focus(); };
+  const close = () => {
+    clear();
+    setOpen(false);
+    const toggle = toggleRef.current;
+    const trigger = toggle?.getClientRects().length ? toggle :
+      toggle?.closest(".deck-column")?.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]");
+    trigger?.focus({ preventScroll: true });
+  };
   return { open, setOpen, draft, setDraft, query, setQuery, composing, inputRef, toggleRef, id,
     posts: filtered, total: posts.length, active, clear, close };
 }

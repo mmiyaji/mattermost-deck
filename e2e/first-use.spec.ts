@@ -706,7 +706,7 @@ for (const compact of [false, true]) {
         await fixture.page.keyboard.press("Escape");
         await fixture.click(moreTrigger);
         await expect.poll(async () => (await fixture.inspect())?.headerMenu).toMatchObject({
-          groups: ["transfer"], commands: ["export", "import"], heading: "More", status: "2 panes",
+          groups: ["settings", "transfer"], commands: ["settings", "export", "import"], heading: "More", status: "2 panes",
         });
       } else {
         await expect.poll(async () => (await fixture.inspect())?.headerMenu).toMatchObject({

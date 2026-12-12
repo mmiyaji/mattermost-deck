@@ -1,5 +1,7 @@
 import React, { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { handlePaneMouseBack } from "./paneMouseBack";
+import { NativePostJump } from "./NativePostJump";
 import { THREAD_PREVIEW_MAX_POSTS, type MattermostPost, type MattermostThreadPreviewCursor, type MattermostUser } from "../mattermost/api";
 import { PostSurroundingUsersContext } from "./PostSurrounding";
 
@@ -32,17 +34,21 @@ export function PostThreadPreview({ thread, selectedId, loading, close, retry, l
   }, [posts, users, ensureUsers]);
 
   return <section className="deck-post-surrounding deck-post-thread-preview" data-deck-post-thread-preview=""
-    aria-labelledby={id} aria-busy={loading || thread?.loadingMore || undefined}
+    data-deck-pane-back-surface="" aria-labelledby={id} aria-busy={loading || thread?.loadingMore || undefined}
+    onMouseUpCapture={event => handlePaneMouseBack(event, close)}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
       event.stopPropagation();
       if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
     }}>
     <header className="deck-channel-pins-heading deck-post-thread-heading">
-      <button ref={back} type="button" className="deck-button deck-channel-pins-back" data-deck-post-thread-back="" onClick={close}>
-        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m10 4-4 4 4 4" /></svg>
-        <span>{t("deck.postThreadBack")}</span>
-      </button>
+      <div className="deck-post-detail-actions">
+        <button ref={back} type="button" className="deck-button deck-channel-pins-back" data-deck-post-thread-back="" onClick={close}>
+          <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m10 4-4 4 4 4" /></svg>
+          <span>{t("deck.postThreadBack")}</span>
+        </button>
+        {thread && <NativePostJump postId={selectedId} />}
+      </div>
       <h3 id={id}>{t("deck.postThreadTitle")}</h3>
     </header>
     {loading ? <p role="status" className="deck-post-surrounding-message">{t("deck.postThreadLoading")}</p> :

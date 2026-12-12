@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useId, useLayoutEffect, 
 import type { DeckColumn, DeckColumnType } from "./layout";
 import { useTranslation } from "react-i18next";
 import { PaneTitleContext } from "./PaneTitle";
+import { PaneFullHeightIcon } from "./icons";
 import { PaneArrivalMuteControls } from "./PaneArrivalMuteControls";
 import { useDeckAreaDialog } from "./useDeckAreaDialog";
 
@@ -44,15 +45,23 @@ export function PaneSettingsGroup({ section, title, children }: React.PropsWithC
   </div>;
 }
 
-export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, onRename, management, kind = "settings", maxWidth = 290, children }: React.PropsWithChildren<{
+function PaneRemoveGlyph() {
+  return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M6.25 3H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2.75M5.5 8h8l-2.75-2.75M13.5 8l-2.75 2.75" />
+  </svg>;
+}
+
+export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, onRename, management, quickActions, kind = "settings", maxWidth = 290, children }: React.PropsWithChildren<{
   id: string; label: string; paneName?: string; onClose: () => void; onRemove?: () => void;
-  onRename?: () => void; management?: React.ReactNode; kind?: "settings" | "members"; maxWidth?: number;
+  onRename?: () => void; management?: React.ReactNode; quickActions?: React.ReactNode; kind?: "settings" | "members"; maxWidth?: number;
 }>): React.JSX.Element {
   const { t } = useTranslation();
-  const { customTitle } = useContext(PaneTitleContext);
+  const { customTitle, fullHeightOption } = useContext(PaneTitleContext);
   const confirmId = useId();
+  const fullHeightHintId = useId();
   const ref = useRef<HTMLDivElement>(null);
-  const removeButtonRef = useRef<HTMLButtonElement>(null);
+  const removeLauncherRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const [confirmName, setConfirmName] = useState<string | null>(null);
@@ -75,9 +84,26 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
     cancelRef.current?.focus({ preventScroll: true });
   }, [confirmName]);
 
-  function requestRemove() {
+  const removeLabel = t("deck.paneRemoveFromDeck");
+  const canRemove = kind === "settings" && Boolean(onRemove);
+
+  function requestRemove(launcher: HTMLButtonElement) {
+    if (confirmRef.current?.open) return;
+    removeLauncherRef.current = launcher;
     setConfirmName(customTitle || paneName || t("deck.paneRemoveUnnamed"));
   }
+
+  const removeTriggerProps = {
+    "aria-haspopup": "dialog",
+    onClick: (event: React.MouseEvent<HTMLButtonElement>) => requestRemove(event.currentTarget),
+    onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => {
+      if ((event.key !== "Enter" && event.key !== " ") || event.nativeEvent.isComposing ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) requestRemove(event.currentTarget);
+    },
+  } as const;
 
   function cancelRemove() {
     confirmRef.current?.close();
@@ -87,7 +113,9 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
   function resetRemoveConfirmation() {
     if (removingRef.current) return;
     setConfirmName(null);
-    removeButtonRef.current?.focus({ preventScroll: true });
+    const launcher = removeLauncherRef.current;
+    removeLauncherRef.current = null;
+    if (launcher?.isConnected) launcher.focus({ preventScroll: true });
   }
 
   function confirmRemove() {
@@ -98,7 +126,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
     setConfirmName(null);
     onClose();
     onRemove?.();
-    requestAnimationFrame(() => shell?.querySelector<HTMLButtonElement>(".deck-settings-button")?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => shell?.querySelector<HTMLButtonElement>(".deck-actions-button")?.focus({ preventScroll: true }));
   }
 
   useLayoutEffect(() => {
@@ -106,7 +134,15 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
     const pane = panel?.closest(".deck-column");
     const shell = pane?.closest(".deck-shell");
     if (!panel || !pane || !shell) return;
-    const getTrigger = () => pane.querySelector<HTMLButtonElement>(kind === "members" ? "[data-pane-members-toggle]" : "[data-pane-settings-toggle]");
+    const getTrigger = () => {
+      if (kind === "members") {
+        const memberTrigger = pane.querySelector<HTMLButtonElement>("[data-pane-members-toggle]");
+        // Narrow panes open the roster from the title's actions. Use the visible title
+        // as the positioning and focus fallback, including after a pane resize.
+        if (memberTrigger?.getClientRects().length) return memberTrigger;
+      }
+      return pane.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]");
+    };
     const row = pane.closest(".deck-row-scroll, .deck-columns--row");
     const doc = panel.ownerDocument;
     const win = doc.defaultView ?? window;
@@ -115,8 +151,10 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
     const gap = 6;
     let frame: number | undefined;
     let initiallyPositioned = false;
+    let pinnedSettings: { top: number; headerBottom: number; viewportBottom: number; width: number } | undefined;
     let restoreFocus = true;
     let closing = false;
+    let focusedCompactAction: HTMLElement | null = null;
     const initialFocus = root.activeElement ?? doc.activeElement;
 
     const closeWithoutRestoring = () => {
@@ -156,23 +194,48 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       const width = Math.min(maxWidthRef.current, right - left);
       panel.style.width = `${width}px`;
       const bottomEdge = trigger.closest(".deck-column-header")?.getBoundingClientRect().bottom ?? anchor.bottom;
-      const below = Math.max(0, bottom - bottomEdge - gap);
-      const above = Math.max(0, anchor.top - gap - margin);
-      const desired = panel.scrollHeight + 2;
-      const flip = desired > below && above > below;
-      const maxHeight = flip ? above : below;
-      if (maxHeight < 48) {
-        hideUnanchored();
-        return;
+      // In-flow dropdowns and status text may change panel height. Keep the
+      // settings top edge pinned until the actual anchor or available room moves.
+      const geometryUnchanged = pinnedSettings &&
+        Math.abs(pinnedSettings.top - anchor.top) < 0.5 &&
+        Math.abs(pinnedSettings.headerBottom - bottomEdge) < 0.5 &&
+        pinnedSettings.viewportBottom === bottom && Math.abs(pinnedSettings.width - width) < 0.5;
+      if (kind === "members" || !geometryUnchanged) {
+        const below = Math.max(0, bottom - bottomEdge - gap);
+        const above = Math.max(0, anchor.top - gap - margin);
+        const desired = panel.scrollHeight + 2;
+        const flip = desired > below && above > below;
+        const maxHeight = flip ? above : below;
+        if (maxHeight < 48) {
+          hideUnanchored();
+          return;
+        }
+        panel.style.maxHeight = `${maxHeight}px`;
+        const panelTop = flip ? Math.max(margin, anchor.top - gap - panel.offsetHeight) : bottomEdge + gap;
+        panel.style.top = `${panelTop}px`;
+        if (kind === "settings") {
+          // Above the title, grow only within the already allocated space so a
+          // newly opened menu can't cover its own pane-header button.
+          if (flip) panel.style.maxHeight = `${anchor.top - gap - panelTop}px`;
+          pinnedSettings = { top: anchor.top, headerBottom: bottomEdge, viewportBottom: bottom, width };
+        }
       }
-      panel.style.maxHeight = `${maxHeight}px`;
-      panel.style.top = `${flip ? Math.max(margin, anchor.top - gap - panel.offsetHeight) : bottomEdge + gap}px`;
       panel.style.left = `${Math.max(left, Math.min(right - width, anchor.left))}px`;
       panel.style.visibility = "visible";
       if (!initiallyPositioned) {
         initiallyPositioned = true;
         const active = root.activeElement ?? doc.activeElement;
         if (active === initialFocus || active === trigger) panel.focus({ preventScroll: true });
+      } else if (focusedCompactAction && !confirmRef.current?.open && doc.hasFocus()) {
+        const active = root.activeElement;
+        const fellBackToPage = !active && (doc.activeElement === doc.body || doc.activeElement === doc.documentElement);
+        // When the container query hides the keyboard-focused action, Chrome may
+        // drop focus to the document. Keep Escape and Tab in the open settings.
+        if ((active === focusedCompactAction || fellBackToPage) &&
+            panel.contains(focusedCompactAction) && !focusedCompactAction.getClientRects().length) {
+          focusedCompactAction = null;
+          panel.focus({ preventScroll: true });
+        }
       }
     }
 
@@ -188,11 +251,16 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
     panel.showPopover();
     position();
     const observer = new ResizeObserver(schedule);
-    for (const element of [panel, shell, pane]) observer.observe(element);
-    // Capture within the shadow tree as well: pane/row scroll events are not
-    // composed and do not reach the external window listener.
-    root.addEventListener("scroll", schedule, true);
-    win.addEventListener("scroll", schedule, true);
+    for (const element of [shell, pane]) observer.observe(element);
+    if (kind === "members") observer.observe(panel);
+    // Only scrolling an ancestor can move the title. Local option-list and
+    // settings scrolling do not need to reposition the popup.
+    const onAncestorScroll = (event: Event) => {
+      if (event.target instanceof Element && !event.target.contains(pane)) return;
+      schedule();
+    };
+    root.addEventListener("scroll", onAncestorScroll, true);
+    win.addEventListener("scroll", onAncestorScroll, true);
     win.addEventListener("resize", schedule);
     const outside = (event: PointerEvent) => {
       const path = event.composedPath();
@@ -204,8 +272,23 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
     const focusOutside = (event: FocusEvent) => {
       if (!initiallyPositioned || confirmRef.current) return;
       const path = event.composedPath();
+      const focused = path[0];
+      const inPanel = path.includes(panel);
+      if (kind === "settings") {
+        focusedCompactAction = inPanel && focused instanceof HTMLElement &&
+          focused.matches("[data-pane-quick-action], [data-pane-members-menu]") ? focused : null;
+      }
       const trigger = getTrigger();
-      if (!path.includes(panel) && !(trigger && path.includes(trigger))) closeWithoutRestoring();
+      if (!inPanel && !(trigger && path.includes(trigger))) closeWithoutRestoring();
+    };
+    const forgetFocusOnLeaving = (event: FocusEvent) => {
+      if (!focusedCompactAction || !event.composedPath().includes(focusedCompactAction)) return;
+      const next = event.relatedTarget;
+      // Forget an ordinary tab/click/blur, not the browser's automatic blur
+      // when display:none removes the focused action at the breakpoint.
+      if ((next && next !== doc.body && next !== doc.documentElement) || focusedCompactAction.getClientRects().length) {
+        focusedCompactAction = null;
+      }
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || confirmRef.current?.open) return;
@@ -226,6 +309,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
     doc.addEventListener("pointerdown", outsideDeck, true);
     doc.addEventListener("focusin", focusOutsideDeck, true);
     root.addEventListener("focusin", focusOutside as EventListener, true);
+    if (kind === "settings") root.addEventListener("focusout", forgetFocusOnLeaving as EventListener, true);
     root.addEventListener("pointerdown", outside as EventListener, true);
     root.addEventListener("keydown", escape as EventListener, true);
     return () => {
@@ -233,8 +317,9 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       observer.disconnect();
       doc.removeEventListener("focusin", focusOutsideDeck, true);
       root.removeEventListener("focusin", focusOutside as EventListener, true);
-      root.removeEventListener("scroll", schedule, true);
-      win.removeEventListener("scroll", schedule, true);
+      if (kind === "settings") root.removeEventListener("focusout", forgetFocusOnLeaving as EventListener, true);
+      root.removeEventListener("scroll", onAncestorScroll, true);
+      win.removeEventListener("scroll", onAncestorScroll, true);
       win.removeEventListener("resize", schedule);
       doc.removeEventListener("pointerdown", outsideDeck, true);
       root.removeEventListener("pointerdown", outside as EventListener, true);
@@ -251,16 +336,33 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       tabIndex={-1} className={"deck-stack deck-stack--controls deck-pane-settings" + (kind === "members" ? " deck-pane-members" : "")}>
       <div className="deck-pane-settings-header">
         <strong className="deck-pane-settings-title">{label}</strong>
+        {canRemove && <>
+          <button type="button" className="deck-pane-remove-shortcut" data-pane-remove-shortcut=""
+            aria-label={removeLabel} {...removeTriggerProps}><PaneRemoveGlyph /></button>
+          <span className="deck-tooltip-surface deck-pane-remove-shortcut-hint" aria-hidden="true">{removeLabel}</span>
+        </>}
         {kind === "members" && <button type="button" className="deck-pane-members-close" onClick={onClose} aria-label={t("deck.close")}>
           <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             <path d="m4 4 8 8m0-8-8 8" />
           </svg>
         </button>}
       </div>
+      {kind === "settings" && quickActions}
       {children}
       {kind === "settings" && <PaneArrivalMuteControls paneId={id} />}
-      {kind === "settings" && (onRename || management != null) &&
+      {kind === "settings" && (onRename || management != null || fullHeightOption) &&
         <PaneSettingsGroup section="management" title={t("deck.paneSettingsManagement")}>
+          {fullHeightOption && <div className="deck-pane-full-height-option">
+            <button type="button" role="switch" aria-checked={fullHeightOption.selected} aria-describedby={fullHeightHintId}
+              className="deck-channel-details-action deck-pane-full-height-toggle" data-pane-full-height-toggle=""
+              onClick={fullHeightOption.onToggle}>
+              <PaneFullHeightIcon /><span>{t("deck.paneFullHeight")}</span>
+              <span className="deck-pane-full-height-switch-track" aria-hidden="true" />
+            </button>
+            <span id={fullHeightHintId} className="deck-pane-full-height-hint">
+              {t(fullHeightOption.replacing ? "deck.paneFullHeightReplaceHint" : "deck.paneFullHeightHint")}
+            </span>
+          </div>}
           {onRename && <button type="button" className="deck-channel-details-action deck-pane-rename-action" onClick={onRename}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35"
               strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -270,13 +372,9 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
           </button>}
           {management}
         </PaneSettingsGroup>}
-      {kind === "settings" && onRemove && <footer className="deck-pane-settings-footer">
-        <button ref={removeButtonRef} type="button" className="deck-pane-remove" aria-haspopup="dialog" onClick={requestRemove}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
-            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M6.25 3H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2.75M5.5 8h8l-2.75-2.75M13.5 8l-2.75 2.75" />
-          </svg>
-          <span>{t("deck.paneRemoveFromDeck")}</span>
+      {canRemove && <footer className="deck-pane-settings-footer">
+        <button type="button" className="deck-pane-remove" {...removeTriggerProps}>
+          <PaneRemoveGlyph /><span>{removeLabel}</span>
         </button>
       </footer>}
     </div>
@@ -289,11 +387,11 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
         if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); cancelRemove(); }
       }}>
       <form onSubmit={event => event.preventDefault()}>
-        <strong id={confirmId}>{t("deck.paneRemoveFromDeck")}</strong>
+        <strong id={confirmId}>{removeLabel}</strong>
         <p id={confirmId + "-description"}>{t("deck.paneRemoveDescription", { name: confirmName })}</p>
         <div>
           <button ref={cancelRef} type="button" onClick={cancelRemove}>{t("deck.cancel")}</button>
-          <button className="deck-pane-remove-confirm" type="button" onClick={confirmRemove}>{t("deck.paneRemoveFromDeck")}</button>
+          <button className="deck-pane-remove-confirm" type="button" onClick={confirmRemove}>{removeLabel}</button>
         </div>
       </form>
     </dialog>}

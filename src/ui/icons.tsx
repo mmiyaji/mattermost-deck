@@ -1,4 +1,49 @@
 import React from "react";
+import deckStoreIcon from "../assets/icons/icon-128.png";
+
+const DECK_BRAND_CSS_SIZE = 28;
+let brandBitmap: Promise<ImageBitmap> | undefined;
+
+/** Draw the store PNG at display resolution, without a host-page image request. */
+export function DeckBrandIcon(): React.JSX.Element {
+  const canvasRef = React.useRef<HTMLCanvasElement>(null);
+  React.useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let mounted = true;
+    let resolution: MediaQueryList | undefined;
+    let redraw: (() => void) | undefined;
+    brandBitmap ??= createImageBitmap(new Blob([deckStoreIcon], { type: "image/png" }));
+    void brandBitmap.then(image => {
+      if (!mounted) return;
+      const drawAtCurrentScale = () => {
+        const scale = window.devicePixelRatio || 1;
+        const size = Math.max(1, Math.min(image.width, Math.round(DECK_BRAND_CSS_SIZE * scale)));
+        canvas.width = size;
+        canvas.height = size;
+        const context = canvas.getContext("2d");
+        if (context) {
+          // Reduce the original here instead of letting CSS/compositing shrink a 128px canvas.
+          context.imageSmoothingEnabled = true;
+          context.imageSmoothingQuality = "high";
+          context.drawImage(image, 0, 0, size, size);
+        }
+        // Browser zoom and monitor moves can change DPR while the rail remains closed.
+        resolution?.removeEventListener("change", drawAtCurrentScale);
+        resolution = window.matchMedia(`(resolution: ${scale}dppx)`);
+        resolution.addEventListener("change", drawAtCurrentScale);
+      };
+      redraw = drawAtCurrentScale;
+      drawAtCurrentScale();
+    }).catch(() => { /* The wordmark and open affordance remain visible. */ });
+    return () => {
+      mounted = false;
+      if (redraw) resolution?.removeEventListener("change", redraw);
+    };
+  }, []);
+  return <canvas ref={canvasRef} className="deck-drawer-brand" data-deck-brand-icon=""
+    width={DECK_BRAND_CSS_SIZE} height={DECK_BRAND_CSS_SIZE} aria-hidden="true" />;
+}
 
 export function FavoriteStarIcon({ filled }: { filled: boolean }): React.JSX.Element {
   return <svg className="deck-favorite-star" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
@@ -157,6 +202,13 @@ export function SearchIcon(): React.JSX.Element {
       <path d="M10.5 10.5L14 14" />
     </svg>
   );
+}
+
+export function PaneFullHeightIcon(): React.JSX.Element {
+  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.35"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M3 2.5h10v11H3zM8 2.5v11M8 8h5" />
+  </svg>;
 }
 
 /** Consistent, text-adjacent icons for the Deck view menu. */

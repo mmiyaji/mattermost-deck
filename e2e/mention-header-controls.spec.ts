@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 test("mention headers retain counts and controls at narrow widths", async () => {
   const user = { id: "u".repeat(26), username: "reviewuser", notify_props: { mention_keys: "reviewuser", channel: "true" } };
@@ -43,6 +44,7 @@ test("mention headers retain counts and controls at narrow widths", async () => 
   });
   try {
     const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await (await waitForInstalledOptions(context, sw)).close();
     await sw.evaluate(({ origin }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light",
       "mattermostDeck.pollingIntervalSeconds.v1": 3600,
@@ -87,25 +89,30 @@ test("mention headers retain counts and controls at narrow widths", async () => 
     const title = await inspect(`${pane} .deck-column-heading h2`);
     const actions = await inspect(`${pane} .deck-column-actions`);
     expect(badge?.aria).toContain("unread mention");
-    expect(badge!.right).toBeLessThanOrEqual(actions!.left);
+    expect(actions!.visible).toBe(false);
+    expect(title!.right).toBeLessThanOrEqual(badge!.left);
+    expect(badge!.right).toBeLessThanOrEqual(header!.right);
     expect(Math.abs((badge!.top + badge!.bottom) / 2 - (title!.top + title!.bottom) / 2)).toBeLessThanOrEqual(1);
     const postBefore = await inspect(`${pane} .deck-card--post`);
     const authorBefore = await inspect(`${pane} .deck-card-author`);
     await page.mouse.move(header!.left + 8, header!.top + 8);
-    await expect.poll(async () => (await inspect(`${pane} .deck-column-actions button`))?.style).toBe("1");
+    expect((await inspect(`${pane} .deck-column-actions button`))?.visible).toBe(false);
     const postAfter = await inspect(`${pane} .deck-card--post`);
     expect(postAfter!.top).toBe(postBefore!.top);
     expect(postAfter!.height).toBe(postBefore!.height);
     const authorAfter = await inspect(`${pane} .deck-card-author`);
     expect(authorAfter!.left).toBe(authorBefore!.left);
     expect(authorAfter!.right).toBe(authorBefore!.right);
-    expect(await inspect(`${pane} .deck-column-actions button`)).not.toBeNull();
-    await inspect(`${pane} .deck-column-actions button`, "focus");
-    await expect.poll(async () => (await inspect(`${pane} .deck-column-actions button`))?.style).toBe("1");
+    const reviewAction = `${review} .deck-column-actions button`;
+    expect((await inspect(reviewAction))?.visible).toBe(true);
+    await inspect(reviewAction, "focus");
+    await expect.poll(async () => (await inspect(reviewAction))?.style).toBe("1");
     await expect.poll(async () => (await inspect(`${pane} .deck-badge`))?.aria).toContain("unread mention");
 
     const controls = `${pane} .deck-column-heading [data-pane-settings-toggle]`;
     await clickAt(controls);
+    expect((await inspect(`${pane} [data-pane-quick-action="search"]`))?.visible).toBe(true);
+    expect((await inspect(`${pane} [data-pane-quick-action="focus"]`))?.visible).toBe(true);
     const exclusion = await inspect(`${pane} [data-deck-exclusion-controls]`);
     const tabGroup = await inspect(`${pane} .deck-review-mode-disclosure`);
     const about = await inspect(`${pane} .deck-mention-scope-disclosure`);
@@ -127,7 +134,7 @@ test("mention headers retain counts and controls at narrow widths", async () => 
     const posts = await inspect(`${pane} .deck-post-list`);
     expect(posts!.height).toBeGreaterThan(100);
     expect((await inspect(`${review} .deck-post-list`))!.height).toBeGreaterThan(100);
-    expect(badge!.right).toBeLessThanOrEqual(actions!.left);
+    expect(badge!.right).toBeLessThanOrEqual(header!.right);
     expect((await inspect(`${review} .deck-badge`))!.right).toBeLessThanOrEqual((await inspect(`${review} .deck-column-actions`))!.left);
     expect(header!.height).toBeGreaterThan(0);
     for (const [width, compact] of [[400, true], [579, true], [580, false], [900, false]] as const) {
@@ -159,7 +166,7 @@ test("mention headers retain counts and controls at narrow widths", async () => 
       const views = await inspect(".deck-views-wrap > button");
       const add = await inspect(".deck-topbar-actions > .deck-add-wrap:not(.deck-views-wrap):not(.deck-actions-wrap) > button");
       const actionsButton = await inspect(".deck-actions-button");
-      expect(settings!.right, language).toBeLessThanOrEqual(views!.left);
+      expect(settings, language).toBeNull();
       expect(views!.right, language).toBeLessThanOrEqual(add!.left);
       expect(add!.right, language).toBeLessThanOrEqual(actionsButton!.left);
       expect(views!.width, language).toBeGreaterThanOrEqual(36);
@@ -170,7 +177,9 @@ test("mention headers retain counts and controls at narrow widths", async () => 
       await clickAt(addSelector);
       expect((await inspect(addSelector))?.expanded).toBe("true");
       await clickAt(".deck-actions-button");
+
       expect((await inspect(".deck-actions-button"))?.expanded).toBe("true");
+      expect((await inspect('[data-deck-menu-action="settings"]'))?.width).toBeGreaterThan(0);
     }
     for (const width of [580, 715, 740]) {
       await sw.evaluate(width => chrome.storage.local.set({

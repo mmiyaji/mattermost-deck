@@ -53,7 +53,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await (await waitForInstalledOptions(context, sw)).close();
     await sw.evaluate(({ origin, channel, team }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light", "mattermostDeck.postClickAction.v1": "navigate",
-      "mattermostDeck.preferredColumnWidth.v1": "260",
+      "mattermostDeck.preferredColumnWidth.v1": "300",
       "mattermostDeck.railWidth.v1": 900,
       "mattermostDeck.preferredRailWidth.v1": "900",
       "mattermostDeck.layout.v1": [{ id: "watch", type: "channelWatch", channelId: channel.id, teamId: team.id }, { id: "favorites", type: "favorites" }, { id: "watch2", type: "channelWatch", channelId: channel.id, teamId: team.id }, { id: "saved", type: "saved" }],
@@ -81,7 +81,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     const searchButton = `${watch} .deck-pane-search-toggle`;
     const focusButton = `${watch} [data-pane-control="focus"]`;
     const settingsButton = `${watch} [data-pane-settings-toggle]`;
-    await expect.poll(async () => (await inspect(pane))?.width).toBe(260);
+    await expect.poll(async () => (await inspect(pane))?.width).toBe(300);
     expect(await inspect('.deck-layout-tip')).toBeNull();
     const titleFocus = () => sw.evaluate(async origin => {
       const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
@@ -316,15 +316,15 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await expect.poll(() => inspect(".deck-pointer-tooltip")).toBeNull();
     await page.mouse.move(before!.right + 94, before!.top + 100, {steps: 8});
     await page.mouse.up();
-    await expect.poll(async () => (await geometry())[0].width).toBe(360);
-    expect((await geometry())[1].width).toBe(260);
+    await expect.poll(async () => (await geometry())[0].width).toBe(400);
+    expect((await geometry())[1].width).toBe(300);
     await page.reload();
-    await expect.poll(async () => (await inspect(pane))?.width).toBe(360);
+    await expect.poll(async () => (await inspect(pane))?.width).toBe(400);
     await inspect(handle, 'focus');
     await page.keyboard.press('ArrowLeft');
-    await expect.poll(async () => (await inspect(pane))?.width).toBe(350);
+    await expect.poll(async () => (await inspect(pane))?.width).toBe(390);
     await page.keyboard.press('Home');
-    await expect.poll(async () => (await inspect(pane))?.width).toBe(260);
+    await expect.poll(async () => (await inspect(pane))?.width).toBe(300);
     // Open Views through its real button and switch layout.
     await inspect('[aria-controls="mattermost-deck-views-menu"]', true);
     await expect.poll(async () => (await inspect('.deck-layout-mode'))?.text).toContain('Stacked rows');
@@ -422,18 +422,18 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await page.mouse.move(low.left + 85, low.top + 80, {steps: 5});
     await page.keyboard.press('Escape');
     await page.mouse.up();
-    expect((await geometry())[2].width).toBe(260);
+    expect((await geometry())[2].width).toBe(300);
     await inspect(lowerHandle, 'focus');
     await page.keyboard.press('End');
     // Keep the drag fixture at 480px within the expanded range.
     for (let step = 0; step < 8; step++) await page.keyboard.press('Shift+ArrowLeft');
     await expect.poll(async () => (await geometry())[2].width).toBe(480);
-    expect((await geometry())[0].width).toBe(260);
+    expect((await geometry())[0].width).toBe(300);
     expect((await geometry())[1].x).toBe(grid[1].x);
     const lowerNeighborX = (await geometry())[3].x;
     await inspect(handle, 'focus');
     await page.keyboard.press('ArrowRight');
-    await expect.poll(async () => (await geometry())[0].width).toBe(270);
+    await expect.poll(async () => (await geometry())[0].width).toBe(310);
     expect((await geometry())[3].x).toBe(lowerNeighborX);
     await page.keyboard.press('Home');
     await inspect(lowerHandle, 'focus');
@@ -472,7 +472,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await page.mouse.down();
     await page.mouse.move(rowEdge.right + 68, (rowEdge.top + rowEdge.bottom) / 2, {steps: 8});
     await page.mouse.up();
-    await expect.poll(async () => (await inspect(pane))?.width).toBe(330);
+    await expect.poll(async () => (await inspect(pane))?.width).toBe(370);
     await inspect(pane + ' .deck-column-header [data-pane-control="focus"]', true);
     await expect.poll(async () => (await inspect('.deck-columns--focus'))?.width).toBeGreaterThan(800);
     // Loading a saved arrangement exits focus even if it contains the same pane ID.

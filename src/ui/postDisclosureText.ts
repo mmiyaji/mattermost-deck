@@ -10,9 +10,12 @@ export interface ReadablePostPart {
   linkId?: number;
   list?: PostMarkdownRun["list"];
   listMeta?: PostMarkdownRun["listMeta"];
+  blocks?: PostMarkdownRun["blocks"];
+  tableMeta?: PostMarkdownRun["tableMeta"];
   highlighted?: boolean;
   tags?: PostMarkdownRun["tags"];
   code?: PostMarkdownRun["code"];
+  codeLanguage?: PostMarkdownRun["codeLanguage"];
 }
 
 function useDisplayLabels(text: string, parts: ReadablePostPart[], names?: PostMentionNames | null) {
@@ -45,7 +48,8 @@ function useDisplayLabels(text: string, parts: ReadablePostPart[], names?: PostM
     while (last < parts.length && parts[last].start < match.end) {
       const part = parts[last];
       // Keep links and code verbatim and don't change mentions split by markup.
-      if (part.code || part.href || part.tags !== first.tags) break;
+      if (part.code || part.href || part.tableMeta || part.listMeta || part.tags !== first.tags ||
+          part.blocks?.at(-1)?.id !== first.blocks?.at(-1)?.id) break;
       highlighted ||= Boolean(part.highlighted);
       last++;
     }
@@ -75,7 +79,12 @@ export function formatReadablePost(message: string, terms: string[], mentionName
     add(value, options);
   };
   for (const run of parsePostMarkdown(message.replace(/\r\n?/g, "\n"))) {
-    const layout = { ...(run.tags ? { tags: run.tags } : {}), ...(run.list ? { list: run.list } : {}) };
+    const layout = { ...(run.tags ? { tags: run.tags } : {}), ...(run.list ? { list: run.list } : {}),
+      ...(run.blocks ? { blocks: run.blocks } : {}) };
+    if (run.tableMeta) {
+      add(run.text, { ...layout, tableMeta: run.tableMeta });
+      continue;
+    }
     if (run.listMeta) {
       add(run.text, { ...layout, listMeta: run.listMeta });
       continue;
@@ -88,7 +97,7 @@ export function formatReadablePost(message: string, terms: string[], mentionName
     }
     if (run.code) {
       // Code must remain verbatim: no autolink, emoji or mention substitution.
-      add(run.text, { ...layout, code: run.code });
+      add(run.text, { ...layout, code: run.code, codeLanguage: run.codeLanguage });
       continue;
     }
     for (const token of tokenizePostText(run.text)) {
@@ -106,7 +115,7 @@ export function formatReadablePost(message: string, terms: string[], mentionName
 
   // Test boundaries on the displayed message: an inline formatting change
   // does not turn a username prefix into a standalone mention.
-  const protectedParts = parts.filter(part => part.href || part.code || part.listMeta);
+  const protectedParts = parts.filter(part => part.href || part.code || part.listMeta || part.tableMeta);
   const ranges: Array<{ start: number; end: number }> = [];
   let protectedIndex = 0;
   for (const match of text.matchAll(pattern)) {
@@ -138,6 +147,18 @@ export function formatReadablePost(message: string, terms: string[], mentionName
     return slices;
   });
   return useDisplayLabels(text, highlightedParts, mentionNames);
+}
+
+export function getCollapsedTableEnd({ text, parts }: ReturnType<typeof formatReadablePost>): number | null {
+  let table: number | undefined;
+  for (const part of parts) {
+    const block = part.blocks?.find(block => block.tag === "table");
+    if (table === undefined && block) table = block.id;
+    if (table !== undefined && (block?.id !== table || part.blocks?.some(block => block.tag === "tbody"))) {
+      return text.slice(0, part.start).trimEnd().length;
+    }
+  }
+  return table === undefined ? null : text.trimEnd().length;
 }
 
 export function shouldShowPostEllipsis(text: string, end: number): boolean {

@@ -6,7 +6,12 @@ import { MAX_PANE_TITLE_LENGTH, normalisePaneTitle } from "./paneTitleValue";
 import { usePaneArrivalMute } from "./paneArrivalMute";
 import { usePostClock } from "./postClock";
 
-export const PaneTitleContext = createContext<{ paneId?: string; customTitle?: string; onRename: (title: string | undefined) => void }>({ onRename: () => {} });
+export type PaneFullHeightOption = { selected: boolean; replacing: boolean; onToggle: () => void };
+
+export const PaneTitleContext = createContext<{
+  paneId?: string; customTitle?: string; fullHeight?: boolean; fullHeightOption?: PaneFullHeightOption;
+  onRename: (title: string | undefined) => void;
+}>({ onRename: () => {} });
 
 type TitleDisclosure = {
   ref: React.RefObject<HTMLButtonElement | null>;
@@ -26,7 +31,7 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
   renameAction?: React.Ref<() => void>;
   beforeRename?: () => void;
 }): React.JSX.Element {
-  const { paneId, customTitle, onRename } = useContext(PaneTitleContext);
+  const { paneId, customTitle, onRename, fullHeight } = useContext(PaneTitleContext);
   const { until: mutedUntil } = usePaneArrivalMute(paneId);
   const { clock, today } = usePostClock();
   const [editing, setEditing] = useState(false);
@@ -57,17 +62,25 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
   const content = customTitle && React.isValidElement<{ children: React.ReactNode }>(children)
     ? React.cloneElement(children, {}, React.Children.toArray(children.props.children)[0], <span>{customTitle}</span>)
     : children;
+  const clippedTitle = (anchor: HTMLElement) => {
+    const label = anchor.querySelector<HTMLElement>(".deck-title-with-icon > span:last-child:not(:first-child)") ?? anchor;
+    return label.scrollWidth - label.clientWidth > 1 ? customTitle ?? title ?? (label.textContent?.trim() || undefined) : undefined;
+  };
   return <>
     <h2
       onPointerEnter={event => {
         if (editing) return;
         const anchor = event.currentTarget;
-        const label = anchor.querySelector<HTMLElement>(".deck-title-with-icon > span:last-child:not(:first-child)");
-        const clipped = (label ? label.scrollWidth - label.clientWidth : anchor.scrollWidth - anchor.clientWidth) > 1;
-        tooltip.show(event, anchor.closest<HTMLElement>(".deck-column-header") ?? anchor, titleHint,
-          clipped ? customTitle ?? title ?? (anchor.textContent?.trim() || undefined) : undefined);
+        tooltip.show(event, anchor.closest<HTMLElement>(".deck-column-header") ?? anchor, titleHint, clippedTitle(anchor));
       }}
       onPointerLeave={tooltip.dismiss}
+      onFocus={event => {
+        if (editing || disclosure.expanded) return;
+        const anchor = event.currentTarget;
+        const full = clippedTitle(anchor);
+        if (full) tooltip.showForFocus(anchor.closest<HTMLElement>(".deck-column-header") ?? anchor, titleHint, event.target, full);
+      }}
+      onBlur={tooltip.dismiss}
       onContextMenu={event => { event.preventDefault(); event.stopPropagation(); open(); }}
       onKeyDown={event => {
         if (event.key === "F2") { event.preventDefault(); event.stopPropagation(); open(); return; }
@@ -85,7 +98,7 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
           data-pane-settings-toggle="" data-pane-reorder-trigger=""
           aria-haspopup="dialog" aria-expanded={disclosure.expanded}
           aria-controls={disclosure.expanded ? disclosure.controlsId : undefined}
-          aria-description={titleHint}
+          aria-description={fullHeight ? titleHint + " · " + i18n.t("deck.paneFullHeight") : titleHint}
           onClick={() => { tooltip.dismiss(); disclosure.onToggle(); }}>
           {content}{paused && <svg className="deck-pane-refresh-paused" data-pane-refresh-paused="" aria-hidden="true"
             viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">

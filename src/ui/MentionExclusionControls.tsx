@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { searchUsers, type MattermostPost, type MattermostUser } from "../mattermost/api";
 import type { useMentionExclusions } from "./mentionExclusions";
 import { PostLinkMenu, type PostLinkMenuLabels } from "./PostLinkMenu";
+import { canOfferNativeSave } from "./nativeSavedPosts";
 
 type Exclusions = ReturnType<typeof useMentionExclusions>;
 export interface ExclusionFeedback { text: string; undo: () => Promise<void> }
@@ -89,7 +90,7 @@ export function MentionPostMenu({ post, user, rootPost, rootUser, channelLabel, 
       dismiss();
     } catch { /* Save failure keeps the post visible. */ } finally { setBusy(false); }
   };
-  return <PostLinkMenu postId={post.id} teamName={teamName} labels={linkLabels} onViewSurrounding={onViewSurrounding} mention>
+  return <PostLinkMenu postId={post.id} teamName={teamName} labels={linkLabels} onViewSurrounding={onViewSurrounding} allowNativeSave={canOfferNativeSave(post)} mention>
     {dismiss => <>
       <button type="button" data-deck-exclude-user disabled={!rules.ready || busy || !user?.username}
         onClick={() => void exclude("user", dismiss)}>{ja ? "このユーザーの投稿を表示しない" : "Hide posts from this user"}</button>
