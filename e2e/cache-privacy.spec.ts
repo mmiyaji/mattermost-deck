@@ -383,23 +383,29 @@ test("real Mattermost session expiry, logout and post-access 403 clear bodies wh
       await route.fulfill({ status, contentType: "application/json", body: '{}' });
     });
     const refreshWatch = async () => {
-      const click = (control: "expand" | "refresh") => worker.evaluate(async ({ origin, control }) => {
+      // Mattermost can reclaim focus while a freshly reloaded channel settles.
+      // If that dismisses settings, reopen them rather than polling a detached control.
+      const tryRefresh = () => worker.evaluate(async origin => {
         const tab = (await chrome.tabs.query({ url: `${origin}/*` })).find(tab => tab.id !== undefined);
         if (!tab?.id) return false;
-        const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [control], func: control => {
+        const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
           const host = document.getElementById("mattermost-deck-root");
           const root = host && (chrome as any).dom.openOrClosedShadowRoot(host);
           const pane = root?.querySelector('[data-pane-id="privacy-watch"]');
-          if (control === "expand" && pane?.querySelector(".deck-pane-settings:popover-open")) return true;
-          const button = pane?.querySelector(control === "expand" ? "[data-pane-settings-toggle]" : '.deck-pane-settings:popover-open button[data-pane-control="refresh"]') as HTMLButtonElement | null;
-          if (!button || button.disabled) return false;
-          button.click();
+          const panel = pane?.querySelector(".deck-pane-settings:popover-open");
+          if (!panel) {
+            const toggle = pane?.querySelector('[data-pane-settings-toggle][aria-expanded="false"]') as HTMLButtonElement | null;
+            if (toggle && !toggle.disabled) toggle.click();
+            return false;
+          }
+          const refresh = panel.querySelector('button[data-pane-control="refresh"]') as HTMLButtonElement | null;
+          if (!refresh || refresh.disabled) return false;
+          refresh.click();
           return true;
         } });
-        return Boolean(result.result);
-      }, { origin, control });
-      await expect.poll(() => click("expand"), { timeout: 10_000 }).toBe(true);
-      await expect.poll(() => click("refresh"), { timeout: 10_000 }).toBe(true);
+        return result.result === true;
+      }, origin);
+      await expect.poll(tryRefresh, { timeout: 10_000 }).toBe(true);
     };
     await deny(403);
     // A just-completed read may still be coalesced by the one-second GET
