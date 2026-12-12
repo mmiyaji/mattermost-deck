@@ -421,31 +421,46 @@ for (const scenario of scenarios) {
 
         await clickControl(settings);
         const recovered = (await read())!;
-        await page.mouse.move(recovered.x, recovered.y);
-        await page.mouse.wheel(0, -550);
-        await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(150);
+        const historyWheel = async () => {
+          await page.mouse.move(recovered.x, recovered.y);
+          await page.mouse.wheel(0, -550);
+        };
+        await historyWheel();
+        await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(24);
         await clickControl(settings);
         const beforeFailures = failedRefreshes;
         failTailRefresh = true;
         await waitForFreshRequest();
-        // Opening the settings popover and measuring newly visible rows can
-        // settle after the wheel. Capture a stationary reading position with
-        // the popover already open, before testing either refresh outcome.
+        // Above the latest edge, replacing estimated row heights may consume
+        // part of the first wheel. Only during reader setup, allow one more
+        // real wheel if we settled short. Never retry a refresh or a drift check.
         let previousPosition = "";
         let stationarySince = 0;
+        let repeatedWheel = false;
         let prior: Awaited<ReturnType<typeof read>> = null;
         await expect.poll(async () => {
           const candidate = await read();
-          const position = candidate?.anchor && candidate.gap > 150 ? JSON.stringify([candidate.anchor, candidate.gap, candidate.ids]) : "";
+          const position = candidate?.anchor && candidate.gap > 24 ? JSON.stringify([candidate.anchor, candidate.gap, candidate.ids]) : "";
           if (!position || position !== previousPosition) {
             previousPosition = position;
             stationarySince = performance.now();
             return false;
           }
           if (performance.now() - stationarySince < 100) return false;
+          if (candidate && candidate.gap <= 150 && !repeatedWheel) {
+            console.log("short first history wheel", { gap: candidate.gap, anchor: candidate.anchor });
+            repeatedWheel = true;
+            await clickControl(settings);
+            await historyWheel();
+            await clickControl(settings);
+            previousPosition = "";
+            return false;
+          }
+          if (!candidate || candidate.gap <= 150) return false;
           prior = candidate;
           return true;
         }, { intervals: [40, 60, 80], message: "stationary reading position before refreshing" }).toBe(true);
+        expect((prior as Awaited<ReturnType<typeof read>>)?.gap ?? 0).toBeGreaterThan(150);
         const anchor = (prior as Awaited<ReturnType<typeof read>>)?.anchor;
         expect(anchor).toBeTruthy();
         await clickControl(refresh, true);
