@@ -224,7 +224,7 @@ for (const { lang, theme, width, zoom } of [
       const target = before.toggle!;
       const edge = { x: target.x + 2, y: target.y + target.height / 2 };
       expect(before.toggleBackground).toBe("rgba(0, 0, 0, 0)");
-      expect(before.toggleInk).toMatchObject({ decoration: "underline", offset: "0px" });
+      expect(before.toggleInk).toMatchObject({ decoration: "underline", offset: "2px" });
       await page.mouse.move(edge.x, edge.y);
       await expect.poll(async () => (await inDeck())?.toggleHovered).toBe(true);
       const hovered = (await inDeck())!;
