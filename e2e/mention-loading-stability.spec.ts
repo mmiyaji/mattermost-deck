@@ -56,7 +56,24 @@ test("cached unread mentions stay mounted and stationary through progressive tea
         const root=(chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot;
         const pane=root?.querySelector('[data-pane-id="unread"]');
         const viewport=pane?.querySelector<HTMLElement>(".deck-list-viewport");
-        if(action==="inspect"){const first=viewport?.querySelector<HTMLElement>("[data-deck-post-id]");const status=pane?.querySelector<HTMLElement>(".deck-column-loading-status");const header=pane?.querySelector<HTMLElement>(".deck-column-header");const rect=(el?:HTMLElement|null)=>el?{top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom}:null;return{rows:viewport?.querySelectorAll("[data-deck-post-id]").length??0,busy:!!pane?.querySelector('[aria-busy="true"]'),loading:!!status,twoRows:!!root?.querySelector(".deck-columns--two-rows"),text:pane?.textContent,author:first?.querySelector(".deck-card-author-label")?.textContent,meta:first?.querySelector(".deck-card-meta")?.textContent,gap:status&&first?first.getBoundingClientRect().top-status.getBoundingClientRect().bottom:null,header:rect(header),list:rect(viewport),status:rect(status),first:rect(first)};}
+        if (action === "inspect") {
+          const first = viewport?.querySelector<HTMLElement>("[data-deck-post-id]");
+          const status = pane?.querySelector<HTMLElement>(".deck-column-loading-status");
+          const header = pane?.querySelector<HTMLElement>(".deck-column-header");
+          const copy = status?.querySelector<HTMLElement>(".deck-column-loading-copy");
+          const spinner = status?.querySelector<HTMLElement>(".deck-loading-spinner");
+          const track = status?.querySelector<HTMLElement>(".deck-column-loading-track");
+          const rect = (el?: HTMLElement | null) => el ? { top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom } : null;
+          const cardTop = first?.getBoundingClientRect().top;
+          return { rows: viewport?.querySelectorAll("[data-deck-post-id]").length ?? 0,
+            busy: !!pane?.querySelector('[aria-busy="true"]'), loading: !!status, twoRows: !!root?.querySelector(".deck-columns--two-rows"),
+            text: pane?.textContent, author: first?.querySelector(".deck-card-author-label")?.textContent,
+            meta: first?.querySelector(".deck-card-meta")?.textContent,
+            stripGap: status && cardTop !== undefined ? cardTop - status.getBoundingClientRect().bottom : null,
+            copyGap: copy && spinner && cardTop !== undefined ? cardTop - Math.max(copy.getBoundingClientRect().bottom, spinner.getBoundingClientRect().bottom) : null,
+            header: rect(header), list: rect(viewport), status: rect(status), first: rect(first),
+            copy: rect(copy), spinner: rect(spinner), track: rect(track) };
+        }
         if(!viewport)return null;
         if(action==="scroll"){viewport.scrollTop=600;return true;}
         if(action==="monitor"){
@@ -95,8 +112,10 @@ test("cached unread mentions stay mounted and stationary through progressive tea
     const rowGeometry=await inside("inspect");
     await page.screenshot({path:info.outputPath("mention-loading-row.png")});
     expect(rowGeometry?.loading).toBe(true);
-    expect(rowGeometry?.gap).toBeGreaterThanOrEqual(8);
-    expect(rowGeometry?.gap).toBeLessThanOrEqual(12);
+    // The compact progress track sits closer to the cards; the text and spinner keep their clearance.
+    expect(rowGeometry?.stripGap).toBeCloseTo(6, 1);
+    expect(rowGeometry?.copyGap).toBeGreaterThanOrEqual(8);
+    expect(rowGeometry?.copyGap).toBeLessThanOrEqual(12);
     for(const release of held.splice(0))release();
     await worker.evaluate(async()=>chrome.storage.local.set({"mattermostDeck.layoutMode.v1":"twoRows"}));
     await page.reload();
@@ -105,9 +124,14 @@ test("cached unread mentions stay mounted and stationary through progressive tea
     const splitGeometry=await inside("inspect");
     expect(splitGeometry?.twoRows).toBe(true);
     await page.screenshot({path:info.outputPath("mention-loading-two-rows.png")});
-    expect(splitGeometry?.gap).toBeGreaterThanOrEqual(8);
-    expect(splitGeometry?.gap).toBeLessThanOrEqual(12);
-    await fs.writeFile(info.outputPath("mention-loading-geometry.json"),JSON.stringify({row:{gap:rowGeometry?.gap,header:rowGeometry?.header,status:rowGeometry?.status,list:rowGeometry?.list,first:rowGeometry?.first},twoRows:{gap:splitGeometry?.gap,header:splitGeometry?.header,status:splitGeometry?.status,list:splitGeometry?.list,first:splitGeometry?.first}},null,2));
+    expect(splitGeometry?.stripGap).toBeCloseTo(6, 1);
+    expect(splitGeometry?.copyGap).toBeGreaterThanOrEqual(8);
+    expect(splitGeometry?.copyGap).toBeLessThanOrEqual(12);
+    const geometry = (view: typeof rowGeometry) => ({
+      stripGap: view?.stripGap, copyGap: view?.copyGap, header: view?.header, status: view?.status,
+      list: view?.list, first: view?.first, copy: view?.copy, spinner: view?.spinner, track: view?.track,
+    });
+    await fs.writeFile(info.outputPath("mention-loading-geometry.json"),JSON.stringify({row:geometry(rowGeometry),twoRows:geometry(splitGeometry)},null,2));
     for(const release of held.splice(0))release();
     await worker.evaluate(async()=>chrome.storage.local.set({"mattermostDeck.layoutMode.v1":"row"}));
     await page.reload();

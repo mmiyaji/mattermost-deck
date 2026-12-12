@@ -128,6 +128,12 @@ for (const { reversed, lang, zoom, width, scale, label, style = "standard", cloc
               selection.addRange(range);
             }
             if (operation === "clearSelection") document.getSelection()?.removeAllRanges();
+            if (operation === "focusPaneTitle") pane?.querySelector<HTMLElement>("[data-pane-settings-toggle]")?.focus({ preventScroll: true });
+            const settings = pane?.querySelector(".deck-pane-settings:popover-open");
+            if (operation === "focusQuickSearch") settings?.querySelector<HTMLElement>('[data-pane-quick-action="search"]')?.focus({ preventScroll: true });
+            if (operation === "focusQuickExpand") settings?.querySelector<HTMLElement>('[data-pane-quick-action="focus"]')?.focus({ preventScroll: true });
+            const input = pane?.querySelector(".deck-pane-search-row input");
+            const quickActions = [...settings?.querySelectorAll<HTMLElement>("[data-pane-quick-action]") ?? []];
             const rect = (selector: string) => {
               const box = pane?.querySelector(selector)?.getBoundingClientRect();
               return box ? { x: box.x, y: box.y, right: box.right, bottom: box.bottom, w: box.width, h: box.height } : null;
@@ -140,6 +146,10 @@ for (const { reversed, lang, zoom, width, scale, label, style = "standard", cloc
               heading: rect(".deck-column-heading h2"),
               badge: rect(".deck-column-header > .deck-badge"),
               actions: rect(".deck-column-actions"),
+              quickActions: quickActions.filter(node => node.getClientRects().length > 0).map(node => node.dataset.paneQuickAction),
+              quickFocused: quickActions.find(node => root?.activeElement === node)?.dataset.paneQuickAction,
+              searchFocused: !!input && root?.activeElement === input,
+              expandedPane: !!pane?.classList.contains("deck-column--pane-focused"),
               slot: rect(".deck-mention-subtitle"),
               list: rect(".deck-list-viewport"),
               card: rect(".deck-list-viewport .deck-card--post"),
@@ -275,8 +285,15 @@ for (const { reversed, lang, zoom, width, scale, label, style = "standard", cloc
       expect(pending.notice!.x).toBeGreaterThanOrEqual(pending.list!.x);
       expect(pending.notice!.right).toBeLessThanOrEqual(pending.list!.right);
       expect(Math.abs(center(pending.heading!) - center(pending.badge!))).toBeLessThan(1);
-      expect(Math.abs(center(pending.heading!) - center(pending.actions!))).toBeLessThan(1);
-      expect(pending.badge!.right).toBeLessThanOrEqual(pending.actions!.x);
+      if (width <= 280) {
+        // Header actions move into the title settings menu at this pane width.
+        expect(pending.actions).toMatchObject({ w: 0, h: 0 });
+        expect(pending.heading!.right).toBeLessThanOrEqual(pending.badge!.x);
+        expect(pending.badge!.right).toBeLessThanOrEqual(pending.header!.right);
+      } else {
+        expect(Math.abs(center(pending.heading!) - center(pending.actions!))).toBeLessThan(1);
+        expect(pending.badge!.right).toBeLessThanOrEqual(pending.actions!.x);
+      }
       expect(pending.heading!.w).toBeGreaterThanOrEqual(24);
       expect(Math.abs(center(pending.button!) - center(pending.icon!))).toBeLessThan(1);
       expect(Math.abs(center(pending.button!) - center(pending.label!))).toBeLessThan(1);
@@ -336,6 +353,25 @@ for (const { reversed, lang, zoom, width, scale, label, style = "standard", cloc
         await expect.poll(async () => (await inspect())?.bodies, { timeout: 15_000 }).toContain("Opt-in follow mention");
         await expect.poll(async () => (await inspect())?.near).toBe(true);
         expect((await inspect())?.added).toBe(0);
+      }
+      if (width <= 280) {
+        // At the compact breakpoint the same tools live in the title menu.
+        await inspect("focusPaneTitle");
+        await page.keyboard.press("Enter");
+        await expect.poll(async () => (await inspect())?.quickActions).toEqual(["search", "focus"]);
+        expect((await inspect("focusQuickSearch"))?.quickFocused).toBe("search");
+        await page.keyboard.press("Enter");
+        await expect.poll(async () => (await inspect())?.searchFocused).toBe(true);
+        await page.keyboard.press("Escape");
+        await expect.poll(async () => (await inspect())?.searchFocused).toBe(false);
+        await inspect("focusPaneTitle");
+        await page.keyboard.press("Enter");
+        await expect.poll(async () => (await inspect())?.quickActions).toEqual(["search", "focus"]);
+        expect((await inspect("focusQuickExpand"))?.quickFocused).toBe("focus");
+        await page.keyboard.press("Space");
+        await expect.poll(async () => (await inspect())?.expandedPane).toBe(true);
+        await page.keyboard.press("Escape");
+        await expect.poll(async () => (await inspect())?.expandedPane).toBe(false);
       }
     } finally {
       await context.close();
