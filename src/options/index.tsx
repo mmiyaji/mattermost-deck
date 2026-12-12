@@ -2728,6 +2728,14 @@ function OptionsApp(): React.JSX.Element {
   };
   const currentReleaseNotes = useMemo(() => {
     if (!releaseNotice) return null;
+    if (releaseNotice.version === "1.6.1") {
+      return {
+        title: "v1.6.1",
+        added: [t("options.releaseNote161Saved"), t("options.releaseNote161Markdown"), t("options.releaseNote161Tall")],
+        changed: [t("options.releaseNote161Replies"), t("options.releaseNote161Narrow")],
+        fixed: [t("options.releaseNote161Movement")],
+      } satisfies ReleaseNotes;
+    }
     if (releaseNotice.version === "1.6.0") {
       return {
         title: "v1.6.0",
