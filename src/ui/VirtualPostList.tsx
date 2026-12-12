@@ -20,6 +20,7 @@ interface Props<T extends { key: string }> {
   alignShortHistoryToBottom?: boolean;
   leadingContent?: React.ReactNode;
   renderEntry: (entry: T, index: number) => React.ReactNode;
+  estimateInitialHeights?: (entries: T[]) => number[] | undefined;
 }
 type Anchor = Array<{ key: string; offset: number }> | "latest" | null;
 
@@ -28,9 +29,19 @@ function sameEntryOrder<T extends { key: string }>(previous: T[], next: T[]): bo
     previous.every((entry, index) => entry.key === next[index].key));
 }
 
+type SizeHintState = { initialHeights: number[] | null | undefined };
+
 // Arbitrary confirmations can remove rows above the viewport. Preserve the
 // visible post across that data change; Virtuoso owns all row measurement.
-export class VirtualPostList<T extends { key: string }> extends React.Component<Props<T>> {
+
+export class VirtualPostList<T extends { key: string }> extends React.Component<Props<T>, SizeHintState> {
+  state: SizeHintState = { initialHeights: undefined };
+
+  static getDerivedStateFromProps<E extends { key: string }>(props: Props<E>, state: SizeHintState): SizeHintState | null {
+    if (state.initialHeights !== undefined || props.entries.length === 0) return null;
+    return { initialHeights: props.estimateInitialHeights?.(props.entries) ?? null };
+  }
+
   private handle = React.createRef<VirtuosoHandle>();
   private frame = 0;
   private pendingReaderAnchors: Exclude<Anchor, "latest"> = null;
@@ -273,6 +284,10 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   }
   render() {
     const { entries, viewport, compact, id, reversed, renderEntry, alignShortHistoryToBottom, leadingContent } = this.props;
+    const { initialHeights } = this.state;
+    // Both estimate props seed the same size tree. Let per-row estimates take
+    // precedence on the first nonempty render; never recompute on refresh.
+    const useDefaultHeight = !initialHeights && !(initialHeights === undefined && this.props.estimateInitialHeights);
     return <Virtuoso<T, ListContext>
     ref={this.handle}
     id={id}
@@ -280,7 +295,8 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     customScrollParent={viewport}
     data={entries}
     computeItemKey={(_index, entry) => entry.key}
-    defaultItemHeight={compact ? 36 : 128}
+    defaultItemHeight={useDefaultHeight ? (compact ? 36 : 128) : undefined}
+    heightEstimates={initialHeights ?? undefined}
     initialTopMostItemIndex={reversed ? { index: "LAST", align: "end" } : 0}
     increaseViewportBy={320}
     alignToBottom={alignShortHistoryToBottom}

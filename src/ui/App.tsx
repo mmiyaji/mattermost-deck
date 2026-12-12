@@ -18,6 +18,7 @@ import { useChannelDirectory } from "./useChannelDirectory";
 import { useUserDirectory } from "./useUserDirectory";
 import { MEMORY_METADATA_TTL_MS } from "./memoryDirectory";
 import { VirtualPostList } from "./VirtualPostList";
+import { initialWatchHistoryHeights } from "./initialPostHeights";
 import { createPaneArrivals, EMPTY_PANE_ARRIVALS, PaneArrivalsContext, revealArrivalPane, usePaneArrivals } from "./paneArrivals";
 import { createPaneArrivalMuteStore, getPaneArrivalMuteTargets, PaneArrivalMuteContext, usePaneArrivalMute } from "./paneArrivalMute";
 import { useSharedMentionState } from "./sharedMentionState";
@@ -3663,6 +3664,7 @@ function PostList({
   detailSelectionId,
   threadPreview = false,
   replyContextPosts,
+  estimateWatchHistory = false,
 }: {
   posts: MattermostPost[];
   paneSearch?: PaneSearchState;
@@ -3704,6 +3706,7 @@ function PostList({
   detailSelectionId?: string;
   threadPreview?: boolean;
   replyContextPosts?: ReadonlyMap<string, MattermostPost>;
+  estimateWatchHistory?: boolean;
 }): React.JSX.Element {
   const text = useAppText();
   const disclosureScope = JSON.stringify([getMattermostUrl("/"), currentUserId, disclosureTarget]);
@@ -4118,7 +4121,9 @@ function PostList({
         {virtualViewport ? <VirtualPostList key={`${reversedPostOrder}:${mattermostPostStyle}:${filterQuery}`} entries={displayEntries} viewport={virtualViewport}
           compact={compactMode} reversed={reversedPostOrder} id={listId} followLatestGeneration={(followLatestGeneration ?? 0) + localFollowLatest}
           followLatestWhenAtEdge={floatingNewPosts} alignShortHistoryToBottom={bottomAligned}
-          leadingContent={bottomAligned ? reversedLeadingContent : undefined} renderEntry={renderEntry} /> : null}
+          leadingContent={bottomAligned ? reversedLeadingContent : undefined}
+          estimateInitialHeights={estimateWatchHistory && bottomAligned && !filterQuery ? initialWatchHistoryHeights : undefined}
+          renderEntry={renderEntry} /> : null}
         {!reversedPostOrder && footerNode}
       </div>
       </div>
@@ -8714,6 +8719,7 @@ function ChannelWatchColumn({
           jumpToLatestLabel={text.jumpToLatest}
           newPostsLabel={text.newPosts}
           listId={`mattermost-deck-watch-${column.id}`}
+          estimateWatchHistory
           arrivalPane={{ id: column.id,
             title: column.customTitle || selectedChannelLabel || (mode === "dm" ? text.addDmWatch : text.addChannelWatch),
             subtitle: mode === "dm" ? selectedChannelKindLabel ?? text.directMessage : selectedTeamLabel ?? text.unknownTeam }}

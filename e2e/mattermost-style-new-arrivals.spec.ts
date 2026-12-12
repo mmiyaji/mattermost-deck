@@ -413,6 +413,11 @@ for (const scenario of scenarios) {
         await expect.poll(async () => (await read())?.periodic).toBe("false");
         expect((await read())?.idleMarker).toBe(false);
         failTailRefresh = false;
+        // Run the single-wheel gate under renderer pressure on request. Other
+        // scenarios still isolate refresh stability from setup wheel distance.
+        const nearBottomPressure = process.env.DECK_TEST_FIRST_WHEEL === "1" && width === 400 && imageCount === 1;
+        const wheelCdp = nearBottomPressure ? await context.newCDPSession(page) : undefined;
+        await wheelCdp?.send("Emulation.setCPUThrottlingRate", { rate: 3 });
         const recoveredPost = makePost(45, "Newly received after reconnect");
         posts = [recoveredPost, ...posts];
         await clickControl(pause, true);
@@ -428,6 +433,7 @@ for (const scenario of scenarios) {
         await historyWheel();
         await expect.poll(async () => (await read())?.gap ?? 0).toBeGreaterThan(24);
         await clickControl(settings);
+        await wheelCdp?.send("Emulation.setCPUThrottlingRate", { rate: 1 });
         const beforeFailures = failedRefreshes;
         failTailRefresh = true;
         await waitForFreshRequest();
@@ -447,7 +453,7 @@ for (const scenario of scenarios) {
             return false;
           }
           if (performance.now() - stationarySince < 100) return false;
-          if (candidate && candidate.gap <= 150 && !repeatedWheel) {
+          if (candidate && candidate.gap <= 150 && !repeatedWheel && !nearBottomPressure) {
             console.log("short first history wheel", { gap: candidate.gap, anchor: candidate.anchor });
             repeatedWheel = true;
             await clickControl(settings);
@@ -460,7 +466,7 @@ for (const scenario of scenarios) {
           prior = candidate;
           return true;
         }, { intervals: [40, 60, 80], message: "stationary reading position before refreshing" }).toBe(true);
-        expect((prior as Awaited<ReturnType<typeof read>>)?.gap ?? 0).toBeGreaterThan(150);
+        expect((prior as Awaited<ReturnType<typeof read>>)?.gap ?? 0).toBeGreaterThan(nearBottomPressure ? 450 : 150);
         const anchor = (prior as Awaited<ReturnType<typeof read>>)?.anchor;
         expect(anchor).toBeTruthy();
         await clickControl(refresh, true);
