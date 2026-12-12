@@ -7,6 +7,27 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-13
+
+### Added
+
+- Save or unsave a post or reply in Mattermost from the Deck post menu. The Saved pane reflects those private bookmarks; Deck favorites and channel pins stay separate.
+- Read Markdown headings, quotes, strikethrough, task lists and tables. Wide tables scroll within the post. Copy code with indentation and blank lines intact, with local syntax highlighting for supported snippets.
+- Show Important and Urgent labels when supplied by Mattermost. Open the original post from a thread or surrounding-post view, or use the mouse Back button over the view to return within Deck.
+- Let one pane span all rows on the left. Drop a regular pane onto it to swap places, or scroll the workspace horizontally to reach the other panes on narrow screens.
+
+### Changed
+
+- Open threads from the reply arrow or parent excerpt. Merged watch follows the selected post order in Mattermost-style panes.
+- Give titles more room in narrow panes by moving secondary actions into settings. Auto-fit lets you choose a destination row from Add without reserving a button column.
+- Drag from the pane header or use Reorder panes for the same drop preview. The collapsed Deck bar now reopens anywhere along its length.
+
+### Fixed
+
+- Keep the intended row and keyboard focus when moving panes into empty rows. Close newly vacated gaps without renumbering the full-height pane’s return row.
+- Resize a full-height pane from its visible edge, preserving the preferred width when a drag or key press cannot enlarge it.
+- Keep post menus visible outside narrow panes and avoid moving pane settings when a channel selector opens.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added

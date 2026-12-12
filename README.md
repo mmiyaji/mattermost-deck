@@ -111,9 +111,9 @@ Select **Views → Save current set** and give the set a name to keep the curren
 - In Manual mode, resize each pane by dragging its right edge (200–800 px). Double-click or press Home on the resize handle to restore the default width; arrow keys adjust it. Saved sets and layout exports retain the widths and arrangement.
 - When a thread or search opens in Mattermost, Deck narrows to preserve the conversation width. If less than 280 px remains, it folds into a 52 px bar. Close the thread or search to restore the previous width and reading position. Manual resizing leaves at least 320 px for Mattermost; automatic sizing reserves 720 px.
 
-## Development preview (unreleased)
+## v1.6.1 release candidate
 
-These changes are in development. The Chrome Web Store release may have different controls.
+These notes describe the release candidate, not the published v1.6.0 build.
 
 ### Panes and layout
 
@@ -183,7 +183,7 @@ Exclusions affect display only: fetching, Mattermost notifications, read state, 
 - Google Chrome version 120 or later
 - The full Docker-backed E2E suite runs on Mattermost 9.5.4
 - Every pull request and release also gates core route, team-switch, thread-layout, and responsive behavior on Mattermost 9.5.11, 10.11.22, and 11.8.2
-- The Deck 1.6.0 targeted UI matrix includes Mattermost 9.11.18, 10.12.4, 11.11.5, and 12.1.1 for post displays, banner dismissal, and manual reconnect. This matrix describes the checks, not a current release result.
+- The v1.6.1 release plan adds 12.1.1 to the compatibility matrix. Targeted checks cover polling and WebSocket updates on all four versions, plus reply navigation, Markdown and narrow layouts. This is planned coverage, not a test result.
 
 Other Mattermost patch releases and Chromium-based browsers are not part of the release-gated support matrix. Validate the extension in a staging environment before deploying it to a business-critical Mattermost instance.
 
@@ -301,9 +301,9 @@ least-privilege `CLOUDFLARE_API_TOKEN` with Cloudflare Pages edit access.
 
 ## Release
 
-Push a tag in `v` format, such as `v1.6.0`, to trigger GitHub Actions. The release job rejects tags that do not match the versions recorded in the package, manifest, in-app source, website, and changelog.
+Push a tag in `v` format, such as `v1.6.1`, to trigger GitHub Actions. The release job rejects tags that do not match the versions recorded in the package, manifest, in-app source, website, and changelog.
 
-- Runs type checks, unit tests, the full Mattermost 9.5.4 Playwright suite, and the release compatibility matrix for 9.5.11, 10.11.22, and 11.8.2
+- Runs type checks, unit tests, the full Mattermost 9.5.4 Playwright suite, and the release compatibility matrix for 9.5.11, 10.11.22, 11.8.2, and 12.1.1
 - Builds the Chrome Web Store archive with `STORE_BUILD=true`, extracts that exact archive, and smoke-tests its ungranted first-run state and safe handling when Chrome cannot approve the native permission prompt
 - Packages `dist/` as `mattermost-deck-<tag>.zip`
 - Creates a SHA-256 checksum and uploads both the zip and checksum to the GitHub Release
@@ -318,12 +318,12 @@ npm run build
 npm run mm95:start
 try { npm run test:e2e } finally { npm run mm95:stop }
 $env:STORE_BUILD = "true"
-$env:EXT_VERSION = "v1.6.0"
+$env:EXT_VERSION = "v1.6.1"
 npm run build
 npm run check:store
-Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.6.0.zip -Force
-$releaseHash = (Get-FileHash mattermost-deck-v1.6.0.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-"$releaseHash  mattermost-deck-v1.6.0.zip" | Set-Content mattermost-deck-v1.6.0.zip.sha256 -Encoding ascii
+Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.6.1.zip -Force
+$releaseHash = (Get-FileHash mattermost-deck-v1.6.1.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+"$releaseHash  mattermost-deck-v1.6.1.zip" | Set-Content mattermost-deck-v1.6.1.zip.sha256 -Encoding ascii
 ```
 
 The archive must contain `manifest.json` at its root. Store builds intentionally omit the localhost-only static content script; local development builds retain it for E2E testing.

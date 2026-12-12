@@ -8,6 +8,15 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 - Privacy policy URL: https://mattermost-deck.ruhenheim.org/privacy/
 - Store screenshots (1280 × 800): [English](assets/webstore/screenshots/en) and [Japanese](assets/webstore/screenshots/ja). Upload in this order: overview, two-row layout, dark theme.
 
+## v1.6.1 release notes
+
+- Follow a reply from its arrow or parent excerpt. Read the thread in Deck, then jump to the original post in Mattermost or return to your list.
+- Save or unsave a post in Mattermost from the ⋯ menu. Deck favorites (★) and channel pins remain separate.
+- Read Markdown tables and checklists, scroll wide tables in place and copy code without losing indentation. Supported code snippets use syntax highlighting. Important and urgent posts have labels.
+- Keep one pane full height on the left, even in a narrow layout. Drag another pane onto it to swap them.
+- Narrow panes give titles more room. Auto-fit lets you choose the destination row from Add.
+- Moving into empty rows, resizing a tall pane and confirming moves with the keyboard are more reliable.
+
 ## v1.6.0 release notes
 
 - Read up to five channels from one team in Merged watch. Click a channel chip to filter the display without fetching again.
@@ -155,7 +164,7 @@ Mattermost Deck adds a multi-pane viewing and search workspace to Mattermost Web
 
 ## Detailed description
 
-Mattermost Deck adds monitoring-oriented panes to the right side of Mattermost Web. Users can arrange mentions, channels, direct messages, search results with keyword highlighting, and saved posts side by side. Mattermost remains the primary interface for login, posting, editing, team navigation, and thread views.
+Keep mentions, channels, DMs, search results and saved posts beside your current conversation in Mattermost Web. Read a thread in Deck without switching channels. Sign in, post and reply in Mattermost as usual.
 
 Save named layouts and follow your Mattermost theme, name display, and clock settings. Check channel members and pinned posts in place, and add or remove your own reaction to emoji already on a post. When updates stop, Deck keeps loaded posts visible and lets you retry the connection without reloading the page.
 

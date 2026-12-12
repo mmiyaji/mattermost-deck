@@ -111,9 +111,9 @@ Mattermost のダークテーマに追従した Mattermost風の投稿表示：
 - 手動では各ペインの右端をドラッグして幅を変更できます（200〜800px）。境界のダブルクリックまたはHomeキーで既定幅へ戻り、左右キーでも調整できます。保存済みセットとレイアウトの書き出しにも幅・配置が含まれます。
 - Mattermost でスレッドや検索結果を開くと、本文の幅を保つために Deck が狭くなります。残りが 280 px 未満なら幅 52 px のバーに折りたたみ、閉じると元の幅と読み位置に戻ります。Deck の幅を手動で広げる場合は Mattermost に最低 320 px、自動調整の場合は 720 px を残します。
 
-## 開発版の変更点（未リリース）
+## v1.6.1 の変更点（公開準備中）
 
-以下は開発中の機能です。Chrome ウェブストアの公開版とは操作が異なります。
+以下はリリース候補の内容です。公開済みの v1.6.0 とは操作が異なります。
 
 ### ペインとレイアウト
 
@@ -185,7 +185,7 @@ Mattermost のダークテーマに追従した Mattermost風の投稿表示：
 - Google Chrome 120 以降
 - Docker E2E の全テストを Mattermost 9.5.4 で実行
 - Pull Request とリリースごとに、Mattermost 9.5.11、10.11.22、11.8.2でも経路変更、チーム切り替え、スレッドレイアウト、レスポンシブ動作の主要テストを実行
-- Deck 1.6.0 の UI 確認対象に Mattermost 9.11.18、10.12.4、11.11.5、12.1.1 を含め、投稿表示・本体のお知らせの閉じる操作・手動再接続を重点的に確認します。ここに示すのは検証範囲で、配信の判定結果ではありません。
+- v1.6.1 のリリース時は 12.1.1 を加えた4バージョンで互換性を確認する予定です。定期更新と WebSocket 更新の両方に加え、返信の操作、Markdown、狭い画面での配置を重点的に確認します。ここに示すのは検証予定で、合格結果ではありません。
 
 上記以外のMattermostパッチ版とその他のChromiumベースブラウザーはリリースゲートの対象外です。業務上重要な環境へ導入する前に、ステージング環境で確認してください。
 
@@ -311,9 +311,9 @@ Cloudflare Pages 編集権限だけを持つ `CLOUDFLARE_API_TOKEN` が必要で
 
 ## リリース
 
-`v1.6.0` のような `v` 形式タグを push すると GitHub Actions が動作します。パッケージ、manifest、アプリ内表示、公式サイト、CHANGELOGの版番号とタグが一致しない場合、リリースジョブは停止します。
+`v1.6.1` のような `v` 形式タグを push すると GitHub Actions が動作します。パッケージ、manifest、アプリ内表示、公式サイト、CHANGELOGの版番号とタグが一致しない場合、リリースジョブは停止します。
 
-- 型チェック、単体テスト、Mattermost 9.5.4でのPlaywright全テスト、9.5.11・10.11.22・11.8.2でのリリース互換性テストを実行
+- 型チェック、単体テスト、Mattermost 9.5.4でのPlaywright全テスト、9.5.11・10.11.22・11.8.2・12.1.1でのリリース互換性テストを実行
 - `STORE_BUILD=true`でChrome Web Store用ZIPを生成し、そのZIPを展開した実物から未許可の初回状態と、Chrome標準の権限確認を自動承認できない場合の安全な拒否処理をスモークテスト
 - `dist/` を `mattermost-deck-<tag>.zip` として生成
 - SHA-256チェックサムを生成し、ZIPとチェックサムをGitHub Releaseへ添付
@@ -328,12 +328,12 @@ npm run build
 npm run mm95:start
 try { npm run test:e2e } finally { npm run mm95:stop }
 $env:STORE_BUILD = "true"
-$env:EXT_VERSION = "v1.6.0"
+$env:EXT_VERSION = "v1.6.1"
 npm run build
 npm run check:store
-Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.6.0.zip -Force
-$releaseHash = (Get-FileHash mattermost-deck-v1.6.0.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-"$releaseHash  mattermost-deck-v1.6.0.zip" | Set-Content mattermost-deck-v1.6.0.zip.sha256 -Encoding ascii
+Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.6.1.zip -Force
+$releaseHash = (Get-FileHash mattermost-deck-v1.6.1.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+"$releaseHash  mattermost-deck-v1.6.1.zip" | Set-Content mattermost-deck-v1.6.1.zip.sha256 -Encoding ascii
 ```
 
 ZIP直下に `manifest.json` が配置されていることを確認してください。Web Store用ビルドではlocalhost専用の静的content scriptを意図的に除外し、E2Eテスト用の通常ビルドでは残します。
