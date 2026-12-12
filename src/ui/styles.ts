@@ -392,7 +392,8 @@ export const railCssText = `
     outline: 2px solid color-mix(in srgb, var(--deck-accent) 68%, transparent); outline-offset: -2px;
   }
   .deck-add-menu .deck-add-placement [aria-pressed="true"] {
-    color: var(--deck-accent); background: var(--deck-accent-soft);
+    /* Pull the label toward the readable foreground on pale or saturated accents. */
+    color: color-mix(in srgb, var(--deck-text) 28%, var(--deck-accent)); background: var(--deck-accent-soft);
     border-color: color-mix(in srgb, var(--deck-accent) 30%, var(--deck-border));
     font-weight: 600;
   }
@@ -427,15 +428,16 @@ export const railCssText = `
   .deck-add-pane-item:hover { background: color-mix(in srgb, var(--deck-text) 9%, var(--deck-panel)); }
   .deck-add-pane-item:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   .deck-add-pane-current {
-    background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-card));
-    border-color: color-mix(in srgb, var(--deck-accent) 36%, var(--deck-border));
+    /* A shortcut, not another selected state: keep the icon and border distinct. */
+    background: color-mix(in srgb, var(--deck-accent) 6.5%, var(--deck-card));
+    border-color: color-mix(in srgb, var(--deck-accent) 29%, var(--deck-border));
     font-weight: 600;
   }
   .deck-add-pane-current .deck-menu-label { max-inline-size: 100%; }
   .deck-add-pane-current .deck-menu-label > span:last-child {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start;
   }
-  .deck-add-pane-current:hover { background: color-mix(in srgb, var(--deck-accent) 20%, var(--deck-card)); }
+  .deck-add-pane-current:hover { background: color-mix(in srgb, var(--deck-accent) 15%, var(--deck-card)); }
   .deck-current-channel-icon { color: var(--deck-accent); }
 
   .deck-add-item--recent {
