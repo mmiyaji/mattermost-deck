@@ -2,29 +2,41 @@
 
 [日本語 README](./README.ja.md)
 
-Mattermost Deck is a Chrome extension that adds a monitoring-oriented multi-pane workspace to the right side of Mattermost Web while keeping Mattermost itself as the primary UI for login, posting, editing, navigation, and threads.
+Mattermost Deck is a Chrome extension that keeps mentions, channels, DMs, and search results beside your current conversation in Mattermost Web. Follow updates without switching channels. Post and reply in Mattermost as usual.
 
 [Install Mattermost Deck from the Chrome Web Store](https://chromewebstore.google.com/detail/mattermost-deck/imbnblgiedelpebcfkenbhomcibomdpi)
 
-## Public Website
+[Website](https://mattermost-deck.ruhenheim.org/?lang=en) · [Everyday use](#everyday-use) · [Arrange panes](#arrange-and-save-your-workspace) · [Development](#development)
 
-The Mattermost Deck introduction and legal pages are published with Cloudflare Pages:
+## Setup
 
-- Website: https://mattermost-deck.ruhenheim.org/
-- Privacy Policy: https://mattermost-deck.ruhenheim.org/privacy/
-- Terms of Use: https://mattermost-deck.ruhenheim.org/terms/
+1. Add Mattermost Deck from the Chrome Web Store in Chrome 120 or later. The extension opens its settings on first install.
+2. In **Connection → Server URL**, enter your Mattermost site URL, save it, and allow Chrome access to that server.
+3. Sign in to Mattermost in the same browser and open a channel. On first use, **Mentions** and that channel appear side by side on the right. Upgrading the extension preserves your existing layout.
 
-The static site lives in `docs/`. The workflow in
-`.github/workflows/cloudflare-pages.yml` validates and deploys it to the
-Cloudflare Pages project named `mattermost-deck` after site changes reach
-`main`. The repository must define `CLOUDFLARE_ACCOUNT_ID` and a
-least-privilege `CLOUDFLARE_API_TOKEN` with Cloudflare Pages edit access.
+For `https://chat.example.com/team/channels/town-square`, enter `https://chat.example.com`. If your site lives under a path such as `/mattermost`, include that path. Only localhost and loopback development servers can use HTTP.
+
+Periodic updates use your signed-in session and do not require a personal access token (PAT). Limiting Deck to one team and enabling realtime updates are optional. Once connected, you can create [profiles](#profiles) if you need separate settings.
+
+## Features
+
+Each list on the right is a **pane**. Select a pane title to change its settings.
+
+| Task | Start here |
+| --- | --- |
+| Follow several channels | **Add → Merged watch** combines up to five channels you’ve joined in the same team. |
+| Keep mentions for follow-up | Switch a Mentions pane to [review mode](#mention-review). Reading a post in Mattermost does not clear it. Confirm it in Deck when you’re done. |
+| Catch up on a conversation | Use **⋯ → View surrounding posts** for channel context or **Open thread** for the parent and its replies. |
+| Return to a familiar layout | Choose **Views → Save current set** and give it a name. Select that name to restore the layout. |
 
 ## Screenshots
 
 Mattermost-style posts with the host's light theme:
 
 ![Mattermost Deck overview](./docs/assets/readme-overview.png)
+
+<details>
+<summary>Dark theme and two-row layout</summary>
 
 Mattermost-style posts with the host's dark theme:
 
@@ -34,68 +46,60 @@ Example: a two-row layout with custom pane titles:
 
 ![Two-row pane layout](./docs/assets/layout-two-rows.png)
 
-## Features
+</details>
 
-- Expand long posts with **Read more**. In Mattermost-style, hover over a consecutive post or focus an action to see its time in the avatar column. Posts can display bold, italics, inline code, fenced code blocks, lists, and named HTTP(S) links. Standard cards can expand long lists and fenced code blocks; Compact keeps a short inline preview.
-- Click anywhere on the collapsed Deck bar to reopen it. The Deck icon identifies the bar.
-- Open **More actions (☰) → Settings** for Deck-wide settings. The header and row-end **+** menus group pane types the same way; a row-end button fixes where the pane will be added. The quick action names the channel when it can be identified, and the newly added pane is briefly outlined.
-- Select a pane title to open its settings. Settings start closed on first launch and when restoring a saved view. Adding a channel, DM, or search pane without a target opens that pane’s settings automatically.
-- Use the expand button to temporarily fill Deck with one pane. Press it again or press Esc to restore the layout and scroll position.
-- To remove a pane, choose **Remove from Deck** at the bottom of its settings and confirm. This does not delete Mattermost posts.
-- Use **Merged watch**, channel chips, surrounding posts, quiet thread actions, and **Diagnostics**. See [Everyday use](#everyday-use) for the controls.
-- With your pointer over an open thread, pinned-post list, or surrounding-post view, the mouse Back button returns within that pane. Outside the view it remains the browser Back button. From a thread or surrounding-post view, use the arrow in the header to jump to that exact post in Mattermost without closing the Deck view.
-- Use a post's **⋯** menu to save or unsave it in Mattermost. The **Saved** pane uses the same private bookmarks as Mattermost; Deck's ★ Favorites and shared channel pins remain separate.
-- To copy a complete fenced code block, select the copy icon at the top right of that block after expanding the post if needed. In Compact mode, open **Around this post** to see the complete code. If clipboard access is blocked, Deck shows selectable code instead.
-- Deck shows Mattermost’s **Important** and **Urgent** labels beside the timestamp in all post styles when the server provides them. Standard posts have no badge.
-- Deck renders Markdown headings, quotes, strikethrough, read-only task lists, and tables. Expand the post to read a table; wide tables scroll within the table rather than the pane. In Compact mode, use **Around this post** for the expanded layout.
-- Fenced code blocks use the declared language when supported and can recognize common unlabelled snippets. Uncertain, unsupported, and large blocks remain plain text. The upper-right icon copies the original code without changing whitespace or line endings beyond the browser's clipboard normalization.
-- Search panes accept author, channel, and date filters. Use a post's **⋯** menu to copy its link.
-- Rename a pane from its settings, by right-clicking its title, or with F2. Save an empty title to restore the original. Aliases are kept in saved sets and layout exports. The title shows a small pause icon when periodic refresh is off.
-- In a channel pane, select the member count to see the roster or open a person's DM in Mattermost. Pane settings include channel information, pinned posts, and a shortcut to the original channel. Pinned posts open in the pane; **Back to channel** restores the reading position.
-- Drag a pane title to change its position, including between rows. A filled, dashed placeholder shows the destination. Edges that can still scroll horizontally are lightly highlighted while dragging. Release to save, or press Escape to cancel.
-- Each row scrolls horizontally on its own. Drag the divider to adjust the split in two rows. With three or four rows, drag a row’s bottom edge to adjust only that row. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
-- Resize each pane by dragging its right edge (200–800 px). Double-click or press Home on the resize handle to restore the default width; arrow keys adjust it. Saved sets and layout exports retain the widths and arrangement.
+## Everyday use
 
-- Resizable right-side deck that gives a Mattermost right pane, such as a thread, search results, or pinned posts, its full measured width by shrinking Deck by the same amount; it collapses to a 52 px rail when less than 280 px would remain, then restores the requested width and scroll position. An explicit manual resize may expand Deck while keeping at least 320 px of Mattermost visible; automatic preferred sizing reserves 720 px.
-- Pane types:
-  - `mentions`
-  - `channelWatch`
-  - `mergedWatch`
-  - `dmWatch`
-  - `keywordWatch` (legacy layout-import compatibility; new keyword workflows use a search pane plus highlighting)
-  - `search`
-  - `favorites`
-  - `saved`
-  - `diagnostics`
-- Personal Favorites pane with add/remove star controls on Deck posts, independent of Mattermost saved posts and shared pins. Keeps up to 100 favorites per server/account in this browser, displays cached posts first, and refreshes in a batch every five minutes while the pane is open. Includes manual refresh and pause. Cached bodies older than seven days are discarded on the next load; favorite membership remains until removed.
-- Each post pane has a subtle search icon for instantly filtering loaded posts by message or author. Shows the query and match count, waits for IME composition, and supports clear and Escape. Filters are independent per pane, remain in memory only, and do not request additional server data.
-- Layout export and import as JSON
-- Optional realtime updates with a Mattermost PAT
-- Mattermost-aligned mention collection across teams and joined channels, including custom mention keys, group and special mentions, CRT and non-CRT thread semantics, and DM/GM conversations
-- Derive a review pane from mentions to retain posts until explicitly confirmed, with shared fetching, five-second undo, confirmation history, and durable pending posts.
-- Hide posts by author or conversation with exclusions shared by normal and review mentions and saved per server/account.
-- Optional per-server profiles for switching between multiple saved setting sets
-- Mattermost-aware colors, optional pane accents, and three post displays: Standard (cards), Compact, and Mattermost-style.
-- Select a reaction summary to see who reacted, including custom Mattermost emoji. You can add your own reaction to an existing emoji or remove it in the details. Reaction display is optional in Appearance.
-- Inline URL detection and truncation for long tokens in post bodies
+### Catch up on new posts
+
 - Mentions, watched channels, and DMs load new posts automatically. By default, reading older posts keeps your position; select the floating count when you want to jump to the latest.
 - Open **Views** for panes with new posts and jump to the latest post in the selected pane. The New divider shows where the additions start. Other panes and Mattermost read state stay unchanged. Turn the badge, pane list, and divider off under **Settings → Behavior → Show Deck new posts**. In a narrow header, the list is under **More actions**.
+
+### Read several channels in one pane
+
+Choose **Add → Merged watch**. In the pane title settings, choose one team and one to five channels you have joined. The pane shows recent posts, each labelled with its channel. It shows up to 20 posts per channel and 80 in total, rather than the full history. Overlapping watch panes share updates for the same channel, and the pane stops scheduling its own refresh while hidden.
+
+Select a channel chip to filter the display or select **All** to clear it. This works with the magnifier's search within the loaded posts. Switching chips makes no server request and does not change the saved layout. To change what the pane watches, open its settings from the pane title.
+
+### Keep a search open or filter what’s loaded
+
+- Search panes accept author, channel, and date filters. Use a post's **⋯** menu to copy its link.
+- Use the magnifier to filter posts already loaded in one pane by text or author. The match count updates as you type, after IME composition finishes. Press Esc to close. Each filter stays in memory and makes no server requests.
+
+### Read the context or open a thread
+
+- **View surrounding posts**: Open the post's **⋯** menu to see up to two earlier and two later top-level posts in its channel. For a reply, the window uses that reply's timestamp. **Back to previous view** restores your feed and reading position.
+- **Open thread** shows the parent and replies in the same pane. Hover or focus the post actions, or use **⋯** in Compact mode or on touchscreens. You can load more replies in long threads. **Back to posts** restores your filters and reading position.
+- Edited posts are marked **Edited** next to their timestamp. Channel and team joins and leaves appear as individual **System** notices, without the person's author avatar.
+
+### Read posts and keep favorites
+
+- Expand long posts with **Read more**. In Mattermost-style, hover over a consecutive post or focus an action to see its time in the avatar column. Posts can display bold, italics, inline code, fenced code blocks, lists, and named HTTP(S) links. Standard cards can expand long lists and fenced code blocks; Compact keeps a short inline preview.
+- Select a reaction summary to see who reacted, including custom Mattermost emoji. You can add your own reaction to an existing emoji or remove it in the details. Reaction display is optional in Appearance.
+- The **Saved** pane lists your private bookmarks from Mattermost. In v1.6.0, save or unsave posts in Mattermost itself.
+- Select the star to add or remove a post from **Favorites**. Deck stores up to 100 favorites per server and account in this browser, separate from Mattermost saved posts and shared pins. The open pane shows cached posts first and refreshes every five minutes. You can pause or refresh manually. Cached bodies older than seven days are discarded on the next load; favorite membership remains until removed.
+- In a channel pane, select the member count to see the roster or open a person's DM in Mattermost. Pane settings include channel information, pinned posts, and a shortcut to the original channel. Pinned posts open in the pane; **Back to channel** restores the reading position.
+
+### Pause new-post notices or check the connection
+
+- In a Mentions, Channel Watch, or DM pane, open its settings and choose **Pause new-post notices** for 15, 30, or 60 minutes. Only that pane's Deck notices pause. Posts still update, and read state and Mattermost notifications stay unchanged. You can resume early; reloading the tab also ends the pause.
+- If posts aren't updating, choose **Add → Diagnostics**. Check the time of the last successful post update and any recent issues. If only realtime is reconnecting, Diagnostics shows whether scheduled updates continue. Use the same **Reconnect** action as the header when needed. Sync logs and performance details are available on demand.
 - The Deck header shows when updates are interrupted. Loaded posts stay visible, and **Reconnect** retries without reloading the page. If only the live connection is interrupted, periodic refresh continues.
-- Reply post indicator and reply-aware navigation that opens standalone replies in Mattermost thread view
-- Diagnostics pane with lightweight recent sync hints, plus a Performance tab with API endpoint summary, recent trace logs, and JSONL export
-- Japanese, English, German, Chinese (Simplified), French, Russian, Ukrainian, Spanish, and Korean UI
-- Localized extension package name and description for Chrome
-- Direct links from Settings to the official website, privacy policy, terms, support, and Chrome Web Store listing
 
 ## Arrange and save your workspace
 
-Choose **Reorder panes** from pane settings or **Views** to drag panes or move them with the arrow keys. **Done**, a click outside the panes, or Enter / Space on a drag handle saves the new layout. **Cancel** or Esc leaves the original layout. In multi-row views, only the far-left column can be full height. When it leaves too little room, scroll the bottom of Deck horizontally to move the tall pane out of view. Each row still scrolls horizontally on its own. Drop a regular pane on the full-height pane to trade places. **Remove from Deck** is at the bottom of pane settings and never deletes Mattermost posts.
+- Select a pane title to open its settings. Settings start closed on first launch and when restoring a saved view. Adding a channel, DM, or search pane without a target opens that pane’s settings automatically.
+- Use the expand button to temporarily fill Deck with one pane. Press it again or press Esc to restore the layout and scroll position.
+- To remove a pane, choose **Remove from Deck** at the bottom of its settings and confirm. This does not delete Mattermost posts.
+- Rename a pane from its settings, by right-clicking its title, or with F2. Save an empty title to restore the original. Aliases are kept in saved sets and layout exports. The title shows a small pause icon when periodic refresh is off.
+
+Drag a title to preview a move with a dashed outline. Release to save, or press Esc while dragging to cancel. To make several changes together, choose **Views → Reorder panes**. Drag a pane or use the arrow keys. **Done** saves the layout; **Cancel** or Esc discards the changes.
 
 Open **Views** to switch between **Single row** and **Stacked rows**. The first stacked layout uses two rows; use **Add a row below** to expand to four. In the header **Add** menu, choose **Add pane to the right** or **Add a row below**, then choose the pane type. The pane-area shortcuts also let you add panes or rows directly.
 
 | Views action | What it does |
 | --- | --- |
-| **Pane width: Auto-fit / Manual** | Auto-fit keeps each row’s panes equally wide as Deck resizes. Choose a row from **Add** in the header instead of a separate button column. Hover or focus a row chip to outline that row without changing the selection. Manual restores the prior widths and the right-edge Add buttons, and lets you drag pane boundaries. |
+| **Pane width: Auto-fit / Manual** | Auto-fit keeps panes equally wide within each row. Manual restores the previous widths and lets you drag each pane’s right edge. |
 | **Equalize pane widths** (Manual) | Fits panes to the available width of each row once, without moving them. |
 | **Restore default pane widths** (Manual) | Clears individual widths and uses the preferred pane width in Settings → Appearance. |
 | **Balance panes across rows** | Redistributes panes across rows while keeping their order. |
@@ -103,26 +107,34 @@ Open **Views** to switch between **Single row** and **Stacked rows**. The first 
 
 Select **Views → Save current set** and give the set a name to keep the current panes, their order, sizes, and width mode. Select the saved name to restore the arrangement. Hover over the save button or focus it with the keyboard to read its ⓘ help. The trash icon asks for confirmation and removes only the saved set, not the panes currently on screen. Use layout export and import for a separate JSON copy.
 
-## Everyday use
+- Each row scrolls horizontally on its own. Drag the divider to adjust the split in two rows. With three or four rows, drag a row’s bottom edge to adjust only that row. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
+- In Manual mode, resize each pane by dragging its right edge (200–800 px). Double-click or press Home on the resize handle to restore the default width; arrow keys adjust it. Saved sets and layout exports retain the widths and arrangement.
+- When a thread or search opens in Mattermost, Deck narrows to preserve the conversation width. If less than 280 px remains, it folds into a 52 px bar. Close the thread or search to restore the previous width and reading position. Manual resizing leaves at least 320 px for Mattermost; automatic sizing reserves 720 px.
 
-### Read several channels in one pane
+## Development preview (unreleased)
 
-Choose **Add → Merged watch**. In the pane title settings, choose one team and one to five channels you have joined. The pane shows recent posts newest first, each labelled with its channel. It shows up to 20 posts per channel and 80 in total, rather than the full history. Overlapping watch panes share updates for the same channel, and the pane stops scheduling its own refresh while hidden.
+These changes are in development. The Chrome Web Store release may have different controls.
 
-Select a channel chip to filter the display or select **All** to clear it. This works with the magnifier's search within the loaded posts. Switching chips makes no server request and does not change the saved layout. To change what the pane watches, open its settings from the pane title.
+### Panes and layout
 
-### Read the context or open a thread
+- Click anywhere on the collapsed Deck bar to reopen it. The Deck icon identifies the bar.
+- Open **More actions (☰) → Settings** for Deck-wide settings. The header and row-end **+** menus group pane types the same way; a row-end button fixes where the pane will be added. The quick action names the channel when it can be identified, and the newly added pane is briefly outlined.
+- In a stacked layout, the far-left pane can span all rows. Scroll horizontally along the bottom of Deck if space is tight. Drop a regular pane onto the tall pane to swap them. In reorder mode, press Enter or Space on the grip or click empty space outside the panes to confirm.
+- In Auto-fit, use **Add** in the header to pick a row. Hover or focus a row button to outline its destination.
 
-- **View surrounding posts**: Open the post's **⋯** menu to see up to two earlier and two later top-level posts in its channel. For a reply, the window uses that reply's timestamp. **Back to previous view** restores your feed and reading position.
-- **Open thread**: This action appears only when Deck knows the post belongs to a thread. In a full post, hover or focus its actions. In Compact or on touch devices, use **⋯**. **Open thread** shows the parent post and its replies in the same Deck pane, without navigating Mattermost. **Back to posts** returns to your previous list and reading position. Long threads load one page at a time. In the post list, replies have a slim marker at the outer edge and an arrow beside a visible timestamp. If the parent text is already available, Deck shows a quiet, one-line excerpt beside the arrow; inside the thread there’s just one Replies heading. With **Choose action** enabled, clicking a reply lets you read the thread in Deck or open it in Mattermost. The inline arrow and parent excerpt open the thread directly in Deck.
-- Edited posts are marked **Edited** next to their timestamp. Channel and team joins and leaves appear as individual **System** notices, without the person's author avatar.
+### Replies and post actions
 
-### Pause new-post notices or check the connection
-
-- In a Mentions, Channel Watch, or DM pane, open its settings and choose **Pause new-post notices** for 15, 30, or 60 minutes. Only that pane's Deck notices pause. Posts still update, and read state and Mattermost notifications stay unchanged. You can resume early; reloading the tab also ends the pause.
-- If posts aren't updating, choose **Add → Diagnostics**. Check the time of the last successful post update and any recent issues. If only realtime is reconnecting, Diagnostics shows whether scheduled updates continue. Use the same **Reconnect** action as the header when needed. Sync logs and performance details are available on demand.
+- Replies have a marker on the left and an arrow near the timestamp. If the parent is loaded, its excerpt appears beside the arrow. Select either to open the thread in Deck. With **Choose action**, select the reply to choose between Deck and Mattermost.
+- With your pointer over an open thread, pinned-post list, or surrounding-post view, the mouse Back button returns within that pane. Outside the view it remains the browser Back button. From a thread or surrounding-post view, use the arrow in the header to jump to that exact post in Mattermost without closing the Deck view.
+- Save or unsave a post in Mattermost directly from its **⋯** menu in Deck.
+- To copy a complete fenced code block, select the copy icon at the top right of that block after expanding the post if needed. In Compact mode, open **View surrounding posts** to see the complete code. If clipboard access is blocked, Deck shows selectable code instead.
+- Deck shows Mattermost’s **Important** and **Urgent** labels beside the timestamp in all post styles when the server provides them. Standard posts have no badge.
+- Deck renders Markdown headings, quotes, strikethrough, read-only task lists, and tables. Expand the post to read a table; wide tables scroll within the table rather than the pane. In Compact mode, use **View surrounding posts** for the expanded layout.
+- Fenced code blocks use the declared language when supported and can recognize common unlabelled snippets. Uncertain, unsupported, and large blocks remain plain text. The copy icon preserves indentation and blank lines.
 
 ## Mention Review
+
+Like Mentions, review includes custom mention keys, group mentions, DMs, and group messages.
 
 Use the controls in a mentions pane to duplicate it as a review pane or convert it in place. Duplication keeps the original and adds a review pane beside it for the same teams; conversion preserves its teams, title, and position. The adjacent information buttons explain each choice and confirmation behavior; activate them again, press Escape, or click outside to close the explanation. Review includes the personal and special mentions collected by normal mentions, such as `@all`, `@channel`, and `@here`.
 
@@ -153,26 +165,18 @@ Exclusions affect display only: fetching, Mattermost notifications, read state, 
   - optional team slug restriction
   - health-check API success
 
-## Setup
+### Pane types in layout files
 
-```powershell
-npm install
-npm run build
-```
-
-Load `dist/` as an unpacked extension in Chrome.
-
-On first install, Chrome opens the Options page. When you first open a channel in Mattermost, Deck starts with mentions and that channel in a single row. Existing layouts stay unchanged on upgrade.
-
-The setup order is:
-
-1. Open `Connection`
-2. Save `Mattermost Server URL`
-3. Optionally set `Team Slug`, PAT, polling, and appearance settings
-4. Use `Profiles` only after the server connection is working
-
-Saving the server URL requests Chrome permission for that Mattermost origin. The extension injects only into configured Mattermost servers.
-Remote servers must use HTTPS; HTTP remains available only for localhost and loopback development. Mattermost Site URLs that include a subpath are supported.
+- Pane types:
+  - `mentions`
+  - `channelWatch`
+  - `mergedWatch`
+  - `dmWatch`
+  - `keywordWatch` (legacy layout-import compatibility; new keyword workflows use a search pane plus highlighting)
+  - `search`
+  - `favorites`
+  - `saved`
+  - `diagnostics`
 
 ## Compatibility
 
@@ -182,6 +186,10 @@ Remote servers must use HTTPS; HTTP remains available only for localhost and loo
 - The Deck 1.6.0 targeted UI matrix includes Mattermost 9.11.18, 10.12.4, 11.11.5, and 12.1.1 for post displays, banner dismissal, and manual reconnect. This matrix describes the checks, not a current release result.
 
 Other Mattermost patch releases and Chromium-based browsers are not part of the release-gated support matrix. Validate the extension in a staging environment before deploying it to a business-critical Mattermost instance.
+
+- Japanese, English, German, Chinese (Simplified), French, Russian, Ukrainian, Spanish, and Korean UI
+- Localized extension package name and description for Chrome
+- Direct links from Settings to the official website, privacy policy, terms, support, and Chrome Web Store listing
 
 ## Options Overview
 
@@ -205,6 +213,8 @@ Other Mattermost patch releases and Chromium-based browsers are not part of the 
 - Polling interval when realtime is disabled
 
 ### Appearance
+
+- Mattermost-aware colors, optional pane accents, and three post displays: Standard (cards), Compact, and Mattermost-style.
 
 - In **Settings → Appearance**, names, clock format, and time zone each follow Mattermost by default. You can set each separately in Deck. An administrator-enforced name format still takes precedence. If Mattermost has no clock or time-zone setting, Deck uses 24-hour time and the browser’s time zone, respectively.
 - Deck theme: follow Mattermost by default, keep a fixed Light or Dark theme, match the system, or choose a preset. Includes Mattermost’s Denim, Sapphire, Quartz, Indigo and Onyx, plus Deck adaptations inspired by Dracula, One Dark Pro, Catppuccin Mocha and GitHub Light. The setting does not change Mattermost itself. Palette references: [Mattermost](https://docs.mattermost.com/end-user-guide/preferences/manage-your-display-options), [Dracula](https://draculatheme.com/), [One Dark Pro](https://github.com/Binaryify/OneDark-Pro), [Catppuccin](https://catppuccin.com/palette/), and [GitHub Light](https://github.com/primer/github-vscode-theme).
@@ -248,7 +258,10 @@ Other Mattermost patch releases and Chromium-based browsers are not part of the 
 
 ## Development
 
+Skip this step if you installed from the Chrome Web Store. To test the source, run the following commands, then enable Developer mode in Chrome’s extensions page and load `dist/` as an unpacked extension.
+
 ```powershell
+npm install
 npm run build
 npm run test
 ```
@@ -271,6 +284,20 @@ npm run capture:readme
 `mm95:start` starts Mattermost 9.5.4 by default; use the versioned command above to exercise another supported major version. `test:e2e` and screenshot capture require a reachable Mattermost test environment.
 `test:soak` runs the isolated 20-minute, fixed-seed layout memory soak. It creates and later deletes 384 Mattermost test posts, keeps a large search result set loaded while cycling native right-pane surfaces and viewport widths, applies tens of thousands of allocation-bounded RHS mutations, and writes bounded heap, DOM, listener, User Timing, and layout-measurement trends under `test-results/`. Set `MM_DECK_SOAK_MINUTES` (10–120) or `MM_DECK_SOAK_SEED` before running to override the duration or seed. Use `test:soak:auto-adjust-off` to isolate automatic layout observation or `test:soak:control` to run the same Mattermost workload without the extension.
 `open:mattermost` closes its browser when the launcher exits and limits unattended sessions to eight hours by default. Set `MM95_BROWSER_MAX_LIFETIME_MINUTES` to another non-negative minute value, or `0` to disable the lifetime limit.
+
+## Public Website
+
+The Mattermost Deck introduction and legal pages are published with Cloudflare Pages:
+
+- Website: https://mattermost-deck.ruhenheim.org/
+- Privacy Policy: https://mattermost-deck.ruhenheim.org/privacy/
+- Terms of Use: https://mattermost-deck.ruhenheim.org/terms/
+
+The static site lives in `docs/`. The workflow in
+`.github/workflows/cloudflare-pages.yml` validates and deploys it to the
+Cloudflare Pages project named `mattermost-deck` after site changes reach
+`main`. The repository must define `CLOUDFLARE_ACCOUNT_ID` and a
+least-privilege `CLOUDFLARE_API_TOKEN` with Cloudflare Pages edit access.
 
 ## Release
 
