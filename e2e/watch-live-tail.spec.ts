@@ -222,11 +222,28 @@ for (const { reversed, mode } of [
               const listOverflow=list.scrollHeight-list.offsetHeight;
               const rowOverflow=row.scrollHeight-row.offsetHeight;
               const viewportGap=Math.round(viewportBox.bottom-listBox.bottom);
+              // clientHeight rounds the fractional viewport, e.g. 409.90625 to
+              // 410. Only accept that exact native edge if it also paints at
+              // the same physical pixel. Text itself must be wholly inside.
+              const roundedEdge = rowBox.bottom === viewportBox.top + v.clientHeight
+                && Math.round(rowBox.bottom * devicePixelRatio) === Math.round(viewportBox.bottom * devicePixelRatio);
+              const controlsVisible = Array.from(latest.querySelectorAll("button, a, [role=button]")).every(control =>
+                Array.from(control.getClientRects()).every(box => box.top >= viewportBox.top && box.bottom <= viewportBox.bottom));
+              const text = document.createTreeWalker(latest, NodeFilter.SHOW_TEXT);
+              const range = document.createRange();
+              let messageVisible = false;
+              for (let node = text.nextNode(); node; node = text.nextNode()) {
+                if (node.textContent !== "A new auto-followed post") continue;
+                range.selectNodeContents(node);
+                const ink = range.getBoundingClientRect();
+                messageVisible = ink.width > 0 && ink.height > 0 && ink.top >= viewportBox.top && ink.bottom <= viewportBox.bottom;
+                break;
+              }
               return {
                 scrollGap:Math.round(v.scrollHeight-v.clientHeight-v.scrollTop),
                 postGap:Math.round(listBox.bottom-rowBox.bottom),
                 newest:latest.dataset.deckPostId,
-                fullyVisible:rowBox.top>=viewportBox.top && rowBox.bottom<=viewportBox.bottom,
+                fullyVisible:messageVisible && controlsVisible && rowBox.top>=viewportBox.top && (rowBox.bottom<=viewportBox.bottom || roundedEdge),
                 overflowAccountedFor:viewportGap===listOverflow && listOverflow>=0 && listOverflow<=Math.min(1,rowOverflow),
               };
             });
