@@ -107,7 +107,8 @@ if (process.env.DECK_DOM_PROFILE === "1") test("capture Chrome DOM traces for co
       "mattermostDeck.serverUrl.v1":origin,"mattermostDeck.language.v1":"en","mattermostDeck.theme.v1":"light",
       "mattermostDeck.drawerOpen.v1":1,"mattermostDeck.preferredRailWidth.v1":"1160","mattermostDeck.railWidth.v1":1160,
       "mattermostDeck.layoutMode.v1":"twoRows","mattermostDeck.layout.v1":columns,"mattermostDeck.autoFitPaneWidths.v1":true,
-      "mattermostDeck.pollingIntervalSeconds.v1":3600,"mattermostDeck.postDisplayStyle.v1":style,
+      // Settings read strings. A number silently restores 45s polling during a long run.
+      "mattermostDeck.pollingIntervalSeconds.v1":"300","mattermostDeck.postDisplayStyle.v1":style,
     }),{origin,columns,style});
     const page=await context.newPage(), cdp=await context.newCDPSession(page);
     await cdp.send("Performance.enable");
