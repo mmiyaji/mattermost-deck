@@ -1269,10 +1269,12 @@ export const railCssText = `
     padding-block-start: 4px;
   }
 
-  .deck-column-header {
+  .deck-column-header, .deck-pane-order-grip {
     /* Common tight rhythm; text scaling and touch still get room to grow. */
     --deck-pane-title-height: max(28px, calc(20px * var(--deck-font-scale) + 6px));
     --deck-pane-meta-height: max(18px, calc(18px * var(--deck-font-scale) + 1px));
+  }
+  .deck-column-header {
     --deck-pane-title-inset: 3px;
     /* Give the icon and subtitle one shared leading edge, a little further in. */
     --deck-pane-label-start: calc(var(--deck-pane-title-inset) + 3px);
@@ -1329,7 +1331,7 @@ export const railCssText = `
     block-size: var(--deck-pane-title-height);
   }
   @media (pointer: coarse) {
-    .deck-column-header {
+    .deck-column-header, .deck-pane-order-grip {
       --deck-pane-title-height: max(36px, calc(20px * var(--deck-font-scale) + 8px));
       --deck-pane-meta-height: max(24px, calc(18px * var(--deck-font-scale) + 3px));
     }
@@ -4496,11 +4498,18 @@ ${tooltipCss}
     appearance: none; position: absolute; inset: 2px; z-index: 10; display: grid; place-items: center;
     box-sizing: border-box; margin: 0; padding: 6px; overflow: hidden;
     border: 1px dashed color-mix(in srgb, var(--deck-accent) 72%, var(--deck-border-strong)); border-radius: 9px;
-    color: var(--deck-text); background: color-mix(in srgb, var(--deck-panel) 55%, transparent);
+    --deck-order-shade: color-mix(in srgb, var(--deck-panel) 55%, transparent);
+    color: var(--deck-text); background: var(--deck-order-shade);
     font: inherit; cursor: grab; touch-action: none; user-select: none;
   }
+  .deck-column:has(> .deck-column-header) ~ .deck-pane-order-grip {
+    /* Keep header ink and the full grip hit area. The separator sits 5px
+       past the two text rows (4px top padding + 3px gap - 2px grip inset). */
+    background: linear-gradient(transparent calc(var(--deck-pane-title-height) + var(--deck-pane-meta-height) + 5px),
+      var(--deck-order-shade) 0);
+  }
   .deck-pane-order-grip:hover {
-    background: color-mix(in srgb, color-mix(in srgb, var(--deck-accent) 16%, var(--deck-panel)) 65%, transparent);
+    --deck-order-shade: color-mix(in srgb, color-mix(in srgb, var(--deck-accent) 16%, var(--deck-panel)) 65%, transparent);
   }
   .deck-pane-order-grip:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   .deck-pane-order-grip:active { cursor: grabbing; }
@@ -4553,6 +4562,17 @@ ${tooltipCss}
   }
   .deck-pane-order-full-height > svg { flex: none; width: 13px; height: 13px; }
   .deck-pane-order-full-height > span { min-inline-size: 0; overflow-wrap: anywhere; }
+  .deck-pane-order-full-height > .deck-pane-order-action-icon { display: none; }
+  /* Follow the header's actual, auto-fitted width. Return and swap must
+     remain distinguishable without relying on a label or the accent fill. */
+  @container (max-width: 280px) {
+    .deck-pane-frame:has(> .deck-pane-order-full-height) > .deck-column > .deck-column-header {
+      padding-inline-end: 44px;
+    }
+    .deck-pane-order-full-height { inline-size: 34px; padding-inline: 0; }
+    .deck-pane-order-full-height > span, .deck-pane-order-full-height > svg:not(:last-of-type) { display: none; }
+    .deck-pane-order-full-height > svg:last-of-type { display: block; width: 16px; height: 16px; }
+  }
   .deck-pane-order-full-height:hover { background: var(--deck-accent-soft); }
   .deck-pane-order-full-height[data-pane-order-full-height-active] { background: var(--deck-button-bg); color: var(--deck-button-text); }
   .deck-pane-order-full-height[data-pane-order-full-height-active]:hover {

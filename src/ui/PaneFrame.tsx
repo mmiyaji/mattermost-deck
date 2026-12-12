@@ -73,6 +73,8 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   }, [host, mounted, fullHeight, focused, reordering, autoWidth]);
   const fullHeightTooltip = reordering && fullHeightOption ? i18n.t(fullHeightOption.selected ? "deck.paneFullHeightClearHint" :
     fullHeightOption.replacing ? "deck.paneFullHeightReplaceHint" : "deck.paneFullHeightHint") : undefined;
+  const fullHeightLabel = reordering && fullHeightOption ? i18n.t(fullHeightOption.selected ? "deck.paneFullHeightClear" :
+    fullHeightOption.replacing ? "deck.paneFullHeightReplace" : "deck.paneFullHeightSet") : undefined;
   useLayoutEffect(() => {
     const pane = host.querySelector<HTMLElement>(":scope > .deck-column");
     if (pane) pane.inert = reordering;
@@ -123,10 +125,16 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
     {reordering && fullHeightOption && <button type="button"
       className="deck-pane-order-full-height" data-pane-order-full-height=""
       data-pane-order-full-height-active={fullHeightOption.selected || undefined}
-      aria-description={fullHeightTooltip} data-deck-tooltip={fullHeightTooltip}
+      aria-label={fullHeightLabel} aria-description={fullHeightTooltip} data-deck-tooltip={fullHeightTooltip}
       onClick={event => { event.stopPropagation(); fullHeightOption.onToggle(); }}>
-      <PaneFullHeightIcon /><span>{i18n.t(fullHeightOption.selected ? "deck.paneFullHeightClear" :
-        fullHeightOption.replacing ? "deck.paneFullHeightReplace" : "deck.paneFullHeightSet")}</span>
+      <PaneFullHeightIcon />
+      {(fullHeightOption.selected || fullHeightOption.replacing) && <svg className="deck-pane-order-action-icon"
+        viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
+        strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d={fullHeightOption.selected ? "M5 2.5 2 5.5l3 3M2 5.5h8a3.5 3.5 0 0 1 0 7H6" :
+          "M2 5h12l-3-3M14 11H2l3 3"} />
+      </svg>}
+      <span>{fullHeightLabel}</span>
     </button>}
     {!focused && !reordering && !autoWidth && <div ref={resizeHandle} className="deck-column-resize" data-resizing={preview !== null || undefined} role="separator" tabIndex={0}
       aria-label={i18n.t("deck.resizeColumn")}

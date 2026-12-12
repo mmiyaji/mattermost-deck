@@ -48,12 +48,12 @@ for (const style of ["mattermost", "compact"] as const) {
         "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en",
         "mattermostDeck.theme.v1": "light", "mattermostDeck.postDisplayStyle.v1": style,
         "mattermostDeck.drawerOpen.v1": 1, "mattermostDeck.pollingIntervalSeconds.v1": 3600,
-        "mattermostDeck.railWidth.v1": 900, "mattermostDeck.preferredRailWidth.v1": "900",
+        "mattermostDeck.railWidth.v1": 832, "mattermostDeck.preferredRailWidth.v1": "832",
         "mattermostDeck.layoutMode.v1": "twoRows", "mattermostDeck.autoFitPaneWidths.v1": true,
         "mattermostDeck.layout.v1": [
           { id: "span", type: "channelWatch", teamId, channelId, customTitle: "Release", row: 0, width: 288 },
           { id: "mention", type: "mentions", customTitle: "Mentions with a deliberately long title", row: 0, width: 240 },
-          { id: "saved", type: "saved", customTitle: "Saved", row: 0, width: 320 },
+          { id: "saved", type: "saved", customTitle: "Saved messages", row: 0, width: 320 },
           ...(bottomRow === 2 ? [{ id: "middle", type: "favorites", customTitle: "Favorites", row: 1, width: 270 }] : []),
           { id: "search", type: "search", teamId, query: "release", customTitle: "Search", row: bottomRow, width: 265 },
         ],
@@ -95,6 +95,9 @@ for (const style of ["mattermost", "compact"] as const) {
               const pane = button.parentElement!;
               const bounds = pane.getBoundingClientRect();
               const heading = pane.querySelector(".deck-column-heading")!.getBoundingClientRect();
+              const grip = pane.querySelector<HTMLElement>(".deck-pane-order-grip")!;
+              const title = pane.querySelector<HTMLElement>(".deck-title-with-icon > span:last-child");
+              const icon = [...button.querySelectorAll("svg")].filter(svg => svg.getClientRects().length);
               const label = pane.querySelector(".deck-pane-order-handle")!.getBoundingClientRect();
               const style = getComputedStyle(button);
               const canvas = document.createElement("canvas").getContext("2d")!;
@@ -104,6 +107,12 @@ for (const style of ["mattermost", "compact"] as const) {
               const accentFill = expectedAccent === canvas.fillStyle;
               canvas.fillStyle = style.borderTopColor;
               return { topInset: y - bounds.top, rightInset: bounds.right - right,
+                id: pane.dataset.paneId, width: bounds.width, actionWidth: right - x,
+                headerGrabbable: root.elementFromPoint(heading.left + 5, heading.top + 10) === grip,
+                titleFits: !!title && title.clientWidth > 0 && title.scrollWidth <= title.clientWidth + 1,
+                name: button.getAttribute("aria-label"), textVisible: !!button.querySelector("span")?.getClientRects().length,
+                icons: icon.map(svg => svg.querySelector("path")?.getAttribute("d")),
+                tooltip: button.dataset.deckTooltip,
                 clearOfTitle: heading.right <= x + 1,
                 gripCentered: Math.abs((bounds.left + bounds.right) / 2 - (label.left + label.right) / 2) < 1,
                 active: button.hasAttribute("data-pane-order-full-height-active"), accentFill, accentEdge: expectedAccent === canvas.fillStyle,
@@ -197,6 +206,16 @@ for (const style of ["mattermost", "compact"] as const) {
         expect(button.accentFill).toBe(button.active);
       }
       expect(snapshot.controls.filter(button => button.active)).toHaveLength(1);
+      // Actual fitted width, not the saved 320px: the title keeps the space
+      // formerly occupied by the long action. A wider pane keeps its label.
+      const compactSwap = snapshot.controls.find(button => button.id === "saved")!;
+      expect(compactSwap.width).toBeLessThanOrEqual(260);
+      expect(compactSwap).toMatchObject({ name: "Swap with full-height pane", textVisible: false,
+        titleFits: true, headerGrabbable: true, tooltip: compactSwap.hint, active: false });
+      expect(compactSwap.actionWidth).toBeLessThanOrEqual(36);
+      expect(compactSwap.icons).toHaveLength(1);
+      expect(snapshot.controls.find(button => button.id === "span")).toMatchObject({
+        name: "Return to original row", textVisible: true, active: true });
       const mentionHeight = pane("mention") + " [data-pane-order-full-height]";
       if (style === "mattermost") {
         const at = (await status(mentionHeight,"point"))!.point!;
@@ -209,6 +228,11 @@ for (const style of ["mattermost", "compact"] as const) {
       await page.keyboard.press("Space");
       await expect.poll(status).toMatchObject({ reorder:true, split:true,
         panes:{span:{row:0, marked:true, full:false},mention:{row:null, full:true}} });
+      const compactReturn = (await status())!.controls.find(button => button.id === "mention")!;
+      expect(compactReturn).toMatchObject({ name: "Return to original row", textVisible: false,
+        tooltip: compactReturn.hint, active: true, accentFill: true });
+      expect(compactReturn.icons).toHaveLength(1);
+      expect(compactReturn.icons).not.toEqual(compactSwap.icons);
       if (style === "compact") {
         const blank = (await status())!.interiorBlank;
         expect(blank).toBeDefined();
@@ -315,6 +339,12 @@ for (const style of ["mattermost", "compact"] as const) {
       await status(grip,"focus");
       await page.keyboard.press("ArrowRight");
       await expect.poll(status).toMatchObject({reorder:true,split:false,panes:{span:{row:0,full:false,marked:true}}});
+      const compactSet = (await status())!.controls.find(button => button.id === "saved")!;
+      expect(compactSet).toMatchObject({ name: "Make full height", textVisible: false, active: false,
+        tooltip: compactSet.hint });
+      expect(compactSet.icons).toHaveLength(1);
+      expect(compactSet.icons).not.toEqual(compactSwap.icons);
+      expect(compactSet.icons).not.toEqual(compactReturn.icons);
       await page.keyboard.press("Escape");
       await expect.poll(status).toMatchObject({reorder:false,split:true,panes:{span:{row:null,full:true,marked:true}}});
 
