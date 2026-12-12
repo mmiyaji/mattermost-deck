@@ -99,6 +99,63 @@ const expectedHttpNoiseRules = [
   },
 ] as const;
 
+// Reproduced without Deck on 10.11.22. The AI URL is also reachable by
+// Deck, so a matching HTTP response alone must never excuse a failure.
+const nativeProbes = [
+  { path: "/api/v4/custom_profile_attributes/fields", status: 401, maximum: 3,
+    script: "/static/6612.83fe4db3ae96a3144a98.js" },
+  { path: "/api/v4/custom_profile_attributes/fields", status: 403, maximum: 4,
+    script: "/static/6612.83fe4db3ae96a3144a98.js" },
+  { path: "/api/v4/users/username/ai", status: 404, maximum: 4,
+    script: "/static/plugins/mattermost-ai/mattermost-ai_07aba8b0a16664cb_bundle.js" },
+];
+
+function trackNativeProbes(cdp: CDPSession, origin: string) {
+  const requests = new Map<string, { url: string; script: string }>();
+  const confirmed: { requestId: string; response: string; script: string }[] = [];
+  cdp.on("Network.requestWillBeSent", ({ requestId, request, initiator }) => {
+    requests.delete(requestId); // redirects reuse the ID
+    if (request.method !== "GET" || initiator.type !== "script" ||
+        !nativeProbes.some(probe => request.url === origin + probe.path)) return;
+    const script = initiator.stack?.callFrames[0]?.url;
+    if (!script) return;
+    for (let stack = initiator.stack; stack; stack = stack.parent) {
+      if (stack.callFrames.some(frame => !frame.url.startsWith(origin + "/static/"))) return;
+    }
+    requests.set(requestId, { url: request.url, script });
+  });
+  cdp.on("Network.loadingFailed", ({ requestId }) => requests.delete(requestId));
+  cdp.on("Network.responseReceived", ({ requestId, response }) => {
+    const request = requests.get(requestId);
+    requests.delete(requestId);
+    if (!request || request.url !== response.url) return;
+    const probe = nativeProbes.find(rule => origin + rule.path === response.url &&
+      rule.status === response.status && origin + rule.script === request.script);
+    if (probe) confirmed.push({ requestId, response: `GET ${response.status} ${response.url}`, script: request.script });
+  });
+  return confirmed;
+}
+
+function verifyNativeProbes(
+  origin: string,
+  responses: string[],
+  confirmed: ReturnType<typeof trackNativeProbes>,
+) {
+  // Compare multisets, not event order: Playwright and CDP have separate listeners.
+  const failures = [...responses];
+  for (const probe of nativeProbes) {
+    const key = `GET ${probe.status} ${origin}${probe.path}`;
+    const observed = responses.filter(response => response === key).length;
+    const verified = confirmed.filter(entry => entry.response === key).length;
+    if (observed !== verified || observed > probe.maximum) {
+      if (observed < verified) failures.push(`CDP/Playwright count mismatch: ${key}`);
+    } else if (observed) {
+      for (let i = 0; i < observed; i++) failures.splice(failures.indexOf(key), 1);
+    }
+  }
+  return failures;
+}
+
 test.describe.configure({ mode: "serial" });
 
 interface E2EState {
@@ -1062,7 +1119,10 @@ test(
     let contextClosedUnexpectedly = false;
     const actionLogs: MonkeyActionLog[] = [];
     const memorySamples: MemorySample[] = [];
-    const responseFailures: string[] = [];
+    const observedErrors: string[] = [];
+    const origin = new URL(baseUrl).origin;
+    let confirmedNativeProbes: ReturnType<typeof trackNativeProbes> = [];
+    const responseFailures = () => verifyNativeProbes(origin, observedErrors, confirmedNativeProbes);
     const ignoredExpectedResponseFailures: string[] = [];
     const expectedHttpNoiseCounts = new Map(
       expectedHttpNoiseRules.map((rule) => [rule.name, 0]),
@@ -1357,6 +1417,11 @@ test(
       );
       page = await context.newPage();
       await installedOptions.close();
+      cdp = await context.newCDPSession(page);
+      if (state.mattermostVersion === "10.11.22") {
+        confirmedNativeProbes = trackNativeProbes(cdp, origin);
+        await cdp.send("Network.enable");
+      }
       page.on("crash", () => {
         crashed = true;
       });
@@ -1382,7 +1447,8 @@ test(
         contextClosedUnexpectedly = true;
       });
       page.on("response", (response) => {
-        if (!response.url().startsWith(baseUrl)) {
+        if (!response.url().startsWith(baseUrl) &&
+            !nativeProbes.some(probe => probe.path === new URL(response.url()).pathname)) {
           return;
         }
         const responsePath = new URL(response.url()).pathname;
@@ -1406,7 +1472,7 @@ test(
           return;
         }
         if (response.status() >= 400) {
-          responseFailures.push(
+          observedErrors.push(
             `${response.request().method()} ${response.status()} ${response.url()}`,
           );
         }
@@ -1469,7 +1535,6 @@ test(
           { timeout: 30_000 },
         )
         .toBe("connected");
-      cdp = await context.newCDPSession(page);
       await cdp.send("HeapProfiler.enable");
 
       const prelude = [
@@ -2963,8 +3028,8 @@ test(
               name: "mattermost-api-has-no-unexpected-http-errors",
               when: "afterActions",
               check: () =>
-                responseFailures.length === 0 ||
-                responseFailures
+                responseFailures().length === 0 ||
+                responseFailures()
                   .slice(0, 5)
                   .join("\n"),
             },
@@ -3131,7 +3196,7 @@ test(
       const hasReportFailure =
         unexpectedChaosErrors.length > 0 ||
         actionFailures.length > 0 ||
-        responseFailures.length > 0 ||
+        responseFailures().length > 0 ||
         expectedHttpNoiseViolations().length > 0 ||
         requestFailures.length > 0 ||
         runtimeFailures.length > 0 ||
@@ -3162,7 +3227,8 @@ test(
             ignoredChaosErrors,
             unexpectedChaosErrors,
             actionFailures,
-            responseFailures,
+            responseFailures: responseFailures(),
+            confirmedNativeProbes,
             ignoredExpectedResponseFailures,
             expectedHttpNoiseCounts: Object.fromEntries(
               expectedHttpNoiseCounts,
@@ -3206,7 +3272,7 @@ test(
         monkeyActionCount,
       );
       expect(actionFailures).toEqual([]);
-      expect(responseFailures).toEqual([]);
+      expect(responseFailures()).toEqual([]);
       expect(expectedHttpNoiseViolations()).toEqual([]);
       expect(requestFailures).toEqual([]);
       expect(runtimeFailures).toEqual([]);
