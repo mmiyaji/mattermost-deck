@@ -14,7 +14,10 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
     { id: "r".repeat(26), name: "releases", display_name: "リリース", team_id: team.id, type: "O" },
     { id: "h".repeat(26), name: "handover", display_name: "当番引き継ぎ", team_id: team.id, type: "P" },
   ];
+  // Test grouping within a calendar day without aging the mocked live post.
+  // Around UTC midnight move the browser's date boundary away from the fixture.
   const now = Date.now();
+  const timezoneId = new Date(now).getUTCHours() === 0 ? "Asia/Tokyo" : "UTC";
   const make = (id: string, channel: number, seconds: number, message: string) => ({
     id: id.repeat(26), channel_id: channels[channel].id, user_id: user.id, create_at: now + seconds * 1000, message,
   });
@@ -82,7 +85,7 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
   let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
   try {
     context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true,
-      viewport: { width: 1500, height: 820 }, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
+      viewport: { width: 1500, height: 820 }, timezoneId, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     const options = await waitForInstalledOptions(context, worker);
     await worker.evaluate(({ origin, team, channels, realtime }) => chrome.storage.local.set({
@@ -96,6 +99,17 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
       ],
     }), { origin, team, channels, realtime });
     const page = await context.newPage();
+    const receivedLivePostIds = new Set<string>();
+    page.on("websocket", socket => {
+      if (socket.url() !== origin.replace(/^http/, "ws") + "/api/v4/websocket") return;
+      socket.on("framereceived", ({ payload }) => {
+        const event = JSON.parse(String(payload)) as { event?: string; data?: { post?: string } };
+        if (event.event === "posted" && event.data?.post) {
+          const post = JSON.parse(event.data.post) as { id: string };
+          receivedLivePostIds.add(post.id);
+        }
+      });
+    });
     const errors: string[] = [];
     page.on("pageerror", e => errors.push(e.message));
     await page.goto(origin + "/testteam/channels/incidents");
@@ -206,8 +220,10 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
       const baselineReads = [...requestReads.entries()];
       // The real server stores the post before broadcasting; a later layout
       // reconfiguration also reads this same revision from REST.
+      later.create_at = Date.now();
       records.get(later.channel_id)!.unshift(later);
       emit!(later);
+      await expect.poll(() => receivedLivePostIds.has(later.id)).toBe(true);
       await expect.poll(() => inspect()).toMatchObject({ activeFilter: channels[0].id, rows: [{ id: initial[0].id }] });
       await action(allFilter);
       await expect.poll(async () => (await inspect())?.rows[0]).toMatchObject({ id: later.id, source: later.channel_id, compact: true });

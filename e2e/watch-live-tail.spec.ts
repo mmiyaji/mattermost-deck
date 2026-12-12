@@ -211,17 +211,32 @@ for (const { reversed, mode } of [
             const lists=Array.from(root?.querySelectorAll<HTMLElement>(".deck-columns--two-rows .deck-list-viewport")??[]);
             if(lists.length!==2) return null;
             return lists.map(v=>{
-              const row=v.querySelector("[data-item-index]:last-child");
-              if(!row?.querySelector("[data-deck-post-id]"))return null;
-              return {scrollGap:Math.round(v.scrollHeight-v.clientHeight-v.scrollTop),
-                postGap:Math.round(v.getBoundingClientRect().bottom-row.getBoundingClientRect().bottom)};
+              const list=v.querySelector<HTMLElement>(".deck-virtual-list");
+              const row=list?.querySelector<HTMLElement>("[data-item-index]:last-child");
+              const latest=row?.querySelector<HTMLElement>("[data-deck-post-id]");
+              if(!list || !row || !latest)return null;
+              const viewportBox=v.getBoundingClientRect(), listBox=list.getBoundingClientRect(), rowBox=row.getBoundingClientRect();
+              // Chromium can add one CSS pixel of scrollable descendant overflow
+              // to fractional Virtuoso rows, outside the actual list border box.
+              // Check the native scroll limit and the row-to-list alignment independently.
+              const listOverflow=list.scrollHeight-list.offsetHeight;
+              const rowOverflow=row.scrollHeight-row.offsetHeight;
+              const viewportGap=Math.round(viewportBox.bottom-listBox.bottom);
+              return {
+                scrollGap:Math.round(v.scrollHeight-v.clientHeight-v.scrollTop),
+                postGap:Math.round(listBox.bottom-rowBox.bottom),
+                newest:latest.dataset.deckPostId,
+                fullyVisible:rowBox.top>=viewportBox.top && rowBox.bottom<=viewportBox.bottom,
+                overflowAccountedFor:viewportGap===listOverflow && listOverflow>=0 && listOverflow<=Math.min(1,rowOverflow),
+              };
             });
           }});
           return result;
         },origin);
         for(const height of [1040,760,960,660,840]){
           await page.setViewportSize({width:1560,height});
-          const expected=[{scrollGap:0,postGap:0},{scrollGap:0,postGap:0}];
+          const atLatest={scrollGap:0,postGap:0,newest:newestId,fullyVisible:true,overflowAccountedFor:true};
+          const expected=[atLatest,atLatest];
           await expect.poll(twoRowsAtLatest,{timeout:10_000}).toEqual(expected);
           await page.waitForTimeout(350);
           expect(await twoRowsAtLatest()).toEqual(expected);

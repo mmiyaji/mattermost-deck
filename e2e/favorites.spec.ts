@@ -1,7 +1,8 @@
-import { test, expect, chromium, type BrowserContext, type Worker } from "@playwright/test";
+import { test, expect, chromium, type BrowserContext, type Response, type Worker } from "@playwright/test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 const baseUrl = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 
@@ -82,7 +83,8 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
         { id: "favorite-pane", type: "favorites" },
       ],
     }), { baseUrl, channel, team: state.team });
-    const page = await context!.newPage();
+    // Installation opens Options asynchronously; only navigate after that document finishes.
+    const page = await waitForInstalledOptions(context!, worker!);
     await page.goto(`${baseUrl}/landing#/login`);
     const browserChoice = page.getByText("View in Browser");
     const login = page.locator('input[name="loginId"], #input_loginId').first();
@@ -253,7 +255,28 @@ test("favorites persist, sync across tabs, use cached posts offline, and reconci
     await deck(url, "openControls");
     await expect.poll(async () => (await deck(url, "read"))?.controls).toBe("true");
     await api("DELETE", `/posts/${post.id}`);
-    await deck(url, "refresh");
+    await restored.bringToFront();
+    // A refresh click can be ignored while a lookup is in flight. Require a
+    // fresh response for the removed post, not just a click or a cache hit.
+    let confirmedDeletion = false;
+    const inspectDeletion = async (response: Response) => {
+      const request = response.request();
+      if (request.method() !== "POST" || new URL(response.url()).pathname !== "/api/v4/posts/ids") return;
+      if (!(request.postDataJSON() as string[] | null)?.includes(post.id)) return;
+      if (response.status() === 404) { confirmedDeletion = true; return; }
+      if (!response.ok()) return;
+      const posts = await response.json().catch(() => null) as { id: string; delete_at?: number }[] | null;
+      if (Array.isArray(posts) && !posts.some(row => row.id === post.id && !row.delete_at)) confirmedDeletion = true;
+    };
+    restored.on("response", inspectDeletion);
+    try {
+      await expect.poll(async () => {
+        if (!confirmedDeletion) await deck(url, "refresh");
+        return confirmedDeletion;
+      }, { timeout: 5_000, message: "favorite refresh receives a fresh deleted-post response" }).toBe(true);
+    } finally {
+      restored.off("response", inspectDeletion);
+    }
     await expect.poll(async () => (await deck(url, "read"))?.count).toBe(0);
     await expect.poll(async () => (await deck(url, "read"))?.text).toContain("unavailable");
     await deck(url, "remove");

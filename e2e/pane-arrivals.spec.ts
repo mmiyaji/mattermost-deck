@@ -193,8 +193,19 @@ for (const layout of layouts) test("muteOnly" in layout ? "temporary pane mute h
     }, { message: "Show the target pane before scrolling it with the wheel" }).toBe(true);
     const point = (await inspect())!.targetPoint!;
     await page.mouse.move(point.x, point.y);
-    await page.mouse.wheel(0, historyWheel);
-    await expect.poll(async () => (await inspect())?.gap ?? 0).toBeGreaterThan(100);
+    // The first wheel reveals unmeasured virtual rows. The real scroll range can
+    // shrink after measurement, so one wheel is not a fixed distance from latest.
+    // Require actual progress on each wheel and the original history distance.
+    const historyGap = async () => (await inspect())?.gap ?? 0;
+    const deadline = performance.now() + 5_000;
+    let gap = await historyGap();
+    for (let step = 0; step < 3 && gap <= 100; step++) {
+      const previous = gap;
+      await page.mouse.wheel(0, historyWheel);
+      await expect.poll(historyGap, { timeout: Math.max(1, deadline - performance.now()) }).toBeGreaterThan(previous);
+      gap = await historyGap();
+    }
+    await expect.poll(historyGap, { timeout: Math.max(1, deadline - performance.now()) }).toBeGreaterThan(100);
     await inspect("hideTarget");
     await expect.poll(async () => {
       const s = await inspect();
