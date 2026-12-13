@@ -160,7 +160,7 @@ for (const { reversed, mode } of [
         await options.getByTestId("options-nav-appearance").click();
         await options.getByTestId("appearance-post-details").locator("summary").click();
         const presentation = options.locator('button[aria-labelledby="post-display-style-label"]');
-        await expect(presentation).toContainText("Standard (cards)");
+        await expect(presentation).toContainText("Cards");
         const ordering = options.locator('button[aria-labelledby="reversed-post-order-label"]');
         await expect(ordering).toContainText("Newest at the top");
         await presentation.click();
@@ -265,7 +265,7 @@ for (const { reversed, mode } of [
         await options.getByTestId("options-nav-appearance").click();
         await expect(presentation).toContainText("Mattermost-style");
         await presentation.click();
-        await options.getByRole("option",{name:"Standard (cards)"}).click();
+        await options.getByRole("option",{name:"Cards"}).click();
         await expect(ordering).toContainText("Newest at the top");
         await expect(ordering).toBeEnabled();
         await options.getByTestId("options-save").click();

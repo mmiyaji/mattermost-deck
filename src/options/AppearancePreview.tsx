@@ -1,12 +1,13 @@
 import { getDeckThemePresetStyle, isDeckThemePreset } from "../ui/deckThemePresets";
 import { ColumnTypeIcon } from "../ui/ColumnTypeIcon";
 import { FileTypeIcon } from "../ui/fileIcons";
+import { ChevronIcon } from "../ui/icons";
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DeckLanguage } from "../ui/language";
 import { createPostClock } from "../ui/postClock";
 import { useLiveAppearancePreview } from "./useLiveAppearancePreview";
-import { MAX_PREFERRED_RAIL_WIDTH, resolveTheme, type ColumnColorKey, type DeckSettings } from "../ui/settings";
+import { MAX_POST_FOLD_LINES, MAX_PREFERRED_RAIL_WIDTH, resolveTheme, type ColumnColorKey, type DeckSettings } from "../ui/settings";
 
 export function WidthDiagram({ settings }: { settings: DeckSettings }) {
   const { t } = useTranslation();
@@ -32,17 +33,21 @@ const SAMPLE_THUMBNAIL = "data:image/svg+xml," + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 72"><rect width="160" height="72" fill="#e8eef7"/><rect x="9" y="8" width="142" height="56" rx="4" fill="white"/><path d="M17 18h36m-36 6h22" stroke="#8093af" stroke-width="2" stroke-linecap="round"/><path d="M21 55h119m-119-12h119m-119-12h119" stroke="#e6ebf4"/><path d="M25 49l23-7 25 3 22-14 20 6 19-12" stroke="#386fe5" stroke-width="3" stroke-linejoin="round" fill="none"/><circle cx="134" cy="25" r="3" fill="#386fe5"/></svg>',
 );
 
-export function AppearancePreview({ settings, columnType, activeProfileId, savedServerUrl, language, draft }: {
+export function AppearancePreview({ settings, columnType, activeProfileId, savedServerUrl, language, draft, foldSample, onFoldSampleChange }: {
   settings: DeckSettings;
   columnType: ColumnColorKey;
   activeProfileId: string;
   savedServerUrl: string;
   language: DeckLanguage;
   draft: boolean;
+  foldSample: boolean;
+  onFoldSampleChange: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [actualSize, setActualSize] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [sampleExpanded, setSampleExpanded] = useState(false);
+  useEffect(() => { setSampleExpanded(false); }, [settings.postFoldLines]);
   const [, refreshTheme] = useState(0);
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: light)");
@@ -89,7 +94,28 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
         data-testid="appearance-preview-deck"
         data-configured-rail-width={settings.preferredRailWidth}
         style={{ width: actualSize ? settings.preferredRailWidth : undefined, gap: settings.paneGap, fontSize: 14 * settings.fontScalePercent / 100 }}>
-        {types.map((type) => (
+        {foldSample ? (
+          <article className="options-preview-pane options-preview-fold-demo" data-testid="appearance-preview-fold">
+            <h4>{t("options.postFoldLineCountLabel")}</h4>
+            <div className="options-preview-post">
+              <div id="appearance-preview-fold-copy" className="options-preview-fold-body" data-testid="appearance-preview-fold-body"
+                style={{ "--options-fold-lines": settings.postFoldLines } as React.CSSProperties}
+                data-expanded={sampleExpanded}>
+                {Array.from({ length: MAX_POST_FOLD_LINES + 2 }, (_, index) =>
+                  <div key={index} aria-hidden={!sampleExpanded && index >= settings.postFoldLines || undefined}>
+                    {t("options.previewFoldDemoLine", { line: index + 1 })}
+                  </div>)}
+              </div>
+              <div className="options-preview-fold-controls">
+                <button type="button" className="options-preview-fold-button" aria-expanded={sampleExpanded}
+                  aria-controls="appearance-preview-fold-copy" onClick={() => setSampleExpanded(!sampleExpanded)}>
+                  <ChevronIcon expanded={sampleExpanded} />
+                  {t(sampleExpanded ? "deck.postShowLess" : "deck.postReadMore")}
+                </button>
+              </div>
+            </div>
+          </article>
+        ) : types.map((type) => (
           <article key={type} className="options-preview-pane" data-testid="appearance-preview-pane"
             data-configured-column-width={settings.preferredColumnWidth}
             style={{ width: actualSize ? settings.preferredColumnWidth : undefined }}>
@@ -117,6 +143,10 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
       </div>
     </div>
     <div className="options-preview-footer">
+      <button type="button" className="options-preview-toggle options-preview-fold-switch"
+        aria-pressed={foldSample} onClick={() => { onFoldSampleChange(!foldSample); setSampleExpanded(false); }}>
+        {t("options.previewFoldDemoToggle")}
+      </button>
       <label className="options-choice"><input type="checkbox" checked={actualSize} data-testid="appearance-preview-actual-size"
         onChange={(event) => setActualSize(event.currentTarget.checked)} />{t("options.appearanceActualSize")}</label>
       {settings.theme === "mattermost" && !live?.theme && <p className="options-hint" data-testid="appearance-preview-theme-fallback">{t("options.previewThemeHint")}</p>}

@@ -3482,11 +3482,12 @@ export const railCssText = `
   .deck-post-disclosure-content { display: flow-root; }
   .deck-post-disclosure-body:not([data-deck-preview-expanded]) {
     position: relative;
-    max-block-size: 3lh;
+    --deck-post-fold-height: calc(var(--deck-post-fold-lines, 6) * 1lh);
+    max-block-size: var(--deck-post-fold-height);
     overflow: clip;
   }
   .deck-post-disclosure[data-deck-preview-clipped] .deck-post-disclosure-content {
-    mask-image: linear-gradient(to bottom, #000 calc(3lh - 1.25lh), rgba(0,0,0,.18) 3lh);
+    mask-image: linear-gradient(to bottom, #000 calc(var(--deck-post-fold-height) - 1.25lh), rgba(0,0,0,.18) var(--deck-post-fold-height));
   }
   /* Ensure the reading cue remains usable without transparency. */
   @media (forced-colors: active) {

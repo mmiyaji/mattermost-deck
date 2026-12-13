@@ -8,6 +8,7 @@ import {
   changeDeckServerUrl,
   loadDeckSettings,
   normaliseAllowedRouteKinds,
+  normalisePostFoldLines,
   normaliseServerUrl,
   originToPermissionPattern,
   saveDeckSettings,
@@ -93,6 +94,14 @@ describe("server URL normalization", () => {
   });
 });
 
+describe("post folding height preferences", () => {
+  it("defaults to six and normalizes the stored line limit", () => {
+    expect(DEFAULT_SETTINGS.postFoldLines).toBe(6);
+    expect([undefined, null, "", "broken", "2", "7.4", "100"].map(normalisePostFoldLines))
+      .toEqual([6, 6, 6, 6, 3, 7, 20]);
+  });
+});
+
 describe("post display migration", () => {
   it.each([
     [null, null, null, null, "standard"],
@@ -165,6 +174,27 @@ describe("profile-aware settings", () => {
     const { activeProfileId } = await loadDeckProfiles(origin);
     await chrome.storage.local.set({ [getProfileStorageKey(activeProfileId, SETTINGS_KEYS.theme)]: "constructor" });
     expect((await loadDeckSettings(origin)).theme).toBe("mattermost");
+  });
+
+  it("copies the folding limit between duplicated profiles but keeps other profiles at the default", async () => {
+    const origin = "https://mattermost.example.test";
+    const initial = await loadDeckSettings(origin);
+    expect(initial.postFoldLines).toBe(6);
+    await saveDeckSettings({ ...initial, serverUrl: origin, postFoldLines: 11 }, origin);
+    const { activeProfileId } = await loadDeckProfiles(origin);
+    const key = getProfileStorageKey(activeProfileId, SETTINGS_KEYS.postFoldLines);
+    expect(localValues.get(key)).toBe("11");
+    expect(localValues.has(SETTINGS_KEYS.postFoldLines)).toBe(false);
+    const copy = await duplicateDeckProfile(activeProfileId);
+    expect(copy).not.toBeNull();
+    await switchDeckProfile(copy!.id);
+    expect((await loadDeckSettings(origin)).postFoldLines).toBe(11);
+    const other = await createDeckProfile("Other", origin);
+    await switchDeckProfile(other.id);
+    expect((await loadDeckSettings(origin)).postFoldLines).toBe(6);
+    localValues.set(key, "invalid");
+    await switchDeckProfile(activeProfileId);
+    expect((await loadDeckSettings(origin)).postFoldLines).toBe(6);
   });
 
   it("defaults reaction visibility to on and retains the explicit choice per profile", async () => {

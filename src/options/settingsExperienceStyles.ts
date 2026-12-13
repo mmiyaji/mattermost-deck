@@ -129,6 +129,46 @@ export const settingsExperienceCss = `
   .options-preview-post-meta > strong { flex: none; white-space: nowrap; }
   .options-preview-post-meta > span { min-width: 0; text-align: right; overflow-wrap: anywhere; }
   .options-preview-post p { margin: 8px 0 0; }
+  .options-preview-fold-demo { grid-column: span 2; }
+  .options-preview-fold-body { line-height: 1.45; }
+  .options-preview-fold-body[data-expanded="false"] {
+    max-block-size: calc(var(--options-fold-lines) * 1lh);
+    overflow: clip;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 1.25lh), rgba(0,0,0,.18));
+  }
+  @media (forced-colors: active) { .options-preview-fold-body[data-expanded="false"] { mask-image: none; } }
+  .options-preview-fold-controls {
+    margin-block-start: 4px;
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+    gap: 6px;
+    align-items: center;
+  }
+  .options-preview-fold-controls::before,
+  .options-preview-fold-controls::after { content: ""; height: 1px; background: var(--deck-border); }
+  .options-preview-fold-button {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px;
+    border: 1px solid var(--deck-border); border-radius: 3px; color: var(--deck-accent);
+    background: transparent; font: inherit; font-size: .84em; cursor: pointer;
+  }
+  .options-preview-fold-button svg {
+    width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.7; fill: none; transform: rotate(90deg);
+  }
+  .options-preview-fold-button[aria-expanded="true"] svg { transform: rotate(-90deg); }
+  .options-preview-footer .options-preview-fold-switch {
+    display: inline-flex;
+    justify-self: start;
+    border: 1px solid var(--settings-border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--settings-text);
+    padding: 3px 8px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .options-preview-fold-switch[aria-pressed="true"] { font-weight: 650; }
+
   .options-preview-reactions { display: flex; gap: 3px; margin-block-start: 4px; }
   .options-preview-reactions span { border: 1px solid currentColor; border-radius: 5px; padding: 1px 4px; font-size: .75em; white-space: nowrap; }
   .options-preview-post--compact .options-preview-reactions { flex: none; margin: 0; }

@@ -157,6 +157,7 @@ for (const scenario of scenarios) {
         "mattermostDeck.serverUrl.v1": origin,
         "mattermostDeck.language.v1": checkScrollControls ? "ja" : "en",
         "mattermostDeck.theme.v1": narrow ? "dark" : "light",
+        "mattermostDeck.postFoldLines.v1": "3",
         "mattermostDeck.postDisplayStyle.v1": "mattermost",
         "mattermostDeck.pollingIntervalSeconds.v1": via === "poll" ? "15" : "300",
         ...(narrow ? { "mattermostDeck.fontScalePercent.v1": width === 200 ? "140" : "120" } : {}),

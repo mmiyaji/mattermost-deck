@@ -1766,6 +1766,7 @@ function useDeckSettingsState(): {
   language: DeckLanguagePreference;
   pollingIntervalSeconds: number;
   fontScalePercent: number;
+  postFoldLines: number;
   preferredRailWidth: number;
   autoAdjustThreadLayout: boolean;
   preferredColumnWidth: number;
@@ -1798,6 +1799,7 @@ function useDeckSettingsState(): {
     language: DeckLanguagePreference;
     pollingIntervalSeconds: number;
     fontScalePercent: number;
+    postFoldLines: number;
     preferredRailWidth: number;
     autoAdjustThreadLayout: boolean;
     preferredColumnWidth: number;
@@ -1829,6 +1831,7 @@ function useDeckSettingsState(): {
     language: DEFAULT_SETTINGS.language,
     pollingIntervalSeconds: 45,
     fontScalePercent: DEFAULT_SETTINGS.fontScalePercent,
+    postFoldLines: DEFAULT_SETTINGS.postFoldLines,
     preferredRailWidth: DEFAULT_SETTINGS.preferredRailWidth,
     autoAdjustThreadLayout: DEFAULT_SETTINGS.autoAdjustThreadLayout,
     preferredColumnWidth: DEFAULT_SETTINGS.preferredColumnWidth,
@@ -10459,10 +10462,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       ({
         ...(deckSettings.theme === "mattermost" ? mattermostThemeStyle : presetThemeStyle),
         ["--deck-font-scale"]: String(deckSettings.fontScalePercent / 100),
+        ["--deck-post-fold-lines"]: String(deckSettings.postFoldLines),
         ["--deck-column-width"]: `${normalisePreferredColumnWidth(deckSettings.preferredColumnWidth)}px`,
         ["--deck-density-scale"]: isCompactPostStyle ? "0.86" : "1",
       }) as MattermostThemeStyle,
-    [isCompactPostStyle, deckSettings.fontScalePercent, deckSettings.preferredColumnWidth, deckSettings.theme, mattermostThemeStyle, presetThemeStyle],
+    [isCompactPostStyle, deckSettings.fontScalePercent, deckSettings.postFoldLines, deckSettings.preferredColumnWidth, deckSettings.theme, mattermostThemeStyle, presetThemeStyle],
   );
 
 

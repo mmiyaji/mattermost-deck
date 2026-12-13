@@ -18,7 +18,8 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
   };
   const team = { id: "t".repeat(26), name: "preview", display_name: "Preview" };
   const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "Town Square", type: "O" };
-  const post = { id: "p".repeat(26), user_id: account.id, channel_id: channel.id, create_at: Date.UTC(2024, 0, 18, 16, 30), message: "Fixture post" };
+  const post = { id: "p".repeat(26), user_id: account.id, channel_id: channel.id, create_at: Date.UTC(2024, 0, 18, 16, 30), message: "Start\nStatus\nNotes\nCheck\nReady" };
+  const densePost = { ...post, id: "d".repeat(26), create_at: post.create_at - 1000, message: "*a* ".repeat(56).trim() };
   let preferencesReads = 0;
   let otherDeploymentCalls = 0;
   const server = createServer((req, res) => {
@@ -39,7 +40,7 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
       preferencesReads++;
       result = [{ user_id: account.id, category: "display_settings", name: "use_military_time", value: "false" }];
     } else if (action === "/channels/" + channel.id + "/posts") {
-      result = { order: [post.id], posts: { [post.id]: post } };
+      result = { order: [post.id, densePost.id], posts: { [post.id]: post, [densePost.id]: densePost } };
     } else if (action.endsWith("/channels/name/town-square") || action.endsWith("/channels/" + channel.id)) result = channel;
     else if (action.endsWith("/channels") || action.endsWith("/channels/ids")) result = [channel];
     res.setHeader("Content-Type", "application/json");
@@ -110,6 +111,56 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
     await expect(pane).toHaveCSS("background-color", "rgb(250, 241, 226)");
     await expect(pane).toHaveCSS("color", "rgb(32, 59, 74)");
     await expect(hint).toHaveCount(0);
+    const liveFoldState = (id = post.id) => worker.evaluate(async ({ route, id }) => {
+      const tab = (await chrome.tabs.query({})).find(tab => tab.url === route);
+      if (tab?.id === undefined) return null;
+      const [response] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [id],
+        func: id => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host);
+          const post = root?.querySelector('[data-deck-post-id="' + id + '"]');
+          const body = post?.querySelector(".deck-post-disclosure-body");
+          return body && {
+            lines: getComputedStyle(body).getPropertyValue("--deck-post-fold-lines").trim(),
+            hasToggle: !!post?.querySelector(".deck-post-disclosure-toggle"),
+            content: post?.querySelector(".deck-post-disclosure-content")?.textContent,
+          };
+        },
+      });
+      return response.result;
+    }, { route, id });
+    const lines = options.getByTestId("appearance-post-fold-lines");
+    const saveAppearance = options.getByTestId("options-save");
+    await expect(lines).toHaveValue("6");
+    await expect(lines).toHaveAccessibleDescription(/Default: 6 lines/);
+    await expect.poll(liveFoldState).toMatchObject({ lines: "6", hasToggle: false, content: post.message });
+    // Many Markdown runs can exceed the initial render budget while still
+    // fitting. Do not show a false disclosure at the budget boundary.
+    await expect.poll(() => liveFoldState(densePost.id)).toMatchObject({
+      lines: "6", hasToggle: false, content: "a ".repeat(56).trim(),
+    });
+    await lines.press("Home");
+    await expect(lines).toHaveValue("3");
+    const sample = options.getByTestId("appearance-preview-fold-body");
+    await expect(sample).toBeVisible();
+    await expect(sample).toHaveAttribute("data-expanded", "false");
+    await expect.poll(liveFoldState).toMatchObject({ lines: "6", hasToggle: false });
+    await options.evaluate(() => { chrome.permissions.request = async () => true; });
+    await saveAppearance.click();
+    await expect.poll(liveFoldState).toMatchObject({ lines: "3", hasToggle: true, content: post.message });
+    await options.reload();
+    await expect(lines).toHaveValue("3");
+    await lines.press("End");
+    await expect(lines).toHaveValue("20");
+    await expect(sample).toBeVisible();
+    await expect.poll(() => sample.evaluate(node => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight)))
+      .toBeCloseTo(20, 0);
+    await options.getByTestId("appearance-preview-fold").getByRole("button", { name: "Show more" }).click();
+    await expect(sample).toHaveAttribute("data-expanded", "true");
+    await options.getByRole("button", { name: "Long post example" }).click();
+    await expect(times).toHaveText(["1:30 PM", "1:30 AM"]);
+
     const afterLive = preferencesReads;
 
     await options.getByTestId("appearance-post-details").locator("summary").click();

@@ -26,6 +26,16 @@ import { PERFORMANCE_DEFAULTS, normalizePerformanceSettings, type PerformanceSet
 export type DeckTheme = "system" | "dark" | "light" | "mattermost" | DeckThemePresetId;
 export type { DeckLanguage, DeckLanguagePreference } from "./language";
 export type PostDisplayStyle = "standard" | "compact" | "mattermost";
+export const MIN_POST_FOLD_LINES = 3;
+export const MAX_POST_FOLD_LINES = 20;
+export const DEFAULT_POST_FOLD_LINES = 6;
+
+export function normalisePostFoldLines(value: unknown): number {
+  const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(parsed)
+    ? Math.min(MAX_POST_FOLD_LINES, Math.max(MIN_POST_FOLD_LINES, Math.round(parsed)))
+    : DEFAULT_POST_FOLD_LINES;
+}
 export { POST_DISPLAY_DEFAULT_STORAGE_KEY } from "../featureUpdateNotices";
 export function resolvePostDisplayStyle(value: unknown, legacyCompact: unknown, legacyMattermost: unknown, freshDefault: unknown): PostDisplayStyle {
   if (value === "standard" || value === "compact" || value === "mattermost") return value;
@@ -72,6 +82,7 @@ export interface DeckSettings extends PerformanceSettings {
   paneGap: DeckPaneGap;
   showPaneResizeGuide: boolean;
   postDisplayStyle: PostDisplayStyle;
+  postFoldLines: number;
   teammateNamePreference: TeammateNamePreference;
   postClockPreference: PostClockPreference;
   postTimeZonePreference: string;
@@ -112,6 +123,7 @@ export const SETTINGS_KEYS = {
   paneGap: "mattermostDeck.paneGap.v1",
   showPaneResizeGuide: "mattermostDeck.showPaneResizeGuide.v1",
   postDisplayStyle: "mattermostDeck.postDisplayStyle.v1",
+  postFoldLines: "mattermostDeck.postFoldLines.v1",
   teammateNamePreference: "mattermostDeck.teammateNamePreference.v1",
   postClockPreference: "mattermostDeck.postClockPreference.v1",
   postTimeZonePreference: "mattermostDeck.postTimeZonePreference.v1",
@@ -163,6 +175,7 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   paneGap: DEFAULT_DECK_PANE_GAP,
   showPaneResizeGuide: true,
   postDisplayStyle: "mattermost",
+  postFoldLines: DEFAULT_POST_FOLD_LINES,
   teammateNamePreference: "mattermost",
   postClockPreference: "mattermost",
   postTimeZonePreference: "mattermost",
@@ -517,6 +530,7 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
     showPaneResizeGuide,
     compactMode,
     postDisplayStyle,
+    postFoldLines,
     teammateNamePreference,
     postClockPreference,
     postTimeZonePreference,
@@ -555,6 +569,7 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
     loadScopedStoredString(SETTINGS_KEYS.showPaneResizeGuide, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.compactMode, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.postDisplayStyle, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.postFoldLines, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.teammateNamePreference, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.postClockPreference, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.postTimeZonePreference, "local", profile),
@@ -599,6 +614,7 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
     paneGap: normaliseDeckPaneGap(paneGap),
     showPaneResizeGuide: normaliseBoolean(showPaneResizeGuide, DEFAULT_SETTINGS.showPaneResizeGuide),
     postDisplayStyle: resolvePostDisplayStyle(postDisplayStyle, compactMode, mattermostPostStyle, freshPostDisplayDefault),
+    postFoldLines: normalisePostFoldLines(postFoldLines),
     teammateNamePreference: normaliseTeammateNamePreference(teammateNamePreference),
     postClockPreference: normalisePostClockPreference(postClockPreference),
     postTimeZonePreference: normalisePostTimeZonePreference(postTimeZonePreference),
@@ -695,6 +711,7 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string):
       [profileKey(SETTINGS_KEYS.paneGap)]: String(normaliseDeckPaneGap(settings.paneGap)),
       [profileKey(SETTINGS_KEYS.showPaneResizeGuide)]: String(settings.showPaneResizeGuide),
       [profileKey(SETTINGS_KEYS.postDisplayStyle)]: settings.postDisplayStyle,
+      [profileKey(SETTINGS_KEYS.postFoldLines)]: String(normalisePostFoldLines(settings.postFoldLines)),
       [profileKey(SETTINGS_KEYS.teammateNamePreference)]: normaliseTeammateNamePreference(settings.teammateNamePreference),
       [profileKey(SETTINGS_KEYS.postClockPreference)]: normalisePostClockPreference(settings.postClockPreference),
       [profileKey(SETTINGS_KEYS.postTimeZonePreference)]: normalisePostTimeZonePreference(settings.postTimeZonePreference),

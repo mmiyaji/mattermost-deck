@@ -15,10 +15,13 @@ import {
   MAX_PREFERRED_RAIL_WIDTH,
   MIN_POLLING_INTERVAL_SECONDS,
   MIN_FONT_SCALE_PERCENT,
+  MIN_POST_FOLD_LINES,
+  MAX_POST_FOLD_LINES,
   MIN_PREFERRED_COLUMN_WIDTH,
   MIN_PREFERRED_RAIL_WIDTH,
   loadDeckSettings,
   normaliseFontScalePercent,
+  normalisePostFoldLines,
   normaliseHealthCheckPath,
   normalisePollingIntervalSeconds,
   normalisePreferredColumnWidth,
@@ -2027,6 +2030,7 @@ function OptionsApp(): React.JSX.Element {
   const [pendingProfile, setPendingProfile] = useState<DeckProfileSummary | null>(null);
   const [tokenSettingsOpen, setTokenSettingsOpen] = useState(false);
   const [previewColumnType, setPreviewColumnType] = useState<ColumnColorKey>("mentions");
+  const [previewFoldSample, setPreviewFoldSample] = useState(false);
   const operationRef = useRef(false);
   const switchDialogRef = useRef<HTMLDialogElement>(null);
   const switchTriggerRef = useRef<HTMLElement | null>(null);
@@ -3660,7 +3664,7 @@ function OptionsApp(): React.JSX.Element {
               <div className="options-appearance-body">
               <AppearancePreview settings={settings} columnType={previewColumnType}
                 activeProfileId={activeProfileId} savedServerUrl={savedSettings.serverUrl} language={activeLanguage}
-                draft={hasUnsavedChanges} />
+                draft={hasUnsavedChanges} foldSample={previewFoldSample} onFoldSampleChange={setPreviewFoldSample} />
               <div className="options-appearance-controls">
               <section className="options-appearance-group" aria-labelledby="appearance-theme-group">
                 <h3 id="appearance-theme-group">{t("options.appearanceThemeGroup")}</h3>
@@ -3712,19 +3716,27 @@ function OptionsApp(): React.JSX.Element {
                   </div>
                   <CustomSelect
                     options={[
+                      { value: "mattermost", label: t("options.postDisplayStyleMattermost") },
                       { value: "standard", label: t("options.postDisplayStyleDeck") },
                       { value: "compact", label: t("options.postDisplayStyleCompact") },
-                      { value: "mattermost", label: t("options.postDisplayStyleMattermost") },
                     ]}
                     value={settings.postDisplayStyle}
                     ariaLabelledBy="post-display-style-label"
                     ariaDescribedBy="post-display-style-default post-display-style-hint"
                     allowClear={false}
-                    placeholder={t("options.postDisplayStyleDeck")}
+                    placeholder={t("options.postDisplayStyleMattermost")}
                     onChange={value => setSettings(s => ({ ...s, postDisplayStyle: resolvePostDisplayStyle(value, null, null, null) }))}
                   />
                   <span id="post-display-style-hint" className="options-hint">{t("options.postDisplayStyleHint")}</span>
                 </div>
+                <AppearanceRange id="appearance-post-fold-lines" label={t("options.postFoldLineCountLabel")}
+                  hint={t("options.postFoldLineCountHint")} min={MIN_POST_FOLD_LINES} max={MAX_POST_FOLD_LINES}
+                  value={settings.postFoldLines} defaultValue={DEFAULT_SETTINGS.postFoldLines} unit="" numeric={false}
+                  formatValue={(count) => t("options.postFoldLineCountValue", { count })}
+                  onChange={(value) => {
+                    setPreviewFoldSample(true);
+                    setSettings(s => ({ ...s, postFoldLines: normalisePostFoldLines(value) }));
+                  }} />
                 <AppearanceToggle id="post-reactions" label={t("options.showPostReactionsLabel")} hint={t("options.showPostReactionsHint")}
                   enabled={settings.showPostReactions} defaultEnabled={DEFAULT_SETTINGS.showPostReactions}
                   onChange={(value) => setSettings(s => ({ ...s, showPostReactions: value }))} />

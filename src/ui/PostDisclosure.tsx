@@ -21,8 +21,8 @@ function boundary(text: string, limit: number): number {
 
 // Build a bounded prefix from parsed Markdown rather than truncating its
 // source. CSS decides what is visible; the budget only bounds offscreen DOM.
-function previewLimit({ text, parts }: ReturnType<typeof formatReadablePost>): number {
-  return boundary(text, Math.min(MAX_PREVIEW_UNITS, parts[MAX_PREVIEW_PARTS]?.start ?? text.length));
+function previewLimit({ text, parts }: ReturnType<typeof formatReadablePost>, scale: number): number {
+  return boundary(text, Math.min(MAX_PREVIEW_UNITS * scale, parts[MAX_PREVIEW_PARTS * scale]?.start ?? text.length));
 }
 
 type Preview = {
@@ -180,7 +180,8 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   const contentId = useId();
   const relevantMentionNames = message.includes("@") ? mentionNames : null;
   const formatted = useMemo(() => formatReadablePost(message, terms, relevantMentionNames), [message, terms, relevantMentionNames]);
-  const end = useMemo(() => previewLimit(formatted), [formatted]);
+  const [budgetScale, setBudgetScale] = useState(1);
+  const end = useMemo(() => previewLimit(formatted, budgetScale), [formatted, budgetScale]);
   const [expanded, setExpanded] = useState(() => memory.has(postId, message, editedAt));
   // A virtual row restored in its expanded state already had a toggle.
   const [overflow, setOverflow] = useState<boolean | null>(() => expanded ? true : memory.getOverflow(postId, message, editedAt));
@@ -205,8 +206,14 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   useLayoutEffect(() => {
     const body = bodyRef.current;
     const content = contentRef.current;
-    if (expanded || bounded || !body || !content) return;
+    if (expanded || !body || !content) return;
     return previewEnvironment(body.ownerDocument).observe(body, content, overflows => {
+      if (!overflows && bounded) {
+        // A wide pane or longer setting can fit the entire first sample.
+        // Render more parsed content instead of folding before the true cap.
+        setBudgetScale(scale => scale * 2);
+        return;
+      }
       if (!overflows && toggleRef.current) {
         const root = body.getRootNode() as Document | ShadowRoot;
         if (root.activeElement === toggleRef.current) body.focus({ preventScroll: true });
@@ -214,7 +221,7 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
       memory.setOverflow(postId, message, editedAt, overflows);
       setOverflow(overflows);
     });
-  }, [expanded, bounded, memory, postId, message, editedAt]);
+  }, [expanded, bounded, budgetScale, end, memory, postId, message, editedAt]);
 
   useLayoutEffect(() => {
     const adjustment = scrollAdjustment.current;

@@ -62,6 +62,7 @@ for (const style of ["mattermost", "standard"] as const) {
         "mattermostDeck.serverUrl.v1": origin,
         "mattermostDeck.language.v1": "ja",
         "mattermostDeck.theme.v1": "light",
+        "mattermostDeck.postFoldLines.v1": "3",
         "mattermostDeck.postDisplayStyle.v1": style,
         "mattermostDeck.postClickAction.v1": "ask",
         "mattermostDeck.layout.v1": [{ id: "markdown", type: "channelWatch", teamId, channelId, width: 320 }],

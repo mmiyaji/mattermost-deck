@@ -76,6 +76,7 @@ for (const { lang, theme, width, zoom } of [
         "mattermostDeck.serverUrl.v1": origin,
         "mattermostDeck.language.v1": lang,
         "mattermostDeck.theme.v1": theme,
+        "mattermostDeck.postFoldLines.v1": "3",
         "mattermostDeck.postDisplayStyle.v1": "mattermost",
         "mattermostDeck.postClickAction.v1": "ask",
         "mattermostDeck.highlightKeywords.v1": "リリース release",

@@ -5,7 +5,7 @@ export function DefaultValue({ value, id }: { value: string; id?: string }) {
   return <span id={id} className="options-default-value">{t("options.appearanceDefault", { value })}</span>;
 }
 
-export function AppearanceRange({ id, label, hint, min, max, value, defaultValue, unit, onChange, numeric = true }: {
+export function AppearanceRange({ id, label, hint, min, max, value, defaultValue, unit, onChange, numeric = true, formatValue }: {
   id: string;
   label: string;
   hint?: string;
@@ -13,19 +13,21 @@ export function AppearanceRange({ id, label, hint, min, max, value, defaultValue
   max: number;
   value: number;
   defaultValue: number;
-  unit: "px" | "%";
+  unit: "px" | "%" | "";
+  formatValue?: (value: number) => string;
   onChange: (value: number) => void;
   numeric?: boolean;
 }) {
+  const display = formatValue ?? ((number: number) => number + unit);
   const describedBy = [id + "-default", hint && id + "-hint"].filter(Boolean).join(" ");
   return <div className="options-field options-appearance-range">
     <div className="options-appearance-field-heading">
       <label id={id + "-label"} className="options-label" htmlFor={id}>{label}</label>
-      <DefaultValue id={id + "-default"} value={defaultValue + unit} />
+      <DefaultValue id={id + "-default"} value={display(defaultValue)} />
     </div>
     <div className="options-appearance-range-row">
       <input id={id} type="range" data-testid={id} min={min} max={max} step={1} value={value}
-        aria-describedby={describedBy} aria-valuetext={value + unit} list={id + "-ticks"}
+        aria-describedby={describedBy} aria-valuetext={display(value)} list={id + "-ticks"}
         onChange={(e) => onChange(e.currentTarget.valueAsNumber)} />
       <datalist id={id + "-ticks"}><option value={defaultValue} /></datalist>
       {numeric ? <div className="options-appearance-range-number">
@@ -36,7 +38,7 @@ export function AppearanceRange({ id, label, hint, min, max, value, defaultValue
             if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, Math.round(next))));
           }} />
         <span aria-hidden="true">{unit}</span>
-      </div> : <span className="options-appearance-range-readout" data-testid={id + "-value"}>{value}{unit}</span>}
+      </div> : <span className="options-appearance-range-readout" data-testid={id + "-value"}>{display(value)}</span>}
     </div>
     {hint && <span id={id + "-hint"} className="options-hint">{hint}</span>}
   </div>;

@@ -60,6 +60,7 @@ for (const [style, width] of [["standard", 220], ["mattermost", 620], ["compact"
       const options = await waitForInstalledOptions(context, worker);
       await worker.evaluate(({ origin, teamId, channelId, style, width }) => chrome.storage.local.set({
         "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light",
+        "mattermostDeck.postFoldLines.v1": "3",
         "mattermostDeck.postDisplayStyle.v1": style, "mattermostDeck.postClickAction.v1": "ask",
         "mattermostDeck.railWidth.v1": 700, "mattermostDeck.pollingIntervalSeconds.v1": 3600,
         "mattermostDeck.layout.v1": [{ id: "markdown-forms", type: "channelWatch", teamId, channelId, width }],

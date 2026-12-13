@@ -29,7 +29,7 @@ test("post display and order share one screen, retain choices, and preserve exis
     await expect(orders).toBeDisabled();
     await styles.click();
     const styleOptions = page.locator('[role="listbox"][aria-labelledby="post-display-style-label"]').getByRole("option");
-    await expect(styleOptions).toHaveText(["Standard (cards)", "Compact", "Mattermost-style"]);
+    await expect(styleOptions).toHaveText(["Mattermost-style", "Cards", "Compact"]);
     await page.getByRole("option", { name: "Compact", exact: true }).click();
     await expect(orders).toContainText("Newest at the top");
     await orders.click();
@@ -38,7 +38,7 @@ test("post display and order share one screen, retain choices, and preserve exis
     await page.getByRole("option", { name: "Mattermost-style", exact: true }).click();
     await expect(orders).toBeDisabled();
     await styles.click();
-    await page.getByRole("option", { name: "Standard (cards)", exact: true }).click();
+    await page.getByRole("option", { name: "Cards", exact: true }).click();
     await expect(orders).toContainText("Newest at the bottom");
     await expect(orders).toBeEnabled();
     await page.getByTestId("options-save").click();
@@ -47,7 +47,7 @@ test("post display and order share one screen, retain choices, and preserve exis
     await page.reload();
     await page.getByTestId("options-nav-appearance").click();
     await page.getByTestId("appearance-post-details").locator("summary").click();
-    await expect(styles).toContainText("Standard (cards)");
+    await expect(styles).toContainText("Cards");
     await expect(orders).toContainText("Newest at the bottom");
     await page.getByTestId("options-nav-appearance").click();
     await expect(page.locator("#compact-mode-label")).toHaveCount(0);

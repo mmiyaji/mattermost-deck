@@ -107,7 +107,7 @@ test("channel header preserves one line and requests channel details only when n
     await (await waitForInstalledOptions(context, worker)).close();
     await worker.evaluate(({ url, team, first, second }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": url, "mattermostDeck.language.v1": "en",
-      "mattermostDeck.theme.v1": "dark", "mattermostDeck.postDisplayStyle.v1": "mattermost",
+      "mattermostDeck.theme.v1": "dark", "mattermostDeck.postFoldLines.v1": "3", "mattermostDeck.postDisplayStyle.v1": "mattermost",
       "mattermostDeck.pollingIntervalSeconds.v1": "300", "mattermostDeck.drawerOpen.v1": 1,
       "mattermostDeck.preferredRailWidth.v1": "820",
       "mattermostDeck.layout.v1": [first, first, second].map((channel, index) => ({

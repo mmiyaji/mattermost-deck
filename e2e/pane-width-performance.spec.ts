@@ -83,6 +83,7 @@ test("automatic pane widths remain bounded under sustained resize and go idle", 
       "mattermostDeck.preferredRailWidth.v1": "1160", "mattermostDeck.layoutMode.v1": "twoRows",
       // Keep background polls outside the test; numeric storage falls back to 45s.
       "mattermostDeck.layout.v1": columns, "mattermostDeck.pollingIntervalSeconds.v1": "300",
+      "mattermostDeck.postFoldLines.v1": "3",
       "mattermostDeck.postDisplayStyle.v1": "mattermost",
     }), { origin, columns });
     const page = await context.newPage();
