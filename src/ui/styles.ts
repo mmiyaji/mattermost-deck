@@ -2647,16 +2647,19 @@ export const railCssText = `
   }
 
   .deck-lightbox-backdrop[data-preview-scope="deck"] { position: absolute; }
-  .deck-pdf-viewer { display: flex; flex-direction: column; background: #202631; color: #f7f8fa; }
-  .deck-pdf-header { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 8px; background: #171d27; }
+  /* Match the native PDF lightbox in tab view. The Deck-only view
+     leaves a little more of the covered pane visible behind the page. */
+  .deck-pdf-viewer { display: flex; flex-direction: column; background: rgba(0, 0, 0, 0.9); color: #f7f8fa; }
+  .deck-pdf-viewer[data-preview-scope="deck"] { background: rgba(0, 0, 0, 0.84); }
+  .deck-pdf-header { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 8px; }
   .deck-pdf-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
   .deck-pdf-buttons { display: flex; gap: 4px; flex: none; }
   .deck-pdf-buttons .deck-lightbox-btn { width: 28px; height: 28px; }
   .deck-pdf-buttons svg { width: 16px; height: 16px; }
   .deck-pdf-stage { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px; }
-  .deck-pdf-page { display: block; width: min(100%, 900px); height: auto; margin: 0 auto; background: white; }
+  .deck-pdf-page { display: block; width: min(100%, 900px); height: auto; margin: 0 auto; background: white; border-radius: 6px; }
   .deck-pdf-status { text-align: center; font-size: 13px; line-height: 1.5; margin: 25px 8px; }
-  .deck-pdf-nav { display: flex; justify-content: center; align-items: center; gap: 10px; padding: 6px; background: #171d27; font-size: 12px; }
+  .deck-pdf-nav { display: flex; justify-content: center; align-items: center; gap: 10px; padding: 6px; font-size: 12px; }
   .deck-pdf-nav .deck-lightbox-btn { height: 28px; font-size: 18px; }
   .deck-pdf-nav button:disabled { opacity: .4; cursor: default; }
 

@@ -365,6 +365,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
             const pdfText = pdfCard?.querySelector(".deck-file-details")?.getBoundingClientRect();
             const pdfOverlay = pdfCard?.nextElementSibling?.getBoundingClientRect();
             const img = dialog?.querySelector<HTMLImageElement>("img");
+            const background = (element?: Element | null) => element && getComputedStyle(element).backgroundColor;
             const toggle = dialog?.querySelector("[data-deck-preview-toggle]")?.getBoundingClientRect();
             const togglePoint = toggle ? { x: toggle.x + toggle.width / 2, y: toggle.y + toggle.height / 2 } : null;
             return {
@@ -372,6 +373,11 @@ test("image and file attachments preserve their controls in a narrow channel pan
               mode: dialog?.getAttribute("data-preview-scope"),
               page: dialog?.querySelector("[data-deck-pdf-page-count]")?.textContent,
               fullTab: dialog?.getBoundingClientRect().width === innerWidth,
+              backdrop: background(dialog),
+              pdfHeaderBackground: background(dialog?.querySelector(".deck-pdf-header")),
+              pdfNavBackground: background(dialog?.querySelector(".deck-pdf-nav")),
+              pdfPageBackground: background(dialog?.querySelector(".deck-pdf-page")),
+              pdfPageOpaque: img && getComputedStyle(img).opacity === "1",
               focusOnPdf: root?.activeElement?.getAttribute("data-preview-file") === "pdf",
               postDialogOpen: !!root?.querySelector(".deck-post-open-dialog[open]"), togglePoint,
               pdfOverlay: overlayState(pdfCard),
@@ -389,7 +395,11 @@ test("image and file attachments preserve their controls in a narrow channel pan
       }, { url: page.url(), columnId, action });
 
       await viewer("pdf");
-      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({ open: true, rendered: true, mode: "deck", page: "1 / 2", fullTab: false });
+      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({
+        open: true, rendered: true, mode: "deck", page: "1 / 2", fullTab: false,
+        backdrop: "rgba(0, 0, 0, 0.84)", pdfHeaderBackground: "rgba(0, 0, 0, 0)",
+        pdfNavBackground: "rgba(0, 0, 0, 0)", pdfPageBackground: "rgb(255, 255, 255)", pdfPageOpaque: true,
+      });
       expect(pdfRequests).toBe(1);
       await viewer("next");
       await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({ page: "2 / 2", rendered: true, imageAlt: "two-page-preview.pdf 2 / 2" });
@@ -409,7 +419,10 @@ test("image and file attachments preserve their controls in a narrow channel pan
       if (!toggle) throw new Error("Missing preview size toggle");
       await page.mouse.click(toggle.x, toggle.y);
       if (await dismissOfflinePrompt()) await page.mouse.click(toggle.x, toggle.y);
-      await expect.poll(() => viewer()).toMatchObject({ mode: "tab", fullTab: true, postDialogOpen: false });
+      await expect.poll(() => viewer()).toMatchObject({
+        mode: "tab", fullTab: true, postDialogOpen: false,
+        backdrop: "rgba(0, 0, 0, 0.9)", pdfPageBackground: "rgb(255, 255, 255)", pdfPageOpaque: true,
+      });
       await page.keyboard.press("Escape");
       await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, pdfOverlay: false, postDialogOpen: false });
       // Restoring focus to the preview opener must not reveal the download
@@ -428,7 +441,9 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await page.mouse.move(toggle.x, toggle.y);
       await expect.poll(() => viewer()).toMatchObject({ pdfOverlay: false });
       await viewer("image");
-      await expect.poll(() => viewer(), { timeout: 15_000 }).toMatchObject({ open: true, rendered: true, mode: "tab", fullTab: true });
+      await expect.poll(() => viewer(), { timeout: 15_000 }).toMatchObject({
+        open: true, rendered: true, mode: "tab", fullTab: true, backdrop: "rgba(0, 0, 0, 0.88)",
+      });
       await viewer("toggle");
       await expect.poll(() => viewer()).toMatchObject({ mode: "deck", fullTab: false });
       const close = (await viewer())?.closePoint;
