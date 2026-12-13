@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { pdfDecoderLicenses, pdfDecoders } from "./pdf-preview-assets.mjs";
 
 const root = process.cwd();
 const distDir = path.join(root, "dist");
@@ -66,11 +67,23 @@ for (const requiredFile of [
   "pdf-renderer.js",
   "pdf/pdf.min.mjs",
   "pdf/pdf.worker.min.mjs",
+  ...pdfDecoders.map(name => "pdf/decoders/" + name),
+  ...pdfDecoderLicenses.map(name => "licenses/PDF.js-" + name),
   "licenses/PDF.js-LICENSE",
 ]) {
   if (!normalizedFiles.includes(requiredFile)) {
     report(`dist/${requiredFile} is missing`);
   }
+}
+
+for (const file of normalizedFiles) {
+  if (file.endsWith(".wasm") || (file.startsWith("pdf/decoders/") && !pdfDecoders.includes(path.basename(file)))) {
+    report("Unexpected renderer asset: " + file);
+  }
+}
+const workerFile = path.join(distDir, "pdf/pdf.worker.min.mjs");
+if (fs.existsSync(workerFile) && !fs.readFileSync(workerFile, "utf8").includes("deckPdfImageOmitted")) {
+  report("PDF renderer missing image omission guard");
 }
 
 if (manifest.version !== packageJson.version) {

@@ -111,6 +111,8 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: Attach
   const [pages, setPages] = useState(0);
   const [page, setPage] = useState(1);
   const [image, setImage] = useState<{ page: number; url: string } | null>(null);
+  const [incompletePage, setIncompletePage] = useState<number | null>(null);
+  const incomplete = incompletePage === page;
   const [failure, setFailure] = useState<"large" | "password" | "unavailable" | null>(null);
   const previousPageLabel = i18n.t("deck.pdfPreviousPage");
   const nextPageLabel = i18n.t("deck.pdfNextPage");
@@ -130,7 +132,7 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: Attach
         if (!active) return;
         if (!result.ok) {
           renderer.current.close();
-          setFailure(result.failure);
+          setFailure(result.failure === "incomplete" ? "unavailable" : result.failure);
         } else if ("pages" in result && result.pages > 0) setPages(result.pages);
         else setFailure("unavailable");
       } catch (error) {
@@ -168,20 +170,26 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: Attach
   }, [fitWidth, zoom]);
 
   useEffect(() => {
-    if (!pages || !rasterWidth || failure) return;
+    if (!pages || !rasterWidth || failure || incomplete) return;
     const api = renderer.current;
     if (!api) return;
     let active = true;
     void api.send({ action: "render", page, width: rasterWidth }).then(result => {
       if (!active) return;
       if (result.ok && "image" in result) setImage({ page, url: result.image });
+      else if (!result.ok && result.failure === "incomplete" && result.page === page) {
+        // Never show an incomplete raster. Keep navigation and the original
+        // attachment available; other pages may be perfectly readable.
+        setImage(null);
+        setIncompletePage(page);
+      }
       else {
         api.close();
         setFailure("unavailable");
       }
     });
     return () => { active = false; };
-  }, [pages, page, rasterWidth, failure]);
+  }, [pages, page, rasterWidth, failure, incomplete]);
 
   // Scroll long/zoomed pages natively, and let a short page move within
   // the empty space either side without nudging the page outside the viewer.
@@ -293,8 +301,8 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: Attach
     <AttachmentViewerFrame viewer={viewer} pdf name={name} author={author} onKeyDown={input.onKeyDown}
       onOpenOriginal={openTab} onDownload={() => downloadAttachment(src, name)} onClose={onClose}
       footer={pages > 0 && !failure && <div className="deck-pdf-footer-actions">
-        <AttachmentZoomControls pdf label={zoomLabel} step={stepZoom} fit={resetFit}
-          canZoomOut={zoomIndex > 0} canZoomIn={zoomIndex < PDF_ZOOM_LEVELS.length - 1} />
+        {!incomplete && <AttachmentZoomControls pdf label={zoomLabel} step={stepZoom} fit={resetFit}
+          canZoomOut={zoomIndex > 0} canZoomIn={zoomIndex < PDF_ZOOM_LEVELS.length - 1} />}
         <div className="deck-lightbox-zoom-group deck-pdf-nav">
           <AttachmentViewerControl label={previousPageLabel} unavailable={page <= 1} onActivate={() => goToPage(page - 1)}>
             <ArrowIcon direction="left" />
@@ -306,8 +314,8 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: Attach
         </div>
       </div>}>
       <div className={input.grabbing ? "deck-pdf-stage deck-pdf-stage--grabbing" : "deck-pdf-stage"}
-        ref={stageRef} aria-busy={!failure && image?.page !== page} {...input.stage}>
-        {failure
+        ref={stageRef} aria-busy={!failure && !incomplete && image?.page !== page} {...input.stage}>
+        {failure || incomplete
           ? <p className="deck-pdf-status" role="status">{i18n.t("deck.pdfPreviewUnavailable")}</p>
           : image?.page === page
             ? <img className="deck-pdf-page" ref={pageRef} src={image.url} alt={name + " " + page + " / " + pages} draggable={false}

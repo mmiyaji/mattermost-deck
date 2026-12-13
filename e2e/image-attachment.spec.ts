@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
+import { mixedPreviewPdf } from "./pdf-preview-fixture";
 
 const baseUrl = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 const stateFile =
@@ -650,5 +651,111 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await apiDelete(token, `/posts/${createdPostId}`).catch(() => undefined);
     }
     await apiDelete(token, `/channels/${channel.id}`).catch(() => undefined);
+  }
+});
+
+test("mixed PDF scans render or explicitly fall back without hiding valid pages", async () => {
+  const { team, memberUser } = JSON.parse(await fs.readFile(stateFile, "utf8")) as E2EState;
+  const { token } = memberUser;
+  const channel = await apiPost<{ id: string }>(token, "/channels", {
+    team_id: team.id, name: "e2e-pdf-" + RUN_ID, display_name: "E2E PDF " + RUN_ID, type: "O",
+  });
+  let postId: string | undefined;
+  let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
+  try {
+    const pdf = mixedPreviewPdf();
+    const id = await uploadFile(token, channel.id, "mixed-scans.pdf", pdf);
+    postId = (await apiPost<{ id: string }>(token, "/posts", {
+      channel_id: channel.id, message: "E2E PDF", file_ids: [id],
+    })).id;
+    const extension = path.resolve("dist");
+    context = await chromium.launchPersistentContext("", {
+      channel: "chromium", headless: true, executablePath: process.env.MM_DECK_CHROME_EXECUTABLE,
+      args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension],
+    });
+    await context.grantPermissions(["notifications"], { origin: baseUrl });
+    const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const installed = await waitForInstalledOptions(context, sw);
+    await sw.evaluate(({ baseUrl, teamId, channelId }) => chrome.storage.local.set({
+      "mattermostDeck.serverUrl.v1": baseUrl, "mattermostDeck.language.v1": "en",
+      "mattermostDeck.layout.v1": [{ id: "scan", type: "channelWatch", teamId, channelId, width: 350 }],
+      "mattermostDeck.preferredRailWidth.v1": 560, "mattermostDeck.drawerOpen.v1": 1,
+    }), { baseUrl, teamId: team.id, channelId: channel.id });
+    const page = await context.newPage();
+    await installed.close();
+    let requests = 0;
+    page.on("request", request => { if (new URL(request.url()).pathname === "/api/v4/files/" + id) requests++; });
+    await login(page, (await apiGet<{ username: string }>(token, "/users/me")).username, memberUser.password);
+    const read = () => sw.evaluate(async ({ url, id }) => {
+      const tab = (await chrome.tabs.query({})).find(item => item.url === url);
+      if (tab?.id === undefined) return null;
+      const [frame] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [id], func: id => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host);
+          const card = root?.querySelector('[data-deck-attachment-id="' + id + '"]');
+          const pdf = root?.querySelector(".deck-pdf-viewer");
+          const point = (node?: Element | null) => {
+            const box = node?.getBoundingClientRect();
+            return box && { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+          };
+          const img = pdf?.querySelector<HTMLImageElement>(".deck-pdf-page");
+          // Pixel checks are for this known fixture only, never the production guard.
+          let sample: number[] | undefined;
+          if (img?.naturalWidth) {
+            const canvas = document.createElement("canvas");
+            canvas.width = 4; canvas.height = 2;
+            const ctx = canvas.getContext("2d")!;
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(img, 0, 0, 4, 2);
+            sample = [0, 2].flatMap(x => Array.from(ctx.getImageData(x, 0, 1, 1).data.slice(0, 3)));
+          }
+          return {
+            card: point(card), open: !!pdf, focused: !!card && root?.activeElement === card,
+            count: pdf?.querySelector("[data-deck-pdf-page-count]")?.textContent,
+            next: point(pdf?.querySelector(".deck-pdf-nav button:last-child")),
+            status: pdf?.querySelector(".deck-pdf-status")?.textContent, image: !!img, sample,
+            originalControls: pdf?.querySelectorAll(".deck-lightbox-toolbar-actions button").length,
+          };
+        },
+      });
+      return frame?.result;
+    }, { url: page.url(), id });
+    const click = async (key: "card" | "next") => {
+      const target = (await read())?.[key];
+      if (!target) throw new Error("Missing PDF control " + key);
+      await page.mouse.click(target.x, target.y);
+    };
+    const check = (number: number, sample?: number[]) => expect.poll(read, { timeout: 15_000 }).toMatchObject({
+      open: true, count: number + " / 7", originalControls: 4,
+      ...(sample ? { image: true, sample } : { image: false, status: /[Oo]pen.*download/ }),
+    });
+    await expect.poll(async () => (await read())?.card, { timeout: 20_000 }).toBeTruthy();
+    expect(requests).toBe(0);
+    await click("card");
+    await check(1, [0, 0, 255, 0, 0, 255]);
+    const scan = [0, 0, 0, 255, 255, 255];
+    await click("next"); await check(2, scan);
+    await click("next"); await check(3, scan);
+    await click("next"); await check(4); // Caption AND omitted image.
+    await click("next"); await check(5, [255, 255, 255, 255, 255, 255]); // Intentionally blank.
+    await click("next"); await check(6); // Omitted image alone.
+    await click("next"); await check(7, [255, 0, 0, 255, 0, 0]);
+    await page.keyboard.press("Home");
+    await check(1, [0, 0, 255, 0, 0, 255]);
+    for (let n = 0; n < 3; n++) await page.keyboard.press("PageDown");
+    await check(4);
+    await page.keyboard.press("End");
+    await check(7, [255, 0, 0, 255, 0, 0]);
+    expect(requests).toBe(1);
+    await page.keyboard.press("Escape");
+    await expect.poll(read).toMatchObject({ open: false, focused: true });
+    await expect.poll(() => sw.evaluate(async () => (await chrome.runtime.getContexts({
+      contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+    })).length)).toBe(0);
+  } finally {
+    await context?.close();
+    if (postId) await apiDelete(token, "/posts/" + postId);
+    await apiDelete(token, "/channels/" + channel.id);
   }
 });

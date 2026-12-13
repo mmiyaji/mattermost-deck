@@ -1,6 +1,7 @@
 import esbuild from "esbuild";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { buildPreviewWorker, pdfDecoderLicenses, pdfDecoders } from "./pdf-preview-assets.mjs";
 
 const watch = process.argv.includes("--watch");
 const inGithubActions = process.env.GITHUB_ACTIONS === "true";
@@ -137,8 +138,17 @@ const pdfjs = path.join(root, "node_modules", "pdfjs-dist");
 const pdfAssets = path.join(distDir, "pdf");
 await fs.mkdir(pdfAssets, { recursive: true });
 await fs.copyFile(path.join(srcDir, "pdf", "offscreen.html"), path.join(distDir, "pdf-renderer.html"));
-for (const name of ["pdf.min.mjs", "pdf.worker.min.mjs"]) {
-  await fs.copyFile(path.join(pdfjs, "legacy", "build", name), path.join(pdfAssets, name));
+const pdfBuild = path.join(pdfjs, "legacy", "build");
+await fs.copyFile(path.join(pdfBuild, "pdf.min.mjs"), path.join(pdfAssets, "pdf.min.mjs"));
+const workerSource = await fs.readFile(path.join(pdfBuild, "pdf.worker.mjs"), "utf8");
+await fs.writeFile(path.join(pdfAssets, "pdf.worker.min.mjs"), await buildPreviewWorker(workerSource));
+// The wasmUrl option is also how PDF.js resolves its local pure-JS decoders.
+await fs.mkdir(path.join(pdfAssets, "decoders"), { recursive: true });
+for (const name of pdfDecoders) {
+  await fs.copyFile(path.join(pdfjs, "wasm", name), path.join(pdfAssets, "decoders", name));
+}
+for (const name of pdfDecoderLicenses) {
+  await fs.copyFile(path.join(pdfjs, "wasm", name), path.join(distDir, "licenses", "PDF.js-" + name));
 }
 for (const directory of ["cmaps", "standard_fonts"]) {
   await fs.cp(path.join(pdfjs, directory), path.join(pdfAssets, directory), { recursive: true });

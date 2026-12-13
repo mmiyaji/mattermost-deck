@@ -2,9 +2,14 @@ import { isPdfCommand, MAX_PAGE_PIXELS, PDF_TARGET, type PdfResult } from "./pro
 
 type PdfJs = typeof import("pdfjs-dist");
 type LoadingTask = ReturnType<PdfJs["getDocument"]>;
+type PreviewDocument = {
+  worker: InstanceType<PdfJs["PDFWorker"]>;
+  task?: LoadingTask;
+  omitted: Set<number>;
+};
 const asset = (path: string) => chrome.runtime.getURL("pdf/" + path);
 let library: Promise<PdfJs> | undefined;
-const documents = new Map<string, LoadingTask>();
+const documents = new Map<string, PreviewDocument>();
 const opening = new Set<string>();
 const unavailable = (): PdfResult => ({ ok: false, failure: "unavailable" });
 
@@ -17,9 +22,15 @@ function getLibrary(): Promise<PdfJs> {
 
 async function close(session: string): Promise<void> {
   opening.delete(session);
-  const task = documents.get(session);
+  const preview = documents.get(session);
   documents.delete(session);
-  await task?.destroy().catch(() => undefined);
+  if (!preview) return;
+  try {
+    await preview.task?.destroy().catch(() => undefined);
+  } finally {
+    // PDF.js only destroys workers it created internally.
+    preview.worker.destroy();
+  }
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -40,12 +51,25 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         if (String.fromCharCode(...data.subarray(0, 5)) !== "%PDF-") return unavailable();
         const pdf = await getLibrary();
         if (!opening.delete(session)) return unavailable();
+        const worker = new pdf.PDFWorker();
+        const preview: PreviewDocument = { worker, omitted: new Set() };
+        documents.set(session, preview);
+        await worker.promise;
+        if (documents.get(session) !== preview) return unavailable();
+        // Do not accept an unguarded main-thread fallback. Dedicated worker
+        // messages are FIFO with the render completion for this document.
+        if (!(worker.port instanceof Worker)) throw new Error("pdf_worker_unavailable");
+        worker.port.addEventListener("message", ({ data }) => {
+          const index = data?.deckPdfImageOmitted;
+          if (Number.isSafeInteger(index) && index >= 0) preview.omitted.add(index + 1);
+        });
         const task = pdf.getDocument({
+          worker, wasmUrl: asset("decoders/"),
           data, enableXfa: false, useWasm: false, cMapUrl: asset("cmaps/"),
           cMapPacked: true, standardFontDataUrl: asset("standard_fonts/"),
           maxImageSize: 12_000_000, useWorkerFetch: true,
         });
-        documents.set(session, task);
+        preview.task = task;
         const document = await task.promise;
         return { ok: true, pages: document.numPages };
       } catch (error) {
@@ -53,10 +77,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         return { ok: false, failure: (error as { name?: string })?.name === "PasswordException" ? "password" : "unavailable" };
       } finally { opening.delete(session); }
     }
-    const task = documents.get(session);
-    if (!task) return unavailable();
-    const doc = await task.promise;
+    const preview = documents.get(session);
+    if (!preview?.task) return unavailable();
+    const doc = await preview.task.promise;
     if (command.page > doc.numPages) return unavailable();
+    const incomplete = { ok: false, failure: "incomplete", page: command.page } as const;
+    if (preview.omitted.has(command.page)) return incomplete;
     const page = await doc.getPage(command.page);
     const base = page.getViewport({ scale: 1 });
     if (!(base.width > 0 && base.height > 0)) return unavailable();
@@ -70,6 +96,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       // An offscreen document does not deliver animation frames. Print intent
       // uses the background scheduler for this static, annotation-free raster.
       await page.render({ canvas, viewport, intent: "print", annotationMode: pdf.AnnotationMode.DISABLE }).promise;
+      if (preview.omitted.has(command.page)) return incomplete;
       return { ok: true, image: canvas.toDataURL("image/png") };
     } finally {
       canvas.width = canvas.height = 0;

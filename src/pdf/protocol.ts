@@ -11,6 +11,7 @@ export type PdfCommand =
 export type PdfResult =
   | { ok: true; pages: number }
   | { ok: true; image: string }
+  | { ok: false; failure: "incomplete"; page: number }
   | { ok: false; failure: "unavailable" | "password" };
 
 export function isPdfCommand(value: unknown): value is PdfCommand {
