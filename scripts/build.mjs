@@ -131,9 +131,24 @@ await fs.cp(localesDir, path.join(distDir, "_locales"), {
 });
 await fs.cp(path.join(root, "licenses"), path.join(distDir, "licenses"), { recursive: true });
 
+// Keep the PDF renderer local and outside the startup bundles. Fonts and CMaps
+// are extension assets too; viewing an attachment never reaches a third party.
+const pdfjs = path.join(root, "node_modules", "pdfjs-dist");
+const pdfAssets = path.join(distDir, "pdf");
+await fs.mkdir(pdfAssets, { recursive: true });
+await fs.copyFile(path.join(srcDir, "pdf", "offscreen.html"), path.join(distDir, "pdf-renderer.html"));
+for (const name of ["pdf.min.mjs", "pdf.worker.min.mjs"]) {
+  await fs.copyFile(path.join(pdfjs, "legacy", "build", name), path.join(pdfAssets, name));
+}
+for (const directory of ["cmaps", "standard_fonts"]) {
+  await fs.cp(path.join(pdfjs, directory), path.join(pdfAssets, directory), { recursive: true });
+}
+await fs.copyFile(path.join(pdfjs, "LICENSE"), path.join(distDir, "licenses", "PDF.js-LICENSE"));
+
 const ctx = await esbuild.context({
   entryPoints: {
     background: path.join(srcDir, "background.ts"),
+    "pdf-renderer": path.join(srcDir, "pdf", "offscreen.ts"),
     content: path.join(srcDir, "content", "index.tsx"),
     options: path.join(srcDir, "options", "index.tsx"),
     popup: path.join(srcDir, "popup", "index.ts"),

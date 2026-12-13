@@ -1,3 +1,4 @@
+import { registerPdfPreviewPorts } from "./pdf/background";
 import { UNKNOWN_MESSAGE_TYPE_ERROR } from "./messageErrors";
 import { FEATURE_UPDATE_ORIGIN_KEY, POST_DISPLAY_DEFAULT_STORAGE_KEY, RELEASE_NOTICE_STORAGE_KEY, resolveFeatureUpdateOrigin } from "./featureUpdateNotices";
 import { SETTINGS_KEYS, normaliseServerUrl, originToPermissionPattern } from "./ui/settings";
@@ -374,6 +375,7 @@ export async function refreshExistingDeckTabs(options: ExistingTabSyncOptions = 
   );
 }
 
+registerPdfPreviewPorts();
 void configureSessionStorageAccess();
 
 chrome.runtime.onInstalled.addListener((details) => {

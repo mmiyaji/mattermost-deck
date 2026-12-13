@@ -1,3 +1,4 @@
+import { AttachmentDownload, AttachmentScopeButton, PdfLightbox, downloadAttachment, useAttachmentViewer } from "./AttachmentPreview";
 import { NO_POST_HIGHLIGHTS, withSearchHighlights, type PostHighlights } from "./postHighlights";
 import { indexReplySources, replySourcePreview, resolveReplySource } from "./replySource";
 import { indexReplyParticipation, isReplyLineEmphasized, ReplyNotificationContext } from "./replyLine";
@@ -2875,9 +2876,9 @@ const ZOOM_STEP = 1.3;
 const MAX_SCALE = 16;
 const MIN_SCALE = 0.02;
 
-function ImageLightbox({ src, name, onClose }: { src: string; name: string; onClose: () => void }): React.JSX.Element | null {
+function ImageLightbox({ src, name, opener, onClose }: { src: string; name: string; opener: HTMLElement; onClose: () => void }): React.JSX.Element | null {
   const text = useAppText();
-  const shadowRoot = useContext(ShadowRootContext);
+  const viewer = useAttachmentViewer(onClose, opener);
   const [scale, setScale] = useState<number | null>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [grabbing, setGrabbing] = useState(false);
@@ -2886,66 +2887,25 @@ function ImageLightbox({ src, name, onClose }: { src: string; name: string; onCl
   const posRef = useRef({ x: 0, y: 0 });
   const dragRef = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
   const hasDragged = useRef(false);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => { posRef.current = pos; }, [pos]);
 
   useEffect(() => {
-    const previousFocus =
-      shadowRoot?.activeElement instanceof HTMLElement
-        ? shadowRoot.activeElement
-        : document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
-    previouslyFocusedRef.current = previousFocus;
-    const focusFrame = window.requestAnimationFrame(() => {
-      const firstControl = dialogRef.current?.querySelector<HTMLElement>(
-        "button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])",
-      );
-      firstControl?.focus();
-    });
-
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-      if (event.key !== "Tab" || !dialogRef.current) {
-        return;
-      }
-
-      const controls = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(
-          "button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])",
-        ),
-      ).filter((element) => element.offsetParent !== null);
-      if (controls.length === 0) {
-        event.preventDefault();
-        dialogRef.current.focus();
-        return;
-      }
-
-      const current = shadowRoot?.activeElement ?? document.activeElement;
-      const currentIndex = controls.indexOf(current as HTMLElement);
-      const nextIndex = event.shiftKey
-        ? (currentIndex <= 0 ? controls.length - 1 : currentIndex - 1)
-        : (currentIndex < 0 || currentIndex === controls.length - 1 ? 0 : currentIndex + 1);
-      event.preventDefault();
-      controls[nextIndex]?.focus();
+    const stage = stageRef.current;
+    if (!stage || !naturalSize || !viewer.scope) return;
+    const fit = () => {
+      const next = Math.min(stage.clientWidth / naturalSize.w, stage.clientHeight / naturalSize.h, 1);
+      if (!(next > 0)) return;
+      fitScaleRef.current = next;
+      setScale(next);
+      setPos({ x: 0, y: 0 });
     };
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      window.cancelAnimationFrame(focusFrame);
-      document.removeEventListener("keydown", onKey, true);
-      const previous = previouslyFocusedRef.current;
-      if (previous?.isConnected) {
-        previous.focus({ preventScroll: true });
-      }
-    };
-  }, [onClose, shadowRoot]);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [viewer.scope, naturalSize]);
 
   const zoomIn = useCallback(() => {
     setScale((s) => Math.min((s ?? fitScaleRef.current) * ZOOM_STEP, MAX_SCALE));
@@ -3011,25 +2971,23 @@ function ImageLightbox({ src, name, onClose }: { src: string; name: string; onCl
 
   const handleDownload = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const a = document.createElement("a");
-    a.href = src;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    downloadAttachment(src, name);
   };
 
-  if (!shadowRoot) return null;
+  if (!viewer.root || !viewer.scope) return null;
 
   const currentScale = scale ?? 0.001;
   const scaleLabel = `${Math.round(currentScale * 100)}%`;
 
   return createPortal(
     <div
-      ref={dialogRef}
+      ref={viewer.dialogRef}
       className="deck-lightbox-backdrop"
+      onClick={event => event.stopPropagation()}
+      onDoubleClick={event => event.stopPropagation()}
+      data-preview-scope={viewer.scope}
       role="dialog"
-      aria-modal="true"
+      aria-modal={viewer.scope === "tab" || undefined}
       aria-label={name}
       tabIndex={-1}
       onKeyDown={(event) => {
@@ -3060,6 +3018,7 @@ function ImageLightbox({ src, name, onClose }: { src: string; name: string; onCl
     >
       {/* Toolbar */}
       <div className="deck-lightbox-toolbar" onClick={(e) => e.stopPropagation()}>
+        <AttachmentScopeButton scope={viewer.scope} toggle={viewer.toggle} />
         <button
           type="button"
           className="deck-lightbox-btn"
@@ -3114,7 +3073,7 @@ function ImageLightbox({ src, name, onClose }: { src: string; name: string; onCl
         </div>
       </div>
     </div>,
-    shadowRoot,
+    viewer.root,
   );
 }
 
@@ -3130,7 +3089,7 @@ function ImageThumb({
   placeholder: string | null;
   previewSrc: string;
   fullSrc: string;
-  onOpen: () => void;
+  onOpen: (opener: HTMLButtonElement) => void;
   viewport: HTMLDivElement | null;
 }): React.JSX.Element {
   const [src, setSrc] = useState<string>(placeholder ?? previewSrc);
@@ -3150,11 +3109,13 @@ function ImageThumb({
   }, [placeholder, previewSrc, fullSrc, isVisible]);
 
   return (
+    <span className="deck-file-attachment">
     <button
       ref={setNode}
       type="button"
       className="deck-file-thumb-wrap"
-      onClick={(e) => { e.stopPropagation(); onOpen(); }}
+      data-deck-attachment-id={info.id}
+      onClick={(e) => { e.stopPropagation(); onOpen(e.currentTarget); }}
       aria-label={i18n.t("deck.openImage", { name: info.name })}
     >
       <img
@@ -3165,6 +3126,8 @@ function ImageThumb({
         onError={(e) => { (e.currentTarget as HTMLImageElement).src = fullSrc; }}
       />
     </button>
+    <AttachmentDownload src={fullSrc} name={info.name} />
+    </span>
   );
 }
 
@@ -3180,7 +3143,7 @@ function PostFileAttachments({
   viewport: HTMLDivElement | null;
 }): React.JSX.Element | null {
   const [fileInfos, setFileInfos] = useState<MattermostFileInfo[]>([]);
-  const [lightboxSrc, setLightboxSrc] = useState<{ src: string; name: string } | null>(null);
+  const [lightboxSrc, setLightboxSrc] = useState<{ kind: "image" | "pdf"; src: string; name: string; size: number; opener: HTMLElement } | null>(null);
   const [node, setNode] = useState<HTMLDivElement | null>(null);
   const isVisible = useElementVisibility(node, { root: viewport, rootMargin: "320px 0px", defaultVisible: false });
 
@@ -3229,6 +3192,8 @@ function PostFileAttachments({
           const suffixAt = info.name.lastIndexOf(".");
           const extension = (info.extension?.trim().replace(/^\.+/, "") ||
             (suffixAt > 0 ? info.name.slice(suffixAt + 1) : "")).toUpperCase();
+          const isPdf = !isImage && (info.mime_type.split(";", 1)[0].toLowerCase() === "application/pdf" || extension === "PDF");
+          const url = getFullSrc(info);
           return isImage && showImagePreviews ? (
             <ImageThumb
               key={info.id}
@@ -3236,18 +3201,21 @@ function PostFileAttachments({
               placeholder={getPlaceholderSrc(info)}
               previewSrc={getPreviewSrc(info)}
               fullSrc={getFullSrc(info)}
-              onOpen={() => setLightboxSrc({ src: getFullSrc(info), name: info.name })}
+              onOpen={opener => setLightboxSrc({ kind: "image", src: url, name: info.name, size: info.size, opener })}
               viewport={viewport}
             />
           ) : (
+            <span key={info.id} className="deck-file-attachment">
             <button
-              key={info.id}
               type="button"
               className="deck-file-card"
+              data-preview-file={isPdf ? "pdf" : undefined}
+              data-deck-attachment-id={info.id}
               data-deck-tooltip={info.name}
               onClick={(e) => {
                 e.stopPropagation();
-                void chrome.runtime.sendMessage({ type: "mattermost-deck:open-tab", url: getMattermostUrl(`/api/v4/files/${info.id}`) });
+                if (isPdf) setLightboxSrc({ kind: "pdf", src: url, name: info.name, size: info.size, opener: e.currentTarget });
+                else void chrome.runtime.sendMessage({ type: "mattermost-deck:open-tab", url });
               }}
             >
               <span className="deck-file-icon">
@@ -3264,15 +3232,21 @@ function PostFileAttachments({
                 </span>
               </span>
             </button>
+            {isPdf && <AttachmentDownload src={url} name={info.name} />}
+            </span>
           );
         })}
       </div>
-      {lightboxSrc !== null && showImagePreviews ? (
+      {lightboxSrc?.kind === "image" && showImagePreviews ? (
         <ImageLightbox
           src={lightboxSrc.src}
           name={lightboxSrc.name}
+          opener={lightboxSrc.opener}
           onClose={() => setLightboxSrc(null)}
         />
+      ) : lightboxSrc?.kind === "pdf" ? (
+        <PdfLightbox key={lightboxSrc.src} src={lightboxSrc.src} name={lightboxSrc.name} size={lightboxSrc.size} opener={lightboxSrc.opener}
+          onClose={() => setLightboxSrc(null)} />
       ) : null}
     </>
   );

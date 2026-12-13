@@ -14,6 +14,30 @@ const stateFile =
 const TINY_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAYAAAAMJL+VAAAB2UlEQVR42hXNoW6YQAAA0H1JzcwZDAaDwWAwGMwZzBkqLk1IGkQxZ5ggS0iqqqqqqqqq9hH7oe0hnn4/HtLffz8JVNQ0tHT0DIxMRGYSC5mVjZ3CwcnFj4dHAYGKmoaWjp6BkYnITGIhs7KxUzg4uR7v4ElAoKKmoaWjZ2BkIjKTWMisbOwUDk6upzt4FhCoqGlo6egZGJmIzCQWMisbO4WDk+v5Dl4EBCpqGlo6egZGJiIziYXMysZO4eDkermDIiBQUdPQ0tEzMDIRmUksZFY2dgoHJ1e5g18CAhU1DS0dPQMjE5GZxEJmZWOncHBy/bqD3wICFTUNLR09AyMTkZnEQmZlY6dwcHL9voNXAYGKmoaWjp6BkYnITGIhs7KxUzg4uV7v4E1AoKKmoaWjZ2BkIjKTWMisbOwUDk6utzt4FxCoqGlo6egZGJmIzCQWMisbO4WDk+v9Dj4EBCpqGlo6egZGJiIziYXMysZO4eDk+riDTwGBipqGlo6egZGJyExiIbOysVM4OLk+7+BLQKCipqGlo2dgZCIyk1jIrGzsFA5Orq87+BYQqKhpaOnoGRiZiMwkFjIrGzuFg5Pr+w7+CAhU1DS0dPQMjExEZhILmZWNncLBycV/btwWfQrVnA4AAAAASUVORK5CYII=";
 
+function makeTestPdf(): Blob {
+  const lines = ["(First page) Tj", "(Second page) Tj"];
+  const stream = (content: string) => "BT /F1 18 Tf 30 90 Td " + content + " ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 150] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+    "<< /Length " + stream(lines[0]).length + " >>\nstream\n" + stream(lines[0]) + "\nendstream",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 150] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
+    "<< /Length " + stream(lines[1]).length + " >>\nstream\n" + stream(lines[1]) + "\nendstream",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let body = "%PDF-1.4\n";
+  const offsets = objects.map((value, index) => {
+    const offset = body.length;
+    body += (index + 1) + " 0 obj\n" + value + "\nendobj\n";
+    return String(offset).padStart(10, "0") + " 00000 n \n";
+  });
+  const xref = body.length;
+  body += "xref\n0 " + (objects.length + 1) + "\n0000000000 65535 f \n" + offsets.join("");
+  body += "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n";
+  return new Blob([body], { type: "application/pdf" });
+}
+
 const RUN_ID = Date.now();
 const TEST_CHANNEL_NAME = `e2e-imgtest-${RUN_ID}`;
 const TEST_CHANNEL_DISPLAY = `E2E Image ${RUN_ID}`;
@@ -146,12 +170,13 @@ test("image and file attachments preserve their controls in a narrow channel pan
     const fileId = await uploadFile(token, channel.id);
     const longName = "リリース前にレビューする案内と運用引き継ぎチェックリストの長いファイル名.txt";
     const textFileId = await uploadFile(token, channel.id, longName, new Blob(["a".repeat(4096)], { type: "text/plain" }));
+    const pdfId = await uploadFile(token, channel.id, "two-page-preview.pdf", makeTestPdf());
     const readmeFileId = await uploadFile(token, channel.id, "README", new Blob(["hello"], { type: "text/plain" }));
     expect(readmeFileId).toBeTruthy();
     const post = await apiPost<{ id: string }>(token, "/posts", {
       channel_id: channel.id,
       message: "E2E test: image attachment",
-      file_ids: [fileId, textFileId, readmeFileId],
+      file_ids: [fileId, textFileId, readmeFileId, pdfId],
     });
     createdPostId = post.id;
 
@@ -167,6 +192,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
     });
 
     try {
+      await context.grantPermissions(["notifications"], { origin: baseUrl });
       const [existingSw] = context.serviceWorkers();
       const sw = existingSw ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
       const installed = await waitForInstalledOptions(context, sw);
@@ -184,6 +210,8 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await installed.close();
       const page = await context.newPage();
       await page.bringToFront();
+      let pdfRequests = 0;
+      page.on("request", request => { if (new URL(request.url()).pathname === "/api/v4/files/" + pdfId) pdfRequests++; });
       await page.addInitScript(() => {
         window.localStorage.setItem("mattermostDeck.debugLogs", "1");
       });
@@ -297,6 +325,76 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await expect.poll(() => inspectFileCards()).toMatchObject({ width: 320, twoLines: false, sizeIsVisible: true });
       await debugRequest(page, "updateColumn", { id: columnId, patch: { width: 200 } });
       await expect.poll(() => inspectFileCards()).toMatchObject({ width: 200, twoLines: true, filenameTruncates: true, sizeIsVisible: true });
+
+
+      // An explicit click is the only path that fetches the PDF body.
+      expect(pdfRequests).toBe(0);
+      const viewer = async (action = "read") => sw.evaluate(async ({ url, columnId, action }) => {
+        const tab = (await chrome.tabs.query({})).find(item => item.url === url);
+        if (tab?.id === undefined) return null;
+        const [frame] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id }, args: [columnId, action], func: (columnId, action) => {
+            const host = document.getElementById("mattermost-deck-root");
+            const root = host && chrome.dom.openOrClosedShadowRoot(host);
+            const pane = root?.querySelector('[data-pane-id="' + columnId + '"]');
+            const dialog = root?.querySelector(".deck-lightbox-backdrop");
+            if (action === "pdf") {
+              const card = pane?.querySelector<HTMLElement>('[data-preview-file="pdf"]');
+              card?.focus({ preventScroll: true });
+              card?.click();
+            } else if (action === "image") {
+              const thumb = pane?.querySelector<HTMLElement>("button.deck-file-thumb-wrap");
+              thumb?.focus({ preventScroll: true });
+              thumb?.click();
+            } else if (action === "toggle") dialog?.querySelector<HTMLElement>("[data-deck-preview-toggle]")?.click();
+            else if (action === "next") dialog?.querySelectorAll<HTMLButtonElement>(".deck-pdf-nav button")[1]?.click();
+            else if (action === "escape") window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            const img = dialog?.querySelector<HTMLImageElement>("img");
+            const toggle = dialog?.querySelector("[data-deck-preview-toggle]")?.getBoundingClientRect();
+            const togglePoint = toggle ? { x: toggle.x + toggle.width / 2, y: toggle.y + toggle.height / 2 } : null;
+            return {
+              open: !!dialog, rendered: !!img?.naturalWidth, imageAlt: img?.alt,
+              mode: dialog?.getAttribute("data-preview-scope"),
+              page: dialog?.querySelector("[data-deck-pdf-page-count]")?.textContent,
+              fullTab: dialog?.getBoundingClientRect().width === innerWidth,
+              focusOnPdf: root?.activeElement?.getAttribute("data-preview-file") === "pdf",
+              postDialogOpen: !!root?.querySelector(".deck-post-open-dialog[open]"), togglePoint,
+            };
+          },
+        });
+        return frame?.result ?? null;
+      }, { url: page.url(), columnId, action });
+
+      await viewer("pdf");
+      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({ open: true, rendered: true, mode: "deck", page: "1 / 2", fullTab: false });
+      expect(pdfRequests).toBe(1);
+      await viewer("next");
+      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({ page: "2 / 2", rendered: true, imageAlt: "two-page-preview.pdf 2 / 2" });
+      expect(pdfRequests).toBe(1);
+      // The old fixture can prompt to change its existing manual offline
+      // status. Keep it unchanged so the native modal cannot swallow a click.
+      const offlinePrompt = page.locator("#confirmModal").filter({ hasText: 'Your Status is Set to "Offline"' });
+      const dismissOfflinePrompt = async () => {
+        if (!(await offlinePrompt.isVisible())) return false;
+        await offlinePrompt.getByLabel("Do not ask me again").check();
+        await offlinePrompt.getByRole("button", { name: /keep it as/i }).click();
+        await offlinePrompt.waitFor({ state: "hidden" });
+        return true;
+      };
+      await dismissOfflinePrompt();
+      const toggle = (await viewer())?.togglePoint;
+      if (!toggle) throw new Error("Missing preview size toggle");
+      await page.mouse.click(toggle.x, toggle.y);
+      if (await dismissOfflinePrompt()) await page.mouse.click(toggle.x, toggle.y);
+      await expect.poll(() => viewer()).toMatchObject({ mode: "tab", fullTab: true, postDialogOpen: false });
+      await page.keyboard.press("Escape");
+      await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, postDialogOpen: false });
+      await viewer("image");
+      await expect.poll(() => viewer(), { timeout: 15_000 }).toMatchObject({ open: true, rendered: true, mode: "tab", fullTab: true });
+      await viewer("toggle");
+      await expect.poll(() => viewer()).toMatchObject({ mode: "deck", fullTab: false });
+      await viewer("escape");
+      await expect.poll(() => viewer()).toMatchObject({ open: false });
 
       // A file response may download without committing a tab navigation.
       // Observe the real extension call while still letting Chrome open it.

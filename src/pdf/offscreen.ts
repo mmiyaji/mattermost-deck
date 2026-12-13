@@ -1,0 +1,80 @@
+import { isPdfCommand, MAX_PAGE_PIXELS, PDF_TARGET, type PdfResult } from "./protocol";
+
+type PdfJs = typeof import("pdfjs-dist");
+type LoadingTask = ReturnType<PdfJs["getDocument"]>;
+const asset = (path: string) => chrome.runtime.getURL("pdf/" + path);
+let library: Promise<PdfJs> | undefined;
+const documents = new Map<string, LoadingTask>();
+const opening = new Set<string>();
+const unavailable = (): PdfResult => ({ ok: false, failure: "unavailable" });
+
+function getLibrary(): Promise<PdfJs> {
+  return library ??= (import(asset("pdf.min.mjs")) as Promise<PdfJs>).then(pdf => {
+    pdf.GlobalWorkerOptions.workerSrc = asset("pdf.worker.min.mjs");
+    return pdf;
+  });
+}
+
+async function close(session: string): Promise<void> {
+  opening.delete(session);
+  const task = documents.get(session);
+  documents.delete(session);
+  await task?.destroy().catch(() => undefined);
+}
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message?.target !== PDF_TARGET || sender.id !== chrome.runtime.id || sender.tab ||
+      typeof message.session !== "string") return;
+  const { session, command } = message;
+  void (async (): Promise<PdfResult> => {
+    if (command?.action === "close") {
+      await close(session);
+      return { ok: true, pages: 0 };
+    }
+    if (!isPdfCommand(command)) return unavailable();
+    if (command.action === "open") {
+      if (documents.has(session) || opening.has(session) || documents.size + opening.size >= 4) return unavailable();
+      opening.add(session);
+      try {
+        const data = Uint8Array.from(atob(command.data), char => char.charCodeAt(0));
+        if (String.fromCharCode(...data.subarray(0, 5)) !== "%PDF-") return unavailable();
+        const pdf = await getLibrary();
+        if (!opening.delete(session)) return unavailable();
+        const task = pdf.getDocument({
+          data, enableXfa: false, useWasm: false, cMapUrl: asset("cmaps/"),
+          cMapPacked: true, standardFontDataUrl: asset("standard_fonts/"),
+          maxImageSize: 12_000_000, useWorkerFetch: true,
+        });
+        documents.set(session, task);
+        const document = await task.promise;
+        return { ok: true, pages: document.numPages };
+      } catch (error) {
+        await close(session);
+        return { ok: false, failure: (error as { name?: string })?.name === "PasswordException" ? "password" : "unavailable" };
+      } finally { opening.delete(session); }
+    }
+    const task = documents.get(session);
+    if (!task) return unavailable();
+    const doc = await task.promise;
+    if (command.page > doc.numPages) return unavailable();
+    const page = await doc.getPage(command.page);
+    const base = page.getViewport({ scale: 1 });
+    if (!(base.width > 0 && base.height > 0)) return unavailable();
+    const scale = Math.min(command.width / base.width, 2160 / base.height, Math.sqrt(MAX_PAGE_PIXELS / (base.width * base.height)));
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
+    try {
+      const pdf = await getLibrary();
+      // An offscreen document does not deliver animation frames. Print intent
+      // uses the background scheduler for this static, annotation-free raster.
+      await page.render({ canvas, viewport, intent: "print", annotationMode: pdf.AnnotationMode.DISABLE }).promise;
+      return { ok: true, image: canvas.toDataURL("image/png") };
+    } finally {
+      canvas.width = canvas.height = 0;
+      page.cleanup();
+    }
+  })().then(respond, () => respond(unavailable()));
+  return true;
+});

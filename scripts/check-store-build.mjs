@@ -62,6 +62,11 @@ for (const requiredFile of [
   "options.js",
   "popup.html",
   "popup.js",
+  "pdf-renderer.html",
+  "pdf-renderer.js",
+  "pdf/pdf.min.mjs",
+  "pdf/pdf.worker.min.mjs",
+  "licenses/PDF.js-LICENSE",
 ]) {
   if (!normalizedFiles.includes(requiredFile)) {
     report(`dist/${requiredFile} is missing`);
@@ -83,7 +88,7 @@ if (manifest.default_locale !== "en") {
   report('dist/manifest.json default_locale must be "en"');
 }
 
-const expectedPermissions = ["alarms", "scripting", "storage", "tabs"];
+const expectedPermissions = ["alarms", "offscreen", "scripting", "storage", "tabs"];
 const actualPermissions = [...(manifest.permissions ?? [])].sort();
 if (JSON.stringify(actualPermissions) !== JSON.stringify(expectedPermissions)) {
   report(

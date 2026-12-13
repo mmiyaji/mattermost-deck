@@ -78,6 +78,7 @@ async function loadBackground(
       onChanged: { addListener },
     },
     runtime: {
+      onConnect: { addListener },
       getManifest: () => ({ version: manifestVersion }),
       openOptionsPage: vi.fn(async () => undefined),
       onInstalled: {
