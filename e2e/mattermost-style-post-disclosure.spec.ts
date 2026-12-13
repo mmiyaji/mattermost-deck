@@ -32,8 +32,9 @@ for (const { lang, theme, width, zoom } of [
     const featured = makePost(36, message);
     // Enough rows to scroll beyond Virtuoso's overscan and prove that the
     // disclosure actually unmounts, rather than just moving off the screen.
-    const posts = [featured, short, paragraph, ...Array.from({ length: zoom === 1 ? 82 : 34 }, (_, i) =>
-      makePost(i + 37, "Synthetic history " + i, now - i * 1000))];
+    const history = Array.from({ length: zoom === 1 ? 82 : 34 }, (_, i) =>
+      makePost(i + 37, i === 24 ? "A longer update with enough text to expand the item. ".repeat(11) : "Synthetic history " + i, now - i * 1000));
+    const posts = [featured, short, paragraph, ...history];
     const server = createServer((req, res) => {
       const path = new URL(req.url ?? "/", "http://localhost").pathname;
       if (!path.startsWith("/api/v4/")) {
@@ -134,6 +135,20 @@ for (const { lang, theme, width, zoom } of [
             const rect = pos(list);
             const linkRect = link?.getClientRects()[0];
             const toggleStyle = toggle && getComputedStyle(toggle);
+            const textNodes = full && document.createTreeWalker(full, NodeFilter.SHOW_TEXT);
+            let lastText = textNodes?.nextNode();
+            for (let next = textNodes?.nextNode(); next; next = textNodes?.nextNode()) {
+              if (next.textContent?.trim()) lastText = next;
+            }
+            const marker = body?.querySelector(".deck-post-disclosure-ellipsis");
+            const lastGlyph = document.createRange();
+            if (lastText?.textContent) {
+              const end = lastText.textContent.trimEnd().length;
+              lastGlyph.setStart(lastText, Math.max(0, end - 1));
+              lastGlyph.setEnd(lastText, end);
+            }
+            const lastGlyphBox = lastGlyph.getBoundingClientRect();
+            const toggleBox = toggle?.getBoundingClientRect();
             return {
               toggleReceivesPointer: action === "verifyToggleHit" && toggle ? (() => {
                 const box = toggle.getBoundingClientRect();
@@ -141,6 +156,9 @@ for (const { lang, theme, width, zoom } of [
                 return hit === toggle || (hit !== null && toggle.contains(hit));
               })() : undefined,
               toggle: toggle && pos(toggle), label: toggle?.getAttribute("aria-label"), expanded: toggle?.getAttribute("aria-expanded"),
+              marker: marker?.textContent, markerHidden: marker?.getAttribute("aria-hidden"),
+              onTextLine: !!lastGlyphBox.height && !!toggleBox &&
+                lastGlyphBox.bottom > toggleBox.top && lastGlyphBox.top < toggleBox.bottom,
               toggleBackground: toggleStyle?.backgroundColor, toggleCursor: toggleStyle?.cursor,
               toggleInk: toggleStyle && { color: toggleStyle.color, decoration: toggleStyle.textDecorationLine, offset: toggleStyle.textUnderlineOffset },
               toggleOutline: toggleStyle?.outlineStyle, toggleHovered: toggle?.matches(":hover"),
@@ -212,6 +230,9 @@ for (const { lang, theme, width, zoom } of [
       expect(before.role).toBeNull();
       expect(before.controlFont).toBeLessThan(before.font!);
       expect(before.toggle!.right).toBeLessThanOrEqual(before.body!.right + 0.5);
+      expect(before.marker).toBe("\u2026");
+      expect(before.markerHidden).toBe("true");
+      expect(before.onTextLine).toBe(true);
       expect(before.body!.height).toBeLessThanOrEqual(before.lineHeight! * 3 + 1);
       expect(before.body!.height).toBeGreaterThan(before.lineHeight! * 2);
       expect(before.horizontal).toBe(0);
@@ -342,6 +363,83 @@ for (const { lang, theme, width, zoom } of [
       await expect.poll(async () => (await inDeck("focusOpener"))?.openerFocused).toBe(true);
       await page.keyboard.press("Enter");
       await expect.poll(async () => (await inDeck())?.openDialog).toBe(true);
+      if (zoom === 1) {
+        await page.keyboard.press("Escape");
+        // A collapse in scrollable history must not move other rows down
+        // while Virtuoso still holds the old total height.
+        const foldHistory = (action: "position" | "expand" | "arm" | "result") => worker.evaluate(async ({ origin, postId, priorId, action }) => {
+          const tab = (await chrome.tabs.query({})).find(t => t.url?.startsWith(origin));
+          if (tab?.id === undefined) return null;
+          const [{ result }] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id }, args: [postId, priorId, action],
+            func: (postId, priorId, action) => {
+              const host = document.getElementById("mattermost-deck-root");
+              const root = host && chrome.dom.openOrClosedShadowRoot(host);
+              const viewport = root?.querySelector<HTMLElement>('[data-pane-id="watch"] .deck-list-viewport');
+              if (!viewport) return null;
+              const row = viewport.querySelector('[data-deck-post-id="' + postId + '"]');
+              const prior = viewport.querySelector('[data-deck-post-id="' + priorId + '"]');
+              const button = row?.querySelector<HTMLButtonElement>(".deck-post-disclosure-toggle");
+              const list = viewport.querySelector<HTMLElement>(".deck-virtual-list");
+              const itemList = list?.querySelector<HTMLElement>("[role=list]");
+              const state = viewport as HTMLElement & { foldTrace?: Promise<{ maxShift: number; held: boolean; cleared: boolean }> };
+              if (action === "result") return state.foldTrace;
+              if (action === "position") {
+                if (!button) viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight - 680;
+                else button.scrollIntoView({ block: "center" });
+              } else if (action === "expand" && button) {
+                button.click();
+              } else if (action === "arm" && prior && itemList && button?.getAttribute("aria-expanded") === "true") {
+                const anchor = prior;
+                const contentOffset = () => anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop;
+                const before = contentOffset();
+                const hasHold = () => !!itemList.style.getPropertyValue("--deck-post-list-auto-margin");
+                state.foldTrace = new Promise(resolve => {
+                  let remaining = 18;
+                  let maxShift = 0;
+                  let held = false;
+                  // Observe the commit as well as animation frames. A fast
+                  // machine can remeasure before the first screenshot frame.
+                  const observer = new MutationObserver(sample);
+                  observer.observe(itemList, { attributes: true, attributeFilter: ["style"] });
+                  function sample() {
+                    held ||= hasHold();
+                    maxShift = Math.max(maxShift, anchor.isConnected ? Math.abs(contentOffset() - before) : Infinity);
+                  }
+                  function frame() {
+                    sample();
+                    if (--remaining) requestAnimationFrame(frame);
+                    else {
+                      observer.disconnect();
+                      resolve({ maxShift, held, cleared: !hasHold() });
+                    }
+                  }
+                  requestAnimationFrame(frame);
+                });
+              }
+              const rect = button?.getBoundingClientRect();
+              const view = viewport.getBoundingClientRect();
+              return rect && rect.top >= view.top && rect.bottom <= view.bottom
+                ? { point: { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } } : null;
+            },
+          });
+          return result;
+        }, { origin, postId: history[24].id, priorId: history[25].id, action });
+        await expect.poll(async () => !!(await foldHistory("position"))).toBe(true);
+        await foldHistory("expand");
+        await expect.poll(async () => !!(await foldHistory("position"))).toBe(true);
+        // Stabilize the expanded height before tracing the next action.
+        await page.waitForTimeout(300);
+        const armed = await foldHistory("arm");
+        if (!armed || !("point" in armed)) throw new Error("Expanded history control was not visible");
+        await page.mouse.click(armed.point.x, armed.point.y);
+        const fold = await foldHistory("result");
+        expect(fold).toMatchObject({ held: true, cleared: true });
+        if (!fold || !("maxShift" in fold)) throw new Error("Missing disclosure trace");
+        // The fixture's first measurements round estimated row heights.
+        // Allow single-digit pixel settling, not a jump by the hidden body.
+        expect(fold.maxShift).toBeLessThanOrEqual(6);
+      }
     } finally {
       await context?.close();
       await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });

@@ -3,7 +3,9 @@ import { Virtuoso, type ListProps, type SizeFunction, type VirtuosoHandle } from
 
 // Keep these component identities stable: inline definitions remount the list.
 const List = React.forwardRef<HTMLDivElement, ListProps>(function List(props, ref) {
-  return <div {...props} ref={ref} role="list" />;
+  // Keep the numeric offset for unmounted rows; only auto alignment is held.
+  const style = props.style?.marginTop === "auto" ? { ...props.style, marginTop: "var(--deck-post-list-auto-margin, auto)" } : props.style;
+  return <div {...props} ref={ref} role="list" style={style} />;
 });
 const components = { List };
 type ListContext = { leadingContent?: React.ReactNode };
@@ -23,6 +25,7 @@ interface Props<T extends { key: string }> {
   estimateInitialHeights?: (entries: T[]) => number[] | undefined;
 }
 type Anchor = Array<{ key: string; offset: number }> | "latest" | null;
+export type PostDisclosureCollapse = { shrink: number; previousBottomGap: number; settled: () => void };
 
 function sameEntryOrder<T extends { key: string }>(previous: T[], next: T[]): boolean {
   return previous === next || (previous.length === next.length &&
@@ -110,6 +113,7 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   private restoreBottomOnResize = false;
   private explicitLatest = false;
   private disclosureResizeUntil = 0;
+  private cancelDisclosureCollapse?: () => void;
   private cancel = () => {
     cancelAnimationFrame(this.frame);
     this.pendingReaderAnchors = null;
@@ -171,10 +175,50 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 2);
   };
   private onPostDisclosure = () => {
+    this.cancelDisclosureCollapse?.();
     this.onUserScroll();
     // Intermediate heights while opening a post can briefly look like the
     // real bottom. Do not arm latest-follow for that intentional resize.
     this.disclosureResizeUntil = performance.now() + 250;
+  };
+  private onDisclosureCollapse = (event: Event) => {
+    const { shrink, previousBottomGap, settled } = (event as CustomEvent<PostDisclosureCollapse>).detail;
+    const content = this.content;
+    const list = content?.closest<HTMLElement>(".deck-virtual-list");
+    // Leave native alignment alone at the newest edge and in short lists.
+    if (!this.props.alignShortHistoryToBottom || !content || !list ||
+        content.style.marginTop !== "var(--deck-post-list-auto-margin, auto)" ||
+        shrink < 1 || previousBottomGap <= 2) return;
+    this.cancelDisclosureCollapse?.();
+    const { viewport } = this.props;
+    // Near the end, keep the portion of the shift that the browser's real
+    // bottom clamp will need. Only suppress the excess that would bounce back.
+    const margin = Math.max(0, shrink - previousBottomGap);
+    if (margin && parseFloat(getComputedStyle(content).marginTop) <= margin + 1) return;
+    const previousHeight = list.style.height;
+    // The row is already shorter, but Virtuoso publishes the list extent in
+    // its next measurement. Until then flex's auto margin pushes every row
+    // down by the missing height. Remove only that temporary slack.
+    const finish = (adjustScroll: boolean) => {
+      observer.disconnect();
+      clearTimeout(timeout);
+      for (const input of ["wheel", "pointerdown", "keydown"]) viewport.removeEventListener(input, cancel);
+      content.style.removeProperty("--deck-post-list-auto-margin");
+      this.cancelDisclosureCollapse = undefined;
+      if (adjustScroll) settled();
+    };
+    const cancel = () => finish(false);
+    const observer = new MutationObserver(() => {
+      if (previousHeight !== list.style.height) finish(true);
+    });
+    const timeout = setTimeout(() => finish(true), 250);
+    this.cancelDisclosureCollapse = cancel;
+    for (const input of ["wheel", "pointerdown", "keydown"]) viewport.addEventListener(input, cancel, { passive: true });
+    observer.observe(list, { attributes: true, attributeFilter: ["style"] });
+    content.style.setProperty("--deck-post-list-auto-margin", margin + "px");
+    // The list owns the one final reveal. Scrolling before Virtuoso sees
+    // the size change can look like a user scroll and cause a second jump.
+    event.preventDefault();
   };
   private rememberBottom = () => {
     const v = this.props.viewport;
@@ -241,6 +285,9 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     this.props.viewport.addEventListener("pointerdown", this.onPotentialScroll, { passive: true });
     this.props.viewport.addEventListener("keydown", this.onPotentialScroll);
     this.props.viewport.addEventListener("deck:post-disclosure", this.onPostDisclosure);
+    if (this.props.alignShortHistoryToBottom) {
+      this.props.viewport.addEventListener("deck:post-disclosure-collapse", this.onDisclosureCollapse);
+    }
     this.observeNativeViewport();
   }
   componentWillUnmount() {
@@ -254,6 +301,8 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     this.props.viewport.removeEventListener("wheel", this.onUserScroll);
     for (const event of ["pointerdown", "keydown"]) this.props.viewport.removeEventListener(event, this.onPotentialScroll);
     this.props.viewport.removeEventListener("deck:post-disclosure", this.onPostDisclosure);
+    this.props.viewport.removeEventListener("deck:post-disclosure-collapse", this.onDisclosureCollapse);
+    this.cancelDisclosureCollapse?.();
     this.props.viewport.removeEventListener("scroll", this.rememberBottom);
     this.resizeObserver?.disconnect();
     this.cancelResize();

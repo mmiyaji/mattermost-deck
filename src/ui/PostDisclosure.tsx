@@ -5,6 +5,7 @@ import type { PostMentionNames } from "./postMentionNames";
 import type { PostHighlightInput } from "./postHighlights";
 import { createReadablePostProbeParts, renderReadablePostParts } from "./postDisclosureRendering";
 import { createPostPreviewMemory } from "./postPreviewMemory";
+import type { PostDisclosureCollapse } from "./VirtualPostList";
 
 const PREVIEW_LINES = 3;
 const MAX_INITIAL_PREVIEW_UNITS = 256;
@@ -12,6 +13,9 @@ const MAX_INITIAL_PREVIEW_PARTS = 24;
 const MAX_REMEMBERED_EXPANSIONS = 64;
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const TOGGLE_CLASS = "deck-post-disclosure-toggle";
+const TAIL_CLASS = "deck-post-disclosure-tail";
+const ELLIPSIS_CLASS = "deck-post-disclosure-ellipsis";
+const JOINER_CLASS = "deck-post-disclosure-joiner";
 type MeasurePhase = "read" | "write";
 type PreviewTask = Generator<MeasurePhase, void>;
 interface PreviewMeasurement {
@@ -245,17 +249,30 @@ function* getPreviewEnd(
   probe.textContent = "A\n".repeat(PREVIEW_LINES - 1) + "A";
   yield "read";
   const heightLimit = probe.getBoundingClientRect().height + 0.5;
-  const toggle = document.createElement("button");
+  const doc = probe.ownerDocument;
+  const tail = doc.createElement("span");
+  tail.className = TAIL_CLASS;
+  const joiner = doc.createElement("span");
+  joiner.className = JOINER_CLASS;
+  const ellipsis = doc.createElement("span");
+  ellipsis.className = ELLIPSIS_CLASS;
+  ellipsis.textContent = "\u2026";
+  const toggle = doc.createElement("button");
   toggle.type = "button";
   toggle.tabIndex = -1;
   toggle.className = TOGGLE_CLASS;
+  toggle.textContent = label;
+  tail.append(toggle);
   const measure = function* (end: number, disclosed: boolean): Generator<MeasurePhase, boolean> {
     const children = createReadablePostProbeParts(probe.ownerDocument, parts, end);
-    if (disclosed) {
-      toggle.textContent = (shouldShowPostEllipsis(text, end) ? "… " : "") + label;
-      children.push(toggle);
-    }
+    const cutMidLine = disclosed && end < ceiling && shouldShowPostEllipsis(text, end);
     yield "write";
+    if (disclosed) {
+      if (cutMidLine && !ellipsis.parentNode) tail.prepend(ellipsis);
+      if (!cutMidLine && ellipsis.parentNode) ellipsis.remove();
+      if (cutMidLine && end > 0) children.push(joiner);
+      children.push(tail);
+    }
     probe.replaceChildren(...children);
     yield "read";
     return probe.getBoundingClientRect().height <= heightLimit;
@@ -333,7 +350,7 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   const bodyRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const scrollAdjustment = useRef<{ bodyOffset: number } | "show-toggle" | null>(null);
+  const scrollAdjustment = useRef<{ bodyOffset: number } | { collapsedFrom: number; previousBottomGap: number } | null>(null);
   const hasMeasuredPreview = useRef(false);
   const textFitsNaturally = useRef(true);
 
@@ -413,7 +430,7 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
     if (!viewport || !adjustment) return;
     const adjust = () => {
       const bounds = viewport.getBoundingClientRect();
-      if (adjustment !== "show-toggle") {
+      if ("bodyOffset" in adjustment) {
         const body = bodyRef.current;
         if (!body?.isConnected) return;
         // The focused inline control moves to the end of the long text. Keep
@@ -428,6 +445,15 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
       if (rect.top < bounds.top) viewport.scrollTop += rect.top - bounds.top - 4;
       else if (rect.bottom > bounds.bottom) viewport.scrollTop += rect.bottom - bounds.bottom + 4;
     };
+    if ("collapsedFrom" in adjustment && bodyRef.current) {
+      // Measure the committed height rather than using a cached preview:
+      // the pane width or font may have changed while the post was open.
+      const shrink = adjustment.collapsedFrom - bodyRef.current.offsetHeight;
+      const accepted = viewport.dispatchEvent(new CustomEvent<PostDisclosureCollapse>("deck:post-disclosure-collapse", {
+        cancelable: true, detail: { shrink, previousBottomGap: adjustment.previousBottomGap, settled: adjust },
+      }));
+      if (!accepted) return;
+    }
     adjust();
     // The native focus scroll and Virtuoso's height measurement can arrive
     // after the commit. Do not fight a subsequent user scroll.
@@ -456,23 +482,29 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
       <div className="deck-post-disclosure-content" id={contentId} inert={provisional || undefined}>
         {renderReadablePostParts(formatted.parts, end, false, 0, !provisional && (expanded || !hasMore), expanded)}
       </div>
-      {hasMore && <button ref={toggleRef} type="button" className={TOGGLE_CLASS}
-        aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? less : more}
-        onClick={event => {
-          event.stopPropagation();
-          if (!expanded) bodyRef.current?.focus({ preventScroll: true });
-          // This resize is intentional reading, not a new post/attachment.
-          if (viewport && bodyRef.current) {
-            viewport.dispatchEvent(new Event("deck:post-disclosure"));
-            scrollAdjustment.current = expanded ? "show-toggle" : {
-              bodyOffset: bodyRef.current.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
-            };
-          }
-          memory.set(postId, message, editedAt, !expanded);
-          setExpanded(!expanded);
-        }}>
-        {showEllipsis && <span aria-hidden="true">… </span>}{expanded ? less : more}
-      </button>}
+      {showEllipsis && end > 0 && <span aria-hidden="true" className={JOINER_CLASS} />}
+      {(hasMore || expanded) && <span className={TAIL_CLASS}>
+        {showEllipsis && <span className={ELLIPSIS_CLASS} aria-hidden="true">{"\u2026"}</span>}
+        <button ref={toggleRef} type="button" className={TOGGLE_CLASS}
+          aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? less : more}
+          onClick={event => {
+            event.stopPropagation();
+            // If a wider pane now shows the whole post, the collapsed
+            // control disappears. Keep focus inside the post in that case.
+            if (!expanded || !hasMore) bodyRef.current?.focus({ preventScroll: true });
+            // This resize is intentional reading, not a new post/attachment.
+            if (viewport && bodyRef.current) {
+              viewport.dispatchEvent(new Event("deck:post-disclosure"));
+              scrollAdjustment.current = expanded
+                ? { collapsedFrom: bodyRef.current.offsetHeight, previousBottomGap: viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop }
+                : { bodyOffset: bodyRef.current.getBoundingClientRect().top - viewport.getBoundingClientRect().top };
+            }
+            memory.set(postId, message, editedAt, !expanded);
+            setExpanded(!expanded);
+          }}>
+          {expanded ? less : more}
+        </button>
+      </span>}
     </div>
     <div aria-hidden="true" className="deck-post-disclosure-probe-boundary">
       <div ref={probeRef} className="deck-post-disclosure-body deck-post-disclosure-probe" />

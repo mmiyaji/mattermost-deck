@@ -3558,10 +3558,21 @@ export const railCssText = `
     pointer-events: none;
     contain: layout;
   }
+  /* Join the omission to the preceding text without putting an invisible
+     character into the user's selection. The probe uses the same joiner. */
+  .deck-post-disclosure-joiner::before { content: "\\2060"; user-select: none; }
+  .deck-post-disclosure-tail {
+    display: inline-flex;
+    align-items: baseline;
+    max-inline-size: 100%;
+    vertical-align: baseline;
+    white-space: nowrap;
+  }
+  .deck-post-disclosure-ellipsis { flex: none; color: inherit; user-select: none; }
   .deck-post-disclosure-toggle {
     display: inline-block;
     box-sizing: border-box;
-    max-inline-size: calc(100% - .2em);
+    min-inline-size: 0;
     margin-inline-start: .2em;
     padding: 1px .35em;
     border: 0;
