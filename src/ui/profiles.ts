@@ -53,6 +53,7 @@ const PROFILE_SCOPED_STORAGE_KEYS = [
   "mattermostDeck.autoAdjustThreadLayout.v1",
   "mattermostDeck.preferredColumnWidth.v1",
   "mattermostDeck.paneGap.v1",
+  "mattermostDeck.showPaneResizeGuide.v1",
   "mattermostDeck.compactMode.v1",
   "mattermostDeck.postDisplayStyle.v1",
   "mattermostDeck.teammateNamePreference.v1",

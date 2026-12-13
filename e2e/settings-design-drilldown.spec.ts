@@ -185,7 +185,7 @@ test("settings use the selected navy and white shell and keep the appearance pre
       expect(preview).not.toBeNull();
       expect(preview!.x).toBeGreaterThanOrEqual(0);
       expect(preview!.x + preview!.width).toBeLessThanOrEqual(width + 1);
-      const footer = await page.getByTestId("options-save").boundingBox();
+      const footer = await page.getByTestId("options-save-footer").boundingBox();
       expect(footer!.x + footer!.width).toBeLessThanOrEqual(width + 1);
       const geometry = await page.evaluate(() => {
         const controls = document.querySelector(".options-appearance-controls")!.getBoundingClientRect();
@@ -203,7 +203,12 @@ test("settings use the selected navy and white shell and keep the appearance pre
       await page.screenshot({ path: testInfo.outputPath(`settings-appearance-${width}.png`), fullPage: false, animations: "disabled" });
     }
     await page.setViewportSize({ width: 1440, height: 1024 });
-    await f.worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.theme.v1": "dark" }));
+    await f.worker.evaluate(async () => {
+      const values = await chrome.storage.local.get("mattermostDeck.profiles.v1");
+      const id = (values["mattermostDeck.profiles.v1"] as { lastActiveProfileId?: string } | undefined)?.lastActiveProfileId;
+      if (!id) throw new Error("Missing trial profile");
+      await chrome.storage.local.set({ ["mattermostDeck.theme.v1.profile." + id]: "dark" });
+    });
     await page.reload();
     await page.getByTestId("options-nav-appearance").click();
     await expect(page.getByTestId("appearance-preview-deck")).toHaveAttribute("data-theme", "dark");

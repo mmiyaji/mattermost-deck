@@ -41,7 +41,7 @@ test("post display and order share one screen, retain choices, and preserve exis
     await page.getByRole("option", { name: "Cards", exact: true }).click();
     await expect(orders).toContainText("Newest at the bottom");
     await expect(orders).toBeEnabled();
-    await page.getByTestId("options-save").click();
+    await expect(page.getByTestId("options-save")).toHaveCount(0);
     await expect.poll(() => worker.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
       .some(([key, value]) => key.startsWith("mattermostDeck.postDisplayStyle.v1") && value === "standard"))).toBe(true);
     await page.reload();

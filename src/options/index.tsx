@@ -33,6 +33,8 @@ import {
   saveDeckSettings,
   type ColumnColorKey,
   type DeckSettings,
+  type LoadedDeckSettings,
+  type AppearancePatch,
   type DeckTheme,
   type PostClickAction,
 } from "../ui/settings";
@@ -51,11 +53,12 @@ import {
 import { getTraceEntries, isTraceCaptureEnabled, refreshTraceEntries, setTraceCaptureEnabled, subscribeTraceEntries, type TraceLogEntry } from "../traceLog";
 import { TRACE_STORAGE_MESSAGE } from "../traceProtocol";
 import { localizePerformancePurpose } from "./performancePurpose";
-import { hasSettingsChanges } from "./settingsDraft";
+import { appearanceChanges, hasSettingsChanges } from "./settingsDraft";
+import { useAppearanceAutosave } from "./useAppearanceAutosave";
 import { clearBodyCaches } from "../bodyCachePrivacyClient";
 import { MENTION_CACHE_STORAGE_MESSAGE } from "../mentionCacheProtocol";
 import { AppearancePreview, WidthDiagram } from "./AppearancePreview";
-import { AppearanceRange, AppearanceToggle, DefaultValue } from "./AppearanceSettingControls";
+import { AppearanceColor, AppearanceRange, AppearanceToggle, DefaultValue } from "./AppearanceSettingControls";
 import { PerformanceOverview } from "./PerformanceOverview";
 import { settingsExperienceCss } from "./settingsExperienceStyles";
 import { settingsShellCss } from "./settingsShellStyles";
@@ -2032,11 +2035,15 @@ function OptionsApp(): React.JSX.Element {
   const [previewColumnType, setPreviewColumnType] = useState<ColumnColorKey>("mentions");
   const [previewFoldSample, setPreviewFoldSample] = useState(false);
   const operationRef = useRef(false);
+  const previewAppearance = (patch: AppearancePatch) => setSettings(s => ({ ...s, ...patch }));
+  const appearance = useAppearanceAutosave(previewAppearance, patch => setSavedSettings(s => ({ ...s, ...patch })));
   const switchDialogRef = useRef<HTMLDialogElement>(null);
   const switchTriggerRef = useRef<HTMLElement | null>(null);
-  const acceptSettings = (next: DeckSettings) => {
-    setSettings(next);
-    setSavedSettings(next);
+  const acceptSettings = (next: LoadedDeckSettings) => {
+    const { activeProfileId, ...values } = next;
+    appearance.reset(activeProfileId, values);
+    setSettings(values);
+    setSavedSettings(values);
     setShowPat(false);
     setTokenSettingsOpen(Boolean(next.wsPat.trim()));
   };
@@ -2168,9 +2175,13 @@ function OptionsApp(): React.JSX.Element {
     setLoadError(false);
     const run = async () => {
       try {
-        const next = await loadDeckSettings();
+        const initial = await loadDeckSettings();
         const pendingReleaseNotice = await loadReleaseNotice();
-        const profileSnapshot = await loadDeckProfiles(next.serverUrl || undefined);
+        const profileSnapshot = await loadDeckProfiles(initial.serverUrl || undefined);
+        // A legacy global Site URL can still be read by the built-in default
+        // profile. Load the configured site's profile before editing or writing.
+        const next = initial.activeProfileId === profileSnapshot.activeProfileId
+          ? initial : await loadDeckSettings(initial.serverUrl);
         if (!cancelled) {
           acceptSettings(next);
           setInitialServerUrl(next.serverUrl);
@@ -2203,6 +2214,9 @@ function OptionsApp(): React.JSX.Element {
   useEffect(() => { void i18n.changeLanguage(activeLanguage); }, [activeLanguage]);
   const text = useOptionsText();
   const hasUnsavedChanges = loaded && hasSettingsChanges(settings, savedSettings);
+  const appearanceDirty = loaded && Object.keys(appearanceChanges(settings, savedSettings)).length > 0;
+  const appearanceSaving = appearance.state === "saving";
+  const appearanceFailed = appearance.state === "error";
   const resetDraft = () => {
     setSettings(savedSettings);
     setShowPat(false);
@@ -2230,7 +2244,7 @@ function OptionsApp(): React.JSX.Element {
     window.requestAnimationFrame(() => switchTriggerRef.current?.focus());
   };
   const runOperation = async (action: () => Promise<boolean | void>): Promise<boolean> => {
-    if (operationRef.current) return false;
+    if (operationRef.current || appearance.isBlocked()) return false;
     operationRef.current = true;
     setSaving(true);
     setSaveError(null);
@@ -2456,7 +2470,7 @@ function OptionsApp(): React.JSX.Element {
         ...settings,
         serverUrl: normalizedServerUrl,
         healthCheckPath: normaliseHealthCheckPath(settings.healthCheckPath),
-      }, normalizedServerUrl);
+      }, normalizedServerUrl, activeProfileId);
       if (savedSettings.persistMentionCache && !settings.persistMentionCache) {
         // Privacy opt-out must work even when no authenticated Deck is open.
         const cleared = await chrome.runtime.sendMessage({ type: MENTION_CACHE_STORAGE_MESSAGE, operation: "clear", persist: true });
@@ -2523,7 +2537,7 @@ function OptionsApp(): React.JSX.Element {
     }
   };
   const handleSwitchProfile = async (profileId: string) => {
-    if (operationRef.current || profileId === activeProfileId) return;
+    if (operationRef.current || appearance.isBlocked() || profileId === activeProfileId) return;
     const profile = profiles.find((candidate) => candidate.id === profileId);
     if (!profile || !targetProfileOrigin) return;
     if (hasUnsavedChanges) {
@@ -3664,7 +3678,7 @@ function OptionsApp(): React.JSX.Element {
               <div className="options-appearance-body">
               <AppearancePreview settings={settings} columnType={previewColumnType}
                 activeProfileId={activeProfileId} savedServerUrl={savedSettings.serverUrl} language={activeLanguage}
-                draft={hasUnsavedChanges} foldSample={previewFoldSample} onFoldSampleChange={setPreviewFoldSample} />
+                draft={appearanceDirty} foldSample={previewFoldSample} onFoldSampleChange={setPreviewFoldSample} />
               <div className="options-appearance-controls">
               <section className="options-appearance-group" aria-labelledby="appearance-theme-group">
                 <h3 id="appearance-theme-group">{t("options.appearanceThemeGroup")}</h3>
@@ -3681,7 +3695,7 @@ function OptionsApp(): React.JSX.Element {
                     allowClear={false}
                     ariaLabelledBy="theme-label"
                     ariaDescribedBy="theme-default deck-theme-hint"
-                    onChange={(v) => setSettings((s) => ({ ...s, theme: v as DeckTheme }))}
+                    onChange={(v) => appearance.commit({ theme: v as DeckTheme })}
                   />
                   <p className="options-hint" id="deck-theme-hint">{t("options.deckThemeHint")}</p>
                 </div>
@@ -3697,13 +3711,14 @@ function OptionsApp(): React.JSX.Element {
                     allowClear={false}
                     ariaLabelledBy="language-label"
                     ariaDescribedBy="language-default"
-                    onChange={(v) => setSettings((s) => ({ ...s, language: normaliseDeckLanguagePreference(v) }))}
+                    onChange={(v) => appearance.commit({ language: normaliseDeckLanguagePreference(v) })}
                   />
                 </div>
                 <AppearanceRange id="appearance-font-size" label={text.fontScaleLabel}
                   min={MIN_FONT_SCALE_PERCENT} max={MAX_FONT_SCALE_PERCENT} unit="%"
                   value={settings.fontScalePercent} defaultValue={DEFAULT_SETTINGS.fontScalePercent}
-                  onChange={(value) => setSettings(s => ({ ...s, fontScalePercent: normaliseFontScalePercent(value) }))} />
+                  onChange={value => previewAppearance({ fontScalePercent: normaliseFontScalePercent(value) })}
+                  onCommit={value => appearance.commit({ fontScalePercent: normaliseFontScalePercent(value) })} />
               </div>
               </section>
               <section className="options-appearance-group" aria-labelledby="appearance-posts-group">
@@ -3725,7 +3740,7 @@ function OptionsApp(): React.JSX.Element {
                     ariaDescribedBy="post-display-style-default post-display-style-hint"
                     allowClear={false}
                     placeholder={t("options.postDisplayStyleMattermost")}
-                    onChange={value => setSettings(s => ({ ...s, postDisplayStyle: resolvePostDisplayStyle(value, null, null, null) }))}
+                    onChange={value => appearance.commit({ postDisplayStyle: resolvePostDisplayStyle(value, null, null, null) })}
                   />
                   <span id="post-display-style-hint" className="options-hint">{t("options.postDisplayStyleHint")}</span>
                 </div>
@@ -3735,14 +3750,18 @@ function OptionsApp(): React.JSX.Element {
                   formatValue={(count) => t("options.postFoldLineCountValue", { count })}
                   onChange={(value) => {
                     setPreviewFoldSample(true);
-                    setSettings(s => ({ ...s, postFoldLines: normalisePostFoldLines(value) }));
+                    previewAppearance({ postFoldLines: normalisePostFoldLines(value) });
+                  }}
+                  onCommit={value => {
+                    setPreviewFoldSample(true);
+                    appearance.commit({ postFoldLines: normalisePostFoldLines(value) });
                   }} />
                 <AppearanceToggle id="post-reactions" label={t("options.showPostReactionsLabel")} hint={t("options.showPostReactionsHint")}
                   enabled={settings.showPostReactions} defaultEnabled={DEFAULT_SETTINGS.showPostReactions}
-                  onChange={(value) => setSettings(s => ({ ...s, showPostReactions: value }))} />
+                  onChange={value => appearance.commit({ showPostReactions: value })} />
                 <AppearanceToggle id="image-previews" label={text.showImagePreviewsLabel} hint={text.showImagePreviewsHint}
                   enabled={settings.showImagePreviews} defaultEnabled={DEFAULT_SETTINGS.showImagePreviews}
-                  onChange={(value) => setSettings(s => ({ ...s, showImagePreviews: value }))} />
+                  onChange={value => appearance.commit({ showImagePreviews: value })} />
               </div>
               <details className="options-appearance-details" data-testid="appearance-post-details">
                 <summary>{t("options.appearancePostDetails")}</summary>
@@ -3763,12 +3782,12 @@ function OptionsApp(): React.JSX.Element {
                     ariaDescribedBy="reversed-post-order-default reversed-post-order-hint"
                     allowClear={false}
                     placeholder={t("options.postOrderNewestTop")}
-                    onChange={value => setSettings(s => ({ ...s, reversedPostOrder: value === "bottom" }))}
+                    onChange={value => appearance.commit({ reversedPostOrder: value === "bottom" })}
                   />
                   <span id="reversed-post-order-hint" className="options-hint">{settings.postDisplayStyle === "mattermost" ? t("options.postDisplayStyleOrderHint") : text.reversedPostOrderHint}</span>
                 </div>
 
-                <DisplayPreferenceControls settings={settings} onChange={update => setSettings(s => ({ ...s, ...update }))} />
+                <DisplayPreferenceControls settings={settings} onChange={appearance.commit} />
                 </div>
               </details>
               </section>
@@ -3777,11 +3796,12 @@ function OptionsApp(): React.JSX.Element {
                 <AppearanceRange id="pane-gap" label={t("options.paneGapLabel")} unit="px" numeric={false}
                   min={DECK_PANE_GAPS[0]} max={DECK_PANE_GAPS[DECK_PANE_GAPS.length - 1]}
                   value={settings.paneGap} defaultValue={DEFAULT_SETTINGS.paneGap} hint={t("options.appearanceGapHint")}
-                  onChange={(value) => setSettings(s => ({ ...s, paneGap: normaliseDeckPaneGap(value) }))} />
+                  onChange={value => previewAppearance({ paneGap: normaliseDeckPaneGap(value) })}
+                  onCommit={value => appearance.commit({ paneGap: normaliseDeckPaneGap(value) })} />
                 <AppearanceToggle id="pane-resize-guide" label={t("options.paneResizeGuideLabel")}
                   hint={t("options.paneResizeGuideHint")} enabled={settings.showPaneResizeGuide}
                   defaultEnabled={DEFAULT_SETTINGS.showPaneResizeGuide}
-                  onChange={(value) => setSettings(s => ({ ...s, showPaneResizeGuide: value }))} />
+                  onChange={value => appearance.commit({ showPaneResizeGuide: value })} />
                 <p className="options-hint options-appearance-width-intro">{t("options.appearanceWidthGuidance")}</p>
                 <details className="options-appearance-details" data-testid="appearance-width-details">
                   <summary>{t("options.appearanceWidthDetails")}</summary>
@@ -3790,17 +3810,19 @@ function OptionsApp(): React.JSX.Element {
                       min={MIN_PREFERRED_RAIL_WIDTH} max={MAX_PREFERRED_RAIL_WIDTH}
                       value={settings.preferredRailWidth} defaultValue={DEFAULT_SETTINGS.preferredRailWidth}
                       hint={t("options.appearanceRailFallback")}
-                      onChange={(value) => setSettings(s => ({ ...s, preferredRailWidth: normalisePreferredRailWidth(value) }))} />
+                      onChange={value => previewAppearance({ preferredRailWidth: normalisePreferredRailWidth(value) })}
+                      onCommit={value => appearance.commit({ preferredRailWidth: normalisePreferredRailWidth(value) })} />
                     <AppearanceRange id="appearance-column-width" label={text.columnWidthLabel} unit="px"
                       min={MIN_PREFERRED_COLUMN_WIDTH} max={MAX_PREFERRED_COLUMN_WIDTH}
                       value={settings.preferredColumnWidth} defaultValue={DEFAULT_SETTINGS.preferredColumnWidth}
                       hint={t("options.appearanceColumnFallback")}
-                      onChange={(value) => setSettings(s => ({ ...s, preferredColumnWidth: normalisePreferredColumnWidth(value) }))} />
+                      onChange={value => previewAppearance({ preferredColumnWidth: normalisePreferredColumnWidth(value) })}
+                      onCommit={value => appearance.commit({ preferredColumnWidth: normalisePreferredColumnWidth(value) })} />
                     <WidthDiagram settings={settings} />
                     <AppearanceToggle id="auto-adjust-thread-layout" label={text.autoAdjustThreadLayoutLabel}
                       hint={t("options.appearanceNativeRightPaneHint")}
                       enabled={settings.autoAdjustThreadLayout} defaultEnabled={DEFAULT_SETTINGS.autoAdjustThreadLayout}
-                      onChange={(value) => setSettings(s => ({ ...s, autoAdjustThreadLayout: value }))} />
+                      onChange={value => appearance.commit({ autoAdjustThreadLayout: value })} />
                   </div>
                 </details>
               </section>
@@ -3809,22 +3831,17 @@ function OptionsApp(): React.JSX.Element {
               <div className="options-subsection">
                 <AppearanceToggle id="appearance-pane-color" label={text.colorAccentsLabel} hint={text.paneIdentityHint}
                   enabled={settings.columnColorEnabled} defaultEnabled={DEFAULT_SETTINGS.columnColorEnabled}
-                  onChange={(value) => setSettings(s => ({ ...s, columnColorEnabled: value }))} />
+                  onChange={value => appearance.commit({ columnColorEnabled: value })} />
                 <div className="options-color-grid">
                   {(Object.keys(DEFAULT_COLUMN_COLORS) as ColumnColorKey[]).map((key) => (
                     <label key={key} className="options-color-item">
-                      <input
-                        type="color"
-                        value={settings.columnColors[key]}
+                      <AppearanceColor value={settings.columnColors[key]}
                         onFocus={() => setPreviewColumnType(key)}
-                        onChange={(e) => {
+                        onPreview={value => {
                           setPreviewColumnType(key);
-                          setSettings((s) => ({
-                            ...s,
-                            columnColors: { ...s.columnColors, [key]: e.target.value },
-                          }));
+                          previewAppearance({ columnColors: { ...settings.columnColors, [key]: value } });
                         }}
-                      />
+                        onCommit={value => appearance.commit({ columnColors: { ...settings.columnColors, [key]: value } })} />
                       <span>{paneColorLabels[key]}</span>
                     </label>
                   ))}
@@ -4379,10 +4396,35 @@ function OptionsApp(): React.JSX.Element {
 
           </div>{/* options-panel-scroll */}
 
-          {/* Save footer. Hidden on the panels that hold nothing to save, but
-              kept whenever a draft is pending so edits made elsewhere can
-              still be saved or discarded from here. */}
-          {showSaveFooter && (
+          {/* Appearance writes are separate from the explicit connection/settings save. */}
+          {activePanel === "appearance" || appearanceFailed ? (
+          <footer className="options-save-footer" data-testid="options-save-footer"
+            data-state={appearanceFailed ? "error" : appearanceSaving ? "saving" : appearanceDirty ? "preview" : appearance.state === "saved" ? "saved" : "clean"}>
+            <div className="options-save-footer-inner">
+              <div className="options-save-message">
+                <span id="options-save-status" className={`options-status${appearanceFailed ? " options-status--error" : ""}`}
+                  role={appearanceFailed ? "alert" : "status"} aria-atomic="true">
+                  {appearanceFailed ? t("options.appearanceSaveFailed") : appearanceSaving ? text.saving
+                    : appearanceDirty ? t("options.appearanceCommitHint") : appearance.state === "saved" ? text.saved
+                    : t("options.appearanceAutoSaveHint")}
+                </span>
+                {hasUnsavedChanges && !appearanceDirty &&
+                  <span className="options-save-guidance">{t("options.appearanceOtherDraft")}</span>}
+              </div>
+              <div className="options-save-actions">
+                {appearanceFailed ? <>
+                  <button type="button" className="options-button options-button--ghost" onClick={() => appearance.discard(settings)}>
+                    {t("options.discardChanges")}
+                  </button>
+                  <button type="button" className="options-button" onClick={appearance.retry}>{t("deck.retry")}</button>
+                </> : appearance.canUndo && <button type="button" className="options-button options-button--ghost"
+                  data-testid="appearance-undo" disabled={appearanceSaving || appearanceDirty || saving} onClick={appearance.undo}>
+                  {t("options.appearanceUndo")}
+                </button>}
+              </div>
+            </div>
+          </footer>
+          ) : showSaveFooter && (
           <footer className="options-save-footer" data-testid="options-save-footer"
             data-state={saveError ? "error" : saving ? "saving" : hasUnsavedChanges ? "dirty" : savedNotice ? "saved" : "clean"}>
             <div className="options-save-footer-inner">
@@ -4407,12 +4449,10 @@ function OptionsApp(): React.JSX.Element {
               >
                 {loaded ? saveError ?? (saving ? text.saving : hasUnsavedChanges ? t("options.unsavedChanges") : savedNotice ? text.saved : t("options.noUnsavedChanges")) : loadError ? "" : text.saving}
               </span>
-              {activePanel === "appearance" && hasUnsavedChanges && !saving && !saveError &&
-                <span className="options-save-guidance">{t("options.appearanceSaveGuidance")}</span>}
               </div>
               <div className="options-save-actions">
               <button type="button" className="options-button options-button--ghost"
-                disabled={!hasUnsavedChanges || saving} onClick={resetDraft}>
+                disabled={!hasUnsavedChanges || saving || appearanceSaving} onClick={resetDraft}>
                 {t("options.discardChanges")}
               </button>
               <button
@@ -4420,7 +4460,7 @@ function OptionsApp(): React.JSX.Element {
                 data-testid="options-save"
                 className="options-button"
                 onClick={() => void handleSave()}
-                disabled={!loaded || saving || !hasUnsavedChanges}
+                disabled={!loaded || saving || appearanceSaving || !hasUnsavedChanges}
                 aria-describedby="options-save-status"
               >
                 {saving ? text.saving : text.save}

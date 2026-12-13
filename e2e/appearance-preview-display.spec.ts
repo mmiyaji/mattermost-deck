@@ -131,7 +131,8 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
       return response.result;
     }, { route, id });
     const lines = options.getByTestId("appearance-post-fold-lines");
-    const saveAppearance = options.getByTestId("options-save");
+    const footer = options.getByTestId("options-save-footer");
+    await expect(options.getByTestId("options-save")).toHaveCount(0);
     await expect(lines).toHaveValue("6");
     await expect(lines).toHaveAccessibleDescription(/Default: 6 lines/);
     await expect.poll(liveFoldState).toMatchObject({ lines: "6", hasToggle: false, content: post.message });
@@ -145,9 +146,7 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
     const sample = options.getByTestId("appearance-preview-fold-body");
     await expect(sample).toBeVisible();
     await expect(sample).toHaveAttribute("data-expanded", "false");
-    await expect.poll(liveFoldState).toMatchObject({ lines: "6", hasToggle: false });
-    await options.evaluate(() => { chrome.permissions.request = async () => true; });
-    await saveAppearance.click();
+    await expect(footer).toHaveAttribute("data-state", "saved");
     await expect.poll(liveFoldState).toMatchObject({ lines: "3", hasToggle: true, content: post.message });
     await options.reload();
     await expect(lines).toHaveValue("3");
@@ -180,7 +179,7 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
     await expect(times).toHaveText(newYorkTimes(false));
     await select(options, "clock-display", "12-hour (4:00 PM)");
     await expect(times).toHaveText(newYorkTimes(true));
-    await expect(options.getByTestId("options-save")).toBeEnabled();
+    await expect(footer).toHaveAttribute("data-state", "saved");
 
     await select(options, "theme", "Light");
     await expect(preview).toHaveAttribute("data-theme", "light");
@@ -196,7 +195,11 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
     await expect(options.locator("body")).toHaveAttribute("data-theme", optionsTheme ?? "dark");
 
     expect(preferencesReads).toBe(afterLive);
-    await options.getByRole("button", { name: "Discard changes", exact: true }).click();
+    await options.getByTestId("appearance-undo").click();
+    await expect(preview).toHaveCSS("background-color", "rgb(33, 34, 44)");
+    await select(options, "theme", "Mattermost (auto)");
+    await select(options, "clock-display", "Follow Mattermost");
+    await select(options, "timezone-display", "Follow Mattermost");
     await expect(times).toHaveText(["1:30 PM", "1:30 AM"]);
     await options.getByTestId("options-nav-conn").click();
     await options.locator("#mattermost-server-url").fill(origin + "/other");

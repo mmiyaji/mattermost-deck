@@ -645,7 +645,53 @@ async function loadPerformanceSettings(profile: DeckProfileSummary): Promise<Per
   return normalizePerformanceSettings(Object.fromEntries(entries));
 }
 
-export async function saveDeckSettings(settings: DeckSettings, origin?: string): Promise<void> {
+const APPEARANCE_STORAGE_ENCODERS = {
+  theme: normaliseTheme,
+  language: normaliseDeckLanguagePreference,
+  fontScalePercent: (value: number) => String(normaliseFontScalePercent(value)),
+  preferredRailWidth: (value: number) => String(normalisePreferredRailWidth(value)),
+  autoAdjustThreadLayout: String,
+  preferredColumnWidth: (value: number) => String(normalisePreferredColumnWidth(value)),
+  paneGap: (value: DeckPaneGap) => String(normaliseDeckPaneGap(value)),
+  showPaneResizeGuide: String,
+  postDisplayStyle: (value: PostDisplayStyle) => value,
+  postFoldLines: (value: number) => String(normalisePostFoldLines(value)),
+  teammateNamePreference: normaliseTeammateNamePreference,
+  postClockPreference: normalisePostClockPreference,
+  postTimeZonePreference: normalisePostTimeZonePreference,
+  columnColorEnabled: String,
+  columnColors: (value: ColumnColorSettings) => JSON.stringify(normaliseColumnColors(value)),
+  showImagePreviews: String,
+  showPostReactions: String,
+  reversedPostOrder: String,
+};
+
+export type AppearanceKey = keyof typeof APPEARANCE_STORAGE_ENCODERS;
+export type AppearancePatch = Partial<Pick<DeckSettings, AppearanceKey>>;
+export const APPEARANCE_KEYS = Object.keys(APPEARANCE_STORAGE_ENCODERS) as AppearanceKey[];
+
+function appearanceStorageValues(profileId: string, patch: AppearancePatch): Record<string, string> {
+  const values: Record<string, string> = {};
+  const set = <K extends AppearanceKey>(key: K, value: DeckSettings[K]) => {
+    const encode = APPEARANCE_STORAGE_ENCODERS[key] as (value: DeckSettings[K]) => string;
+    values[getProfileStorageKey(profileId, SETTINGS_KEYS[key])] = encode(value);
+  };
+  for (const key of APPEARANCE_KEYS) {
+    const value = patch[key];
+    if (value !== undefined) set(key, value);
+  }
+  if (patch.columnColorEnabled !== undefined) {
+    values[getProfileStorageKey(profileId, SETTINGS_KEYS.columnIdentityMode)] = patch.columnColorEnabled ? "color" : "icon";
+  }
+  return values;
+}
+
+/** Patch the profile shown in Options, not the active connection or its credentials. */
+export async function saveDeckAppearance(profileId: string, patch: AppearancePatch): Promise<void> {
+  await saveStoredStrings(appearanceStorageValues(profileId, patch));
+}
+
+export async function saveDeckSettings(settings: DeckSettings, origin?: string, keepSavedAppearanceOf?: string): Promise<void> {
   const normalizedServerUrl = normaliseServerUrl(settings.serverUrl);
   // The profile registry normalizes its argument to an origin. The credential
   // remains bound to normalizedServerUrl, including a deployment subpath.
@@ -702,31 +748,16 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string):
       [profileKey(SETTINGS_KEYS.allowedRouteKinds)]: normaliseAllowedRouteKinds(settings.allowedRouteKinds),
       [profileKey(SETTINGS_KEYS.allowedRouteKindsThreadsMigration)]: "true",
       [profileKey(SETTINGS_KEYS.healthCheckPath)]: normaliseHealthCheckPath(settings.healthCheckPath),
-      [profileKey(SETTINGS_KEYS.theme)]: settings.theme,
-      [profileKey(SETTINGS_KEYS.language)]: normaliseDeckLanguagePreference(settings.language),
-      [profileKey(SETTINGS_KEYS.fontScalePercent)]: String(normaliseFontScalePercent(settings.fontScalePercent)),
-      [profileKey(SETTINGS_KEYS.preferredRailWidth)]: String(normalisePreferredRailWidth(settings.preferredRailWidth)),
-      [profileKey(SETTINGS_KEYS.autoAdjustThreadLayout)]: settings.autoAdjustThreadLayout ? "true" : "false",
-      [profileKey(SETTINGS_KEYS.preferredColumnWidth)]: String(normalisePreferredColumnWidth(settings.preferredColumnWidth)),
-      [profileKey(SETTINGS_KEYS.paneGap)]: String(normaliseDeckPaneGap(settings.paneGap)),
-      [profileKey(SETTINGS_KEYS.showPaneResizeGuide)]: String(settings.showPaneResizeGuide),
-      [profileKey(SETTINGS_KEYS.postDisplayStyle)]: settings.postDisplayStyle,
-      [profileKey(SETTINGS_KEYS.postFoldLines)]: String(normalisePostFoldLines(settings.postFoldLines)),
-      [profileKey(SETTINGS_KEYS.teammateNamePreference)]: normaliseTeammateNamePreference(settings.teammateNamePreference),
-      [profileKey(SETTINGS_KEYS.postClockPreference)]: normalisePostClockPreference(settings.postClockPreference),
-      [profileKey(SETTINGS_KEYS.postTimeZonePreference)]: normalisePostTimeZonePreference(settings.postTimeZonePreference),
-      [profileKey(SETTINGS_KEYS.columnColorEnabled)]: settings.columnColorEnabled ? "true" : "false",
-      [profileKey(SETTINGS_KEYS.columnIdentityMode)]: settings.columnColorEnabled ? "color" : "icon",
+      // The first full save must seed legacy fallback values before marking the profile initialized.
+      ...((keepSavedAppearanceOf === profile.id &&
+        await hasStoredValue(profileKey(PROFILE_SETTINGS_INITIALIZED_KEY), "local"))
+        ? {} : appearanceStorageValues(profile.id, settings)),
       [profileKey(SETTINGS_KEYS.postClickAction)]: normalisePostClickAction(settings.postClickAction),
       [profileKey(SETTINGS_KEYS.highlightKeywords)]: normaliseHighlightKeywords(settings.highlightKeywords),
       [profileKey(SETTINGS_KEYS.highlightOwnMentions)]: String(settings.highlightOwnMentions),
       [profileKey(SETTINGS_KEYS.highlightBroadcastMentions)]: String(settings.highlightBroadcastMentions),
-      [profileKey(SETTINGS_KEYS.columnColors)]: JSON.stringify(normaliseColumnColors(settings.columnColors)),
-      [profileKey(SETTINGS_KEYS.showImagePreviews)]: settings.showImagePreviews ? "true" : "false",
-      [profileKey(SETTINGS_KEYS.showPostReactions)]: settings.showPostReactions ? "true" : "false",
       [profileKey(SETTINGS_KEYS.showPaneArrivals)]: settings.showPaneArrivals ? "true" : "false",
       [profileKey(SETTINGS_KEYS.highZIndex)]: settings.highZIndex ? "true" : "false",
-      [profileKey(SETTINGS_KEYS.reversedPostOrder)]: settings.reversedPostOrder ? "true" : "false",
       [profileKey(SETTINGS_KEYS.alwaysFollowNewPosts)]: settings.alwaysFollowNewPosts ? "true" : "false",
       [profileKey(SETTINGS_KEYS.persistMentionCache)]: settings.persistMentionCache ? "true" : "false",
       [profileKey(PROFILE_SETTINGS_INITIALIZED_KEY)]: "true",

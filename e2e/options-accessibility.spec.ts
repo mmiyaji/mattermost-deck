@@ -102,20 +102,25 @@ async function editFont(page: Page, value: string) {
   await page.getByRole("spinbutton", { name: /^Font Size/ }).fill(value);
 }
 
+async function editTeam(page: Page, value: string) {
+  await page.getByTestId("options-nav-conn").click();
+  await page.getByRole("textbox", { name: "Team (optional)", exact: true }).fill(value);
+}
+
 async function chooseProfile(page: Page, name: string) {
   await page.getByTestId("options-nav-profiles").click();
   await page.locator('[aria-labelledby="current-profile-label"][role="combobox"]').click();
   await page.getByRole("option", { name, exact: true }).click();
 }
 
-test("draft changes across panels can be undone and previews use the draft sizes and colors", async () => {
+test("appearance saves without committing connection drafts and previews sizes and colors", async () => {
   const fixture = await openOptions();
   const { page } = fixture;
   try {
     await seedProfiles(page);
     await expect(page.getByTestId("options-save")).toBeDisabled();
     await editFont(page, "120");
-    await expect(page.locator("#options-save-status")).toHaveText("You have unsaved changes");
+    await expect(page.locator("#options-save-status")).toContainText("Preview only");
     await expect(page.getByTestId("appearance-preview-deck")).toHaveCSS("font-size", "16.8px");
     const widths = page.getByTestId("appearance-width-details");
     await expect(widths).not.toHaveAttribute("open", "");
@@ -129,7 +134,6 @@ test("draft changes across panels can be undone and previews use the draft sizes
       await page.getByRole("spinbutton", { name: /^Individual pane width/ }).fill(width);
       await expect(page.getByTestId("appearance-preview-pane").first()).toHaveCSS("width", `${width}px`);
     }
-    const originalTheme = await page.locator('[aria-labelledby="theme-label"]').innerText();
     await page.locator('[aria-labelledby="theme-label"]').click();
     await page.getByRole("option", { name: "Dark", exact: true }).click();
     await expect(page.getByTestId("appearance-preview-deck")).toHaveAttribute("data-theme", "dark");
@@ -145,76 +149,131 @@ test("draft changes across panels can be undone and previews use the draft sizes
     await expect(page.getByRole("textbox", { name: "Team (optional)", exact: true })).toHaveValue("");
     await expect(page.getByTestId("options-save")).toBeDisabled();
     await page.getByTestId("options-nav-appearance").click();
-    await expect(page.getByRole("spinbutton", { name: /^Font Size/ })).toHaveValue("100");
-    await expect(page.locator('[aria-labelledby="theme-label"]')).toHaveText(originalTheme);
+    await expect(page.getByRole("spinbutton", { name: /^Font Size/ })).toHaveValue("120");
+    await expect(page.locator('[aria-labelledby="theme-label"]')).toHaveText("Dark");
     await page.getByTestId("appearance-preview-actual-size").check();
-    await expect(page.getByTestId("appearance-preview-deck")).toHaveCSS("width", "720px");
-    await expect(page.getByTestId("appearance-preview-pane").first()).toHaveCSS("width", "320px");
-    await expect(page.locator('.options-color-grid input[type="color"]').first()).toHaveValue("#2f6fed");
+    await expect(page.getByTestId("appearance-preview-deck")).toHaveCSS("width", "900px");
+    await expect(page.getByTestId("appearance-preview-pane").first()).toHaveCSS("width", "800px");
+    await expect(page.locator('.options-color-grid input[type="color"]').first()).toHaveValue("#123456");
     await page.setViewportSize({ width: 390, height: 844 });
     const bounds = await page.locator(".options-preview-scroll").boundingBox();
     expect(bounds).not.toBeNull();
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
-    const saveBounds = await page.getByTestId("options-save").boundingBox();
+    const saveBounds = await page.getByTestId("options-save-footer").boundingBox();
     expect(saveBounds!.x + saveBounds!.width).toBeLessThanOrEqual(390);
   } finally { await closeOptions(fixture); }
 });
 
-test("appearance previews slider, reaction and attachment drafts with Save reachable at narrow widths", async () => {
+test("appearance autosaves scoped values, previews the slider until release, and supports Undo", async () => {
   const fixture = await openOptions();
   const { page, worker } = fixture;
   try {
     await seedProfiles(page);
+    const read = () => worker.evaluate(async () => {
+      const s = await chrome.storage.local.get(null);
+      return {
+        server: s["mattermostDeck.serverUrl.v1"],
+        team: s["mattermostDeck.teamSlug.v1.profile.alpha"] ?? null,
+        gap: s["mattermostDeck.paneGap.v1.profile.alpha"] ?? null,
+        otherGap: s["mattermostDeck.paneGap.v1.profile.beta"] ?? null,
+        image: s["mattermostDeck.showImagePreviews.v1.profile.alpha"] ?? null,
+        reactions: s["mattermostDeck.showPostReactions.v1.profile.alpha"] ?? null,
+      };
+    });
+    await page.getByRole("textbox", { name: "Team (optional)", exact: true }).fill("connection-draft");
     await page.getByTestId("options-nav-appearance").click();
-    const preview = page.getByTestId("appearance-preview-deck");
-    const viewport = page.getByTestId("appearance-preview-viewport");
-    const gap = page.getByTestId("pane-gap");
     const footer = page.getByTestId("options-save-footer");
-    const save = page.getByTestId("options-save");
+    const preview = page.getByTestId("appearance-preview-deck");
+    const view = page.getByTestId("appearance-preview-viewport");
+    const gap = page.getByTestId("pane-gap");
     const media = page.getByTestId("image-previews");
-    await expect(footer).toHaveAttribute("data-state", "clean");
+    const undo = page.getByTestId("appearance-undo");
+    await expect(page.getByTestId("options-save")).toHaveCount(0);
+    await expect(footer).toContainText("Appearance changes save automatically");
     await expect(gap).toHaveAccessibleDescription(/Default: 6px/);
     await expect(page.getByTestId("appearance-font-size")).toHaveAccessibleDescription(/Default: 95%/);
-    await expect(page.getByTestId("appearance-width-details").locator("summary")).toBeVisible();
     await expect(page.getByTestId("appearance-rail-width")).toBeHidden();
-    await expect(viewport).toHaveAttribute("data-actual-size", "false");
-    await expect.poll(() => viewport.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+    await expect(view).toHaveAttribute("data-actual-size", "false");
+    await expect.poll(() => view.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
     await expect(page.getByTestId("appearance-preview-thumbnail")).toHaveCount(2);
     await expect(page.getByTestId("appearance-preview-thumbnail").first()).toHaveJSProperty("complete", true);
-    await expect.poll(() => page.getByTestId("appearance-preview-thumbnail").first().evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
-    await gap.focus();
+
+    const before = await read();
+    await gap.scrollIntoViewIfNeeded();
+    const rect = (await gap.boundingBox())!;
+    const y = rect.y + rect.height / 2;
+    await page.mouse.move(rect.x + rect.width * .29, y);
+    await page.mouse.down();
+    await page.mouse.move(rect.x + rect.width * .88, y, { steps: 16 });
+    await expect(gap).not.toHaveValue("6");
+    const changed = await gap.inputValue();
+    await expect(preview).toHaveCSS("gap", changed + "px");
+    await expect(footer).toHaveAttribute("data-state", "preview");
+    await expect(page.getByText("Unsaved preview", { exact: true })).toBeVisible();
+    // Even a pause while holding the thumb must not write intermediate widths.
+    await page.waitForTimeout(320);
+    expect(await read()).toEqual(before);
+    await page.mouse.up();
+    await expect(footer).toHaveAttribute("data-state", "saved");
+    expect(await read()).toEqual({ ...before, gap: changed });
+    await undo.click();
+    await expect(gap).toHaveValue("6");
+    await expect.poll(read).toEqual({ ...before, gap: "6" });
+    await expect(undo).toHaveCount(0);
     await gap.press("ArrowRight");
-    await expect(gap).toHaveValue("7");
-    await expect(preview).toHaveCSS("gap", "7px");
-    await expect(page.getByTestId("pane-gap-value")).toHaveText("7px");
+    await expect.poll(read).toEqual({ ...before, gap: "7" });
+
     await page.getByTestId("post-reactions").uncheck();
     await media.uncheck();
     await expect(page.getByTestId("appearance-preview-reactions")).toHaveCount(0);
     await expect(page.getByTestId("appearance-preview-thumbnail")).toHaveCount(0);
     await expect(page.getByTestId("appearance-preview-file")).toHaveCount(2);
-    await expect(footer).toHaveAttribute("data-state", "dirty");
-    await expect(page.getByText("Unsaved preview", { exact: true })).toBeVisible();
-    const readGap = () => worker.evaluate(async () => (await chrome.storage.local.get("mattermostDeck.paneGap.v1.profile.alpha"))["mattermostDeck.paneGap.v1.profile.alpha"] ?? null);
-    expect(await readGap()).toBe(null);
+    await expect.poll(read).toEqual({ ...before, gap: "7", image: "false", reactions: "false" });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(save).toBeInViewport();
-    const collapse = page.getByRole("button", { name: "Collapse", exact: true });
-    await collapse.click();
-    await expect(viewport).toBeHidden();
-    await expect(save).toBeInViewport();
+    await expect(undo).toBeInViewport();
+    await page.getByRole("button", { name: "Collapse", exact: true }).click();
+    await expect(view).toBeHidden();
+    await expect(undo).toBeInViewport();
     await page.getByRole("button", { name: "Show", exact: true }).click();
-    await expect(viewport).toBeVisible();
-    await expect.poll(() => viewport.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
-    await page.evaluate(() => { chrome.permissions.request = async () => true; });
-    await save.click();
-    await expect(footer).toHaveAttribute("data-state", "saved");
-    expect(await readGap()).toBe("7");
+    await expect(view).toBeVisible();
+    await page.getByTestId("options-nav-conn").click();
+    await expect(page.getByRole("textbox", { name: "Team (optional)", exact: true })).toHaveValue("connection-draft");
+    await expect(page.getByTestId("options-save")).toBeEnabled();
+    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
     await page.reload();
     await page.getByTestId("options-nav-appearance").click();
     await expect(gap).toHaveValue("7");
     await expect(media).not.toBeChecked();
-    await expect(save).toBeDisabled();
   } finally { await closeOptions(fixture); }
+});
+
+test("appearance save errors can be retried without asking for a host permission", async () => {
+  const f = await openOptions();
+  const { page } = f;
+  try {
+    await seedProfiles(page);
+    await page.evaluate(() => {
+      const saved = chrome.storage.local.set.bind(chrome.storage.local);
+      chrome.storage.local.set = (async (values: Record<string, unknown>) => {
+        if (Object.keys(values).some(key => key.startsWith("mattermostDeck.showPostReactions.v1"))) {
+          chrome.storage.local.set = saved;
+          throw new Error("test write rejection");
+        }
+        return saved(values);
+      }) as typeof chrome.storage.local.set;
+      chrome.permissions.request = async () => { throw new Error("appearance must not ask for permissions"); };
+    });
+    await page.getByTestId("options-nav-appearance").click();
+    const reactions = page.getByTestId("post-reactions");
+    await reactions.uncheck();
+    await expect(page.locator("#options-save-status")).toHaveAttribute("role", "alert");
+    await expect(page.locator("#options-save-status")).toHaveText(/Couldn't save/);
+    expect(await page.evaluate(async () => (await chrome.storage.local.get("mattermostDeck.showPostReactions.v1.profile.alpha"))["mattermostDeck.showPostReactions.v1.profile.alpha"] ?? null)).toBeNull();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByTestId("options-save-footer")).toHaveAttribute("data-state", "saved");
+    await expect(reactions).not.toBeChecked();
+    expect(await page.evaluate(async () => (await chrome.storage.local.get("mattermostDeck.showPostReactions.v1.profile.alpha"))["mattermostDeck.showPostReactions.v1.profile.alpha"])).toBe("false");
+  } finally { await closeOptions(f); }
 });
 
 test("saved appearance controls cannot be edited before local settings finish loading", async () => {
@@ -242,7 +301,7 @@ test("saved appearance controls cannot be edited before local settings finish lo
     await page.getByTestId("appearance-width-details").locator("summary").click();
     await expect(toggle).toBeChecked();
     await toggle.uncheck();
-    await expect(page.getByTestId("options-save")).toBeEnabled();
+    await expect(page.getByTestId("options-save-footer")).toHaveAttribute("data-state", "saved");
   } finally { await closeOptions(fixture); }
 });
 
@@ -251,7 +310,7 @@ test("normal save establishes a new undo baseline and prevents edits during an i
   const { page } = fixture;
   try {
     await seedProfiles(page);
-    await editFont(page, "115");
+    await editTeam(page, "saved-team");
     await page.evaluate(() => {
       chrome.permissions.request = () => new Promise<boolean>((resolve) => {
         (window as typeof window & { finishSettingsSave?: () => void }).finishSettingsSave = () => resolve(true);
@@ -263,13 +322,13 @@ test("normal save establishes a new undo baseline and prevents edits during an i
     await page.evaluate(() => (window as typeof window & { finishSettingsSave?: () => void }).finishSettingsSave?.());
     await expect(page.locator("#options-save-status")).toHaveAttribute("data-status-code", "saved");
     await expect(page.getByTestId("options-save")).toBeDisabled();
-    await editFont(page, "130");
+    await editTeam(page, "other-draft");
     await page.getByRole("button", { name: "Discard changes", exact: true }).click();
-    await expect(page.getByRole("spinbutton", { name: /^Font Size/ })).toHaveValue("115");
+    await expect(page.getByRole("textbox", { name: "Team (optional)", exact: true })).toHaveValue("saved-team");
     await expect(page.getByTestId("options-save")).toBeDisabled();
     await page.reload();
-    await page.getByTestId("options-nav-appearance").click();
-    await expect(page.getByRole("spinbutton", { name: /^Font Size/ })).toHaveValue("115");
+    await page.getByTestId("options-nav-conn").click();
+    await expect(page.getByRole("textbox", { name: "Team (optional)", exact: true })).toHaveValue("saved-team");
   } finally { await closeOptions(fixture); }
 });
 
@@ -278,7 +337,7 @@ test("profile switch cancel and discard keep the correct draft and saved profile
   const { page } = fixture;
   try {
     await seedProfiles(page);
-    await editFont(page, "120");
+    await editTeam(page, "source-draft");
     await chooseProfile(page, "beta");
     const dialog = page.getByRole("dialog", { name: "Save changes before switching?" });
     await expect(dialog).toBeVisible();
@@ -287,8 +346,8 @@ test("profile switch cancel and discard keep the correct draft and saved profile
     await expect(dialog).not.toBeVisible();
     await expect(page.locator('[aria-labelledby="current-profile-label"]')).toBeFocused();
     await expect(page.locator(".options-editing-target")).toContainText("alpha");
-    await page.getByTestId("options-nav-appearance").click();
-    await expect(page.getByRole("spinbutton", { name: /^Font Size/ })).toHaveValue("120");
+    await page.getByTestId("options-nav-conn").click();
+    await expect(page.getByRole("textbox", { name: "Team (optional)", exact: true })).toHaveValue("source-draft");
     await chooseProfile(page, "beta");
     await dialog.getByRole("button", { name: "Discard and switch", exact: true }).click();
     await expect(dialog).not.toBeVisible();
@@ -296,8 +355,8 @@ test("profile switch cancel and discard keep the correct draft and saved profile
     await expect(page.getByTestId("options-save")).toBeDisabled();
     await chooseProfile(page, "alpha");
     await expect(dialog).not.toBeVisible();
-    await page.getByTestId("options-nav-appearance").click();
-    await expect(page.getByRole("spinbutton", { name: /^Font Size/ })).toHaveValue("100");
+    await page.getByTestId("options-nav-conn").click();
+    await expect(page.getByRole("textbox", { name: "Team (optional)", exact: true })).toHaveValue("");
   } finally { await closeOptions(fixture); }
 });
 
@@ -306,7 +365,7 @@ test("save and switch does not switch on permission or storage failure, and pers
   const { page } = fixture;
   try {
     await seedProfiles(page);
-    await editFont(page, "125");
+    await editTeam(page, "saved-source");
     await chooseProfile(page, "beta");
     const dialog = page.getByRole("dialog", { name: "Save changes before switching?" });
     await page.evaluate(() => { chrome.permissions.request = async () => false; });
@@ -327,15 +386,15 @@ test("save and switch does not switch on permission or storage failure, and pers
     await dialog.getByRole("button", { name: "Save and switch", exact: true }).click();
     await expect(dialog).not.toBeVisible();
     await expect(page.locator(".options-editing-target")).toContainText("beta");
-    await page.getByTestId("options-nav-appearance").click();
-    await expect(page.getByRole("spinbutton", { name: /^Font Size/ })).toHaveValue("100");
+    await page.getByTestId("options-nav-conn").click();
+    await expect(page.getByRole("textbox", { name: "Team (optional)", exact: true })).toHaveValue("");
     await chooseProfile(page, "alpha");
-    await page.getByTestId("options-nav-appearance").click();
-    await expect(page.getByRole("spinbutton", { name: /^Font Size/ })).toHaveValue("125");
+    await page.getByTestId("options-nav-conn").click();
+    await expect(page.getByRole("textbox", { name: "Team (optional)", exact: true })).toHaveValue("saved-source");
     await expect(page.getByTestId("options-save")).toBeDisabled();
     await page.reload();
-    await page.getByTestId("options-nav-appearance").click();
-    await expect(page.getByRole("spinbutton", { name: /^Font Size/ })).toHaveValue("125");
+    await page.getByTestId("options-nav-conn").click();
+    await expect(page.getByRole("textbox", { name: "Team (optional)", exact: true })).toHaveValue("saved-source");
   } finally { await closeOptions(fixture); }
 });
 
@@ -512,7 +571,7 @@ test("read-only panels drop the save footer but keep it while a draft is pending
 
     // An edit made elsewhere must stay reachable from every panel, or the
     // draft would be stranded behind the navigation.
-    await editFont(page, "120");
+    await editTeam(page, "manual-draft");
     await expect(page.locator("#options-save-status")).toHaveText(/unsaved/i);
     await page.getByTestId("options-nav-security").click();
     await expect(footer).toBeVisible();

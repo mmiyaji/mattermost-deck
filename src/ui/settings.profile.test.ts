@@ -11,6 +11,7 @@ import {
   normalisePostFoldLines,
   normaliseServerUrl,
   originToPermissionPattern,
+  saveDeckAppearance,
   saveDeckSettings,
   subscribeDeckSettings,
 } from "./settings";
@@ -148,6 +149,37 @@ describe("profile-aware settings", () => {
         onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
       },
     });
+  });
+
+  it("autosaves only appearance keys of the loaded profile without initializing or selecting it", async () => {
+    const origin = "https://appearance.example.test";
+    localValues.set(SETTINGS_KEYS.serverUrl, origin);
+    localValues.set(SETTINGS_KEYS.teamSlug, "legacy-team");
+    const profile = (await loadDeckSettings(origin)).activeProfileId;
+    const registry = localValues.get(PROFILES_STORAGE_KEY);
+    await saveDeckAppearance(profile, { theme: "dark", postFoldLines: 9, columnColorEnabled: true });
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      [getProfileStorageKey(profile, SETTINGS_KEYS.theme)]: "dark",
+      [getProfileStorageKey(profile, SETTINGS_KEYS.postFoldLines)]: "9",
+      [getProfileStorageKey(profile, SETTINGS_KEYS.columnColorEnabled)]: "true",
+      [getProfileStorageKey(profile, SETTINGS_KEYS.columnIdentityMode)]: "color",
+    });
+    expect(chrome.storage.session.set).not.toHaveBeenCalled();
+    expect(chrome.storage.session.remove).not.toHaveBeenCalled();
+    expect(localValues.get(PROFILES_STORAGE_KEY)).toEqual(registry);
+    expect(localValues.has(getProfileStorageKey(profile, PROFILE_SETTINGS_INITIALIZED_KEY))).toBe(false);
+    expect(await loadDeckSettings(origin)).toMatchObject({
+      serverUrl: origin, teamSlug: "legacy-team", theme: "dark", postFoldLines: 9,
+    });
+  });
+
+  it("does not let a stale full settings draft overwrite newer saved appearance on the same initialized profile", async () => {
+    const origin = "https://appearance.example.test";
+    await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl: origin, theme: "light" }, origin);
+    const draft = await loadDeckSettings(origin);
+    await saveDeckAppearance(draft.activeProfileId, { theme: "dark" });
+    await saveDeckSettings({ ...draft, teamSlug: "manual-save" }, origin, draft.activeProfileId);
+    expect(await loadDeckSettings(origin)).toMatchObject({ theme: "dark", teamSlug: "manual-save" });
   });
 
   it("loads the real fresh-install default and persists only the unified style", async () => {
