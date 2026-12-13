@@ -19,7 +19,7 @@ import { persistUiSetting, STORAGE_ERROR_EVENT } from "./storageFailure";
 import { useChannelDirectory } from "./useChannelDirectory";
 import { useUserDirectory } from "./useUserDirectory";
 import { MEMORY_METADATA_TTL_MS } from "./memoryDirectory";
-import { VirtualPostList } from "./VirtualPostList";
+import { VirtualPostList, setCompactWidthChange } from "./VirtualPostList";
 import { initialWatchHistoryHeights } from "./initialPostHeights";
 import { createPaneArrivals, EMPTY_PANE_ARRIVALS, PaneArrivalsContext, revealArrivalPane, usePaneArrivals } from "./paneArrivals";
 import { createPaneArrivalMuteStore, getPaneArrivalMuteTargets, PaneArrivalMuteContext, usePaneArrivalMute } from "./paneArrivalMute";
@@ -2698,7 +2698,12 @@ function useRailWidth(
   }, []);
 
   useEffect(() => {
+    let cleanupFrame: number | undefined;
     const handleResize = () => {
+      // A new resize can arrive after the settle timer and before its frame.
+      if (cleanupFrame !== undefined) window.cancelAnimationFrame(cleanupFrame);
+      cleanupFrame = undefined;
+      setCompactWidthChange("viewport", true);
       const nextViewportWidth = window.innerWidth;
       const resizeInputs = resizeInputsRef.current;
       const syncOpenRightPane = (
@@ -2764,7 +2769,9 @@ function useRailWidth(
         flushSync(() => {
           setViewportResizeOverride(null);
         });
-        window.requestAnimationFrame(() => {
+        cleanupFrame = window.requestAnimationFrame(() => {
+          cleanupFrame = undefined;
+          setCompactWidthChange("viewport", false);
           document.getElementById(DECK_ROOT_ID)?.removeAttribute("data-deck-viewport-resizing");
           document.body.classList.remove(
             VIEWPORT_RESIZING_CLASS,
@@ -2779,6 +2786,8 @@ function useRailWidth(
     window.addEventListener("resize", handleResize);
     return () => {
       window.removeEventListener("resize", handleResize);
+      if (cleanupFrame !== undefined) window.cancelAnimationFrame(cleanupFrame);
+      setCompactWidthChange("viewport", false);
       document.getElementById(DECK_ROOT_ID)?.removeAttribute("data-deck-viewport-resizing");
       if (viewportResizeTimerRef.current !== null) {
         window.clearTimeout(viewportResizeTimerRef.current);
@@ -10031,7 +10040,13 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [isResizing, setIsResizing] = useState(false);
   useLayoutEffect(() => { invalidatePostDisclosureTypography(document); }, [deckSettings.fontScalePercent]);
   useLayoutEffect(() => {
-    if (isResizing) return pausePostDisclosureForWidthGesture(document);
+    if (!isResizing) return;
+    setCompactWidthChange("rail", true);
+    const release = pausePostDisclosureForWidthGesture(document);
+    return () => {
+      setCompactWidthChange("rail", false);
+      release();
+    };
   }, [isResizing]);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [headerAddPlacement, setHeaderAddPlacement] = useState<"right" | "below">("right");

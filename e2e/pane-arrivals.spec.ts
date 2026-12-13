@@ -7,12 +7,14 @@ import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
 const layouts = [
+  { mode: "twoRows", postStyle: "compact", width: 760, newestAtBottom: false },
   { mode: "twoRows", postStyle: "mattermost", width: 420, newestAtBottom: true },
   { mode: "row", postStyle: "mattermost", width: 420, newestAtBottom: true },
   { mode: "row", postStyle: "standard", width: 760, newestAtBottom: false },
   { mode: "twoRows", postStyle: "mattermost", width: 420, newestAtBottom: true, muteOnly: true },
 ] as const;
-for (const layout of layouts) test("muteOnly" in layout ? "temporary pane mute hides Deck notices only, including after expiry" : `${layout.mode} / ${layout.postStyle}: Views reveals a hidden pane and jumps to latest without marking read`, async ({}, info) => {
+for (const layout of layouts) test(layout.postStyle === "compact" ? "compact resize preserves an active reader and shows live arrivals" :
+  "muteOnly" in layout ? "temporary pane mute hides Deck notices only, including after expiry" : `${layout.mode} / ${layout.postStyle}: Views reveals a hidden pane and jumps to latest without marking read`, async ({}, info) => {
   test.setTimeout(75_000);
   const user = { id: "u".repeat(26), username: "tester" };
   const author = { id: "a".repeat(26), username: "mori" };
@@ -25,7 +27,8 @@ for (const layout of layouts) test("muteOnly" in layout ? "temporary pane mute h
     channel_id: channels[n].id, user_id: author.id, create_at: now + i * 1000, update_at: now + i * 1000, message,
   });
   const posts = channels.map((_, i) =>
-    Array.from({ length: 32 }, (_, j) => make(i, j, names[i] + " history " + j)).reverse());
+    Array.from({ length: 32 }, (_, j) => make(i, j, names[i] + " history " + j +
+      (layout.postStyle === "compact" ? " sample text for a test message that should wrap when narrow. More details to distinguish heights." : ""))).reverse());
   const readWrites: string[] = [];
   const srv = createServer((req,res) => {
     const u = new URL(req.url ?? "/", "http://localhost");
@@ -91,6 +94,7 @@ for (const layout of layouts) test("muteOnly" in layout ? "temporary pane mute h
       "mattermostDeck.persistPat.v1":"true",
       "mattermostDeck.layoutMode.v1":layout.mode,
       "mattermostDeck.railWidth.v1":layout.width,
+      ...(layout.postStyle === "compact" ? { "mattermostDeck.autoFitPaneWidths.v1": true } : {}),
       "mattermostDeck.layout.v1":channels.map((channel,i)=>({id:"pane"+i,type:"channelWatch",teamId:team.id,channelId:channel.id,width:305,...(layout.mode==="twoRows" ? {row:i<2?0:1} : {})})),
     }),{base,team,channels,layout});
     const page=await ctx.newPage();
@@ -140,6 +144,18 @@ for (const layout of layouts) test("muteOnly" in layout ? "temporary pane mute h
         const muteLabel = pane(3)?.querySelector("[data-pane-arrival-muted-until]");
         const jumpLatest = pane(3)?.querySelector(".deck-new-posts-button");
         return {
+          resize: layout.postStyle === "compact" && firstViewport ? (() => {
+            const rect = firstViewport.getBoundingClientRect();
+            const anchor = [...firstViewport.querySelectorAll<HTMLElement>("[data-deck-post-id]")].find(el =>
+              el.getBoundingClientRect().top >= rect.top && el.getBoundingClientRect().bottom <= rect.bottom);
+            const items = [...root.querySelectorAll<HTMLElement>(".deck-virtual-list--compact [data-known-size]")];
+            return {
+              handle: pos(root.querySelector(".deck-resizer")), width: pane(0)?.getBoundingClientRect().width,
+              anchor: anchor?.dataset.deckPostId, offset: anchor ? Math.round(anchor.getBoundingClientRect().top - rect.top) : null,
+              active: !!root.querySelector(".deck-resizer--active") || host!.hasAttribute("data-deck-viewport-resizing"),
+              settled: items.length > 8 && items.every(el => Math.round(el.getBoundingClientRect().height) === Number(el.dataset.knownSize)),
+            };
+          })() : null,
           targetSettings: targetClipped ? null : pos(targetSettings),
           mute15: pos(mute15), mute30: pos(mute30), unmute: pos(unmute),
           muteUntil: muteLabel?.getAttribute("datetime") ?? null,
@@ -182,6 +198,34 @@ for (const layout of layouts) test("muteOnly" in layout ? "temporary pane mute h
     await page.mouse.move(first.x, first.y);
     await page.mouse.wheel(0, historyWheel);
     await expect.poll(async () => (await inspect())?.firstGap ?? 0).toBeGreaterThan(100);
+
+    if (layout.postStyle === "compact") {
+      await expect.poll(async () => (await inspect())?.resize?.settled).toBe(true);
+      const before = (await inspect())!.resize!;
+      expect(before.anchor).toBeTruthy();
+      const handle = before.handle!;
+      await page.mouse.move(handle.x, handle.y);
+      await page.mouse.down();
+      await page.mouse.move(handle.x + 210, handle.y, { steps: 12 });
+      const post = make(3, 46, "A fresh message at the newest edge while the rail is held. Here are more details about the release.");
+      posts[3].unshift(post);
+      emit!(post);
+      await expect.poll(async () => inspect("", post.id)).toMatchObject({ targetPost: true, gap: 0, resize: { active: true } });
+      const held = (await inspect())!;
+      expect(held.firstGap).toBeGreaterThan(100);
+      expect(held.resize!.width!).toBeLessThan(before.width! - 65);
+      await page.mouse.move(handle.x, handle.y, { steps: 12 });
+      await page.mouse.up();
+      for (const width of [1040, 1560, 1120]) await page.setViewportSize({ width, height: 940 });
+      await expect.poll(async () => (await inspect())?.resize).toMatchObject({ active: false, settled: true });
+      await page.setViewportSize({ width: 1560, height: 940 });
+      await expect.poll(async () => inspect("", post.id)).toMatchObject({
+        targetPost: true, gap: 0, resize: { width: before.width, anchor: before.anchor, active: false, settled: true },
+      });
+      expect(Math.abs((await inspect())!.resize!.offset! - before.offset!)).toBeLessThanOrEqual(2);
+      expect(readWrites).toEqual([]);
+      return;
+    }
 
     // Read older posts with genuine browser input while the target is visible.
     // Then clip its row before posting. Setting scrollTop on a clipped list after

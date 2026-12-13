@@ -28,7 +28,8 @@ interface PreviewEnvironment {
 
 /** A probe needs several write/read rounds. Do each round across a batch,
  * so hundreds of posts do not each force a synchronous browser layout. */
-function runPreviewBatch(tasks: PreviewTask[]): void {
+function runPreviewBatch(tasks: PreviewTask[]): boolean {
+  let probed = false;
   const queues: Record<MeasurePhase, PreviewTask[]> = { read: [], write: [] };
   const advance = (task: PreviewTask) => {
     const step = task.next();
@@ -37,10 +38,12 @@ function runPreviewBatch(tasks: PreviewTask[]): void {
   tasks.forEach(advance);
   while (queues.read.length || queues.write.length) {
     const phase = queues.read.length ? "read" : "write";
+    if (phase === "write") probed = true;
     const round = queues[phase];
     queues[phase] = [];
     round.forEach(advance);
   }
+  return probed;
 }
 const previewEnvironments = new WeakMap<Document, PreviewEnvironment>();
 const PREVIEW_RESIZE_SETTLE_MS = 200;
@@ -75,8 +78,9 @@ function previewEnvironment(doc: Document): PreviewEnvironment {
         batch.push(item.measure());
         if (batch.length === PREVIEW_MEASURE_BATCH_SIZE) break;
       }
-      runPreviewBatch(batch);
-      if (view.performance.now() - start >= PREVIEW_MEASURE_FRAME_BUDGET_MS) break;
+      // At most one batch of forced layouts per frame, even on a fast
+      // clock. Cached cuts and naturally short rows keep the time budget.
+      if (runPreviewBatch(batch) || view.performance.now() - start >= PREVIEW_MEASURE_FRAME_BUDGET_MS) break;
     }
     if (pending.size) frame = view.requestAnimationFrame(flush);
   };

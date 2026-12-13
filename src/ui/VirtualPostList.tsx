@@ -1,5 +1,5 @@
 import React from "react";
-import { Virtuoso, type ListProps, type VirtuosoHandle } from "react-virtuoso";
+import { Virtuoso, type ListProps, type SizeFunction, type VirtuosoHandle } from "react-virtuoso";
 
 // Keep these component identities stable: inline definitions remount the list.
 const List = React.forwardRef<HTMLDivElement, ListProps>(function List(props, ref) {
@@ -29,6 +29,36 @@ function sameEntryOrder<T extends { key: string }>(previous: T[], next: T[]): bo
     previous.every((entry, index) => entry.key === next[index].key));
 }
 
+// Virtuoso publishes a changed size tree for each compact list. During a
+// shared width change those writes make the next pane's frame force layout.
+// Keep the DOM wrapping live, then publish the final sizes once per list.
+const widthChanges = new Set<"rail" | "viewport">();
+const pendingHeights = new Set<() => void>();
+// Each callback reinstalls a list observer. Stagger their next-frame reads;
+// a new gesture interrupts the drain without losing the remaining lists.
+const COMPACT_LISTS_PER_FRAME = 3;
+let heightFrame: number | undefined;
+function flushCompactHeights() {
+  heightFrame = undefined;
+  let remaining = COMPACT_LISTS_PER_FRAME;
+  for (const check of pendingHeights) {
+    pendingHeights.delete(check);
+    check();
+    if (--remaining === 0) break;
+  }
+  if (pendingHeights.size) heightFrame = requestAnimationFrame(flushCompactHeights);
+}
+
+export function setCompactWidthChange(source: "rail" | "viewport", active: boolean) {
+  if (active) {
+    widthChanges.add(source);
+    if (heightFrame !== undefined) cancelAnimationFrame(heightFrame);
+    heightFrame = undefined;
+  } else if (widthChanges.delete(source) && !widthChanges.size && pendingHeights.size) {
+    heightFrame = requestAnimationFrame(flushCompactHeights);
+  }
+}
+
 type SizeHintState = { initialHeights: number[] | null | undefined };
 
 // Arbitrary confirmations can remove rows above the viewport. Preserve the
@@ -43,6 +73,30 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
   }
 
   private handle = React.createRef<VirtuosoHandle>();
+  private measuredRows = new WeakSet<HTMLElement>();
+  private measureCompact: SizeFunction = (element, field) => {
+    const actual = Math.round(element.getBoundingClientRect()[field === "offsetHeight" ? "height" : "width"]);
+    if (widthChanges.size && field === "offsetHeight" && this.measuredRows.has(element)) {
+      const known = Number(element.dataset.knownSize);
+      const { viewport } = this.props;
+      // Only defer a resized row already mounted at the newest edge. Readers,
+      // fresh rows, and a viewport that outgrows its overscan stay live.
+      if (known > 0 && known !== actual && viewport.scrollTop === 0 &&
+          (element.parentElement?.lastElementChild?.getBoundingClientRect().bottom ?? 0) >= viewport.getBoundingClientRect().bottom) {
+        pendingHeights.add(this.remeasureCompact);
+        return known;
+      }
+    }
+    this.measuredRows.add(element);
+    return actual;
+  };
+  private compactItemSize = this.measureCompact;
+  private remeasureCompact = () => {
+    // A fresh size callback re-observes the rendered rows on the next
+    // Virtuoso frame without discarding the measured tree or remounting.
+    this.compactItemSize = (element, field) => this.measureCompact(element, field);
+    this.forceUpdate();
+  };
   private frame = 0;
   private pendingReaderAnchors: Exclude<Anchor, "latest"> = null;
   private resizeObserver?: ResizeObserver;
@@ -190,6 +244,11 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     this.observeNativeViewport();
   }
   componentWillUnmount() {
+    pendingHeights.delete(this.remeasureCompact);
+    if (!pendingHeights.size && heightFrame !== undefined) {
+      cancelAnimationFrame(heightFrame);
+      heightFrame = undefined;
+    }
     this.cancelKeyboardEdge();
     this.cancel();
     this.props.viewport.removeEventListener("wheel", this.onUserScroll);
@@ -297,6 +356,7 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     computeItemKey={(_index, entry) => entry.key}
     defaultItemHeight={useDefaultHeight ? (compact ? 36 : 128) : undefined}
     heightEstimates={initialHeights ?? undefined}
+    {...(compact && !reversed ? { itemSize: this.compactItemSize } : {})}
     initialTopMostItemIndex={reversed ? { index: "LAST", align: "end" } : 0}
     increaseViewportBy={320}
     alignToBottom={alignShortHistoryToBottom}
