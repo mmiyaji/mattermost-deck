@@ -36,6 +36,8 @@ async function inspect(row: Locator) {
       text: ratio(fg,bg),
       ring: styles.outlineStyle === "solid" && parseFloat(styles.outlineWidth) >= 2 ? ratio(blend(rgba(styles.outlineColor),bg),bg) : 0,
       mark: mark && getComputedStyle(mark).visibility === "visible",
+      weight: Number(styles.fontWeight),
+      rgb: bg.slice(0,3).map(Math.round),
       background: styles.backgroundColor
     };
   });
@@ -91,11 +93,12 @@ test("keeps selected and focused rows distinct in rail palettes", async ({page},
     import { extractMattermostThemeStyle } from "./src/ui/mattermostTheme";
     import { ShadowRootContext } from "./src/ui/ShadowRootContext";
     const id = new URLSearchParams(location.search).get("theme");
-    if (id === "follow-light" || id === "follow-dark") {
+    if (id.startsWith("follow")) {
       const dark=id==="follow-dark";
       Object.entries({
         "--center-channel-bg":dark?"#191b1f":"#ffffff","--center-channel-color":dark?"#e3e4e8":"#3f4350",
-        "--button-bg":dark?"#81a3ef":"#1c58d9","--sidebar-teambar-bg":dark?"#292c33":"#162545"
+        "--button-bg":dark?"#4a7ce8":id==="follow-light-weak"?"#fffafa":"#1c58d9",
+        "--mention-highlight-link":dark?"#a4f4f4":"#1b1d22","--sidebar-teambar-bg":dark?"#292c33":"#162545"
       }).forEach(([k,v])=>document.documentElement.style.setProperty(k,v));
     }
     const root=document.querySelector("main").attachShadow({mode:"open"});
@@ -111,15 +114,31 @@ test("keeps selected and focused rows distinct in rail palettes", async ({page},
            style={{...follow?extractMattermostThemeStyle():preset,padding:24,width:420}}>
         <CustomSelect ariaLabel="Team" value="design" placeholder="Choose team" allowClear={false} onChange={()=>{}}
           options={[{value:"engineering",label:"Engineering"},{value:"design",label:"Design"},{value:"operations",label:"Operations"},{value:"project",label:"Project"}]}/>
+        <div style={{marginTop:320}}>
+          <div className="deck-add-menu" style={{position:"static"}}>
+            <div className="deck-add-placement"><button className="deck-add-item" data-testid="selected-placement" aria-pressed="true">Same row</button></div>
+          </div>
+          <button className="deck-merged-watch-chip deck-merged-watch-filter" data-testid="selected-filter" aria-pressed="true">All</button>
+          <button className="deck-merged-watch-chip deck-merged-watch-filter" data-testid="unselected-filter" aria-pressed="false">Design</button>
+        </div>
       </div></ShadowRootContext.Provider></I18nextProvider>);
     });`,loader:"tsx",resolveDir:process.cwd()},bundle:true,write:false,format:"iife",loader:{".png":"binary"},logLevel:"silent"});
   await page.route("http://127.0.0.1:8089/**",route=>route.fulfill(route.request().url().endsWith("test.js")
     ? {contentType:"text/javascript",body:bundle.outputFiles[0].text}
     : {contentType:"text/html",body:'<meta charset="utf-8"><main></main><script src="/test.js"></script>'}));
   const results=[];
-  for (const id of [...DECK_THEME_PRESET_IDS,"light","dark","follow-light","follow-dark"]) {
+  for (const id of [...DECK_THEME_PRESET_IDS,"light","dark","follow-light","follow-dark","follow-light-weak"]) {
     await page.goto("http://127.0.0.1:8089/?theme="+id);
     const resultsForTheme=await checkMenu(page,page.getByRole("combobox",{name:"Team"}),["mm-quartz","community-dracula"].includes(id)?testInfo.outputPath(id+".png"):undefined);
+    const states = await Promise.all(["selected-placement","selected-filter","unselected-filter"].map(key => inspect(page.getByTestId(key))));
+    expect(states[0].text, `${id} placement contrast`).toBeGreaterThanOrEqual(4.5);
+    expect(states[1].text, `${id} filter contrast`).toBeGreaterThanOrEqual(4.5);
+    expect(states[1].weight).toBeGreaterThan(states[2].weight);
+    const expected = id === "follow-light" ? [223,232,250] : id === "follow-dark" ? [32,41,59] : null;
+    if (expected) {
+      expect(states[0].rgb).toEqual(expected);
+      expect(states[1].rgb).toEqual(expected);
+    }
     results.push({id,...resultsForTheme});
   }
   console.log("RAIL DROPDOWN",JSON.stringify(results));

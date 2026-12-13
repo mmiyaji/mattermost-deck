@@ -52,6 +52,12 @@ export const railCssText = `
   }
 
   .deck-shell {
+    /* Keep selection tied to the primary button hue. The readability-picked
+       accent can be a neutral fallback and still drives unrelated cues. */
+    --deck-selection-hue: var(--deck-button-bg);
+    --deck-selection-fill: color-mix(in srgb, var(--deck-selection-hue) 14%, var(--deck-panel));
+    --deck-selection-border: color-mix(in srgb, var(--deck-selection-hue) 42%, var(--deck-border));
+    --deck-selection-ink: color-mix(in srgb, var(--deck-text) 82%, var(--deck-selection-hue));
     display: flex;
     flex-direction: column;
     gap: 0;
@@ -216,7 +222,7 @@ export const railCssText = `
     min-width: 0;
   }
 
-  .deck-views-wrap .deck-topbar-button[data-views-auto-width] > svg { color: var(--deck-button-bg); }
+  .deck-views-wrap .deck-topbar-button[data-views-auto-width] > svg { color: var(--deck-selection-hue); }
 
   .deck-topbar-button .deck-button-label {
     overflow: hidden;
@@ -224,6 +230,8 @@ export const railCssText = `
   }
 
   .deck-add-menu {
+    --deck-menu-surface: var(--deck-popup-bg, var(--deck-panel));
+    --deck-menu-selection-fill: color-mix(in srgb, var(--deck-selection-hue) 14%, var(--deck-menu-surface));
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
@@ -245,14 +253,6 @@ export const railCssText = `
 
   .deck-add-menu--compact {
     min-width: 240px;
-  }
-
-  .deck-add-menu:is(.deck-add-menu--views, .deck-add-menu--compact) {
-    /* Use the host's button hue, not the contrast-picked emphasis color,
-       which can come from dark mention text in themes such as Denim. */
-    --deck-view-tint: var(--deck-button-bg);
-    --deck-view-menu-surface: var(--deck-popup-bg, var(--deck-panel));
-    --deck-view-selected-ink: color-mix(in srgb, var(--deck-text) 72%, var(--deck-view-tint));
   }
 
   .deck-add-menu--views,
@@ -345,8 +345,8 @@ export const railCssText = `
   }
 
   .deck-add-menu .deck-save-current-set {
-    background: color-mix(in srgb, var(--deck-view-tint) 7%, var(--deck-view-menu-surface));
-    border-color: color-mix(in srgb, var(--deck-view-tint) 24%, var(--deck-border));
+    background: color-mix(in srgb, var(--deck-selection-hue) 7%, var(--deck-menu-surface));
+    border-color: color-mix(in srgb, var(--deck-selection-hue) 24%, var(--deck-border));
     font-weight: 600;
   }
 
@@ -399,12 +399,11 @@ export const railCssText = `
   .deck-add-placement .deck-add-item:disabled { opacity: .5; cursor: not-allowed; }
   :is(${addPlacementPreview}) > .deck-pane-frame > .deck-column,
   :is(${addPlacementPreview}):not(:has(> .deck-pane-frame)) {
-    outline: 2px solid color-mix(in srgb, var(--deck-accent) 68%, transparent); outline-offset: -2px;
+    outline: 2px solid color-mix(in srgb, var(--deck-selection-hue) 68%, transparent); outline-offset: -2px;
   }
   .deck-add-menu .deck-add-placement [aria-pressed="true"] {
-    /* Pull the label toward the readable foreground on pale or saturated accents. */
-    color: color-mix(in srgb, var(--deck-text) 28%, var(--deck-accent)); background: var(--deck-accent-soft);
-    border-color: color-mix(in srgb, var(--deck-accent) 30%, var(--deck-border));
+    color: var(--deck-selection-ink); background: var(--deck-menu-selection-fill);
+    border-color: var(--deck-selection-border);
     font-weight: 600;
   }
   .deck-add-menu .deck-add-placement button:focus-visible {
@@ -439,16 +438,16 @@ export const railCssText = `
   .deck-add-pane-item:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   .deck-add-pane-current {
     /* A shortcut, not another selected state: keep the icon and border distinct. */
-    background: color-mix(in srgb, var(--deck-accent) 6.5%, var(--deck-card));
-    border-color: color-mix(in srgb, var(--deck-accent) 29%, var(--deck-border));
+    background: color-mix(in srgb, var(--deck-selection-hue) 6.5%, var(--deck-card));
+    border-color: color-mix(in srgb, var(--deck-selection-hue) 29%, var(--deck-border));
     font-weight: 600;
   }
   .deck-add-pane-current .deck-menu-label { max-inline-size: 100%; }
   .deck-add-pane-current .deck-menu-label > span:last-child {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start;
   }
-  .deck-add-pane-current:hover { background: color-mix(in srgb, var(--deck-accent) 15%, var(--deck-card)); }
-  .deck-current-channel-icon { color: var(--deck-accent); }
+  .deck-add-pane-current:hover { background: color-mix(in srgb, var(--deck-selection-hue) 15%, var(--deck-card)); }
+  .deck-current-channel-icon { color: var(--deck-selection-ink); }
 
   .deck-add-item--recent {
     flex-direction: column;
@@ -915,8 +914,11 @@ export const railCssText = `
     background: var(--deck-panel);
   }
 
-  .deck-topbar-actions :is(.deck-topbar-button.deck-button--secondary, .deck-actions-button):hover:not(:disabled) {
+  .deck-topbar-actions :is(.deck-topbar-button.deck-button--secondary, .deck-actions-button):hover:not(:disabled, [aria-expanded="true"]) {
     background: color-mix(in srgb, var(--deck-text) 10%, var(--deck-panel));
+  }
+  .deck-topbar-actions :is(.deck-topbar-button.deck-button--secondary, .deck-actions-button)[aria-expanded="true"] {
+    background: var(--deck-selection-fill); border-color: var(--deck-selection-border);
   }
 
   .deck-topbar-actions :is(.deck-topbar-button, .deck-actions-button):focus-visible {
@@ -959,15 +961,9 @@ export const railCssText = `
   }
 
   .deck-icon-button--active {
-    background: rgba(217, 119, 6, 0.18);
-    color: #f59e0b;
-    border-color: rgba(217, 119, 6, 0.35);
-  }
-
-  .deck-shell[data-theme="light"] .deck-icon-button--active {
-    background: rgba(217, 119, 6, 0.12);
-    color: #b45309;
-    border-color: rgba(217, 119, 6, 0.3);
+    background: var(--deck-selection-fill);
+    color: var(--deck-selection-ink);
+    border-color: var(--deck-selection-border);
   }
 
   .deck-icon-button--plain {
@@ -1541,6 +1537,7 @@ export const railCssText = `
      Keep the browser's accessible checkbox, using the pane's color scheme. */
   .deck-pane-settings .deck-toggle > input[type="checkbox"] {
     color-scheme: var(--deck-pane-control-scheme, inherit);
+    accent-color: var(--deck-selection-hue);
   }
 
   .deck-field--inline {
@@ -1677,9 +1674,10 @@ export const railCssText = `
   }
 
   .deck-shell .mm-custom-select-option--selected {
-    background: color-mix(in srgb, var(--deck-panel) 94%, var(--deck-text) 6%);
+    background: var(--deck-selection-fill);
     font-weight: 650;
   }
+  .deck-shell .mm-custom-select-option--selected .mm-custom-select-option-check { color: var(--deck-selection-ink); }
 
   /* Active descendant has no DOM focus of its own. Keep its ring independent
      of the saved selection, even when the pointer and keyboard cross paths. */
@@ -1900,7 +1898,7 @@ export const railCssText = `
   }
   .deck-post-thread-preview > .deck-channel-pins-scroll { padding-top: 4px; }
   .deck-shell .deck-post-thread-preview .deck-post-item[data-deck-post-thread-selected] > .deck-card--post {
-    background: color-mix(in srgb, var(--deck-accent) 5%, var(--deck-panel));
+    background: color-mix(in srgb, var(--deck-selection-hue) 5%, var(--deck-panel));
   }
   .deck-post-thread-preview .deck-list-separator--thread-replies { margin-block: 4px; }
   .deck-post-thread-more { align-self: center; flex: none; margin: 4px 0; }
@@ -1935,8 +1933,8 @@ export const railCssText = `
     flex: 0 0 22px; width: 22px; height: 22px;
   }
   .deck-post-surrounding-item[data-deck-post-surrounding-selected] {
-    background: var(--deck-accent-soft);
-    border-color: color-mix(in srgb, var(--deck-accent) 40%, var(--deck-border));
+    background: var(--deck-selection-fill);
+    border-color: var(--deck-selection-border);
   }
   .deck-post-surrounding-copy { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .deck-post-surrounding-byline { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; line-height: 1.35; }
@@ -3579,8 +3577,8 @@ export const railCssText = `
     white-space: nowrap;
   }
   .deck-reaction-chip[data-mine] {
-    background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-panel));
-    border-color: color-mix(in srgb, var(--deck-accent) 36%, var(--deck-border-strong));
+    background: var(--deck-selection-fill);
+    border-color: var(--deck-selection-border);
   }
   .deck-reaction-summary:hover :is(.deck-reaction-chip, .deck-reaction-overflow) { border-color: var(--deck-accent); }
   .deck-reaction-summary:focus-visible { outline: 1px solid var(--deck-accent); outline-offset: 2px; border-radius: 5px; }
@@ -3654,7 +3652,8 @@ export const railCssText = `
     font-variant-numeric: tabular-nums;
   }
   .deck-reaction-detail-chip[data-mine] {
-    border-color: color-mix(in srgb, var(--deck-accent) 65%, var(--deck-border-strong));
+    background: var(--deck-selection-fill);
+    border-color: var(--deck-selection-border);
   }
   button.deck-reaction-detail-chip { cursor: pointer; }
   button.deck-reaction-detail-chip[aria-disabled="true"] { cursor: default; opacity: 0.6; }
@@ -3898,9 +3897,9 @@ export const railCssText = `
     overflow-wrap: anywhere;
   }
   .deck-layout-mode [aria-pressed="true"] {
-    color: var(--deck-accent);
-    background: var(--deck-panel);
-    border-color: var(--deck-border-strong);
+    color: var(--deck-selection-ink);
+    background: var(--deck-selection-fill);
+    border-color: var(--deck-selection-border);
   }
   .deck-column-header { flex-wrap: wrap; }
   .deck-column-actions { flex-wrap: wrap; flex-shrink: 0; max-width: 100%; gap: 4px; }
@@ -4044,21 +4043,21 @@ export const railCssText = `
   .deck-pane-width-hint { margin: 0; }
   :is(.deck-add-menu--views, .deck-add-menu--compact)
     :is(.deck-pane-width-modes, .deck-layout-mode:not(.deck-add-placement)) [aria-pressed="true"] {
-    color: var(--deck-view-selected-ink);
-    background: color-mix(in srgb, var(--deck-view-tint) 14%, var(--deck-view-menu-surface));
-    border-color: color-mix(in srgb, var(--deck-view-tint) 42%, var(--deck-border));
+    color: var(--deck-selection-ink);
+    background: var(--deck-menu-selection-fill);
+    border-color: var(--deck-selection-border);
     font-weight: 600;
   }
   .deck-pane-width-modes .deck-add-item { gap: 6px; padding-inline: 8px; }
   .deck-pane-width-modes .deck-add-item > span { min-inline-size: 0; }
   :is(.deck-add-menu--views, .deck-add-menu--compact)
     :is(.deck-pane-width-modes, .deck-layout-mode:not(.deck-add-placement)) [aria-pressed="false"]:not(:disabled):hover {
-    background: color-mix(in srgb, var(--deck-text) 9%, var(--deck-view-menu-surface));
+    background: color-mix(in srgb, var(--deck-text) 9%, var(--deck-menu-surface));
     border-color: var(--deck-border-strong);
   }
   :is(.deck-add-menu--views, .deck-add-menu--compact)
     :is(.deck-pane-width-modes, .deck-layout-mode:not(.deck-add-placement)) [aria-pressed="true"]:not(:disabled):hover {
-    background: color-mix(in srgb, var(--deck-view-tint) 19%, var(--deck-view-menu-surface));
+    background: color-mix(in srgb, var(--deck-selection-hue) 19%, var(--deck-menu-surface));
   }
   .deck-pane-width-modes .deck-add-item:focus-visible {
     outline: 2px solid var(--deck-accent); outline-offset: -2px;
@@ -4328,7 +4327,7 @@ ${tooltipCss}
     min-width: 0; max-width: none; overflow: hidden; gap: var(--deck-pane-title-glyph-gap);
   }
   .deck-pane-title-trigger:is(:hover, [aria-expanded="true"]) {
-    background: color-mix(in srgb, var(--deck-accent) 13%, var(--deck-panel));
+    background: var(--deck-selection-fill);
   }
   .deck-pane-title-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   .deck-channel-heading-line { display: flex; align-items: center; gap: 3px; min-width: 0; block-size: var(--deck-pane-title-height); }
@@ -4343,6 +4342,7 @@ ${tooltipCss}
   .deck-channel-members-trigger:is(:hover, [aria-expanded="true"]) {
     background: var(--deck-overlay-action-hover);
   }
+  .deck-channel-members-trigger[aria-expanded="true"] { background: var(--deck-selection-fill); }
   .deck-channel-members-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   @container (max-width: 240px) {
     .deck-column > .deck-column-header {
@@ -4389,7 +4389,7 @@ ${tooltipCss}
   .deck-channel-details-action > svg { flex: none; }
   .deck-channel-details-action[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
   .deck-channel-details-action:is(:hover, [aria-expanded="true"]) {
-    background: color-mix(in srgb, var(--deck-accent) 11%, var(--deck-panel));
+    background: color-mix(in srgb, var(--deck-selection-hue) 11%, var(--deck-panel));
   }
   .deck-channel-info-body { padding: 5px 8px 8px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
   .deck-channel-info-body dl { margin: 0 0 7px; }
@@ -4409,7 +4409,7 @@ ${tooltipCss}
     border: 0; border-radius: 5px; color: inherit; background: transparent; font: inherit; cursor: pointer;
   }
   .deck-channel-member-toggle:is(:hover, [aria-expanded="true"]) {
-    background: color-mix(in srgb, var(--deck-accent) 11%, var(--deck-panel));
+    background: color-mix(in srgb, var(--deck-selection-hue) 11%, var(--deck-panel));
   }
   .deck-channel-member-toggle:focus-visible, .deck-channel-member-actions a:focus-visible {
     outline: 2px solid var(--deck-accent); outline-offset: -2px;
@@ -4463,10 +4463,12 @@ ${tooltipCss}
     color: var(--deck-text); background: var(--deck-panel); border-color: var(--deck-border-strong);
     cursor: pointer;
   }
-  .deck-merged-watch-filter:not(:disabled):hover { background: var(--deck-accent-soft); }
+  .deck-merged-watch-filter[aria-pressed="false"]:not(:disabled):hover {
+    background: color-mix(in srgb, var(--deck-text) 6%, var(--deck-panel));
+  }
   .deck-merged-watch-filter[aria-pressed="true"] {
-    background: var(--deck-accent-soft); border-color: var(--deck-accent-strong);
-    color: var(--deck-accent-strong); font-weight: 650;
+    background: var(--deck-selection-fill); border-color: var(--deck-selection-border);
+    color: var(--deck-selection-ink); font-weight: 650;
   }
   .deck-merged-watch-filter:focus-visible { outline: 2px solid var(--deck-accent-strong); outline-offset: -2px; }
   .deck-merged-watch-filter:disabled { opacity: .65; cursor: default; }
@@ -4584,10 +4586,9 @@ ${tooltipCss}
     font-size: calc(12px * var(--deck-font-scale)); line-height: 1.45; overflow-wrap: anywhere;
   }
   .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-option--selected {
-    background: color-mix(in srgb, var(--deck-accent) 11%, var(--deck-panel));
+    background: var(--deck-selection-fill);
     font-weight: 600;
   }
-  .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-option--selected .mm-custom-select-option-check { color: var(--deck-accent); }
   .deck-shell .mm-custom-select-menu--pane-target .mm-custom-select-option--focused,
   .deck-shell .mm-custom-select-clear-action:focus-visible {
     outline: 1px solid var(--deck-accent); outline-offset: -1px;
@@ -4786,8 +4787,9 @@ ${tooltipCss}
     border-radius: var(--deck-overlay-action-radius);
   }
   .deck-column .deck-column-actions > [data-pane-control="focus"][aria-pressed="true"] {
-    color: var(--deck-accent);
+    background: var(--deck-selection-fill); color: var(--deck-selection-ink);
   }
+  .deck-column .deck-post-item .deck-favorite-button[aria-pressed="true"] { color: var(--deck-selection-ink); }
   .deck-column .deck-column-actions > .deck-icon-button:is(:hover, :focus-visible, :active):not(:disabled),
   .deck-column .deck-post-item .deck-favorite-button:is(:hover, :focus-visible, :active):not(:disabled) {
     background: var(--deck-overlay-action-hover);
@@ -4804,8 +4806,8 @@ ${tooltipCss}
   }
   .deck-search-filter-chip {
     display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; padding: 2px 3px 2px 7px;
-    border: 1px solid color-mix(in srgb, var(--deck-accent) 25%, var(--deck-border)); border-radius: 5px;
-    background: var(--deck-accent-soft); color: var(--deck-text); font-size: calc(11px * var(--deck-font-scale));
+    border: 1px solid var(--deck-selection-border); border-radius: 5px;
+    background: var(--deck-selection-fill); color: var(--deck-text); font-size: calc(11px * var(--deck-font-scale));
   }
   .deck-search-filter-chip-label { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
   .deck-search-filter-remove, .deck-search-filter-trigger {
@@ -4815,13 +4817,19 @@ ${tooltipCss}
   }
   .deck-search-filter-remove { display: inline-grid; place-items: center; flex: none; padding: 1px; width: 22px; min-height: 22px; background: transparent; border-color: transparent; }
   .deck-search-filter-remove svg { width: 12px; height: 12px; }
-  .deck-search-filter-trigger[aria-expanded="true"] { color: var(--deck-accent); background: var(--deck-accent-soft); }
   .deck-search-filter-trigger:hover, .deck-search-filter-remove:hover { background: var(--deck-overlay-action-hover); }
+  .deck-search-filter-trigger[aria-expanded="true"] {
+    color: var(--deck-selection-ink); background: var(--deck-selection-fill); border-color: var(--deck-selection-border);
+  }
   .deck-search-filter-editor { display: grid; gap: 6px; min-width: 0; border: 1px solid var(--deck-border); border-radius: 6px; padding: 7px; background: var(--deck-panel); }
   .deck-search-filter-editor .deck-field { min-width: 0; }
   .deck-search-filter-options { display: grid; gap: 3px; max-height: 156px; overflow: auto; min-width: 0; }
   .deck-search-filter-option { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; padding: 5px 7px; border-radius: 4px; color: var(--deck-text); overflow-wrap: anywhere; font-size: calc(12px * var(--deck-font-scale)); cursor: pointer; }
-  .deck-search-filter-option:hover, .deck-search-filter-option[aria-selected="true"] { background: var(--deck-accent-soft); }
+  .deck-search-filter-option:hover { background: color-mix(in srgb, var(--deck-text) 6%, var(--deck-panel)); }
+  .deck-search-filter-option[aria-selected="true"] { background: var(--deck-selection-fill); font-weight: 600; }
+  .deck-review-create[data-deck-review-history][aria-pressed="true"] {
+    color: var(--deck-selection-ink); background: var(--deck-selection-fill); border-color: var(--deck-selection-border);
+  }
   .deck-search-filter-option > small { color: var(--deck-text-soft); }
   .deck-search-filter-editor-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 6px; }
   .deck-search-filter-editor-actions button { justify-content: center; min-height: 30px; }
