@@ -1770,6 +1770,7 @@ function useDeckSettingsState(): {
   autoAdjustThreadLayout: boolean;
   preferredColumnWidth: number;
   paneGap: DeckSettings["paneGap"];
+  showPaneResizeGuide: boolean;
   healthCheckPath: string;
   postDisplayStyle: PostDisplayStyle;
   teammateNamePreference: DeckSettings["teammateNamePreference"];
@@ -1801,6 +1802,7 @@ function useDeckSettingsState(): {
     autoAdjustThreadLayout: boolean;
     preferredColumnWidth: number;
     paneGap: DeckSettings["paneGap"];
+    showPaneResizeGuide: boolean;
     healthCheckPath: string;
     postDisplayStyle: PostDisplayStyle;
     teammateNamePreference: DeckSettings["teammateNamePreference"];
@@ -1831,6 +1833,7 @@ function useDeckSettingsState(): {
     autoAdjustThreadLayout: DEFAULT_SETTINGS.autoAdjustThreadLayout,
     preferredColumnWidth: DEFAULT_SETTINGS.preferredColumnWidth,
     paneGap: DEFAULT_SETTINGS.paneGap,
+    showPaneResizeGuide: DEFAULT_SETTINGS.showPaneResizeGuide,
     healthCheckPath: DEFAULT_SETTINGS.healthCheckPath,
     postDisplayStyle: DEFAULT_SETTINGS.postDisplayStyle,
     teammateNamePreference: DEFAULT_SETTINGS.teammateNamePreference,
@@ -12813,6 +12816,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   autoWidth,
                   autoResizeBoundary: column.id === fullHeightPaneId || lastOrdinaryPaneByRow.get(row) !== column.id,
                   autoWorkspaceWidth: railWidth,
+                  showPaneResizeGuide: deckSettings.showPaneResizeGuide,
                   autoWidthLock: column.autoWidthLock,
                   fullHeight: column.id === fullHeightPaneId,
                   fullHeightOption: allowFullHeight ? {

@@ -5,10 +5,11 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import i18n from "./i18n";
 import { usePointerTooltip } from "./usePointerTooltip";
 import { pausePostDisclosureForWidthGesture } from "./PostDisclosure";
+import { showPaneWidthGuides } from "./paneWidthGuides";
 import { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH, normaliseAutoColumnWidth, normalisePreferredColumnWidth } from "./columnWidth";
 
 /** Resize only this frame during a gesture; persist once when the pointer is released. */
-export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, autoWidth, autoResizeBoundary, autoWorkspaceWidth, autoWidthLock, reorder, onConfirmReorder, fullHeight, fullHeightOption, onResize }: {
+export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, autoWidth, autoResizeBoundary, autoWorkspaceWidth, autoWidthLock, showPaneResizeGuide, reorder, onConfirmReorder, fullHeight, fullHeightOption, onResize }: {
   paneId: string;
   customTitle?: string;
   onRename: (title: string | undefined) => void;
@@ -22,6 +23,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   autoResizeBoundary?: boolean;
   autoWorkspaceWidth?: number;
   autoWidthLock?: number;
+  showPaneResizeGuide: boolean;
   reorder?: (arrow: string) => void;
   onConfirmReorder?: () => void;
   fullHeight?: boolean;
@@ -32,20 +34,22 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   const tooltip = usePointerTooltip({ placement: "side" });
   const resizeHint = i18n.t(autoWidth ? "deck.resizeAutoColumnHint" : "deck.resizeColumnHint");
   const desiredWidth = autoWidth ? (autoWidthLock ?? width) : width;
-  const gesture = useRef<{ pointer: number; x: number; width: number; max: number; next: number; frame: number | null; resumePreviews: () => void } | null>(null);
+  const gesture = useRef<{ pointer: number; x: number; width: number; max: number; next: number; frame: number | null; resumePreviews: () => void; removeWidthGuides?: () => void } | null>(null);
   const clearGesture = () => {
     const old = gesture.current;
     gesture.current = null;
     if (!old) return;
     if (old.frame !== null) window.cancelAnimationFrame(old.frame);
+    old.removeWidthGuides?.();
     old.resumePreviews();
   };
-  useEffect(() => { clearGesture(); setPreview(null); }, [desiredWidth, focused, autoWidth]);
-  useEffect(() => clearGesture, []);
   const cancel = () => { clearGesture(); setPreview(null); };
   const [host] = useState(() => document.createElement("div"));
   const [mounted, setMounted] = useState(false);
   const reordering = reorder !== undefined;
+  useEffect(() => { clearGesture(); setPreview(null); },
+    [desiredWidth, focused, autoWidth, fullHeight, showPaneResizeGuide, reordering]);
+  useEffect(() => clearGesture, []);
   // In Auto-fit, only seams between panes resize. An end handle would
   // jut outside the row and create overflow even when all the panes fit.
   const showResize = !focused && !reordering && (!autoWidth || !!autoResizeBoundary);
@@ -176,7 +180,8 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
         event.currentTarget.setPointerCapture(event.pointerId);
         const range = resizeRange();
         gesture.current = { pointer: event.pointerId, x: event.clientX, ...range, next: range.width, frame: null,
-          resumePreviews: pausePostDisclosureForWidthGesture(event.currentTarget.ownerDocument) };
+          resumePreviews: pausePostDisclosureForWidthGesture(event.currentTarget.ownerDocument),
+          removeWidthGuides: showPaneResizeGuide ? showPaneWidthGuides(host, !!autoWidth) : undefined };
       }}
       onPointerMove={event => {
         const current = gesture.current;

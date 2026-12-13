@@ -24,9 +24,9 @@ type Context = Awaited<ReturnType<typeof chromium.launchPersistentContext>>;
 type Command = "" | "flag" | "outerEnd" | "innerEnd" | "focus" | "scrollIntoView";
 
 async function withFixture(layout: Layout[], mode: "row" | "twoRows", auto: boolean, run: (state: {
-  page: Page; inspect: ReturnType<typeof inspection>; stored: () => Promise<Layout[]>;
+  page: Page; inspect: ReturnType<typeof inspection>; stored: () => Promise<Layout[]>; openAppearance: () => Promise<Page>;
   click: (selector: string, hover?: string) => Promise<void>; errors: string[];
-}) => Promise<void>, { viewportWidth = 1780, railWidth = 940 } = {}) {
+}) => Promise<void>, { viewportWidth = 1780, railWidth = 940, theme = "mm-denim" } = {}) {
   const viewer = { id: "u".repeat(26), username: "tester", notify_props: {} };
   const team = { id: "t".repeat(26), name: "resize-qa", display_name: "Resize QA" };
   const channel = {
@@ -74,15 +74,15 @@ async function withFixture(layout: Layout[], mode: "row" | "twoRows", auto: bool
     });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     await (await waitForInstalledOptions(context, worker)).close();
-    await worker.evaluate(({ origin, layout, mode, auto, team, channel, railWidth }) => chrome.storage.local.set({
+    await worker.evaluate(({ origin, layout, mode, auto, team, channel, railWidth, theme }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en",
-      "mattermostDeck.theme.v1": "mm-denim", "mattermostDeck.postDisplayStyle.v1": "mattermost",
+      "mattermostDeck.theme.v1": theme, "mattermostDeck.postDisplayStyle.v1": "mattermost",
       "mattermostDeck.drawerOpen.v1": 1, "mattermostDeck.layoutMode.v1": mode,
       "mattermostDeck.autoFitPaneWidths.v1": auto, "mattermostDeck.pollingIntervalSeconds.v1": 300,
       "mattermostDeck.railWidth.v1": railWidth, "mattermostDeck.preferredRailWidth.v1": String(railWidth),
       "mattermostDeck.layout.v1": layout.map(row => row.type === "channelWatch"
         ? { ...row, teamId: team.id, channelId: channel.id } : row),
-    }), { origin, layout, mode, auto, team, channel, railWidth });
+    }), { origin, layout, mode, auto, team, channel, railWidth, theme });
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -104,7 +104,13 @@ async function withFixture(layout: Layout[], mode: "row" | "twoRows", auto: bool
       const data = (await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"];
       return data as Layout[];
     });
-    await run({ page, inspect, stored, click, errors });
+    const openAppearance = async () => {
+      const options = await context!.newPage();
+      await options.goto("chrome-extension://" + new URL(worker.url()).host + "/options.html?section=appearance");
+      await expect(options.getByTestId("options-nav-appearance")).toHaveAttribute("aria-current", "page");
+      return options;
+    };
+    await run({ page, inspect, stored, click, errors, openAppearance });
   } finally {
     await context?.close();
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
@@ -155,6 +161,16 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
           collapsed: shell.classList.contains("deck-shell--collapsed"),
           railWidth: Math.round(shell.getBoundingClientRect().width),
           handles: shadow.querySelectorAll(".deck-column-resize").length,
+          widthGuides: [...shadow.querySelectorAll<HTMLElement>(".deck-width-guide:not([hidden])")].map(guide => ({
+            id: guide.closest<HTMLElement>(".deck-pane-frame")?.dataset.paneId,
+            kind: guide.dataset.widthGuide,
+            text: guide.querySelector(".deck-width-guide-chip")?.textContent,
+            hint: guide.querySelector(".deck-width-guide-hint")?.textContent ?? null,
+            width: Math.round(guide.closest(".deck-pane-frame")!.getBoundingClientRect().width),
+            headerHeight: guide.parentElement!.getBoundingClientRect().height,
+            pointerEvents: getComputedStyle(guide).pointerEvents,
+            line: getComputedStyle(guide.querySelector(".deck-width-guide-axis")!).borderTopStyle,
+          })),
           paneIds: [...shadow.querySelectorAll<HTMLElement>("[data-pane-id]")].map(node => node.dataset.paneId).sort(),
           outer: { enabled: scroll.dataset.fullHeightScroll === "true", x: scroll.scrollLeft, max: scroll.scrollWidth - scroll.clientWidth },
           tall: tall && tallBox && {
@@ -398,7 +414,7 @@ test("automatic widths can exceed 800px with a full-height lane, even after resi
     await expect.poll(async () => (await stored())[0].autoWidthLock).toBeGreaterThan(800);
     const locked = (await stored())[0].autoWidthLock!;
     await page.reload();
-    await expect.poll(width).toBe(locked);
+    await expect.poll(width, { timeout: 15_000, message: "restores the locked wide pane after the extension loads" }).toBe(locked);
     expect((await stored())[0].width).toBe(270);
     await inspect(handle, "focus");
     await page.keyboard.press("Home");
@@ -413,4 +429,80 @@ test("automatic widths can exceed 800px with a full-height lane, even after resi
     expect((await inspect())!.rows[0].widths.every(n => n > 800)).toBe(true);
     expect(errors).toEqual([]);
   }, { viewportWidth: 3440, railWidth: 2650 });
+});
+
+
+test("the resize guide distinguishes active, automatic and fixed widths and honors Appearance settings", async ({}, testInfo) => {
+  const layout: Layout[] = [
+    { id: "watch", type: "channelWatch", width: 320 },
+    { id: "auto", type: "diagnostics", width: 240 },
+    { id: "fixed", type: "saved", width: 260, autoWidthLock: 220 },
+  ];
+  await withFixture(layout, "row", true, async ({ page, inspect, click, stored, errors, openAppearance }) => {
+    const handle = pane("watch") + " .deck-column-resize";
+    const guides = async () => (await inspect())?.widthGuides ?? [];
+    const drag = async (delta: number) => {
+      await expect.poll(async () => (await inspect(handle))?.target?.hit).toBe(true);
+      const grip = (await inspect(handle))!.target!;
+      await page.mouse.move(grip.x, grip.y);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + delta, grip.y, { steps: 8 });
+    };
+
+    await expect.poll(() => inspect()).toMatchObject({ auto: true, handles: 2, widthGuides: [] });
+    const h = (await inspect(pane("watch") + " .deck-column-header"))!.target!.height;
+    await drag(43);
+    await expect.poll(guides).toHaveLength(3);
+    await expect.poll(async () => (await guides()).find(guide => guide.id === "watch")?.text)
+      .toBe((await inspect(pane("watch")))!.target!.width + " px");
+    for (const guide of await guides()) {
+      expect(guide.pointerEvents).toBe("none");
+      expect(guide.line).toBe(guide.id === "auto" ? "dashed" : "solid");
+      const prefix = guide.id === "auto" ? "Auto " : guide.id === "fixed" ? "Fixed " : "";
+      expect(guide.text).toBe(prefix + guide.width + " px");
+    }
+    expect((await guides()).find(g => g.id === "watch")).toMatchObject({
+      kind: "active", hint: "Release to lock the left pane’s width", headerHeight: expect.any(Number),
+    });
+    expect((await inspect(pane("watch") + " .deck-column-header"))!.target!.height).toBe(h);
+    expect((await stored())[0].autoWidthLock).toBeUndefined();
+    await page.screenshot({ path: testInfo.outputPath("deck-pane-width-guide.png") });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect.poll(guides).toEqual([]);
+    expect((await stored())[0].autoWidthLock).toBeUndefined();
+
+    await drag(30);
+    await page.mouse.up();
+    await expect.poll(async () => (await stored())[0].autoWidthLock).toBeGreaterThan(0);
+    await expect.poll(guides).toEqual([]);
+
+    await click(VIEWS);
+    await click(WIDTH_MODE.replace("%s", "manual"));
+    await page.keyboard.press("Escape");
+    await expect.poll(() => inspect()).toMatchObject({ auto: false });
+    await drag(-20);
+    await expect.poll(guides).toMatchObject([{ id: "watch", kind: "active", hint: null, text: /^\d+ px$/ }]);
+    await page.mouse.up();
+    await expect.poll(guides).toEqual([]);
+
+    const options = await openAppearance();
+    const toggle = options.getByTestId("pane-resize-guide");
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await options.getByTestId("options-save").click();
+    await expect(options.getByTestId("options-save")).toBeDisabled();
+    await options.reload();
+    await expect(toggle).not.toBeChecked();
+    await options.close();
+    await page.bringToFront();
+
+    const beforeOffDrag = (await stored())[0].width;
+    await drag(15);
+    await expect.poll(async () => (await inspect(pane("watch")))?.target?.width).toBe(beforeOffDrag + 15);
+    expect(await guides()).toEqual([]);
+    await page.mouse.up();
+    await expect.poll(guides).toEqual([]);
+    expect(errors).toEqual([]);
+  }, { theme: "dark" });
 });

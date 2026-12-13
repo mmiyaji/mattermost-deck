@@ -3766,6 +3766,10 @@ function OptionsApp(): React.JSX.Element {
                   min={DECK_PANE_GAPS[0]} max={DECK_PANE_GAPS[DECK_PANE_GAPS.length - 1]}
                   value={settings.paneGap} defaultValue={DEFAULT_SETTINGS.paneGap} hint={t("options.appearanceGapHint")}
                   onChange={(value) => setSettings(s => ({ ...s, paneGap: normaliseDeckPaneGap(value) }))} />
+                <AppearanceToggle id="pane-resize-guide" label={t("options.paneResizeGuideLabel")}
+                  hint={t("options.paneResizeGuideHint")} enabled={settings.showPaneResizeGuide}
+                  defaultEnabled={DEFAULT_SETTINGS.showPaneResizeGuide}
+                  onChange={(value) => setSettings(s => ({ ...s, showPaneResizeGuide: value }))} />
                 <p className="options-hint options-appearance-width-intro">{t("options.appearanceWidthGuidance")}</p>
                 <details className="options-appearance-details" data-testid="appearance-width-details">
                   <summary>{t("options.appearanceWidthDetails")}</summary>

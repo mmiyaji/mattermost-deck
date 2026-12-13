@@ -3938,6 +3938,41 @@ export const railCssText = `
     display: flex; flex: 1 1 0; min-height: 0; width: max-content;
   }
 
+  .deck-width-guide {
+    --deck-width-guide-ink: var(--deck-text-soft);
+    position: absolute; inset-inline: 0; inset-block-start: calc(100% + 9px);
+    z-index: 6; block-size: 24px; pointer-events: none; contain: layout style;
+    color: var(--deck-width-guide-ink);
+  }
+  .deck-width-guide:not([hidden]) { display: grid; place-items: center; }
+  .deck-width-guide[data-width-guide="active"] { --deck-width-guide-ink: var(--deck-interaction-cue); }
+  .deck-width-guide-axis {
+    position: absolute; inset-inline: 3px; inset-block-start: 50%;
+    border-block-start: 1px solid currentColor;
+  }
+  .deck-width-guide[data-width-guide="auto"] .deck-width-guide-axis { border-block-start-style: dashed; }
+  .deck-width-guide-axis::before, .deck-width-guide-axis::after {
+    content: ""; position: absolute; inset-block-start: -4px;
+    inline-size: 6px; block-size: 6px; border: solid currentColor; border-width: 1px 0 0 1px;
+  }
+  .deck-width-guide-axis::before { left: 0; transform: rotate(-45deg); }
+  .deck-width-guide-axis::after { right: 0; transform: rotate(135deg); }
+  .deck-width-guide-chip, .deck-width-guide-hint {
+    position: relative; max-inline-size: 100%;
+    border-radius: 4px; padding: 2px 6px;
+    background: var(--deck-panel); color: var(--deck-text);
+    font-size: max(11px, calc(11px * var(--deck-font-scale))); line-height: 1.25;
+    text-align: center; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+  }
+  .deck-width-guide-chip { border: 1px solid var(--deck-border-strong); font-weight: 650; }
+  .deck-width-guide[data-width-guide="active"] .deck-width-guide-chip { border-color: var(--deck-width-guide-ink); }
+  .deck-width-guide-hint { position: absolute; inset-block-start: 100%; color: var(--deck-text-soft); }
+  @media (forced-colors: active) {
+    .deck-width-guide { --deck-width-guide-ink: CanvasText; }
+    .deck-width-guide[data-width-guide="active"] { --deck-width-guide-ink: Highlight; }
+    .deck-width-guide-chip, .deck-width-guide-hint { background: Canvas; color: CanvasText; }
+  }
+
   .deck-column-resize {
     /* Keep the existing overlap on the scrollable side; only move the cue. */
     --deck-column-resize-reach: 4px;
