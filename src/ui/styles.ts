@@ -3446,20 +3446,18 @@ export const railCssText = `
   .deck-shell[data-post-style="mattermost"] .deck-post-time-meta > strong { font-weight: 400; }
   .deck-shell[data-post-style="mattermost"] .deck-card-author-label { font-size: calc(13px * var(--deck-font-scale)); font-weight: 650; color: var(--deck-text); }
   .deck-shell[data-post-style="mattermost"] .deck-card-avatar {
+    --deck-native-avatar-extra: 0px;
     position: absolute;
     inset-block-start: 8px;
-    inset-inline-start: 7px;
-    width: var(--deck-native-avatar);
-    height: var(--deck-native-avatar);
+    inset-inline-start: calc(7px - var(--deck-native-avatar-extra) / 2);
+    width: calc(var(--deck-native-avatar) + var(--deck-native-avatar-extra));
+    height: calc(var(--deck-native-avatar) + var(--deck-native-avatar-extra));
     border-radius: 50%;
   }
-  /* Use the notice gutter, not the author photo or a host brand asset.
-     Grow toward the outer edge so the byline and body stay aligned with posts. */
+  /* Keep the larger system badge centered on the same avatar column. */
   .deck-shell[data-post-style="mattermost"] .deck-card-avatar--system {
+    --deck-native-avatar-extra: 3px;
     inset-block-start: 7px;
-    inset-inline-start: 1px;
-    width: calc(var(--deck-native-avatar) + 3px);
-    height: calc(var(--deck-native-avatar) + 3px);
   }
   .deck-shell[data-post-style="mattermost"] .deck-card-avatar--system > svg {
     width: 61%; height: 61%;

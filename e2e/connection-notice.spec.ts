@@ -173,6 +173,7 @@ for (const { realtime, clockBackwards } of [
               const labelBox = label?.getBoundingClientRect();
               const badgeBox = badge?.getBoundingClientRect();
               const authorAvatar = timeline?.querySelector(".deck-card-avatar:not(.deck-card-avatar--system)");
+              const authorAvatarBox = authorAvatar?.getBoundingClientRect();
               const authorBox = authorAvatar?.parentElement?.querySelector(".deck-card-author-label")?.getBoundingClientRect();
               return {
                 id: row.dataset.deckPostId,
@@ -181,7 +182,9 @@ for (const { realtime, clockBackwards } of [
                 grouped: !!row.querySelector(".deck-card--post-grouped"),
                 plainInfoIcon: badge?.getAttribute("aria-hidden") === "true" && !!icon?.querySelector("circle") && !icon?.querySelector("image,use"),
                 badgeSize: Math.round(badgeBox?.width ?? 0),
-                badgeGrowth: badgeBox && authorAvatar ? Math.round(badgeBox.width - authorAvatar.getBoundingClientRect().width) : null,
+                badgeGrowth: badgeBox && authorAvatarBox ? Math.round(badgeBox.width - authorAvatarBox.width) : null,
+                badgeCenterShift: badgeBox && authorAvatarBox
+                  ? (badgeBox.left + badgeBox.right - authorAvatarBox.left - authorAvatarBox.right) / 2 : null,
                 badgeGap: labelBox && badgeBox ? Math.round(labelBox.left - badgeBox.right) : 0,
                 bylineShift: labelBox && authorBox ? Math.round(labelBox.left - authorBox.left) : null,
               };
@@ -207,7 +210,7 @@ for (const { realtime, clockBackwards } of [
         posts: expect.stringContaining(joinPost.message),
         postIds: expect.arrayContaining([joinPost.id, leavePost.id]),
         systemRows: [joinPost, leavePost].map(post => ({ id: post.id, label: "システム", userAvatar: false, grouped: false,
-          plainInfoIcon: true, badgeGrowth: 3, badgeGap: 9, bylineShift: 0 })).reverse(),
+          plainInfoIcon: true, badgeGrowth: 3, badgeGap: 5, badgeCenterShift: 0, bylineShift: 0 })).reverse(),
       });
       expect((await read())?.posts).toContain(leavePost.message);
       if (!realtime && !clockBackwards) {
