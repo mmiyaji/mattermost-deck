@@ -12,13 +12,15 @@ export const settingsShellCss = `
     --settings-text: #e8edf3; --settings-muted: #b3bdca; --settings-border: #3a4554;
     --settings-accent: #8ab4f8; --settings-focus: #8ab4f8; --settings-selected: #2b3c52;
     --settings-primary: #8ab4f8; --settings-primary-text: #171a1f;
+    --settings-inset: 40px; --settings-panel-max: 1120px; --settings-section-gap: 24px;
+    --settings-switch-off: #687585; --settings-switch-thumb: #fff;
     --perf-axis: var(--settings-muted); --perf-grid: var(--settings-border);
   }
   body[data-theme="light"] {
     --settings-bg: #ffffff; --settings-surface: #ffffff; --settings-subtle: #f6f7f9;
     --settings-text: #252a34; --settings-muted: #5d6573; --settings-border: #dce0e6;
     --settings-accent: #214a8d; --settings-focus: #315faa; --settings-selected: #e7edf6;
-    --settings-primary: #182948; --settings-primary-text: #ffffff;
+    --settings-primary: #182948; --settings-primary-text: #ffffff; --settings-switch-off: #626e7e;
   }
   body[data-theme="dark"] { color-scheme: dark; }
   body[data-theme="light"] { color-scheme: light; }
@@ -89,8 +91,13 @@ export const settingsShellCss = `
 
   .options-content, .options-panel-scroll { min-width: 0; }
   .options-panel-scroll { scroll-padding: 28px; }
-  .options-panel, .options-panel--appearance { max-width: 1120px; margin: 0; padding: 30px 40px 40px; gap: 26px; min-width: 0; }
-  .options-panel--appearance, .options-panel--wide { max-width: none; }
+  .options-panel, .options-panel--appearance {
+    max-width: var(--settings-panel-max); margin: 0; padding: 30px var(--settings-inset) 40px;
+    gap: var(--settings-section-gap); min-width: 0;
+  }
+  .options-panel--wide { max-width: none; }
+  .options-panel--wide > .options-panel-header { max-width: calc(var(--settings-panel-max) - 2 * var(--settings-inset)); }
+  .options-panel-header-actions { display: flex; min-width: 0; flex-wrap: wrap; justify-content: start; align-items: center; gap: 8px; }
   body[data-theme] .options-panel-header { border-bottom-color: var(--settings-border); padding-bottom: 24px; gap: 10px; }
   .options-panel-header h2 { font-size: 24px; font-weight: 650; letter-spacing: .015em; line-height: 1.4; }
   body[data-theme] .options-panel-header p { color: var(--settings-muted); font-size: 14px; line-height: 1.7; margin-top: 6px; }
@@ -150,17 +157,20 @@ export const settingsShellCss = `
   .options-width-diagram-details { margin-top: -8px; padding-top: 0; border: 0; }
   .options-width-diagram-details > summary { width: fit-content; color: var(--settings-muted); font-size: 12px; cursor: pointer; }
   .options-width-diagram-details .options-width-diagram { margin-top: 8px; }
-  body[data-theme] .options-subsection-label { color: var(--settings-muted); }
+  body[data-theme] .settings-section-heading {
+    margin: 0; color: var(--settings-text); font-size: 15px; font-weight: 650; line-height: 1.4;
+    letter-spacing: normal; text-transform: none;
+  }
   body[data-theme] .options-inline-links a, body[data-theme] .options-mobile-links a { color: var(--settings-accent); }
   body[data-theme] .options-divider { background: var(--settings-border); }
   body[data-theme] .options-color-item { background: var(--settings-surface); border-color: var(--settings-border); }
-  .options-banner-stack { max-width: 1120px; margin: 0; padding: 24px 40px 0; }
+  .options-banner-stack { max-width: var(--settings-panel-max); margin: 0; padding: 24px var(--settings-inset) 0; }
   body[data-theme] .options-metric-card, body[data-theme] .options-analysis-card { background: var(--settings-subtle); color: var(--settings-text); border-color: var(--settings-border); border-radius: 7px; }
   body[data-theme] .options-table-main, body[data-theme] .options-log-main, body[data-theme] .options-table-sort:hover { color: var(--settings-text); }
   body[data-theme] .options-table-url, body[data-theme] .options-table-heading, body[data-theme] .options-table-sort,
   body[data-theme] .options-log-meta { color: var(--settings-muted); }
   body[data-theme] .options-table th, body[data-theme] .options-table td { border-color: var(--settings-border); }
-  body[data-theme] .options-save-footer { background: var(--settings-surface); border-top: 1px solid var(--settings-border); padding: 16px 40px; backdrop-filter: none; }
+  body[data-theme] .options-save-footer { background: var(--settings-surface); border-top: 1px solid var(--settings-border); padding: 16px var(--settings-inset); backdrop-filter: none; }
   body[data-theme="dark"] .options-save-footer { background: #202735; }
   body[data-theme] .options-save-footer[data-state="dirty"] {
     border-top-color: var(--settings-accent);
@@ -184,42 +194,39 @@ export const settingsShellCss = `
   body[data-theme] .options-required-marker { color: #ffb5af; font-weight: 700; }
   body[data-theme="light"] .options-required-marker { color: #b33a35; }
   .options-setting-list { display: flex; flex-direction: column; gap: 0; }
-  .options-setting-list > .options-field { padding: 22px 0; gap: 10px; border-bottom: 1px solid var(--settings-border); }
+  .options-setting-list > .options-field { padding: 20px 0; gap: 10px; border-bottom: 1px solid var(--settings-border); }
   .options-setting-list > .options-field:first-child { padding-top: 0; }
   .options-setting-list > .options-field:last-child { border-bottom: 0; }
-  .options-setting-list > .options-field > .options-label { font-size: 15px; font-weight: 650; }
+  .options-setting-list > .options-field > .options-label,
+  .options-setting-toggle-copy > .options-label { font-size: 15px; font-weight: 650; }
   .options-setting-list .options-choice { font-size: 13px; align-items: center; }
   .options-setting-list .options-button { align-self: start; }
-  .options-setting-list .options-field--toggle { position: relative; padding-right: 76px; min-height: 90px; }
-  .options-setting-list .options-field--toggle input[type="checkbox"] {
-    appearance: none; position: absolute; right: 0; top: 27px; width: 44px; height: 25px;
-    border-radius: 20px; border: 1px solid var(--settings-border); background: var(--settings-muted); margin: 0; cursor: pointer;
+  .options-setting-list .options-field--toggle {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px;
   }
-  .options-setting-list .options-field--toggle:first-child input[type="checkbox"] { top: 10px; }
-  .options-setting-list .options-field--toggle input[type="checkbox"]::after {
-    content: ""; position: absolute; width: 19px; height: 19px; top: 2px; left: 2px;
-    border-radius: 50%; background: #fff;
+  .options-setting-toggle-copy { display: grid; gap: 5px; min-width: 0; }
+  .options-setting-toggle-copy > label { cursor: pointer; }
+  .options-switch {
+    appearance: none; position: relative; flex: none; inline-size: 42px; block-size: 24px;
+    border: 1px solid transparent; border-radius: 999px; background: var(--settings-switch-off); margin: 0; cursor: pointer;
   }
-  .options-setting-list .options-field--toggle input[type="checkbox"]:checked { background: #244c94; border-color: #244c94; }
-  .options-setting-list .options-field--toggle input[type="checkbox"]:checked::after { left: 21px; }
-  .options-setting-list .options-field--toggle .options-choice { cursor: pointer; }
-  .options-post-highlight h3 { margin: 0; }
-  .options-post-highlight-controls { display: grid; gap: 6px; width: min(100%, 620px); min-width: 0; }
+  .options-switch::after {
+    content: ""; position: absolute; inset-block-start: 2px; inset-inline-start: 2px;
+    inline-size: 18px; block-size: 18px; border-radius: 50%; background: var(--settings-switch-thumb);
+  }
+  .options-switch:checked { background: var(--settings-accent); }
+  .options-switch:checked::after { inset-inline-start: auto; inset-inline-end: 2px; background: var(--settings-primary-text); }
+  @media (forced-colors: active) {
+    .options-switch { forced-color-adjust: none; border-color: ButtonText; background: Canvas; }
+    .options-switch::after { background: ButtonText; }
+    .options-switch:checked { border-color: Highlight; background: Highlight; }
+    .options-switch:checked::after { background: HighlightText; }
+    .options-switch:focus-visible { outline-color: Highlight; }
+  }
+  .options-post-highlight-controls { display: grid; gap: 6px; min-width: 0; }
+  .options-highlight-keywords, .options-highlight-preview { width: min(100%, 620px); }
   .options-highlight-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; cursor: pointer; font-size: 13px; }
   .options-highlight-switch small { margin-inline-start: 5px; font-size: 11px; color: var(--settings-muted); }
-  .options-highlight-switch input[type="checkbox"] {
-    position: relative; appearance: none; flex: none; width: 36px; height: 21px; margin: 0;
-    border-radius: 20px; border: 1px solid var(--settings-border); background: var(--settings-muted); cursor: pointer;
-  }
-  .options-highlight-switch input[type="checkbox"]::after {
-    content: ""; position: absolute; width: 15px; height: 15px; top: 2px; left: 2px; border-radius: 50%; background: #fff;
-  }
-  .options-highlight-switch input[type="checkbox"]:checked { background: #244c94; border-color: #244c94; }
-  .options-highlight-switch input[type="checkbox"]:checked::after { left: 17px; }
-  @media (forced-colors: active) {
-    .options-highlight-switch input[type="checkbox"] { appearance: auto; width: 21px; }
-    .options-highlight-switch input[type="checkbox"]::after { content: none; }
-  }
   .options-highlight-keywords { display: grid; gap: 8px; margin-top: 5px; min-width: 0; }
   .options-highlight-keyword-label { font-size: 13px; font-weight: 600; }
   .options-highlight-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
@@ -346,11 +353,10 @@ export const settingsShellCss = `
   .options-panel :is(button, summary):hover:not(:disabled) { border-color: var(--settings-accent); }
   .options-panel :is(input, select):focus-visible { outline: 2px solid var(--settings-focus); outline-offset: 2px; }
   @media (max-width: 1100px) {
-    .options-panel, .options-panel--appearance { padding: 28px; }
-    .options-banner-stack { padding-inline: 28px; }
+    body { --settings-inset: 28px; }
+    .options-panel, .options-panel--appearance { padding-block: 28px; }
     .options-topbar-brand h1 { font-size: 17px; }
     body[data-theme] .options-sidebar { width: 196px; }
-    body[data-theme] .options-save-footer { padding: 16px 28px; }
   }
   @media (min-width: 960px) {
     .options-appearance-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr); gap: 20px; align-items: start; }
@@ -398,18 +404,13 @@ export const settingsShellCss = `
     body[data-theme] .options-sidebar { width: 52px; }
     .options-sidebar-nav { padding: 12px 5px; }
     body[data-theme] .options-nav-item { padding: 11px 8px; justify-content: center; }
-    .options-panel, .options-panel--appearance { padding: 24px 16px; }
-    .options-banner-stack { padding-inline: 16px; }
+    body { --settings-inset: 16px; --settings-section-gap: 20px; }
+    .options-panel, .options-panel--appearance { padding-block: 24px; }
     .options-panel-header h2 { font-size: 21px; }
     .options-grid { grid-template-columns: minmax(0, 1fr); }
-    body[data-theme] .options-save-footer { padding: 12px 16px; }
+    body[data-theme] .options-save-footer { padding-block: 12px; }
     .options-save-footer-inner { gap: 5px 10px; }
     .options-save-message { flex: 1 1 100%; }
     .options-save-guidance { display: none; }
-    .options-setting-list .options-field--toggle { padding-right: 60px; }
-  }
-  @media (forced-colors: active) {
-    .options-setting-list .options-field--toggle input[type="checkbox"] { appearance: auto; width: 24px; height: 24px; }
-    .options-setting-list .options-field--toggle input[type="checkbox"]::after { content: none; }
   }
 `;

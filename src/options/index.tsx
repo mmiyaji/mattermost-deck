@@ -63,6 +63,7 @@ import { PerformanceOverview } from "./PerformanceOverview";
 import { settingsExperienceCss } from "./settingsExperienceStyles";
 import { settingsShellCss } from "./settingsShellStyles";
 import { SettingsThemeControl } from "./SettingsThemeControl";
+import { SettingsPanelHeader, SettingsSwitch } from "./SettingsControls";
 import { SettingsGuide, settingsGuideCss } from "./SettingsGuide";
 import { PostHighlightSettings } from "./PostHighlightSettings";
 import { DisplayPreferenceControls } from "./DisplayPreferenceControls";
@@ -880,12 +881,7 @@ const pageCss = `
 
   .options-panel-header-copy {
     min-width: 0;
-    flex: 1;
-  }
-
-  .options-panel-header > h2,
-  .options-panel-header > p {
-    flex: 0 0 100%;
+    flex: 1 1 min(100%, 240px);
   }
 
   .options-panel-header h2 {
@@ -1966,7 +1962,7 @@ function OptionsApp(): React.JSX.Element {
     const frame = requestAnimationFrame(() => {
       const field = document.getElementById("language-label")?.closest(".options-field");
       field?.scrollIntoView({ block: "center" });
-      field?.querySelector("button")?.focus({ preventScroll: true });
+      field?.querySelector<HTMLElement>('[role="combobox"][aria-labelledby="language-label"]')?.focus({ preventScroll: true });
       setJumpToLanguage(false);
     });
     return () => cancelAnimationFrame(frame);
@@ -1980,7 +1976,7 @@ function OptionsApp(): React.JSX.Element {
       if (!target) return;
       hasJumpedToPostStyle.current = true;
       target.scrollIntoView({ block: "center" });
-      target.closest(".options-field")?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+      target.closest(".options-field")?.querySelector<HTMLElement>('[role="combobox"][aria-labelledby="post-display-style-label"]')?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   });
@@ -3033,13 +3029,7 @@ function OptionsApp(): React.JSX.Element {
           {/* Panel: Guide */}
           {activePanel === "guide" && (
             <div className="options-panel">
-              <div className="options-panel-header">
-                <div className="options-panel-header-copy">
-                  <h2>{text.guideTitle}</h2>
-                  <p>
-                    {t("options.guideDesc")}
-                  </p>
-                </div>
+              <SettingsPanelHeader title={text.guideTitle} description={t("options.guideDesc")}>
                 <a
                   className="options-button options-button--ghost options-website-link"
                   href={PRODUCT_SITE_URL}
@@ -3052,7 +3042,7 @@ function OptionsApp(): React.JSX.Element {
                     <path d="M7 7h10v10" />
                   </svg>
                 </a>
-              </div>
+              </SettingsPanelHeader>
 
               <SettingsGuide language={activeLanguage}
                 canOpenMattermost={Boolean(savedSettings.serverUrl)}
@@ -3072,10 +3062,7 @@ function OptionsApp(): React.JSX.Element {
           {/* Panel: Connection */}
           {activePanel === "conn" && (
             <div className="options-panel">
-              <div className="options-panel-header">
-                <h2>{text.connTitle}</h2>
-                <p>{text.connDesc}</p>
-              </div>
+              <SettingsPanelHeader title={text.connTitle} description={text.connDesc} />
 
               {loaded && !initialServerUrl && (
                 <div className="options-setup-banner">
@@ -3189,10 +3176,7 @@ function OptionsApp(): React.JSX.Element {
           {/* Panel: Profiles */}
           {activePanel === "profiles" && (
             <div className="options-panel">
-              <div className="options-panel-header">
-                <h2>{text.profilesTitle}</h2>
-                <p>{text.profilesDesc}</p>
-              </div>
+              <SettingsPanelHeader title={text.profilesTitle} description={text.profilesDesc} />
 
               <div className="options-callout" role="note">
                 <strong>{text.profilesRecommendedTitle}</strong>
@@ -3202,7 +3186,7 @@ function OptionsApp(): React.JSX.Element {
               </div>
 
               <div className="options-subsection">
-                <span className="options-subsection-label">{text.profilesHowItWorksLabel}</span>
+                <h3 className="options-subsection-label settings-section-heading">{text.profilesHowItWorksLabel}</h3>
                 <div className="options-stack">
                   <p className="options-copy">{text.profilesHowItWorksBody1}</p>
                   <p className="options-copy">{text.profilesHowItWorksBody2}</p>
@@ -3210,7 +3194,7 @@ function OptionsApp(): React.JSX.Element {
               </div>
 
               <div className="options-subsection">
-                <span className="options-subsection-label">{text.profilesSectionLabel}</span>
+                <h3 className="options-subsection-label settings-section-heading">{text.profilesSectionLabel}</h3>
                 <div className="options-grid">
                   <div className="options-field">
                     <span id="current-profile-label" className="options-label">{text.currentProfileLabel}</span>
@@ -3313,10 +3297,7 @@ function OptionsApp(): React.JSX.Element {
             const savedRealtimeMode = savedSettings.wsPat.trim().length > 0;
             return (
             <div className="options-panel">
-              <div className="options-panel-header">
-                <h2>{text.realtimeTitle}</h2>
-                <p>{text.realtimeDesc}</p>
-              </div>
+              <SettingsPanelHeader title={text.realtimeTitle} description={text.realtimeDesc} />
 
               <div className="options-callout options-method-status" role="status">
                 <span>{t("options.currentUpdateMethod")}</span>
@@ -3436,10 +3417,7 @@ function OptionsApp(): React.JSX.Element {
           {/* Panel: Appearance */}
           {activePanel === "appearance" && (
             <div className="options-panel options-panel--appearance">
-              <div className="options-panel-header">
-                <h2>{text.appearanceTitle}</h2>
-                <p>{text.appearanceDesc}</p>
-              </div>
+              <SettingsPanelHeader title={text.appearanceTitle} description={text.appearanceDesc} />
 
               <div className="options-appearance-body">
               <AppearancePreview settings={settings} columnType={previewColumnType}
@@ -3447,7 +3425,7 @@ function OptionsApp(): React.JSX.Element {
                 draft={appearanceDirty} foldSample={previewFoldSample} onFoldSampleChange={setPreviewFoldSample} />
               <div className="options-appearance-controls">
               <section className="options-appearance-group" aria-labelledby="appearance-theme-group">
-                <h3 id="appearance-theme-group">{t("options.appearanceThemeGroup")}</h3>
+                <h3 id="appearance-theme-group" className="settings-section-heading">{t("options.appearanceThemeGroup")}</h3>
               <div className="options-grid options-appearance-theme-grid">
                 <div className="options-field options-deck-theme">
                   <div className="options-appearance-field-heading">
@@ -3490,7 +3468,7 @@ function OptionsApp(): React.JSX.Element {
               </div>
               </section>
               <section className="options-appearance-group" aria-labelledby="appearance-posts-group">
-                <h3 id="appearance-posts-group">{t("options.appearancePostsGroup")}</h3>
+                <h3 id="appearance-posts-group" className="settings-section-heading">{t("options.appearancePostsGroup")}</h3>
               <div className="options-grid">
                 <div className="options-field">
                   <div className="options-appearance-field-heading">
@@ -3566,7 +3544,7 @@ function OptionsApp(): React.JSX.Element {
               </details>
               </section>
               <section className="options-appearance-group" aria-labelledby="appearance-layout-group">
-                <h3 id="appearance-layout-group">{t("options.appearanceLayoutGroup")}</h3>
+                <h3 id="appearance-layout-group" className="settings-section-heading">{t("options.appearanceLayoutGroup")}</h3>
                 <AppearanceRange id="pane-gap" label={t("options.paneGapLabel")} unit="px" numeric={false}
                   min={DECK_PANE_GAPS[0]} max={DECK_PANE_GAPS[DECK_PANE_GAPS.length - 1]}
                   value={settings.paneGap} defaultValue={DEFAULT_SETTINGS.paneGap} hint={t("options.appearanceGapHint")}
@@ -3601,7 +3579,7 @@ function OptionsApp(): React.JSX.Element {
                 </details>
               </section>
               <section className="options-appearance-group" aria-labelledby="appearance-pane-identity-group">
-                <h3 id="appearance-pane-identity-group">{text.paneIdentityLabel}</h3>
+                <h3 id="appearance-pane-identity-group" className="settings-section-heading">{text.paneIdentityLabel}</h3>
               <div className="options-subsection">
                 <AppearanceToggle id="appearance-pane-color" label={text.colorAccentsLabel} hint={text.paneIdentityHint}
                   enabled={settings.columnColorEnabled} defaultEnabled={DEFAULT_SETTINGS.columnColorEnabled}
@@ -3630,10 +3608,7 @@ function OptionsApp(): React.JSX.Element {
           {/* Panel: Behavior */}
           {activePanel === "behavior" && (
             <div className="options-panel">
-              <div className="options-panel-header">
-                <h2>{text.behaviorTitle}</h2>
-                <p>{text.behaviorDesc}</p>
-              </div>
+              <SettingsPanelHeader title={text.behaviorTitle} description={text.behaviorDesc} />
 
               <div className="options-grid options-setting-list">
                 <div className="options-field">
@@ -3666,30 +3641,26 @@ function OptionsApp(): React.JSX.Element {
                   <span id="new-post-scroll-hint" className="options-hint">{t("options.newPostScrollHint")}</span>
                 </div>
                 <div className="options-field options-field--toggle">
-                  <span id="pane-arrivals-label" className="options-label">{t("options.paneArrivalsLabel")}</span>
-                  <SettingState enabled={settings.showPaneArrivals} dirty={settings.showPaneArrivals !== savedSettings.showPaneArrivals} language={activeLanguage} />
-                  <label className="options-choice">
-                    <input type="checkbox" checked={settings.showPaneArrivals} aria-labelledby="pane-arrivals-label"
-                      aria-describedby="pane-arrivals-hint"
-                      onChange={e => setSettings(current => ({ ...current, showPaneArrivals: e.target.checked }))} />
-                    <span id="pane-arrivals-hint">{t("options.paneArrivalsHint")}</span>
-                  </label>
+                  <div className="options-setting-toggle-copy">
+                    <label htmlFor="pane-arrivals" id="pane-arrivals-label" className="options-label">{t("options.paneArrivalsLabel")}</label>
+                    <SettingState enabled={settings.showPaneArrivals} dirty={settings.showPaneArrivals !== savedSettings.showPaneArrivals} language={activeLanguage} />
+                    <span id="pane-arrivals-hint" className="options-hint">{t("options.paneArrivalsHint")}</span>
+                  </div>
+                  <SettingsSwitch id="pane-arrivals" checked={settings.showPaneArrivals} aria-labelledby="pane-arrivals-label"
+                    aria-describedby="pane-arrivals-hint"
+                    onCheckedChange={showPaneArrivals => setSettings(current => ({ ...current, showPaneArrivals }))} />
                 </div>
                 <PostHighlightSettings key={activeProfileId} settings={settings}
                   onChange={patch => setSettings(current => ({ ...current, ...patch }))} />
                 <div className="options-field options-field--toggle">
-                  <span id="high-z-index-label" className="options-label">{text.highZIndexLabel}</span>
-                  <SettingState enabled={settings.highZIndex} dirty={settings.highZIndex !== savedSettings.highZIndex} language={activeLanguage} />
-                  <label className="options-choice">
-                    <input
-                      type="checkbox"
-                      checked={settings.highZIndex}
-                      aria-labelledby="high-z-index-label"
-                      aria-describedby="high-z-index-hint"
-                      onChange={(e) => setSettings((s) => ({ ...s, highZIndex: e.target.checked }))}
-                    />
-                    <span id="high-z-index-hint">{text.highZIndexHint}</span>
-                  </label>
+                  <div className="options-setting-toggle-copy">
+                    <label htmlFor="high-z-index" id="high-z-index-label" className="options-label">{text.highZIndexLabel}</label>
+                    <SettingState enabled={settings.highZIndex} dirty={settings.highZIndex !== savedSettings.highZIndex} language={activeLanguage} />
+                    <span id="high-z-index-hint" className="options-hint">{text.highZIndexHint}</span>
+                  </div>
+                  <SettingsSwitch id="high-z-index" checked={settings.highZIndex} aria-labelledby="high-z-index-label"
+                    aria-describedby="high-z-index-hint"
+                    onCheckedChange={highZIndex => setSettings(s => ({ ...s, highZIndex }))} />
                 </div>
 
               </div>
@@ -3700,11 +3671,7 @@ function OptionsApp(): React.JSX.Element {
           {/* Panel: Performance */}
           {activePanel === "performance" && (
             <div className={`options-panel${performanceWide ? " options-panel--wide" : ""}`}>
-              <div className="options-panel-header">
-                <div className="options-panel-header-copy">
-                  <h2>{text.performanceTitle}</h2>
-                  <p>{text.performanceDesc}</p>
-                </div>
+              <SettingsPanelHeader title={text.performanceTitle} description={text.performanceDesc}>
                 <button
                   type="button"
                   className="options-panel-expand"
@@ -3738,7 +3705,7 @@ function OptionsApp(): React.JSX.Element {
                     )}
                   </svg>
                 </button>
-              </div>
+              </SettingsPanelHeader>
 
               <div className="performance-controls-grid">
               <section className="options-callout options-cache-purpose" aria-labelledby="performance-cache-title" data-testid="performance-cache-purpose">
@@ -4110,12 +4077,9 @@ function OptionsApp(): React.JSX.Element {
           {/* Panel: Security */}
           {activePanel === "security" && (
             <div className="options-panel">
-              <div className="options-panel-header">
-                <h2>{text.securityTitle}</h2>
-              </div>
+              <SettingsPanelHeader title={text.securityTitle} description={text.securityBody} />
               <div className="options-callout" role="note">
-                <p>{text.securityBody}</p>
-                <p style={{ marginTop: "8px" }}>{text.securityBody2}</p>
+                <p>{text.securityBody2}</p>
                 <p style={{ marginTop: "8px" }}>{text.securityBody3}</p>
               </div>
 
@@ -4123,7 +4087,7 @@ function OptionsApp(): React.JSX.Element {
                   in other panels. Name them here rather than leave the reader
                   to find them. */}
               <div className="options-subsection">
-                <span className="options-subsection-label">{text.securityStoredDataLabel}</span>
+                <h3 className="options-subsection-label settings-section-heading">{text.securityStoredDataLabel}</h3>
                 <p className="options-hint">{text.securityStoredDataHint}</p>
                 <div className="options-inline">
                   <button

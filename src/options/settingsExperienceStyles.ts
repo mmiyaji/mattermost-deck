@@ -75,7 +75,7 @@ export const settingsExperienceCss = `
   .options-preview-footer .options-choice { font-size: 12px; color: var(--settings-muted); }
   .options-appearance-body, .options-appearance-controls { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
   .options-appearance-body > * { min-width: 0; max-width: 100%; }
-  .options-panel--appearance { width: 100%; max-width: none; margin: 0; }
+  .options-panel--appearance { width: 100%; margin: 0; }
   .options-appearance-controls .options-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .options-appearance-field-heading { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
   .options-appearance-range-row { display: flex; align-items: center; min-width: 0; gap: 12px; }
@@ -97,7 +97,6 @@ export const settingsExperienceCss = `
   }
   .options-appearance-toggle label, .options-appearance-toggle > input { cursor: pointer; }
   .options-appearance-toggle-copy { display: grid; gap: 3px; min-inline-size: 0; }
-  .options-appearance-toggle > input { flex: none; inline-size: 17px; block-size: 17px; margin: 0; accent-color: var(--settings-accent); }
   .options-appearance-details { padding: 0; border: 1px solid var(--settings-border); border-radius: 6px; }
   .options-appearance-details > summary { padding: 9px 11px; cursor: pointer; color: var(--settings-text); font-size: 13px; font-weight: 600; }
   .options-appearance-details > .options-grid { padding: 2px 11px 12px; }

@@ -28,7 +28,7 @@ export function SettingsGuide({ language, canOpenMattermost, onOpenMattermost, o
   ];
   return <>
     <section className="options-guide-section" aria-labelledby="options-guide-setup">
-      <h3 id="options-guide-setup">{t("options.guideSetupLabel")}</h3>
+      <h3 id="options-guide-setup" className="settings-section-heading">{t("options.guideSetupLabel")}</h3>
       <ol className="options-guide-steps">
         {[1, 2, 3].map((step) => <li key={step} className="options-guide-card options-guide-step">
           <span className="options-guide-step-number" aria-hidden="true">{step}</span>
@@ -47,7 +47,7 @@ export function SettingsGuide({ language, canOpenMattermost, onOpenMattermost, o
       <figcaption>{t("options.guideExampleCaption")}</figcaption>
     </figure>
     <section className="options-guide-section" aria-labelledby="options-guide-panes">
-      <h3 id="options-guide-panes">{t("options.guidePaneTypesLabel")}</h3>
+      <h3 id="options-guide-panes" className="settings-section-heading">{t("options.guidePaneTypesLabel")}</h3>
       <ul className="options-guide-panes">
         {paneTypes.map(([type, title, description]) => <li key={type} className="options-guide-card options-guide-pane" data-guide-pane={type}>
           <span className="options-guide-pane-icon"><ColumnTypeIcon type={type} /></span>
@@ -59,7 +59,7 @@ export function SettingsGuide({ language, canOpenMattermost, onOpenMattermost, o
       </ul>
     </section>
     <section className="options-guide-section" aria-labelledby="options-guide-daily">
-      <h3 id="options-guide-daily">{t("options.guideDailyTitle")}</h3>
+      <h3 id="options-guide-daily" className="settings-section-heading">{t("options.guideDailyTitle")}</h3>
       <div className="options-guide-tips">
         <article className="options-guide-card">
           <h4>{t("deck.layoutLabel")}</h4>
@@ -84,7 +84,6 @@ export function SettingsGuide({ language, canOpenMattermost, onOpenMattermost, o
 
 export const settingsGuideCss = `
   .options-guide-section { display: grid; gap: 12px; min-width: 0; }
-  .options-guide-section h3 { margin: 0; font-size: 15px; font-weight: 650; color: var(--settings-text); }
   .options-guide-steps, .options-guide-panes, .options-guide-tips {
     list-style: none; margin: 0; padding: 0; display: grid; gap: 10px;
     grid-template-columns: repeat(3, minmax(0, 1fr));

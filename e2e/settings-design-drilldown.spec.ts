@@ -175,7 +175,7 @@ test("settings use the selected navy and white shell and keep the appearance pre
     await imageToggle.check();
     await expect(page.locator(".options-preview-post img")).toHaveCount(2);
     await page.locator('.options-color-grid input[type="color"]').nth(2).fill("#654321");
-    await page.locator(".options-subsection").filter({ has: page.locator(".options-color-grid") }).getByRole("checkbox").check();
+    await page.locator(".options-subsection").filter({ has: page.locator(".options-color-grid") }).getByRole("switch").check();
     await expect(page.getByTestId("appearance-preview-pane").first()).toContainText("DM");
     await expect(page.getByTestId("appearance-preview-type-icon").first()).toHaveCSS("color", "rgb(101, 67, 33)");
     for (const width of [1440, 900, 390]) {

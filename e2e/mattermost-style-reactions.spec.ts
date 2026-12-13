@@ -247,7 +247,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         await settings.goto("chrome-extension://" + new URL(worker.url()).host + "/options.html");
         await expect(settings.locator(".options-app")).toHaveAttribute("data-loaded", "true");
         await settings.getByTestId("options-nav-appearance").click();
-        const checkbox = settings.getByRole("checkbox", { name: "スタンプを表示", exact: true });
+        const checkbox = settings.getByRole("switch", { name: "スタンプを表示", exact: true });
         await expect(checkbox).toBeChecked();
         await expect(settings.getByTestId("appearance-preview-reactions")).toHaveCount(2);
         await expect.poll(() => imageReads).toBeGreaterThan(0);
@@ -270,7 +270,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
           .some(([key, actual]) => key.startsWith("mattermostDeck.showPostReactions.v1") && actual === value), value);
         await checkbox.uncheck();
         await expect(settings.getByTestId("appearance-preview-reactions")).toHaveCount(0);
-        await settings.getByTestId("options-save").click();
+        await expect(settings.getByTestId("options-save-footer")).toHaveAttribute("data-state", "saved");
         await expect.poll(() => saved("false")).toBe(true);
         await page.bringToFront();
         await expect.poll(settledWithoutReactions).toEqual({ rows: 3, reactions: 0 });
@@ -284,7 +284,7 @@ for (const { width, theme } of [{ width: 200, theme: "dark" }, { width: 380, the
         await settings.getByTestId("options-nav-appearance").click();
         await expect(checkbox).not.toBeChecked();
         await checkbox.check();
-        await settings.getByTestId("options-save").click();
+        await expect(settings.getByTestId("options-save-footer")).toHaveAttribute("data-state", "saved");
         await expect.poll(() => saved("true")).toBe(true);
         await expect.poll(async () => (await read())?.summaryTooltip).toBe("リアクション (6)");
         await expect.poll(() => fallbackReads.length).toBe(bulkCount + 1);

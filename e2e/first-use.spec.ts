@@ -698,7 +698,7 @@ for (const compact of [false, true]) {
       const selector = compact ? "#mattermost-deck-actions-menu" : "#mattermost-deck-add-menu";
       await fixture.click(`button[aria-controls="${selector.slice(1)}"]`);
       await expect.poll(async () => (await fixture.inspect())?.popup).toMatchObject({
-        overlaps: true, inFront: true, opaque: true, paneGap: 8, paneLeft: 8, paneTopPadding: 4, drawerClickable: true,
+        overlaps: true, inFront: true, opaque: true, paneGap: 6, paneLeft: 6, paneTopPadding: 4, drawerClickable: true,
       });
       const width = compact ? 430 : 850;
       await fixture.page.screenshot({ path: testInfo.outputPath("popup-over-panes.png"),
@@ -707,7 +707,7 @@ for (const compact of [false, true]) {
         await fixture.page.keyboard.press("Escape");
         await fixture.click(".deck-column-tail .deck-row-add-button");
         await expect.poll(async () => (await fixture.inspect())?.popup).toMatchObject({
-          overlaps: true, inFront: true, opaque: true, paneGap: 8,
+          overlaps: true, inFront: true, opaque: true, paneGap: 6,
         });
       }
     } finally { await fixture.dispose(); }

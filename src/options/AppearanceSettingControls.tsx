@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SettingsSwitch } from "./SettingsControls";
 
 export function DefaultValue({ value, id, disabled, keepFocus, onReset }: {
   value: string; id: string; disabled?: boolean; keepFocus?: boolean; onReset: () => void;
@@ -138,8 +139,8 @@ export function AppearanceToggle({ id, label, hint, enabled, defaultEnabled, onC
       </span>
       <label className="options-hint" id={id + "-hint"} htmlFor={id}>{hint}</label>
     </span>
-    <input type="checkbox" id={id} data-testid={id} checked={enabled} aria-labelledby={id + "-label"}
-      aria-describedby={id + "-default " + id + "-hint"} onChange={(e) => onChange(e.currentTarget.checked)} />
+    <SettingsSwitch id={id} data-testid={id} checked={enabled} aria-labelledby={id + "-label"}
+      aria-describedby={id + "-default " + id + "-hint"} onCheckedChange={onChange} />
   </div>;
 }
 

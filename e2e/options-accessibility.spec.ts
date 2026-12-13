@@ -138,7 +138,7 @@ test("appearance saves without committing connection drafts and previews sizes a
     await page.getByRole("option", { name: "Dark", exact: true }).click();
     await expect(page.getByTestId("appearance-preview-deck")).toHaveAttribute("data-theme", "dark");
     await page.locator('.options-color-grid input[type="color"]').first().fill("#123456");
-    await page.locator(".options-subsection").filter({ has: page.locator(".options-color-grid") }).getByRole("checkbox").check();
+    await page.locator(".options-subsection").filter({ has: page.locator(".options-color-grid") }).getByRole("switch").check();
     await expect(page.getByTestId("appearance-preview-type-icon").first()).toHaveCSS("color", "rgb(18, 52, 86)");
     await page.locator('.options-color-grid input[type="color"]').nth(2).fill("#654321");
     await expect(page.getByTestId("appearance-preview-pane").first()).toContainText("DM");
@@ -604,6 +604,61 @@ test("performance purposes and the settings title follow the selected language",
   } finally {
     await closeOptions(fixture);
   }
+});
+
+test("all settings tabs use the same header rhythm and align their switch rows", async ({}, testInfo) => {
+  const f = await openOptions();
+  const { page } = f;
+  try {
+    await seedProfiles(page);
+    const tabs = ["conn", "profiles", "realtime", "behavior", "appearance", "performance", "security", "guide"];
+    for (const [width, theme] of [[3440, "light"], [390, "dark"]] as const) {
+      await page.setViewportSize({ width, height: 850 });
+      await page.getByTestId("settings-theme-" + theme).click();
+      await expect(page.locator("body")).toHaveAttribute("data-theme", theme);
+      const headers = [];
+      for (const tab of tabs) {
+        await page.getByTestId("options-nav-" + tab).click();
+        const header = page.locator(".options-panel-header");
+        await expect(header.getByRole("heading", { level: 2 })).toBeVisible();
+        await expect(header.locator(".options-panel-header-copy > p")).not.toBeEmpty();
+        headers.push(await header.evaluate(element => {
+          const h = element.querySelector("h2")!, box = h.getBoundingClientRect(), style = getComputedStyle(h);
+          return { left: Math.round(box.left), width: Math.round(element.getBoundingClientRect().width), font: style.fontSize, weight: style.fontWeight };
+        }));
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+      }
+      expect(new Set(headers.map(value => JSON.stringify(value))).size).toBe(1);
+      await page.getByTestId("options-nav-behavior").click();
+      const switches = page.getByRole("switch");
+      await expect(switches).toHaveCount(4);
+      const bounds = await switches.evaluateAll(nodes => nodes.map(node => {
+        const box = node.getBoundingClientRect();
+        return { x: box.x, width: box.width, height: box.height };
+      }));
+      expect(new Set(bounds.map(box => Math.round(box.x))).size).toBe(1);
+      expect(bounds.every(box => box.width === 42 && box.height === 24)).toBe(true);
+      const arrivals = page.locator("#pane-arrivals");
+      const wasChecked = await arrivals.isChecked();
+      await arrivals.focus();
+      await page.keyboard.press("Space");
+      await expect(arrivals).toBeChecked({ checked: !wasChecked });
+      await expect(page.getByTestId("options-save-footer")).toHaveAttribute("data-state", "dirty");
+      await page.getByRole("button", { name: "Discard changes", exact: true }).click();
+      await expect(arrivals).toBeChecked({ checked: wasChecked });
+      await page.getByTestId("options-nav-appearance").click();
+      const reactions = page.getByTestId("post-reactions");
+      await expect(reactions).toHaveRole("switch");
+      await expect(reactions).toHaveCSS("inline-size", "42px");
+      await reactions.uncheck();
+      await expect(page.getByTestId("options-save")).toHaveCount(0);
+      await expect(page.getByTestId("options-save-footer")).toHaveAttribute("data-state", "saved");
+      await page.getByTestId("appearance-undo").click();
+      await expect(reactions).toBeChecked();
+      await expect(page.getByTestId("options-save-footer")).toHaveAttribute("data-state", "saved");
+      await page.screenshot({ path: testInfo.outputPath("appearance-" + theme + ".png"), animations: "disabled" });
+    }
+  } finally { await closeOptions(f); }
 });
 
 test("Save and Discard stay beside the settings' left edge on ultrawide and narrow screens", async () => {

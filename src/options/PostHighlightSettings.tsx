@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { BROADCAST_MENTION_TERMS, renderHighlightedTextFromTerms, resolvePostHighlights, uniqueTerms } from "../ui/postHelpers";
 import { extractHighlightKeywords } from "../ui/postText";
 import type { DeckSettings } from "../ui/settings";
+import { SettingsSwitch } from "./SettingsControls";
 
 type HighlightSettings = Pick<DeckSettings, "highlightKeywords" | "highlightOwnMentions" | "highlightBroadcastMentions">;
 const PREVIEW_USERNAME = "you";
@@ -37,17 +38,15 @@ export function PostHighlightSettings({ settings, onChange }: {
   }
 
   return <section className="options-field options-post-highlight" aria-labelledby="post-highlight-title">
-    <h3 id="post-highlight-title" className="options-label">{t("options.postHighlightTitle")}</h3>
+    <h3 id="post-highlight-title" className="settings-section-heading">{t("options.postHighlightTitle")}</h3>
     <div className="options-post-highlight-controls">
       <label className="options-highlight-switch">
         <span>{t("options.highlightOwnMentions")}</span>
-        <input type="checkbox" role="switch" checked={settings.highlightOwnMentions}
-          onChange={event => onChange({ highlightOwnMentions: event.target.checked })} />
+        <SettingsSwitch checked={settings.highlightOwnMentions} onCheckedChange={highlightOwnMentions => onChange({ highlightOwnMentions })} />
       </label>
       <label className="options-highlight-switch">
         <span>{t("options.highlightBroadcastMentions")} <small>{BROADCAST_MENTION_TERMS.join(" ")}</small></span>
-        <input type="checkbox" role="switch" checked={settings.highlightBroadcastMentions}
-          onChange={event => onChange({ highlightBroadcastMentions: event.target.checked })} />
+        <SettingsSwitch checked={settings.highlightBroadcastMentions} onCheckedChange={highlightBroadcastMentions => onChange({ highlightBroadcastMentions })} />
       </label>
       <div className="options-highlight-keywords"
         onBlur={event => {
