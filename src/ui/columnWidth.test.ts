@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import { DECK_PANE_GAPS, getFullHeightAutoColumnWidth, normaliseAutoColumnWidth, normaliseDeckPaneGap, shouldScrollFullHeightWorkspace } from "./columnWidth";
 
 describe("the pane-spacing preference", () => {
+  it("covers every whole pixel from 2 through 15", () => {
+    expect(DECK_PANE_GAPS).toEqual(Array.from({ length: 14 }, (_, index) => index + 2));
+  });
+
   it.each(DECK_PANE_GAPS)("accepts the numeric or persisted %ipx spacing", gap => {
     expect(normaliseDeckPaneGap(gap)).toBe(gap);
     expect(normaliseDeckPaneGap(String(gap))).toBe(gap);
   });
 
-  it.each([undefined, null, NaN, 3, 7.5, 13, "", "13", "12px", "08"])("uses 6px for an unset or unknown value (%s)", gap => {
+  it.each([undefined, null, NaN, 1, 7.5, 16, "", "1", "16", "12px", "08"])("uses 6px for an unset or unknown value (%s)", gap => {
     expect(normaliseDeckPaneGap(gap)).toBe(6);
   });
 });

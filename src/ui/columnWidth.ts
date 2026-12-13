@@ -1,7 +1,7 @@
 export const MIN_PREFERRED_COLUMN_WIDTH = 200;
 export const MAX_PREFERRED_COLUMN_WIDTH = 800;
 export const DEFAULT_PREFERRED_COLUMN_WIDTH = 320;
-export const DECK_PANE_GAPS = [4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+export const DECK_PANE_GAPS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] as const;
 export type DeckPaneGap = (typeof DECK_PANE_GAPS)[number];
 export const DEFAULT_DECK_PANE_GAP: DeckPaneGap = 6;
 

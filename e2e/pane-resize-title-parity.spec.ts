@@ -352,7 +352,7 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
     });
 });
 
-for (const gap of [4, 12]) {
+for (const gap of [2, 4, 12, 15]) {
   test(`the ${gap}px pane gap also frames the tall workspace and both ends of its outer scroll`, async () => {
     const layout: Layout[] = [
       { id: "tall", type: "channelWatch", width: 270, row: 0, fullHeight: true },

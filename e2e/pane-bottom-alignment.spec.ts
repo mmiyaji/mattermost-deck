@@ -171,29 +171,39 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
     const picker = options.getByTestId("pane-gap");
     await openAppearance();
     await expect(picker).toHaveValue("6");
-    await expect(picker).toHaveAttribute("min", "4");
-    await expect(picker).toHaveAttribute("max", "12");
+    await expect(picker).toHaveAttribute("min", "2");
+    await expect(picker).toHaveAttribute("max", "15");
     await expect(picker).toHaveAttribute("step", "1");
-    for (const gap of [4, 7, 6, 8, 12]) {
-      await picker.fill(String(gap));
+    for (const gap of [2, 3, 4, 7, 6, 8, 12, 13, 14, 15]) {
+      if (gap === 2 || gap === 15) await picker.press(gap === 2 ? "Home" : "End");
+      else await picker.fill(String(gap));
+      await expect(picker).toHaveValue(String(gap));
       await expect(options.getByTestId("appearance-preview-deck")).toHaveCSS("gap", `${gap}px`);
       await expect(options.getByTestId("appearance-preview-deck")).toHaveCSS("padding", `${gap}px`);
       await expect(options.getByTestId("options-save-footer")).toHaveAttribute("data-state", "saved");
       await expect.poll(read).toEqual({ ...spacing(gap), rightGap: gap, delta: 9 - gap });
+      if (gap === 2) await expect.poll(() => control(nearIcon)).toMatchObject({ hit: true });
     }
     await options.reload();
     await openAppearance();
-    await expect(picker).toHaveValue("12");
+    await expect(picker).toHaveValue("15");
     await page.reload();
-    await expect.poll(read, { timeout: 15_000 }).toEqual({ ...spacing(12), rightGap: 12, delta: 5 - 12 });
+    await expect.poll(read, { timeout: 15_000 }).toEqual({ ...spacing(15), rightGap: 15, delta: 5 - 15 });
     await page.bringToFront();
     await clickDeckControl(views);
     await clickDeckControl('[data-pane-width-mode="manual"]');
-    // At 12px, the three 220px manual widths and their 44px Add control no
+    // At 15px, the three 220px manual widths and their 44px Add control no
     // longer fit in the 755px workspace. Keep the insets and the Add target.
-    await expect.poll(read).toMatchObject({ padding: 12, rightPadding: 12, leftGap: 12, topGap: 12, rowGap: 12, scroll: true });
+    await expect.poll(read).toMatchObject({ padding: 15, rightPadding: 15, leftGap: 15, topGap: 15, rowGap: 15, scroll: true });
     await page.keyboard.press("Escape");
-    await expect.poll(() => control('.deck-column-add-button[data-add-row="0"]')).toMatchObject({ hit: true });
+    // The body contains its own scroll; wheel over the header to move the row.
+    const header = (await control('[data-pane-id="test-0"] .deck-column-header'))!;
+    await page.mouse.move(header.x, header.y);
+    await page.mouse.wheel(200, 0);
+    const add = '.deck-column-add-button[data-add-row="0"]';
+    await expect.poll(() => control(add)).toMatchObject({ hit: true });
+    await clickDeckControl(add);
+    await expect.poll(() => control(add)).toMatchObject({ expanded: "true" });
   } finally {
     await context?.close();
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
