@@ -173,11 +173,14 @@ test("image and file attachments preserve their controls in a narrow channel pan
     const textFileId = await uploadFile(token, channel.id, longName, new Blob(["a".repeat(4096)], { type: "text/plain" }));
     const pdfId = await uploadFile(token, channel.id, "two-page-preview.pdf", makeTestPdf());
     const readmeFileId = await uploadFile(token, channel.id, "README", new Blob(["hello"], { type: "text/plain" }));
+    const patchId = await uploadFile(token, channel.id, "layout-fix.patch", new Blob([
+      "--- before\n+++ after\n@@ -1 +1 @@\n-width=320\n+width=400\n",
+    ], { type: "text/plain" }));
     expect(readmeFileId).toBeTruthy();
     const post = await apiPost<{ id: string }>(token, "/posts", {
       channel_id: channel.id,
       message: "E2E test: image attachment",
-      file_ids: [fileId, textFileId, readmeFileId, pdfId],
+      file_ids: [fileId, textFileId, readmeFileId, pdfId, patchId],
     });
     createdPostId = post.id;
 
@@ -297,6 +300,8 @@ test("image and file attachments preserve their controls in a narrow channel pan
             const cards = [...pane?.querySelectorAll<HTMLButtonElement>("button.deck-file-card") ?? []];
             const txt = cards.find(card => card.querySelector(".deck-file-name")?.textContent === name);
             const extensionless = cards.find(card => card.querySelector(".deck-file-name")?.textContent === "README");
+            const patch = cards.find(card => card.querySelector(".deck-file-name")?.textContent === "layout-fix.patch");
+            const patchIcon = patch?.querySelector<HTMLElement>(".deck-file-icon");
             const title = txt?.querySelector<HTMLElement>(".deck-file-name");
             const meta = txt?.querySelector<HTMLElement>(".deck-file-meta");
             const ext = txt?.querySelector<HTMLElement>(".deck-file-extension");
@@ -312,6 +317,8 @@ test("image and file attachments preserve their controls in a narrow channel pan
               metadataIsSmaller: parseFloat(getComputedStyle(meta).fontSize) < parseFloat(getComputedStyle(title).fontSize),
               width: Math.round(pane!.getBoundingClientRect().width),
               noExtension: !extensionless.querySelector(".deck-file-extension"), extensionlessSize: extensionless.querySelector(".deck-file-size")?.textContent,
+              patchKind: patchIcon?.dataset.fileKind, patchTone: patchIcon?.dataset.fileTone,
+              patchHasGlyph: patchIcon?.querySelector("svg[aria-hidden='true']") != null,
             };
           },
         });
@@ -321,6 +328,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await expect.poll(() => inspectFileCards()).toEqual({
         filename: longName, fullNameTooltip: longName, extension: "TXT", size: "4 KB", filenameTruncates: true,
         sizeIsVisible: true, twoLines: true, metadataIsSmaller: true, width: 200, noExtension: true, extensionlessSize: "5 B",
+        patchKind: "diff", patchTone: "standard", patchHasGlyph: true,
       });
       await debugRequest(page, "updateColumn", { id: columnId, patch: { width: 320 } });
       await expect.poll(() => inspectFileCards()).toMatchObject({ width: 320, twoLines: false, sizeIsVisible: true });

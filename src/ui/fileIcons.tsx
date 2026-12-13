@@ -110,6 +110,24 @@ export function IconFileSlides(): React.JSX.Element {
   );
 }
 
+function IconFileDocument(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6" />
+      <path d="m7.5 12 2 6 2.5-4 2.5 4 2-6" />
+    </svg>
+  );
+}
+
+function IconFileDiff(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6" />
+      <path d="M7 12h4m-2-2v4m-2 4h4m3-6h3m-3 6h3" />
+    </svg>
+  );
+}
+
 const FILE_ICONS = {
   image: IconFileImage,
   video: IconFileVideo,
@@ -118,22 +136,29 @@ const FILE_ICONS = {
   slides: IconFileSlides,
   spreadsheet: IconFileSpreadsheet,
   archive: IconFileArchive,
+  word: IconFileDocument,
+  diff: IconFileDiff,
   code: IconFileCode,
   text: IconFileText,
   generic: IconFileGeneric,
 };
 
 type AttachmentIconKind = keyof typeof FILE_ICONS;
+// File families take cues from Mattermost v12.1.1, not its icon assets.
+// Keep Deck's own archive family and support common extensions even when
+// an older host supplies an empty or generic MIME type.
 const EXTENSION_FAMILIES: ReadonlyArray<readonly [AttachmentIconKind, readonly string[]]> = [
   ["image", ["avif", "bmp", "gif", "heic", "heif", "ico", "jpeg", "jpg", "png", "svg", "tif", "tiff", "webp"]],
-  ["video", ["avi", "mkv", "mov", "mp4", "mpeg", "webm"]],
-  ["audio", ["aac", "flac", "m4a", "mp3", "opus", "wav"]],
+  ["video", ["avi", "flv", "mkv", "mov", "mp4", "mpeg", "mpg", "ogv", "webm", "wmv"]],
+  ["audio", ["aac", "flac", "m4a", "m4r", "mp3", "ogg", "opus", "wav", "wma"]],
   ["pdf", ["pdf"]],
   ["slides", ["odp", "ppt", "pptm", "pptx"]],
   ["spreadsheet", ["csv", "numbers", "ods", "tsv", "xls", "xlsm", "xlsx"]],
   ["archive", ["7z", "bz2", "gz", "rar", "tar", "tgz", "xz", "zip"]],
-  ["code", ["css", "go", "html", "java", "js", "json", "jsx", "php", "py", "rb", "sh", "sql", "toml", "ts", "tsx", "xml", "yaml", "yml"]],
-  ["text", ["doc", "docx", "log", "md", "odt", "pages", "rtf", "txt"]],
+  ["word", ["doc", "docm", "docx", "odt", "pages"]],
+  ["diff", ["diff", "patch"]],
+  ["code", ["c", "cc", "cpp", "cs", "css", "go", "h", "hpp", "html", "java", "js", "json", "jsx", "log", "markdown", "md", "php", "ps1", "py", "rb", "rs", "sh", "sql", "swift", "toml", "ts", "tsx", "xml", "yaml", "yml"]],
+  ["text", ["rtf", "txt", "vtt"]],
 ];
 
 function resolveAttachmentIconKind(mime: string, ext: string): AttachmentIconKind {
@@ -147,9 +172,11 @@ function resolveAttachmentIconKind(mime: string, ext: string): AttachmentIconKin
   if (kind) return kind;
   if (/spreadsheet|excel/.test(mime) || mime === "text/tab-separated-values") return "spreadsheet";
   if (/powerpoint|presentation|keynote/.test(mime)) return "slides";
+  if (/msword|wordprocessing|ms-word|opendocument\.text|vnd\.apple\.pages/.test(mime)) return "word";
+  if (/^(?:text|application)\/(?:x-)?(?:diff|patch)$/.test(mime)) return "diff";
   if (/zip|rar|7z|(?:^|[/-])tar(?:$|[+;-])/.test(mime)) return "archive";
-  if (/(?:java|ecma)script|json|xml|yaml|toml/.test(mime)) return "code";
-  if (mime.startsWith("text/") || /msword|wordprocessing|opendocument\.text/.test(mime)) return "text";
+  if (/(?:java|ecma)script|json|markdown|xml|yaml|toml/.test(mime) || mime === "text/x-log") return "code";
+  if (mime.startsWith("text/") || mime === "application/rtf") return "text";
   return "generic";
 }
 
@@ -161,19 +188,13 @@ export function getAttachmentIconKind(mimeType: string, extension: string): Atta
   return resolveAttachmentIconKind(...normalizeAttachmentType(mimeType, extension));
 }
 
-const STRUCTURED_TEXT_EXTENSIONS = new Set(["doc", "docx", "odt", "pages", "log", "md", "diff", "patch"]);
-const DOCUMENT_MIME = /msword|wordprocessing|opendocument\.text|vnd\.apple\.pages/;
-
 export function FileTypeIcon({ mimeType, extension }: { mimeType: string; extension: string }): React.JSX.Element {
-  const [mime, ext] = normalizeAttachmentType(mimeType, extension);
-  const kind = resolveAttachmentIconKind(mime, ext);
+  const kind = getAttachmentIconKind(mimeType, extension);
   const Icon = FILE_ICONS[kind];
-  // Deck's text glyph also represents office documents, logs and Markdown.
-  // Keep that drawing while using the same blue family as Word/Code.
   const tone = kind === "text"
-    ? (STRUCTURED_TEXT_EXTENSIONS.has(ext) || DOCUMENT_MIME.test(mime) ? "standard" : "plain")
+    ? "plain"
     : kind === "pdf" || kind === "slides" || kind === "spreadsheet" ? kind : "standard";
-  return <span className="deck-file-icon" data-file-tone={tone}><Icon /></span>;
+  return <span className="deck-file-icon" data-file-kind={kind} data-file-tone={tone}><Icon /></span>;
 }
 
 export function IconExternalLink(): React.JSX.Element {

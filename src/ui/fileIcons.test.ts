@@ -15,12 +15,32 @@ describe("attachment card illustrations", () => {
     ["application/json", "", "code"],
     ["application/x-tar", "", "archive"],
     ["application/octet-stream", "7z", "archive"],
-    ["application/vnd.ms-word", "doc", "text"],
+    ["application/vnd.ms-word", "doc", "word"],
+    ["application/zip", ".DOCX", "word"],
+    ["application/msword", "", "word"],
+    ["application/vnd.apple.pages", "", "word"],
+    ["application/octet-stream", "ODT", "word"],
+    ["text/plain", "PATCH", "diff"],
+    ["", ".diff", "diff"],
+    ["text/x-patch; charset=UTF-8", "", "diff"],
+    ["text/plain", "log", "code"],
+    ["text/plain", "md", "code"],
+    ["text/markdown", "", "code"],
+    ["text/plain", "cpp", "code"],
+    ["application/octet-stream", "vtt", "text"],
+    ["application/rtf", "", "text"],
     ["text/plain", "readme", "text"],
     ["application/octet-stream", "heic", "image"],
     ["image/png", "PNG", "image"],
     ["video/mp4", "", "video"],
+    ["video/ogg", "ogg", "video"],
+    ["application/octet-stream", "mpg", "video"],
+    ["application/octet-stream", "wmv", "video"],
+    ["application/octet-stream", "flv", "video"],
     ["application/octet-stream", "mp3", "audio"],
+    ["application/ogg", "ogg", "audio"],
+    ["application/octet-stream", "wma", "audio"],
+    ["application/octet-stream", "m4r", "audio"],
     ["application/pdf", "", "pdf"],
     ["application/octet-stream", "unknown", "generic"],
   ])("renders the appropriate kind for %s / %s", (mime, ext, kind) => {
@@ -30,6 +50,12 @@ describe("attachment card illustrations", () => {
   it("renders distinct image and slide icons rather than the generic file icon", () => {
     expect(FileTypeIcon({ mimeType: "image/webp", extension: "webp" }).props.children.type).toBe(IconFileImage);
     expect(FileTypeIcon({ mimeType: "application/zip", extension: "pptx" }).props.children.type).toBe(IconFileSlides);
+  });
+
+  it("keeps document and patch glyphs distinct from plain text and source code", () => {
+    const icons = ["docx", "patch", "txt", "js", "zip"]
+      .map(extension => FileTypeIcon({ mimeType: "application/octet-stream", extension }).props.children.type);
+    expect(new Set(icons).size).toBe(5);
   });
 
   it.each([
