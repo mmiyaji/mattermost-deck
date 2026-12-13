@@ -219,6 +219,13 @@ function renderMarkdownSnippet(message: string, terms: PostHighlightInput, query
   return <>{start > 0 ? "..." : null}{renderReadablePostParts(parts, end, true, start)}{end < normalized.length ? "..." : null}</>;
 }
 
+/** Keep the parsed inline content intact; the compact row clamps it at its actual width. */
+export function renderCompactPostPreview(message: string, terms: PostHighlightInput, names?: PostMentionNames | null): React.ReactNode {
+  const { text, parts } = formatReadablePost(message, terms, names);
+  // As with collapsed disclosures, don't Tab into a link that CSS may have clipped.
+  return renderReadablePostParts(parts, text.length, true, 0, false, true, false);
+}
+
 /** Determine links from the complete message before shortening their labels. */
 export function renderPostSnippet(message: string, terms: PostHighlightInput, query?: string, names?: PostMentionNames | null): React.ReactNode {
   if (mayHavePostMarkdown(message) || (names && message.includes("@") && !findPostMentionNames(message, names).next().done)) {

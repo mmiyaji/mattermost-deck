@@ -18,7 +18,7 @@ for (const style of ["mattermost", "standard"] as const) {
     const samples = [
       "- [**Release** notes](" + url + ")\n- Second\n- Third\n  - Nested detail\n- Fourth\n- Last bullet\n\n3. Ordered first\n4. Ordered second",
       fence + "txt\n" + code + "\n" + fence,
-      "[" + longLabel + "](" + url + ")",
+      "[" + longLabel + "](" + url + ") needle-at-end",
       "**Important** text",
     ];
     const baseTime = Date.now() - 60_000;
@@ -88,7 +88,25 @@ for (const style of ["mattermost", "standard"] as const) {
               const box = el.getBoundingClientRect();
               return { x: box.left + Math.min(8, box.width / 2), y: box.top + Math.min(7, box.height / 2) };
             };
+            const compactLine = body.closest(".deck-post-compact-line");
+            const compact = compactLine && (() => {
+              const lineBox = compactLine.getBoundingClientRect();
+              const author = compactLine.querySelector(".deck-post-compact-author")!.getBoundingClientRect();
+              const bodyText = document.createRange();
+              bodyText.selectNodeContents(body);
+              const firstText = Array.from(bodyText.getClientRects()).find(rect => rect.width > 0);
+              const style = getComputedStyle(compactLine);
+              return {
+                startsBesideAuthor: !!firstText && firstText.left >= author.right && Math.abs(firstText.top - author.top) <= 2,
+                lines: Math.round(lineBox.height / parseFloat(style.lineHeight)),
+                clamp: style.webkitLineClamp,
+                actuallyClipped: compactLine.scrollHeight > compactLine.clientHeight,
+                linkTabs: links.map(link => link.tabIndex),
+                highlight: body.querySelector("mark")?.textContent,
+              };
+            })();
             return {
+              compact,
               expanded: btn?.getAttribute("aria-expanded"),
               toggle: coordinate(btn), link: coordinate(links[0]),
               label: links[0]?.textContent, href: links[0]?.getAttribute("href"),
@@ -205,19 +223,48 @@ for (const style of ["mattermost", "standard"] as const) {
       const compactId = posts[2].id;
       await expect.poll(async () => (await inspect(compactId))?.href).toBe(url);
       const clipped = (await inspect(compactId))!;
-      expect(clipped.label!.length).toBeLessThan(longLabel.length);
-      expect(longLabel.startsWith(clipped.label!)).toBe(true);
-      expect(clipped.linkCount).toBe(1);
+      expect(clipped).toMatchObject({ label: longLabel, linkCount: 1, compact: {
+        startsBesideAuthor: true, lines: 3, clamp: "3", actuallyClipped: true, linkTabs: [-1],
+      } });
+      const [compactLink] = await Promise.all([
+        context.waitForEvent("page", { timeout: 10_000 }),
+        clickPostControl(compactId, ".deck-post-compact-body a"),
+      ]);
+      await expect(compactLink).toHaveURL(url);
+      await compactLink.close();
+      await page.bringToFront();
+      expect((await inspect(compactId))?.postDialog).toBe(false);
       expect((await inspect(listId))?.text).toContain("• Release notes");
       await expect.poll(async () => (await inspect(codeId))?.text).toContain("const version");
       const compactCode = (await inspect(codeId))!;
       expect(compactCode.text).toContain("keepIndent();");
-      expect(compactCode.text).not.toContain("end();");
-      expect(compactCode.text?.trimEnd().endsWith("...")).toBe(true);
+      expect(compactCode.text).toContain("end();");
+      expect(compactCode).toMatchObject({ compact: {
+        startsBesideAuthor: true, lines: 3, clamp: "3", actuallyClipped: true,
+      } });
       expect(compactCode).toMatchObject({ linkCount: 0, items: 0, toggle: null, postDialog: false });
       expect(compactCode.code).toBeUndefined();
       expect(compactCode.inlineCode).toContain("const version");
-      expect((await inspect(shortId))?.boldDisplay).toBe("inline");
+      expect(await inspect(shortId)).toMatchObject({ boldDisplay: "inline", compact: {
+        startsBesideAuthor: true, lines: 1, actuallyClipped: false,
+      } });
+
+      // Local search still prioritizes a late match over the start of a long post.
+      await worker.evaluate(async origin => {
+        const tab = (await chrome.tabs.query({})).find(item => item.url?.startsWith(origin));
+        if (tab?.id === undefined) throw new Error("Missing search tab");
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host);
+          root?.querySelector<HTMLButtonElement>(".deck-pane-search-toggle")?.click();
+        } });
+      }, origin);
+      await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("mattermost-deck-root");
+      await page.keyboard.insertText("needle-at-end");
+      await expect.poll(() => inspect(compactId)).toMatchObject({
+        text: expect.stringMatching(/^\.\.\..*needle-at-end$/),
+        compact: { clamp: "none", highlight: "needle-at-end" },
+      });
     } finally {
       await context?.close();
       await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });

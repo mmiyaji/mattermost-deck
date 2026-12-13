@@ -193,6 +193,7 @@ import {
   getUserAvatarUrl,
   insertArrivalSeparator,
   mergePosts,
+  renderCompactPostPreview,
   renderPostSnippet,
   resolvePostHighlights,
   summarisePost,
@@ -3208,8 +3209,12 @@ function PostListItem({
     (post.has_reactions === true && post.metadata?.reactions == null));
   const separateKeyboardOpen = readableBody || hasReactionData || Boolean(openInlineReply);
   const defaultBody = useMemo(
-    () => !renderDetails || renderBody || readableBody ? null : renderPostSnippet(post.message, highlightTerms, undefined, mentionNames),
-    [renderBody, renderDetails, readableBody, post.message, highlightTerms, mentionNames],
+    () => {
+      if (!renderDetails || renderBody || readableBody) return null;
+      return compactMode ? renderCompactPostPreview(post.message, highlightTerms, mentionNames) :
+        renderPostSnippet(post.message, highlightTerms, undefined, mentionNames);
+    },
+    [renderBody, renderDetails, readableBody, compactMode, post.message, highlightTerms, mentionNames],
   );
   const body = renderDetails && renderBody ? renderBody(post, { isVisible }) : defaultBody;
   const isEmpty = !renderBody && !post.message.trim();
@@ -3246,13 +3251,13 @@ function PostListItem({
   const postBody = <>
       {(!isEmpty || !hasFiles || (compactMode && (edited || postStatusBadges))) ? (
         compactMode ? (
-          <p className="deck-post-compact-line">
+          <p className="deck-post-compact-line" data-deck-compact-preview={!renderBody || undefined}>
             {editedLabel || postStatusBadges ? <span className="deck-post-time-meta">
               <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>{postStatusBadges}{editedLabel}
-            </span> : <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>}
+            </span> : <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>}{" "}
             <span className="deck-post-compact-author" style={membershipNotice ? undefined : { color: getCompactAuthorColor(post.user_id, currentUserId) }}>
               {systemLabel ?? getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}:
-            </span>
+            </span>{" "}
             <span className="deck-post-compact-body" data-deck-reply-body={feedReply ? replyLine : undefined}>{body}</span>
           </p>
         ) : readableBody ? (

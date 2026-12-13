@@ -2505,14 +2505,22 @@ export const railCssText = `
   }
 
   .deck-post-compact-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px;
+    /* Use a shared line box so the body can start beside its author. */
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .deck-post-compact-line[data-deck-compact-preview] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: clip;
+  }
+  .deck-post-compact-line[data-deck-compact-preview] .deck-inline-link {
+    display: inline;
+    white-space: inherit;
   }
 
   .deck-post-compact-time {
-    flex: none;
     color: var(--deck-text-faint);
     white-space: nowrap;
     font-size: calc(10px * var(--deck-font-scale));
@@ -2551,10 +2559,8 @@ export const railCssText = `
   }
   .deck-post-time-meta--grouped { font-size: calc(11px * var(--deck-font-scale)); line-height: 1.3; }
   .deck-post-compact-author {
-    flex: none;
     color: var(--deck-text);
     font-weight: 600;
-    min-width: 0;
   }
 
   .deck-post-compact-body {
@@ -3536,6 +3542,7 @@ export const railCssText = `
     overflow-wrap: anywhere;
     white-space: inherit;
   }
+  .deck-post-compact-line[data-deck-compact-preview] .search-highlight,
   .deck-post-disclosure-body .search-highlight {
     display: inline;
     padding-block: 0;
