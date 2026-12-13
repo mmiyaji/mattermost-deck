@@ -1,6 +1,6 @@
 import { normalisePaneTitle } from "./paneTitleValue";
 import { normaliseMergedWatchChannels } from "./mergedWatchSelection";
-import { normalisePreferredColumnWidth } from "./columnWidth";
+import { normaliseAutoColumnWidth, normalisePreferredColumnWidth } from "./columnWidth";
 import { createDefaultLayout, isDeckRow, type DeckColumn } from "./layout";
 
 interface LayoutPayload {
@@ -75,7 +75,7 @@ function normaliseColumnsOrNull(value: unknown): DeckColumn[] | null {
     ...(typeof column.width === "number" && Number.isFinite(column.width)
       ? { width: normalisePreferredColumnWidth(column.width) } : {}),
     ...(typeof column.autoWidthLock === "number" && Number.isFinite(column.autoWidthLock) && column.autoWidthLock > 0
-      ? { autoWidthLock: normalisePreferredColumnWidth(column.autoWidthLock) } : {}),
+      ? { autoWidthLock: normaliseAutoColumnWidth(column.autoWidthLock) } : {}),
   }));
 
   return columns.length > 0 ? columns : null;

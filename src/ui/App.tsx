@@ -42,8 +42,7 @@ import { ColumnTypeIcon } from "./ColumnTypeIcon";
 import { preservePaneScroll } from "./paneScroll";
 import { usePaneReorder } from "./usePaneReorder";
 import { useAddedPaneCue } from "./useAddedPaneCue";
-import { MIN_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
-import { shouldScrollFullHeightWorkspace } from "./columnWidth";
+import { getFullHeightAutoColumnWidth, MIN_PREFERRED_COLUMN_WIDTH, shouldScrollFullHeightWorkspace } from "./columnWidth";
 import { movePaneRelative, movePaneByKey, paneRow, initialisePaneRows, balancePaneRows, occupiedPaneRows, compactExtraPaneRows, dropFullHeightPane, orderWithoutFullHeightPane, toggleFullHeightPane, swapPaneIntoFullHeight } from "./paneOrder";
 import { RowSplitter } from "./RowSplitter";
 import { normaliseRowSplit } from "./rowSplit";
@@ -10111,17 +10110,28 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const allowFullHeight = layoutModeReady && layoutMode === "twoRows" && !focusedColumnId && displayedColumns.length > 1;
   // The outer scroller now keeps both sides reachable at every open rail width.
   const fullHeightPaneId = allowFullHeight ? configuredFullHeightPaneId : null;
-  const lastOrdinaryPaneByRow = useMemo(() => {
+  const { lastOrdinaryPaneByRow, maxOrdinaryColumns } = useMemo(() => {
     const last = new Map<number, string>();
+    const counts = new Map<number, number>();
+    let max = 1;
     displayedColumns.forEach((column, index) => {
-      if (column.id !== fullHeightPaneId)
-        last.set(layoutMode === "twoRows" ? paneRow(column, index, displayedColumns.length) : 0, column.id);
+      if (column.id === fullHeightPaneId) return;
+      const row = layoutMode === "twoRows" ? paneRow(column, index, displayedColumns.length) : 0;
+      last.set(row, column.id);
+      if (fullHeightPaneId) {
+        const count = (counts.get(row) ?? 0) + 1;
+        counts.set(row, count);
+        max = Math.max(max, count);
+      }
     });
-    return last;
+    return { lastOrdinaryPaneByRow: last, maxOrdinaryColumns: max };
   }, [displayedColumns, fullHeightPaneId, layoutMode]);
   const fullHeightPane = fullHeightPaneId ? displayedColumns.find(column => column.id === fullHeightPaneId) : undefined;
   const fullHeightWorkspaceScroll = Boolean(fullHeightPane && shouldScrollFullHeightWorkspace(railWidth,
-    normalisePreferredColumnWidth(fullHeightPane.width ?? deckSettings.preferredColumnWidth), deckSettings.paneGap));
+    autoFitPaneWidths
+      ? fullHeightPane.autoWidthLock ?? getFullHeightAutoColumnWidth(railWidth, maxOrdinaryColumns, deckSettings.paneGap)
+      : normalisePreferredColumnWidth(fullHeightPane.width ?? deckSettings.preferredColumnWidth),
+    deckSettings.paneGap));
   const fullHeightSlotRef = useRef<HTMLDivElement | null>(null);
   const fullHeightSettingsFocus = useRef<string | null>(null);
   const changeFullHeightPane = (id: string) => {
@@ -12663,6 +12673,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               style={{
                 minWidth: "100%",
                 "--deck-pane-gap": `${deckSettings.paneGap}px`,
+                ...(fullHeightPaneId && autoFitPaneWidths && { "--deck-ordinary-columns": maxOrdinaryColumns }),
                 "--deck-top-row-grow": rowSplit,
                 "--deck-bottom-row-grow": 100 - rowSplit,
                 "--deck-multi-min-height": `${rowCount * MIN_DECK_ROW_HEIGHT + (rowCount - 1) * deckSettings.paneGap}px`,
@@ -12787,7 +12798,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 const isFocusedPane = focusedColumnId === column.id;
                 const isHiddenByFocus = Boolean(focusedColumnId) && !isFocusedPane;
                 const motionClassName = `deck-column-motion${isFocusedPane ? " deck-column-motion--focused" : ""}${isHiddenByFocus ? " deck-column-motion--hidden" : ""}`;
-                const autoWidth = layoutModeReady && autoFitPaneWidths && !focusedColumnId && column.id !== fullHeightPaneId;
+                const autoWidth = layoutModeReady && autoFitPaneWidths && !focusedColumnId;
                 const row = layoutMode === "twoRows" ? paneRow(column, index, allColumns.length) : 0;
                 const frameProps = {
                   paneId: column.id,
@@ -12800,7 +12811,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   width: normalisePreferredColumnWidth(column.width ?? deckSettings.preferredColumnWidth),
                   focused: isFocusedPane,
                   autoWidth,
-                  autoResizeBoundary: lastOrdinaryPaneByRow.get(row) !== column.id,
+                  autoResizeBoundary: column.id === fullHeightPaneId || lastOrdinaryPaneByRow.get(row) !== column.id,
+                  autoWorkspaceWidth: railWidth,
                   autoWidthLock: column.autoWidthLock,
                   fullHeight: column.id === fullHeightPaneId,
                   fullHeightOption: allowFullHeight ? {

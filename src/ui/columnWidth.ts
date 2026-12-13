@@ -17,6 +17,16 @@ export function shouldScrollFullHeightWorkspace(railWidth: number, preferredTall
   return railWidth - 2 * DECK_WORKSPACE_GUTTER - gap - preferredTallWidth < FULL_HEIGHT_READING_WIDTH;
 }
 
+/** The normal-width estimate mirrors the CSS track; no DOM reads on viewport resize. */
+export function getFullHeightAutoColumnWidth(railWidth: number, ordinaryColumnCount: number, gap: DeckPaneGap): number {
+  return Math.max(MIN_PREFERRED_COLUMN_WIDTH,
+    (railWidth - 2 * DECK_WORKSPACE_GUTTER - gap * ordinaryColumnCount) / (ordinaryColumnCount + 1));
+}
+
+export function normaliseAutoColumnWidth(value: number): number {
+  return Number.isFinite(value) ? Math.max(MIN_PREFERRED_COLUMN_WIDTH, Math.round(value)) : DEFAULT_PREFERRED_COLUMN_WIDTH;
+}
+
 export function normalisePreferredColumnWidth(value: number | string | null): number {
   const parsed = typeof value === "number" ? value : Number(value ?? DEFAULT_PREFERRED_COLUMN_WIDTH);
   if (!Number.isFinite(parsed)) return DEFAULT_PREFERRED_COLUMN_WIDTH;

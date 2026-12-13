@@ -5,10 +5,10 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import i18n from "./i18n";
 import { usePointerTooltip } from "./usePointerTooltip";
 import { pausePostDisclosureForWidthGesture } from "./PostDisclosure";
-import { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH, normalisePreferredColumnWidth } from "./columnWidth";
+import { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH, normaliseAutoColumnWidth, normalisePreferredColumnWidth } from "./columnWidth";
 
 /** Resize only this frame during a gesture; persist once when the pointer is released. */
-export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, autoWidth, autoResizeBoundary, autoWidthLock, reorder, onConfirmReorder, fullHeight, fullHeightOption, onResize }: {
+export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, autoWidth, autoResizeBoundary, autoWorkspaceWidth, autoWidthLock, reorder, onConfirmReorder, fullHeight, fullHeightOption, onResize }: {
   paneId: string;
   customTitle?: string;
   onRename: (title: string | undefined) => void;
@@ -20,6 +20,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   focused: boolean;
   autoWidth?: boolean;
   autoResizeBoundary?: boolean;
+  autoWorkspaceWidth?: number;
   autoWidthLock?: number;
   reorder?: (arrow: string) => void;
   onConfirmReorder?: () => void;
@@ -53,10 +54,22 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   // gesture start; pushing against that edge must not overwrite the preference.
   const resizeRange = () => {
     const visible = fullHeight || autoWidth ? host.offsetWidth || desiredWidth : desiredWidth;
+    if (autoWidth) {
+      const lane = fullHeight ? host.parentElement?.parentElement : host.parentElement;
+      let maximum = lane?.clientWidth ?? visible;
+      if (fullHeight && lane) {
+        // Match the tall slot's two CSS limits. Read geometry only on interaction,
+        // not during pointer moves or ResizeObserver callbacks.
+        const gap = parseFloat(getComputedStyle(lane).columnGap) || 0;
+        maximum -= lane.closest("[data-full-height-scroll]") ? 32 : MIN_PREFERRED_COLUMN_WIDTH + gap;
+      }
+      return { width: visible, max: Math.max(visible, maximum) };
+    }
     return { width: visible, max: fullHeight && visible < desiredWidth ? visible : MAX_PREFERRED_COLUMN_WIDTH };
   };
+  const normaliseResizeWidth = autoWidth ? normaliseAutoColumnWidth : normalisePreferredColumnWidth;
   const fitTallWidth = (requested: number) => {
-    if (!fullHeight) return requested;
+    if (!fullHeight || autoWidth) return requested;
     // Sample the live clamp at commit, even if the last pointer frame has not
     // painted yet. Otherwise a size the user never saw can be saved.
     const previousWidth = host.style.width;
@@ -93,7 +106,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
     host.toggleAttribute("data-pane-width-locked", !!autoWidth && autoWidthLock !== undefined);
     host.toggleAttribute("data-pane-width-preview", !!autoWidth && preview !== null);
     host.style.setProperty("--deck-column-width", `${preview ?? desiredWidth}px`);
-    host.style.width = focused ? "" : `${preview ?? desiredWidth}px`;
+    host.style.width = focused || (fullHeight && autoWidth && autoWidthLock === undefined && preview === null) ? "" : `${preview ?? desiredWidth}px`;
   }, [host, paneId, className, preview, desiredWidth, focused, fullHeight, autoWidth, autoWidthLock]);
   useLayoutEffect(() => {
     const container = getContainer();
@@ -151,7 +164,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
     {showResize && <div ref={resizeHandle} className="deck-column-resize" data-resizing={preview !== null || undefined} role="separator" tabIndex={0}
       aria-label={i18n.t("deck.resizeColumn")}
       aria-orientation="vertical" aria-valuemin={MIN_PREFERRED_COLUMN_WIDTH}
-      aria-valuemax={MAX_PREFERRED_COLUMN_WIDTH} aria-valuenow={fullHeight || autoWidth ? undefined : preview ?? desiredWidth}
+      aria-valuemax={autoWidth ? autoWorkspaceWidth : MAX_PREFERRED_COLUMN_WIDTH} aria-valuenow={fullHeight || autoWidth ? undefined : preview ?? desiredWidth}
       aria-description={resizeHint}
       onPointerEnter={event => tooltip.show(event, event.currentTarget, resizeHint)}
       onPointerLeave={tooltip.dismiss}
@@ -168,7 +181,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
       onPointerMove={event => {
         const current = gesture.current;
         if (!current || current.pointer !== event.pointerId) return;
-        current.next = Math.min(current.max, normalisePreferredColumnWidth(current.width + event.clientX - current.x));
+        current.next = Math.min(current.max, normaliseResizeWidth(current.width + event.clientX - current.x));
         if (current.frame === null) {
           current.frame = window.requestAnimationFrame(() => {
             current.frame = null;
@@ -179,7 +192,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
       onPointerUp={event => {
         const current = gesture.current;
         if (!current || current.pointer !== event.pointerId) return;
-        const requested = Math.min(current.max, normalisePreferredColumnWidth(current.width + event.clientX - current.x));
+        const requested = Math.min(current.max, normaliseResizeWidth(current.width + event.clientX - current.x));
         const terminalWidth = requested === current.width ? requested : fitTallWidth(requested);
         clearGesture();
         event.currentTarget.releasePointerCapture(event.pointerId);
@@ -197,13 +210,13 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
         if (event.key === "Home") onResize(undefined);
         else if (event.key === "End") {
           if (event.repeat) return;
-          const current = resizeRange().width;
-          const widest = fitTallWidth(MAX_PREFERRED_COLUMN_WIDTH);
-          if (widest !== current) onResize(widest);
+          const range = resizeRange();
+          const widest = fitTallWidth(autoWidth ? range.max : MAX_PREFERRED_COLUMN_WIDTH);
+          if (widest !== range.width) onResize(widest);
         } else {
           const range = resizeRange();
           const step = (event.key === "ArrowRight" ? 1 : -1) * (event.shiftKey ? 40 : 10);
-          const requested = Math.min(range.max, normalisePreferredColumnWidth(range.width + step));
+          const requested = Math.min(range.max, normaliseResizeWidth(range.width + step));
           const next = requested === range.width ? requested : fitTallWidth(requested);
           if (next !== range.width) onResize(next);
         }

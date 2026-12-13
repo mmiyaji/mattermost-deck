@@ -18,7 +18,7 @@ const WIDTH_MODE = '[data-pane-width-mode="%s"]';
 const sampleText = "searchable resize fixture";
 const pane = (id: string) => '[data-pane-id="' + id + '"]';
 type Layout = {
-  id: string; type: "channelWatch" | "diagnostics" | "saved" | "favorites"; width: number; row?: number; fullHeight?: boolean;
+  id: string; type: "channelWatch" | "diagnostics" | "saved" | "favorites"; width: number; row?: number; fullHeight?: boolean; autoWidthLock?: number;
 };
 type Context = Awaited<ReturnType<typeof chromium.launchPersistentContext>>;
 type Command = "" | "flag" | "outerEnd" | "innerEnd" | "focus" | "scrollIntoView";
@@ -26,7 +26,7 @@ type Command = "" | "flag" | "outerEnd" | "innerEnd" | "focus" | "scrollIntoView
 async function withFixture(layout: Layout[], mode: "row" | "twoRows", auto: boolean, run: (state: {
   page: Page; inspect: ReturnType<typeof inspection>; stored: () => Promise<Layout[]>;
   click: (selector: string, hover?: string) => Promise<void>; errors: string[];
-}) => Promise<void>) {
+}) => Promise<void>, { viewportWidth = 1780, railWidth = 940 } = {}) {
   const viewer = { id: "u".repeat(26), username: "tester", notify_props: {} };
   const team = { id: "t".repeat(26), name: "resize-qa", display_name: "Resize QA" };
   const channel = {
@@ -69,20 +69,20 @@ async function withFixture(layout: Layout[], mode: "row" | "twoRows", auto: bool
   let context: Context | undefined;
   try {
     context = await chromium.launchPersistentContext(profile, {
-      channel: "chromium", headless: true, viewport: { width: 1780, height: 900 },
+      channel: "chromium", headless: true, viewport: { width: viewportWidth, height: 900 },
       args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension],
     });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     await (await waitForInstalledOptions(context, worker)).close();
-    await worker.evaluate(({ origin, layout, mode, auto, team, channel }) => chrome.storage.local.set({
+    await worker.evaluate(({ origin, layout, mode, auto, team, channel, railWidth }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en",
       "mattermostDeck.theme.v1": "mm-denim", "mattermostDeck.postDisplayStyle.v1": "mattermost",
       "mattermostDeck.drawerOpen.v1": 1, "mattermostDeck.layoutMode.v1": mode,
       "mattermostDeck.autoFitPaneWidths.v1": auto, "mattermostDeck.pollingIntervalSeconds.v1": 300,
-      "mattermostDeck.railWidth.v1": 940, "mattermostDeck.preferredRailWidth.v1": "940",
+      "mattermostDeck.railWidth.v1": railWidth, "mattermostDeck.preferredRailWidth.v1": String(railWidth),
       "mattermostDeck.layout.v1": layout.map(row => row.type === "channelWatch"
         ? { ...row, teamId: team.id, channelId: channel.id } : row),
-    }), { origin, layout, mode, auto, team, channel });
+    }), { origin, layout, mode, auto, team, channel, railWidth });
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -328,16 +328,17 @@ test("auto width keeps a full-height pane and independently scrollable rows thro
   ];
   await withFixture(layout, "twoRows", true, async ({ page, inspect, stored, errors }) => {
     await expect.poll(() => inspect(), { timeout: 15_000 }).toMatchObject({
-      railWidth: 940, auto: true, tall: { visible: true, width: 270, body: true },
+      railWidth: 940, auto: true, tall: { visible: true, body: true },
       outer: { enabled: false, x: 0, max: 0 }, rightFullyVisible: true,
     });
     const original = (await inspect())!;
     expect(original).toMatchObject({ fullHeightColumnGap: 6, fullHeightRowGap: 6 });
+    expect(original.rows.flatMap(row => row.widths)).toEqual(Array(5).fill(original.tall?.width));
     await inspect(pane("tall"), "flag");
     await page.setViewportSize({ width: 1160, height: 810 });
     await expect.poll(() => inspect(), { timeout: 10_000 }).toMatchObject({
       collapsed: false, auto: true, paneIds: original.paneIds,
-      tall: { width: 270, visible: true, marker: "yes", body: true },
+      tall: { width: 200, visible: true, marker: "yes", body: true },
       outer: { enabled: true, x: 0 },
     });
     const narrow = (await inspect())!;
@@ -359,7 +360,7 @@ test("auto width keeps a full-height pane and independently scrollable rows thro
     await page.setViewportSize({ width: 1780, height: 900 });
     await expect.poll(() => inspect(), { timeout: 10_000 }).toMatchObject({
       railWidth: 940, auto: true, paneIds: original.paneIds,
-      tall: { width: 270, visible: true, marker: "yes", body: true },
+      tall: { width: original.tall?.width, visible: true, marker: "yes", body: true },
       outer: { enabled: false, x: 0, max: 0 }, rightFullyVisible: true,
     });
     expect((await inspect())!.rows.map(row => row.widths)).toEqual(original.rows.map(row => row.widths));
@@ -367,4 +368,49 @@ test("auto width keeps a full-height pane and independently scrollable rows thro
       .toEqual(layout.map(({ id, width, row, fullHeight }) => ({ id, width, row, fullHeight })));
     expect(errors).toEqual([]);
   });
+});
+
+
+test("automatic widths can exceed 800px with a full-height lane, even after resize and reload", async () => {
+  const layout: Layout[] = [
+    { id: "tall", type: "channelWatch", width: 270, row: 0, fullHeight: true },
+    { id: "first", type: "diagnostics", width: 240, row: 0 },
+    { id: "second", type: "favorites", width: 250, row: 0 },
+  ];
+  await withFixture(layout, "twoRows", true, async ({ page, inspect, stored, click, errors }) => {
+    const width = async () => (await inspect())?.tall?.width ?? 0;
+    await expect.poll(width).toBeGreaterThan(800);
+    const geometry = (await inspect())!;
+    expect(geometry).toMatchObject({
+      rows: [{ widths: [geometry.tall!.width, geometry.tall!.width] }, { widths: [] }],
+      outer: { enabled: false, max: 0 }, rightFullyVisible: true,
+    });
+    const handle = pane("tall") + " .deck-column-resize";
+    await expect.poll(async () => (await inspect(handle))?.target?.hit).toBe(true);
+    const grip = (await inspect(handle))!.target!;
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 49, grip.y, { steps: 8 });
+    // No persist until release; preview redistributes the available width.
+    await expect.poll(width).toBeGreaterThan(geometry.tall!.width + 40);
+    expect((await stored())[0].autoWidthLock).toBeUndefined();
+    await page.mouse.up();
+    await expect.poll(async () => (await stored())[0].autoWidthLock).toBeGreaterThan(800);
+    const locked = (await stored())[0].autoWidthLock!;
+    await page.reload();
+    await expect.poll(width).toBe(locked);
+    expect((await stored())[0].width).toBe(270);
+    await inspect(handle, "focus");
+    await page.keyboard.press("Home");
+    await expect.poll(width).toBe(geometry.tall!.width);
+    await expect.poll(async () => (await stored())[0].autoWidthLock).toBeUndefined();
+
+    // Turning off full height restores its row without restoring the old cap.
+    await click(pane("tall") + TITLE);
+    await click("[data-pane-full-height-toggle]");
+    await expect.poll(() => inspect()).toMatchObject({ tall: null });
+    await expect.poll(async () => (await inspect())?.rows[0]?.widths.length).toBe(3);
+    expect((await inspect())!.rows[0].widths.every(n => n > 800)).toBe(true);
+    expect(errors).toEqual([]);
+  }, { viewportWidth: 3440, railWidth: 2650 });
 });

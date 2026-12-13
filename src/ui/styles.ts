@@ -3,7 +3,7 @@ import { postCodeBlockCss } from "./postCodeBlockStyles";
 import { postMarkdownStyles } from "./postMarkdownStyles";
 import { mentionPaneEmptyCss } from "./mentionPaneEmptyStyles";
 import { tooltipCss } from "./tooltipCss";
-import { DEFAULT_DECK_PANE_GAP, DECK_WORKSPACE_GUTTER, MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
+import { DEFAULT_DECK_PANE_GAP, DECK_WORKSPACE_GUTTER, MIN_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
 import { deckBaseDarkTokens, deckBaseLightTokens } from "./deckBaseThemeCss";
 import { MAX_DECK_ROWS } from "./layout";
 
@@ -4067,10 +4067,11 @@ export const railCssText = `
   .deck-columns[data-auto-pane-widths="true"] .deck-pane-frame:not([data-pane-full-height]) {
     flex: 1 0 ${MIN_PREFERRED_COLUMN_WIDTH}px;
     min-width: ${MIN_PREFERRED_COLUMN_WIDTH}px;
-    max-width: ${MAX_PREFERRED_COLUMN_WIDTH}px;
   }
   .deck-columns[data-auto-pane-widths="true"] .deck-pane-frame:not([data-pane-full-height]):is([data-pane-width-locked], [data-pane-width-preview]) {
     flex: 0 0 var(--deck-column-width);
+    /* Keep saved wide locks reversible when the window shrinks. */
+    max-width: 100%;
   }
   .deck-columns[data-auto-pane-widths="true"] .deck-pane-frame:not([data-pane-full-height]) > .deck-column {
     width: 100%; min-width: 0; max-width: 100%;
@@ -4084,6 +4085,36 @@ export const railCssText = `
   }
   .deck-columns--full-height .deck-full-height-slot > .deck-pane-frame { height: auto; min-height: 0; max-width: 100%; }
   .deck-full-height-slot > .deck-pane-frame > .deck-column { width: 100%; min-width: 0; max-width: 100%; }
+
+  /* The widest occupied row sets the common track count. Using the workspace's
+     inline size keeps the left pane and unlocked right rows in sync without
+     per-pane measurements; shorter rows leave spare tracks empty. */
+  .deck-columns--full-height[data-auto-pane-widths="true"] {
+    container-type: inline-size;
+    --deck-auto-span-track: max(${MIN_PREFERRED_COLUMN_WIDTH}px,
+      calc((100cqw - var(--deck-ordinary-columns) * var(--deck-pane-gap)) / (1 + var(--deck-ordinary-columns))));
+    --deck-auto-span-right-track: max(${MIN_PREFERRED_COLUMN_WIDTH}px,
+      calc((100% - (var(--deck-ordinary-columns) - 1) * var(--deck-pane-gap)) / var(--deck-ordinary-columns)));
+  }
+  .deck-columns--full-height[data-auto-pane-widths="true"]
+    > .deck-full-height-slot:has(> .deck-pane-frame:not([data-pane-width-locked], [data-pane-width-preview])) {
+    flex: 0 0 var(--deck-auto-span-track);
+  }
+  .deck-columns--full-height[data-auto-pane-widths="true"]
+    > .deck-full-height-slot > .deck-pane-frame:not([data-pane-width-locked], [data-pane-width-preview]) {
+    width: 100%;
+  }
+  .deck-columns--full-height[data-auto-pane-widths="true"]
+    .deck-row-scroll:not(:has(> .deck-pane-frame:is([data-pane-width-locked], [data-pane-width-preview])))
+    > .deck-pane-frame:not([data-pane-full-height]) {
+    flex: 0 0 var(--deck-auto-span-right-track);
+  }
+  .deck-columns--full-height[data-auto-pane-widths="true"]
+    > .deck-full-height-slot:has(> .deck-pane-frame:not([data-pane-width-locked], [data-pane-width-preview])) + .deck-spanning-rows
+    .deck-row-scroll:not(:has(> .deck-pane-frame:is([data-pane-width-locked], [data-pane-width-preview])))
+    > .deck-pane-frame:not([data-pane-full-height]) {
+    flex-basis: var(--deck-auto-span-track);
+  }
   .deck-columns--full-height .deck-spanning-rows {
     display: flex; flex: 1 1 0; min-width: 0; min-height: 0; flex-direction: column; gap: var(--deck-pane-gap);
   }

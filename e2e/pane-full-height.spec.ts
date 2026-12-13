@@ -177,16 +177,18 @@ for (const style of ["mattermost", "compact"] as const) {
         await page.mouse.click(xy.x, xy.y);
       };
       await expect.poll(status, {timeout: 12_000}).toMatchObject({ split: false, auto: true, rowCount: bottomRow + 1,
-        panes: { span: { row: 0, resize: false }, mention: { row: 0 }, saved: { row: 0 }, search: { row: bottomRow } } });
+        panes: { span: { row: 0, resize: true }, mention: { row: 0, resize: true }, saved: { row: 0, resize: false }, search: { row: bottomRow } } });
       await status(pane("span"), "mark");
       await click(pane("span") + " [data-pane-settings-toggle]");
       await click("[data-pane-full-height-toggle]");
       await expect.poll(status).toMatchObject({ split:true, panes: {
-        span:{ row:null, full:true, marked:true, width:288, resize:true, indicator:false,
+        span:{ row:null, full:true, marked:true, resize:true, indicator:false,
           description:expect.stringContaining("Use full height") },
-        mention:{ row:0, resize:false }, saved:{ row:0, resize:false }, search:{ row:bottomRow, resize:false } } });
+        mention:{ row:0, resize:true }, saved:{ row:0, resize:false }, search:{ row:bottomRow, resize:false } } });
       const fitted = (await status())!.panes;
+      expect(fitted.span.width).toBe(fitted.mention.width);
       expect(fitted.mention.width).toBe(fitted.saved.width);
+      expect(fitted.search.width).toBe(fitted.span.width);
       expect(fitted.span.right).toBeLessThan(fitted.mention.left);
       expect(Math.abs(fitted.span.top - fitted.mention.top)).toBeLessThanOrEqual(1);
       expect(Math.abs(fitted.span.bottom - fitted.search.bottom)).toBeLessThanOrEqual(1);
@@ -209,13 +211,13 @@ for (const style of ["mattermost", "compact"] as const) {
       // Actual fitted width, not the saved 320px: the title keeps the space
       // formerly occupied by the long action. A wider pane keeps its label.
       const compactSwap = snapshot.controls.find(button => button.id === "saved")!;
-      expect(compactSwap.width).toBeLessThanOrEqual(260);
+      expect(compactSwap.width).toBeLessThanOrEqual(280);
       expect(compactSwap).toMatchObject({ name: "Swap with full-height pane", textVisible: false,
         titleFits: true, headerGrabbable: true, tooltip: compactSwap.hint, active: false });
       expect(compactSwap.actionWidth).toBeLessThanOrEqual(36);
       expect(compactSwap.icons).toHaveLength(1);
       expect(snapshot.controls.find(button => button.id === "span")).toMatchObject({
-        name: "Return to original row", textVisible: true, active: true });
+        name: "Return to original row", textVisible: false, active: true });
       const mentionHeight = pane("mention") + " [data-pane-order-full-height]";
       if (style === "mattermost") {
         const at = (await status(mentionHeight,"point"))!.point!;
@@ -304,7 +306,7 @@ for (const style of ["mattermost", "compact"] as const) {
         await expect.poll(status).toMatchObject({ swapTarget:"span" });
         await end();
         await expect.poll(status).toMatchObject({ reorder:true, split:true, swapHint:null, swapTarget:null, swapVacancy:null,
-          panes:{span:{row:bottomRow,full:false,marked:true},search:{row:null,full:true,width:265}} });
+          panes:{span:{row:bottomRow,full:false,marked:true},search:{row:null,full:true}} });
         await page.keyboard.press("Escape");
         await expect.poll(status).toMatchObject({ reorder:false, panes:{span:{row:null,full:true,marked:true},search:{row:bottomRow,full:false}} });
         await click(pane("span") + " [data-pane-settings-toggle]");
@@ -375,7 +377,7 @@ for (const style of ["mattermost", "compact"] as const) {
       } });
       await directSwap("search", "span");
       await expect.poll(status).toMatchObject({ reorder: false, swapHint: null, split: true, panes: {
-        span: { row: bottomRow, full: false, marked: true }, search: { row: null, full: true, width: 265 },
+        span: { row: bottomRow, full: false, marked: true }, search: { row: null, full: true },
       } });
       const persistedSwap = () => worker.evaluate(async () => {
         const raw = (await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"];
@@ -386,7 +388,7 @@ for (const style of ["mattermost", "compact"] as const) {
       ]));
       await directSwap("span", "search");
       await expect.poll(status).toMatchObject({ reorder: false, swapHint: null, panes: {
-        span: { row: null, full: true, marked: true, width: 288 }, search: { row: bottomRow, full: false },
+        span: { row: null, full: true, marked: true }, search: { row: bottomRow, full: false },
       } });
 
       await click(pane("span") + " [data-pane-settings-toggle]");

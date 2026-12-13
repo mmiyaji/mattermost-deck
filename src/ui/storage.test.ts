@@ -52,7 +52,7 @@ describe("normaliseColumns", () => {
       { id: "favorites", type: "favorites", width: 260, autoWidthLock: "400" },
       { id: "search", type: "search", autoWidthLock: -10 },
     ]);
-    expect(columns.map(column => column.autoWidthLock)).toEqual([352, 800, undefined, undefined]);
+    expect(columns.map(column => column.autoWidthLock)).toEqual([352, 900, undefined, undefined]);
     expect(columns.map(column => column.width)).toEqual([220, 250, 260, undefined]);
     expect(normaliseColumns(JSON.parse(JSON.stringify(columns)))).toEqual(columns);
   });
