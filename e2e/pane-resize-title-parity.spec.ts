@@ -454,11 +454,11 @@ test("the resize guide distinguishes active, automatic and fixed widths and hono
     await drag(43);
     await expect.poll(guides).toHaveLength(3);
     await expect.poll(async () => (await guides()).find(guide => guide.id === "watch")?.text)
-      .toBe((await inspect(pane("watch")))!.target!.width + " px");
+      .toBe("Fixed " + (await inspect(pane("watch")))!.target!.width + " px");
     for (const guide of await guides()) {
       expect(guide.pointerEvents).toBe("none");
       expect(guide.line).toBe(guide.id === "auto" ? "dashed" : "solid");
-      const prefix = guide.id === "auto" ? "Auto " : guide.id === "fixed" ? "Fixed " : "";
+      const prefix = guide.id === "auto" ? "Auto " : "Fixed ";
       expect(guide.text).toBe(prefix + guide.width + " px");
     }
     expect((await guides()).find(g => g.id === "watch")).toMatchObject({

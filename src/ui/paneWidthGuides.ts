@@ -65,7 +65,7 @@ export function showPaneWidthGuides(active: HTMLElement, auto: boolean): () => v
       guide.append(hint);
     }
     header.append(guide);
-    track.set(pane, { guide, value, key: kind === "active" ? "deck.widthGuideValue"
+    track.set(pane, { guide, value, key: kind === "active" ? (auto ? "deck.widthGuideFixed" : "deck.widthGuideValue")
       : kind === "fixed" ? "deck.widthGuideFixed" : "deck.widthGuideAuto", last: 0 });
     observer.observe(pane, { box: "border-box" });
   }
