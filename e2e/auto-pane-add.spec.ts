@@ -465,3 +465,55 @@ test("moving into a reserved empty row while tall doesn't jump an extra row", as
     await expect.poll(inspect).toMatchObject({ rows: [["a"], [], ["c"]], reordering: false });
   });
 });
+
+test("one-row reorder Add appends after the draft order, ignoring parked row addresses", async () => {
+  await withDeck("twoRows", twoRows, async ({ inspect, click, stored, press, reload }) => {
+    await expect.poll(inspect).toMatchObject({ rows: [["mentions"], ["diagnostics"]] });
+    await click(VIEWS);
+    await click(".deck-views-wrap .deck-layout-mode > button:first-child");
+    await expect.poll(inspect).toMatchObject({ rows: [["mentions", "diagnostics"]] });
+    await expect.poll(async () => (await stored()).mode).toBe("row");
+    await click("[data-view-pane-reorder]");
+    const grip = '[data-pane-id="mentions"] [data-pane-order-grip]';
+    await expect.poll(() => inspect(grip)).toMatchObject({ focused: true });
+    await press("ArrowRight");
+    await expect.poll(inspect).toMatchObject({ rows: [["diagnostics", "mentions"]] });
+    await click(overlayButton(0));
+    await click(kind(RAIL_MENU, "favorites"));
+    const order = [["diagnostics", "mentions", expect.stringMatching(/^favorites-/)]];
+    await expect.poll(inspect).toMatchObject({ rows: order, reordering: true });
+    expect((await stored()).panes).toEqual(twoRows);
+    await click("[data-pane-order-done]");
+    await expect.poll(async () => (await stored()).panes.map(p => [p.type, p.row])).toEqual([
+      ["diagnostics", 1], ["mentions", 0], ["favorites", 0],
+    ]);
+    await reload();
+    await expect.poll(inspect).toMatchObject({ rows: order, reordering: false });
+  });
+});
+
+test("duplicating tall Mentions creates an ordinary review pane that can swap into full height", async () => {
+  const start = [{ ...twoRows[0], fullHeight: true }, twoRows[1]];
+  await withDeck("twoRows", start, async ({ inspect, click, stored, dragBefore, reload }) => {
+    const tall = '[data-pane-id="mentions"][data-pane-full-height]';
+    await expect.poll(inspect).toMatchObject({ rows: [[], ["diagnostics"]] });
+    await click(tall + " [data-pane-settings-toggle]");
+    await click(tall + " .deck-review-mode-disclosure > summary");
+    await click(tall + " [data-deck-create-review]");
+    await expect.poll(async () => (await stored()).panes.length).toBe(3);
+    const copy = (await stored()).panes[1];
+    expect(copy).toMatchObject({ type: "mentions", mentionReview: true, row: 0, width: 210 });
+    const tallIds = async () => (await stored()).panes.filter(p => p.fullHeight).map(p => p.id);
+    expect(await tallIds()).toEqual(["mentions"]);
+    await expect.poll(inspect).toMatchObject({ rows: [[copy.id], ["diagnostics"]] });
+    // Reproduce the swap before a reload can normalize a second full-height flag.
+    const source = '[data-pane-id="' + copy.id + '"]';
+    await dragBefore(source + " [data-pane-reorder-trigger]", tall);
+    await expect.poll(tallIds).toEqual([copy.id]);
+    await expect.poll(inspect).toMatchObject({ rows: [["mentions"], ["diagnostics"]] });
+    await reload();
+    await expect.poll(() => inspect(source + "[data-pane-full-height]")).toMatchObject({
+      target: { hit: true }, rows: [["mentions"], ["diagnostics"]],
+    });
+  });
+});

@@ -11441,7 +11441,10 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       const next = createColumn(type, { row, ...defaults });
       setReorderDraft(draft => draft?.key === reorderKey ? {
         ...draft,
-        columns: [...draft.columns, next].sort((a, b) => (a.row ?? 0) - (b.row ?? 0)),
+        // In one row, parked row numbers must not undo moves already in this draft.
+        columns: layoutMode === "twoRows"
+          ? [...draft.columns, next].sort((a, b) => (a.row ?? 0) - (b.row ?? 0))
+          : [...draft.columns, next],
         lastAdded: { id: next.id, needsSetup: needsPaneSetup(type, defaults) },
       } : draft);
       setShowRailAddMenu(false);
@@ -12826,7 +12829,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           feedHasReview={(columns ?? []).some(candidate => candidate.type === "mentions" && candidate.teamId === column.teamId && candidate.mentionReview)}
           feedRequiresReadMentions={(columns ?? []).some(candidate => candidate.type === "mentions" && candidate.teamId === column.teamId && (!candidate.unreadOnly || candidate.mentionReview))}
           onCreateReview={() => {
-            const { id: _sourceId, type: _sourceType, autoWidthLock: _lock, ...defaults } = column;
+            const { id: _sourceId, type: _sourceType, autoWidthLock: _lock, fullHeight: _tall, ...defaults } = column;
             const next = createColumn("mentions", { ...defaults, customTitle: undefined, mentionReview: true });
             const updated = [...(columns ?? [])];
             updated.splice(updated.findIndex(candidate => candidate.id === column.id) + 1, 0, next);
