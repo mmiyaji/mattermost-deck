@@ -26,3 +26,27 @@ describe("Add menu color hierarchy", () => {
     expect(shortcutMix).toBeLessThan(.10);
   });
 });
+
+describe("View menu follows the theme's action color", () => {
+  const inkMix = cssNumber(/--deck-view-selected-ink: color-mix\(in srgb, var\(--deck-text\) ([\d.]+)%, var\(--deck-view-tint\)\)/);
+  const tintMixes = [...railCssText.matchAll(/background: color-mix\(in srgb, var\(--deck-view-tint\) ([\d.]+)%, var\(--deck-view-menu-surface\)\)/g)]
+    .map(match => Number(match[1]) / 100);
+
+  it("uses the button hue, with a quieter save action and a stronger selected hover", () => {
+    expect(railCssText).toContain("--deck-view-tint: var(--deck-button-bg)");
+    expect(tintMixes).toHaveLength(3);
+    const [save, selected, selectedHover] = tintMixes;
+    expect(save).toBeLessThan(selected);
+    expect(selected).toBeLessThan(selectedHover);
+  });
+
+  it.each(DECK_THEME_PRESET_IDS)("%s keeps the tinted menu labels readable", id => {
+    const colors = getDeckThemePresetStyle(id)!;
+    const tint = colors["--deck-button-bg"]!, panel = colors["--deck-panel"]!, text = colors["--deck-text"]!;
+    const selectedText = colorMixFallback(text, tint, inkMix);
+    for (const [i, mix] of tintMixes.entries()) {
+      const background = colorMixFallback(tint, panel, mix);
+      expect(contrastRatio(i === 0 ? text : selectedText, background)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

@@ -216,7 +216,7 @@ export const railCssText = `
     min-width: 0;
   }
 
-  .deck-views-wrap .deck-topbar-button[data-views-auto-width] > svg { color: var(--deck-accent); }
+  .deck-views-wrap .deck-topbar-button[data-views-auto-width] > svg { color: var(--deck-button-bg); }
 
   .deck-topbar-button .deck-button-label {
     overflow: hidden;
@@ -245,6 +245,14 @@ export const railCssText = `
 
   .deck-add-menu--compact {
     min-width: 240px;
+  }
+
+  .deck-add-menu:is(.deck-add-menu--views, .deck-add-menu--compact) {
+    /* Use the host's button hue, not the contrast-picked emphasis color,
+       which can come from dark mention text in themes such as Denim. */
+    --deck-view-tint: var(--deck-button-bg);
+    --deck-view-menu-surface: var(--deck-popup-bg, var(--deck-panel));
+    --deck-view-selected-ink: color-mix(in srgb, var(--deck-text) 72%, var(--deck-view-tint));
   }
 
   .deck-add-menu--views,
@@ -337,8 +345,8 @@ export const railCssText = `
   }
 
   .deck-add-menu .deck-save-current-set {
-    background: var(--deck-accent-soft);
-    border-color: color-mix(in srgb, var(--deck-accent) 24%, var(--deck-border));
+    background: color-mix(in srgb, var(--deck-view-tint) 7%, var(--deck-view-menu-surface));
+    border-color: color-mix(in srgb, var(--deck-view-tint) 24%, var(--deck-border));
     font-weight: 600;
   }
 
@@ -4034,20 +4042,23 @@ export const railCssText = `
   }
   .deck-view-section-title { font-weight: 600; }
   .deck-pane-width-hint { margin: 0; }
-  .deck-pane-width-modes [aria-pressed="true"],
-  :is(.deck-add-menu--views, .deck-add-menu--compact) .deck-layout-mode:not(.deck-add-placement) [aria-pressed="true"] {
-    color: var(--deck-accent); background: var(--deck-accent-soft);
-    border-color: color-mix(in srgb, var(--deck-accent) 30%, var(--deck-border));
+  :is(.deck-add-menu--views, .deck-add-menu--compact)
+    :is(.deck-pane-width-modes, .deck-layout-mode:not(.deck-add-placement)) [aria-pressed="true"] {
+    color: var(--deck-view-selected-ink);
+    background: color-mix(in srgb, var(--deck-view-tint) 14%, var(--deck-view-menu-surface));
+    border-color: color-mix(in srgb, var(--deck-view-tint) 42%, var(--deck-border));
     font-weight: 600;
   }
   .deck-pane-width-modes .deck-add-item { gap: 6px; padding-inline: 8px; }
   .deck-pane-width-modes .deck-add-item > span { min-inline-size: 0; }
-  .deck-pane-width-modes .deck-add-item:not(:disabled):hover {
-    background: color-mix(in srgb, var(--deck-accent) 10%, var(--deck-card));
+  :is(.deck-add-menu--views, .deck-add-menu--compact)
+    :is(.deck-pane-width-modes, .deck-layout-mode:not(.deck-add-placement)) [aria-pressed="false"]:not(:disabled):hover {
+    background: color-mix(in srgb, var(--deck-text) 9%, var(--deck-view-menu-surface));
     border-color: var(--deck-border-strong);
   }
-  .deck-pane-width-modes .deck-add-item[aria-pressed="true"]:not(:disabled):hover {
-    background: color-mix(in srgb, var(--deck-accent) 17%, var(--deck-panel));
+  :is(.deck-add-menu--views, .deck-add-menu--compact)
+    :is(.deck-pane-width-modes, .deck-layout-mode:not(.deck-add-placement)) [aria-pressed="true"]:not(:disabled):hover {
+    background: color-mix(in srgb, var(--deck-view-tint) 19%, var(--deck-view-menu-surface));
   }
   .deck-pane-width-modes .deck-add-item:focus-visible {
     outline: 2px solid var(--deck-accent); outline-offset: -2px;
