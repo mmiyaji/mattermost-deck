@@ -89,20 +89,75 @@ export function IconFileCode(): React.JSX.Element {
   );
 }
 
+export function IconFileImage(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6" />
+      <rect x="7" y="11" width="10" height="8" rx="1" />
+      <path d="m7.5 17 2.6-2.7 2 1.8 1.6-1.2 2.8 2.5" />
+      <circle cx="14.8" cy="13.4" r=".65" />
+    </svg>
+  );
+}
+
+export function IconFileSlides(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6" />
+      <rect x="7" y="10.5" width="10" height="6.5" rx=".7" />
+      <path d="M12 17v2.7m-2.7 0h5.4m-5.1-6.3h4.8" />
+    </svg>
+  );
+}
+
+const FILE_ICONS = {
+  image: IconFileImage,
+  video: IconFileVideo,
+  audio: IconFileAudio,
+  pdf: IconFilePdf,
+  slides: IconFileSlides,
+  spreadsheet: IconFileSpreadsheet,
+  archive: IconFileArchive,
+  code: IconFileCode,
+  text: IconFileText,
+  generic: IconFileGeneric,
+};
+
+type AttachmentIconKind = keyof typeof FILE_ICONS;
+const EXTENSION_FAMILIES: ReadonlyArray<readonly [AttachmentIconKind, readonly string[]]> = [
+  ["image", ["avif", "bmp", "gif", "heic", "heif", "ico", "jpeg", "jpg", "png", "svg", "tif", "tiff", "webp"]],
+  ["video", ["avi", "mkv", "mov", "mp4", "mpeg", "webm"]],
+  ["audio", ["aac", "flac", "m4a", "mp3", "opus", "wav"]],
+  ["pdf", ["pdf"]],
+  ["slides", ["odp", "ppt", "pptm", "pptx"]],
+  ["spreadsheet", ["csv", "numbers", "ods", "tsv", "xls", "xlsm", "xlsx"]],
+  ["archive", ["7z", "bz2", "gz", "rar", "tar", "tgz", "xz", "zip"]],
+  ["code", ["css", "go", "html", "java", "js", "json", "jsx", "php", "py", "rb", "sh", "sql", "toml", "ts", "tsx", "xml", "yaml", "yml"]],
+  ["text", ["doc", "docx", "log", "md", "odt", "pages", "rtf", "txt"]],
+];
+
+export function getAttachmentIconKind(mimeType: string, extension: string): AttachmentIconKind {
+  const ext = extension.trim().replace(/^\.+/, "").toLowerCase();
+  const mime = mimeType.split(";", 1)[0].trim().toLowerCase();
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime === "application/pdf") return "pdf";
+  // An Office file can be reported as ZIP; a source file can be text/plain.
+  // Prefer a known filename extension to these broad MIME categories.
+  const kind = EXTENSION_FAMILIES.find(([, extensions]) => extensions.includes(ext))?.[0];
+  if (kind) return kind;
+  if (/spreadsheet|excel/.test(mime) || mime === "text/tab-separated-values") return "spreadsheet";
+  if (/powerpoint|presentation|keynote/.test(mime)) return "slides";
+  if (/zip|rar|7z|(?:^|[/-])tar(?:$|[+;-])/.test(mime)) return "archive";
+  if (/(?:java|ecma)script|json|xml|yaml|toml/.test(mime)) return "code";
+  if (mime.startsWith("text/") || /msword|wordprocessing|opendocument\.text/.test(mime)) return "text";
+  return "generic";
+}
+
 export function FileTypeIcon({ mimeType, extension }: { mimeType: string; extension: string }): React.JSX.Element {
-  const ext = extension.toLowerCase();
-  const mime = mimeType.toLowerCase();
-  if (mime.startsWith("video/")) return <IconFileVideo />;
-  if (mime.startsWith("audio/")) return <IconFileAudio />;
-  if (mime === "application/pdf" || ext === "pdf") return <IconFilePdf />;
-  if (mime.includes("zip") || mime.includes("rar") || mime.includes("tar") || mime.includes("7z") ||
-      ext === "zip" || ext === "rar" || ext === "gz" || ext === "tar" || ext === "7z") return <IconFileArchive />;
-  if (mime.includes("spreadsheet") || mime.includes("excel") || ext === "xls" || ext === "xlsx" || ext === "csv") return <IconFileSpreadsheet />;
-  if (mime.includes("word") || mime.includes("wordprocessing") || ext === "doc" || ext === "docx" || ext === "odt") return <IconFileText />;
-  if (mime.includes("powerpoint") || mime.includes("presentation") || ext === "ppt" || ext === "pptx" || ext === "odp") return <IconFileGeneric />;
-  if (mime.startsWith("text/") || ext === "txt" || ext === "md" || ext === "log") return <IconFileText />;
-  if (["js", "ts", "jsx", "tsx", "py", "java", "go", "rb", "php", "css", "html", "json", "xml", "sh", "yaml", "yml"].includes(ext)) return <IconFileCode />;
-  return <IconFileGeneric />;
+  const Icon = FILE_ICONS[getAttachmentIconKind(mimeType, extension)];
+  return <Icon />;
 }
 
 export function IconExternalLink(): React.JSX.Element {

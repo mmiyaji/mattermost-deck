@@ -3251,7 +3251,7 @@ function PostFileAttachments({
               }}
             >
               <span className="deck-file-icon">
-                <FileTypeIcon mimeType={info.mime_type} extension={info.extension ?? ""} />
+                <FileTypeIcon mimeType={info.mime_type} extension={extension} />
               </span>
               <span className="deck-file-details">
                 <span className="deck-file-name">{info.name}</span>
