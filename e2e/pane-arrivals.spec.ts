@@ -152,6 +152,7 @@ for (const layout of layouts) test(layout.postStyle === "compact" ? "compact res
             return {
               handle: pos(root.querySelector(".deck-resizer")), width: pane(0)?.getBoundingClientRect().width,
               anchor: anchor?.dataset.deckPostId, offset: anchor ? Math.round(anchor.getBoundingClientRect().top - rect.top) : null,
+              scrollTop: firstViewport.scrollTop, scrollHeight: firstViewport.scrollHeight,
               active: !!root.querySelector(".deck-resizer--active") || host!.hasAttribute("data-deck-viewport-resizing"),
               settled: items.length > 8 && items.every(el => Math.round(el.getBoundingClientRect().height) === Number(el.dataset.knownSize)),
             };
@@ -200,7 +201,17 @@ for (const layout of layouts) test(layout.postStyle === "compact" ? "compact res
     await expect.poll(async () => (await inspect())?.firstGap ?? 0).toBeGreaterThan(100);
 
     if (layout.postStyle === "compact") {
-      await expect.poll(async () => (await inspect())?.resize?.settled).toBe(true);
+      // The mounted rows can match their known sizes while the virtual list is
+      // still replacing its initial height estimates. Establish the reading
+      // position after that work, independently of the resize under test.
+      let geometry = "", quietSince = 0;
+      await expect.poll(async () => {
+        const r = (await inspect())?.resize;
+        if (!r?.settled || r.active || !r.anchor) { geometry = ""; return false; }
+        const next = JSON.stringify([r.width, r.scrollHeight, r.scrollTop, r.anchor, r.offset]);
+        if (next !== geometry) { geometry = next; quietSince = Date.now(); }
+        return Date.now() - quietSince >= 700;
+      }, { timeout: 12_000, intervals: [80, 120], message: "Initial reader geometry settles before resizing" }).toBe(true);
       const before = (await inspect())!.resize!;
       expect(before.anchor).toBeTruthy();
       const handle = before.handle!;

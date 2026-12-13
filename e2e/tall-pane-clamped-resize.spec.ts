@@ -40,7 +40,9 @@ for (const auto of [true, false]) {
         "mattermostDeck.railWidth.v1": 940, "mattermostDeck.preferredRailWidth.v1": "940",
         "mattermostDeck.autoFitPaneWidths.v1": auto,
         "mattermostDeck.layout.v1": [
-          { id: "tall", type: "diagnostics", width: 700, row: 0, fullHeight: true },
+          // This test exercises a saved width hitting the visible cap. Unlocked
+          // automatic panes share their row instead of using their manual width.
+          { id: "tall", type: "diagnostics", width: 700, ...(auto ? { autoWidthLock: 700 } : {}), row: 0, fullHeight: true },
           { id: "upper", type: "diagnostics", width: 240, row: 0 },
           { id: "lower", type: "diagnostics", width: 240, row: 1 },
         ],
@@ -50,7 +52,7 @@ for (const auto of [true, false]) {
       page.on("pageerror", error => errors.push(error.message));
       await page.goto(origin + "/testteam/channels/town-square");
       await page.bringToFront();
-      const read = () => worker.evaluate(async origin => {
+      const read = () => worker.evaluate(async ({ origin, auto }) => {
         const tab = (await chrome.tabs.query({})).find(item => item.url?.startsWith(origin));
         if (tab?.id == null) return null;
         const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
@@ -65,13 +67,16 @@ for (const auto of [true, false]) {
           const box = cue.getBoundingClientRect();
           const x = Math.round(box.left + box.width / 2), y = Math.round(box.top + box.height / 2);
           return { x, y, width: Math.round(pane.getBoundingClientRect().width),
+            railWidth: root.querySelector(".deck-shell")?.getBoundingClientRect().width,
+            viewportResizing: host!.hasAttribute("data-deck-viewport-resizing"),
             hit: [-1, 0, 1].every(offset => grip.contains(root.elementFromPoint(x + offset, y))),
             now: Number(grip.getAttribute("aria-valuenow")) };
         } });
-        const layout = (await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"] as { id: string; width: number }[];
-        return result && { ...result, saved: layout.find(pane => pane.id === "tall")?.width };
-      }, origin);
+        const layout = (await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"] as { id: string; width: number; autoWidthLock?: number }[];
+        return result && { ...result, saved: layout.find(pane => pane.id === "tall")?.[auto ? "autoWidthLock" : "width"] };
+      }, { origin, auto });
       await expect.poll(read).toMatchObject({ width: 700, hit: true });
+      const wideRail = (await read())!.railWidth;
       await page.setViewportSize({ width: 1160, height: 810 });
       await expect.poll(async () => (await read())?.width ?? 700).toBeLessThan(550);
       const { x, y, width } = (await read())!;
@@ -111,7 +116,9 @@ for (const auto of [true, false]) {
       await page.mouse.up();
       await expect.poll(read).toMatchObject({ width: resized, saved: resized });
       await page.setViewportSize({ width: 1780, height: 900 });
-      await expect.poll(read).toMatchObject({ width: resized, saved: resized, now: resized });
+      // This pane keeps its saved width at either size. Wait for the rail
+      // itself to widen before asking End to use its newly available space.
+      await expect.poll(read).toMatchObject({ width: resized, saved: resized, now: resized, railWidth: wideRail, viewportResizing: false });
 
       // End grows to the visible maximum without hiding an extra preferred width.
       // Shrinking the window then clamps that saved width for the arrow-key check.
@@ -127,11 +134,11 @@ for (const auto of [true, false]) {
       // Start below the cap, then grow beyond it. The actual preview is the
       // committed width, including when the wider layout now enables scrolling.
       for (const [windowWidth, delta] of [[1160, 175], [1350, 235]]) {
-        await worker.evaluate(async () => {
+        await worker.evaluate(async (auto) => {
           const key = "mattermostDeck.layout.v1";
           const current = (await chrome.storage.local.get(key))[key] as Array<{ id: string; width: number }>;
-          await chrome.storage.local.set({ [key]: current.map(pane => pane.id === "tall" ? { ...pane, width: 300 } : pane) });
-        });
+          await chrome.storage.local.set({ [key]: current.map(pane => pane.id === "tall" ? { ...pane, [auto ? "autoWidthLock" : "width"]: 300 } : pane) });
+        }, auto);
         await page.setViewportSize({ width: windowWidth, height: 810 });
         await page.reload();
         await expect.poll(read).toMatchObject({ width: 300, saved: 300, hit: true });
