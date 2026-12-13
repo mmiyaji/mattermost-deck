@@ -4,7 +4,11 @@ import { appearanceChanges } from "./settingsDraft";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
-export function useAppearanceAutosave(applyDraft: (patch: AppearancePatch) => void, acceptSaved: (patch: AppearancePatch) => void) {
+export function useAppearanceAutosave(
+  applyDraft: (patch: AppearancePatch) => void,
+  acceptSaved: (patch: AppearancePatch) => void,
+  canStart: () => boolean,
+) {
   const current = useRef({ profileId: "", saved: DEFAULT_SETTINGS, pending: {} as AppearancePatch,
     running: false, failed: false, undoing: false });
   const [state, setState] = useState<SaveState>("idle");
@@ -18,7 +22,7 @@ export function useAppearanceAutosave(applyDraft: (patch: AppearancePatch) => vo
 
   const drain = async () => {
     const work = current.current;
-    if (!work.profileId || work.running) return;
+    if (!work.profileId || work.running || !canStart()) return;
     work.running = true;
     work.failed = false;
     setState("saving");
@@ -56,7 +60,7 @@ export function useAppearanceAutosave(applyDraft: (patch: AppearancePatch) => vo
 
   const commit = (patch: AppearancePatch, undoing = false) => {
     const work = current.current;
-    if (!work.profileId) return;
+    if (!work.profileId || !canStart()) return;
     applyDraft(patch);
     work.pending = { ...work.pending, ...patch };
     work.undoing = undoing;

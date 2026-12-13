@@ -174,6 +174,28 @@ describe("profile-aware settings", () => {
     });
   });
 
+  it("seeds only missing appearance values when the first full save follows another tab's autosave", async () => {
+    const origin = "https://legacy-appearance.example.test";
+    localValues.set(SETTINGS_KEYS.serverUrl, origin);
+    localValues.set(SETTINGS_KEYS.theme, "light");
+    localValues.set(SETTINGS_KEYS.fontScalePercent, "110");
+    const draft = await loadDeckSettings(origin);
+    const key = (base: string) => getProfileStorageKey(draft.activeProfileId, base);
+    await saveDeckAppearance(draft.activeProfileId, {
+      theme: "dark", paneGap: 15, postFoldLines: POST_FOLD_DISABLED, showImagePreviews: false, columnColorEnabled: true,
+    });
+    expect(localValues.has(key(PROFILE_SETTINGS_INITIALIZED_KEY))).toBe(false);
+
+    await saveDeckSettings({ ...draft, teamSlug: "manual-save" }, origin, draft.activeProfileId);
+    expect(localValues.get(key(PROFILE_SETTINGS_INITIALIZED_KEY))).toBe("true");
+    expect(localValues.get(key(SETTINGS_KEYS.fontScalePercent))).toBe("110");
+    expect(localValues.get(key(SETTINGS_KEYS.columnIdentityMode))).toBe("color");
+    expect(await loadDeckSettings(origin)).toMatchObject({
+      teamSlug: "manual-save", fontScalePercent: 110, theme: "dark", paneGap: 15, postFoldLines: POST_FOLD_DISABLED,
+      showImagePreviews: false, columnColorEnabled: true,
+    });
+  });
+
   it("does not let a stale full settings draft overwrite newer saved appearance on the same initialized profile", async () => {
     const origin = "https://appearance.example.test";
     await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl: origin, theme: "light" }, origin);

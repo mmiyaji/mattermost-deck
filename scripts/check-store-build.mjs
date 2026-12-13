@@ -3,7 +3,7 @@ import path from "node:path";
 import { pdfDecoderLicenses, pdfDecoders } from "./pdf-preview-assets.mjs";
 
 const root = process.cwd();
-const distDir = path.join(root, "dist");
+const distDir = path.resolve(root, process.env.STORE_BUILD_PATH || "dist");
 const errors = [];
 
 function report(message) {
@@ -73,6 +73,25 @@ for (const requiredFile of [
 ]) {
   if (!normalizedFiles.includes(requiredFile)) {
     report(`dist/${requiredFile} is missing`);
+  }
+}
+
+// PDF.js fetches these files lazily. A successful worker load alone cannot
+// detect a missing CMap, standard font or its license in the release archive.
+for (const [directory, expectedAsset] of [["cmaps", /\.bcmap$/], ["standard_fonts", /\.(pfb|ttf)$/]]) {
+  const sourceDir = path.join(root, "node_modules", "pdfjs-dist", directory);
+  const expected = listFiles(sourceDir);
+  if (!expected.some(file => expectedAsset.test(file))) {
+    report(`pdfjs-dist/${directory} contains no expected preview assets`);
+    continue;
+  }
+  for (const file of expected) {
+    const relative = `pdf/${directory}/${file.replaceAll("\\", "/")}`;
+    if (!normalizedFiles.includes(relative)) {
+      report(`dist/${relative} is missing`);
+    } else if (!fs.readFileSync(path.join(distDir, relative)).equals(fs.readFileSync(path.join(sourceDir, file)))) {
+      report(`dist/${relative} differs from pdfjs-dist`);
+    }
   }
 }
 

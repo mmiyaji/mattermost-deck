@@ -29,12 +29,14 @@ test("language recovery stays readable and system mode persists", async ({}, inf
     await page.screenshot({path: info.outputPath("Deck-language-recovery.png"), animations:"disabled"});
     await page.getByRole("option", { name: /English/ }).click();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.getByTestId("options-save")).toContainText("Save");
+    const appearanceFooter = page.getByTestId("options-save-footer");
+    await expect(appearanceFooter).toHaveAttribute("data-state", "saved");
+    await expect(page.locator("#options-save-status")).toHaveText("Saved");
     await language.click();
     await page.getByRole("option", { name: "Follow system", exact: true }).click();
     const detected = await worker.evaluate(() => chrome.i18n.getUILanguage());
     if (detected.startsWith("en")) await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await page.getByTestId("options-save").click();
+    await expect(appearanceFooter).toHaveAttribute("data-state", "saved");
     await expect.poll(() => worker.evaluate(async () =>
       Object.entries(await chrome.storage.local.get(null)).some(([key,value]) =>
         key.startsWith("mattermostDeck.language.v1.profile.") && value === "system"))).toBe(true);

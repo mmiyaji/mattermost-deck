@@ -119,7 +119,8 @@ test("Japanese advanced performance settings save, survive reload, discard draft
 
     await performanceInput(page, "apiMaxConcurrentRequests").fill("7");
     await page.getByTestId("options-nav-appearance").click();
-    await expect(page.locator("#options-save-status")).toHaveText(ja.options.unsavedChanges);
+    await expect(page.getByTestId("options-save-footer")).toContainText(ja.options.appearanceOtherDraft);
+    await expect(page.getByTestId("options-save")).toHaveCount(0);
     await openPerformanceSettings(page);
     await expect(performanceInput(page, "apiMaxConcurrentRequests")).toHaveValue("7");
     await page.getByRole("button", { name: ja.options.discardChanges, exact: true }).click();

@@ -1075,8 +1075,8 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     await expect(autoAdjustToggle).toBeVisible({ timeout: 10_000 });
     await expect(autoAdjustToggle).toBeChecked();
     await autoAdjustToggle.uncheck();
-    await optionsPage.getByTestId("options-save").click();
-    await expect(optionsPage.locator("#options-save-status")).toHaveAttribute("data-status-code", "saved", { timeout: 15_000 });
+    const appearanceFooter = optionsPage.getByTestId("options-save-footer");
+    await expect(appearanceFooter).toHaveAttribute("data-state", "saved", { timeout: 15_000 });
     // Return to the existing Mattermost tab just as a user would after saving.
     await page.bringToFront();
 
@@ -1120,8 +1120,7 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     // so enabling it must not create a second resize or reveal the 480px
     // request beside the open RHS.
     await reloadedAutoAdjustToggle.check();
-    await optionsPage.getByTestId("options-save").click();
-    await expect(optionsPage.locator("#options-save-status")).toHaveAttribute("data-status-code", "saved", { timeout: 15_000 });
+    await expect(appearanceFooter).toHaveAttribute("data-state", "saved", { timeout: 15_000 });
     // Return to the existing Mattermost tab just as a user would after saving.
     await page.bringToFront();
 

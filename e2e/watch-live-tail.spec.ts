@@ -167,7 +167,8 @@ for (const { reversed, mode } of [
         await options.getByRole("option", {name:"Mattermost-style"}).click();
         await expect(ordering).toContainText("Newest at the bottom");
         await expect(ordering).toBeDisabled();
-        await options.getByTestId("options-save").click();
+        const appearanceFooter = options.getByTestId("options-save-footer");
+        await expect(appearanceFooter).toHaveAttribute("data-state", "saved");
         await expect.poll(() => worker.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
           .some(([key, value]) => key.startsWith("mattermostDeck.postDisplayStyle.v1") && value === "mattermost"))).toBe(true);
         await page.bringToFront();
@@ -263,12 +264,13 @@ for (const { reversed, mode } of [
         await page.reload();
         await options.reload();
         await options.getByTestId("options-nav-appearance").click();
+        await options.getByTestId("appearance-post-details").locator("summary").click();
         await expect(presentation).toContainText("Mattermost-style");
         await presentation.click();
         await options.getByRole("option",{name:"Cards"}).click();
         await expect(ordering).toContainText("Newest at the top");
         await expect(ordering).toBeEnabled();
-        await options.getByTestId("options-save").click();
+        await expect(appearanceFooter).toHaveAttribute("data-state", "saved");
         await page.bringToFront();
         await expect.poll(view).toMatchObject({mode:"standard",top:true,first:newestId});
       }

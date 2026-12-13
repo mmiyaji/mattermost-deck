@@ -2,7 +2,6 @@ import { AttachmentDownload, ImageLightbox, PdfLightbox, type AttachmentPreviewA
 import { NO_POST_HIGHLIGHTS, withSearchHighlights, type PostHighlights } from "./postHighlights";
 import { indexReplySources, replySourcePreview, resolveReplySource } from "./replySource";
 import { indexReplyParticipation, isReplyLineEmphasized, ReplyNotificationContext } from "./replyLine";
-import { mayHavePostMarkdownBlock } from "./postMarkdown";
 import { ConnectionBadge, type ApiHealth } from "./ConnectionBadge";
 import { ConnectionNotice, canRetryDeckConnectionNotice, syncConnectionFailed, type DeckConnectionNotice } from "./ConnectionNotice";
 import { lastPostSyncSuccess, recordPostSyncSuccess, subscribePostSyncSuccess } from "../postSyncClock";
@@ -2979,6 +2978,12 @@ function PostFileAttachments({
     };
   }, [isVisible, postId]);
 
+  // The settings tab can turn thumbnails off while an image is open.
+  // Forget the old opener so turning them back on cannot reopen the lightbox.
+  useEffect(() => {
+    if (!showImagePreviews) setLightboxSrc(current => current?.kind === "image" ? null : current);
+  }, [showImagePreviews]);
+
   if (fileIds.length === 0) return null;
 
 
@@ -3203,9 +3208,7 @@ function PostListItem({
   const headerReplyMarker = mattermostPostStyle ? replyMarker : null;
   const replyTimeClass = headerReplyMarker ? "deck-post-time-meta deck-post-time-meta--reply" : "deck-post-time-meta";
   const hasFiles = (post.file_ids?.length ?? 0) > 0;
-  const foldingDisabled = useContext(PostFoldingDisabledContext);
-  const readableBody = !compactMode && !renderBody && Boolean(post.message.trim()) &&
-    (foldingDisabled || mattermostPostStyle || mayHavePostMarkdownBlock(post.message));
+  const readableBody = !compactMode && !renderBody && Boolean(post.message.trim());
   const showPostReactions = useContext(ShowPostReactionsContext);
   const hasReactionData = showPostReactions && ((post.metadata?.reactions?.length ?? 0) > 0 ||
     (post.has_reactions === true && post.metadata?.reactions == null));

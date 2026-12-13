@@ -439,6 +439,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
               postDialogOpen: !!root?.querySelector(".deck-post-open-dialog[open]"), togglePoint,
               pdfOverlay: overlayState(pdfCard),
               imageOverlay: overlayState(imageThumb),
+              hasThumbnail: !!imageThumb,
               pdfPoint: pointOf(pdfCard),
               pdfIconPoint: pointOf(pdfCard?.nextElementSibling),
               pdfIconBackground: background(pdfCard?.nextElementSibling),
@@ -655,6 +656,59 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await expect.poll(() => viewer()).toMatchObject({ open: true, imageScale: imagePreview.imageScale });
       await page.mouse.click(imageOutside.x, imageOutside.y);
       await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnImage: true, imageOverlay: false });
+
+      // Appearance changes can close an open image, but must not restore it.
+      await viewer("image");
+      await expect.poll(() => viewer()).toMatchObject({ open: true, hasThumbnail: true });
+      const appearance = await context.newPage();
+      await appearance.goto("chrome-extension://" + new URL(sw.url()).host + "/options.html?section=appearance");
+      const showImages = appearance.getByTestId("image-previews");
+      await expect(showImages).toBeChecked();
+      await showImages.uncheck();
+      await expect.poll(() => viewer()).toMatchObject({ open: false, hasThumbnail: false });
+      await showImages.check();
+      await expect.poll(() => viewer()).toMatchObject({ open: false, hasThumbnail: true });
+      const activePdfDocument = () => sw.evaluate(async () => {
+        const contexts = await chrome.runtime.getContexts({
+          contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+          documentUrls: [chrome.runtime.getURL("pdf-renderer.html")],
+        });
+        return contexts[0]?.documentId ?? null;
+      });
+      await page.bringToFront();
+      await viewer("pdf");
+      await expect.poll(() => viewer()).toMatchObject({ open: true, rendered: true, page: "1 / 2" });
+      const docBefore = await activePdfDocument();
+      expect(docBefore).toBeTruthy();
+      const downloadCountBefore = pdfRequests;
+      // Chrome can stop an idle MV3 worker even while a long-lived port is
+      // open. Force the same lifecycle transition in this isolated browser.
+      const cdp = await context.newCDPSession(appearance);
+      const workers = new Map<string, { scriptURL: string; runningStatus: string }>();
+      cdp.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
+        for (const version of versions) workers.set(version.versionId, version);
+      });
+      await cdp.send("ServiceWorker.enable");
+      const currentVersion = () => [...workers.entries()].find(([, version]) =>
+        version.scriptURL === sw.url() && version.runningStatus === "running")?.[0];
+      await expect.poll(currentVersion).toBeDefined();
+      const versionId = currentVersion()!;
+      await cdp.send("ServiceWorker.stopWorker", { versionId });
+      await expect.poll(() => workers.get(versionId)?.runningStatus).toBe("stopped");
+      await page.keyboard.press("PageDown");
+      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({
+        open: true, rendered: true, page: "2 / 2", imageAlt: "two-page-preview.pdf 2 / 2",
+      });
+      const docAfter = await activePdfDocument();
+      expect(docAfter).toBeTruthy();
+      expect(docAfter).not.toBe(docBefore);
+      expect(pdfRequests).toBe(downloadCountBefore);
+      await page.keyboard.press("Escape");
+      await expect.poll(() => viewer()).toMatchObject({ open: false });
+      await expect.poll(activePdfDocument).toBeNull();
+      await cdp.detach();
+      await appearance.close();
+      await page.bringToFront();
 
       // A file response may download without committing a tab navigation.
       // Observe the real extension call while still letting Chrome open it.

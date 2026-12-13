@@ -55,7 +55,11 @@ jobs:
           e2e/mentions-fanout.spec.ts
           e2e/mentions-crt-custom-key.spec.ts
           e2e/mentions-cancellation.spec.ts
+          e2e/native-saved-posts-real.spec.ts
           --workers=1
+        env:
+          MM_NATIVE_SAVED_STATE: e2e/mm95-state.json
+          MM_NATIVE_SAVED_ORIGIN: http://127.0.0.1:8066
 
       - name: Stop Mattermost test server
         if: always()
@@ -142,6 +146,7 @@ jobs:
           sha256sum "mattermost-deck-${GITHUB_REF_NAME}.zip" > "mattermost-deck-${GITHUB_REF_NAME}.zip.sha256"
           mkdir release-candidate
           unzip -q "mattermost-deck-${GITHUB_REF_NAME}.zip" -d release-candidate
+          STORE_BUILD_PATH=release-candidate npm run check:store
 
       - name: Smoke test exact store release candidate
         id: store-smoke

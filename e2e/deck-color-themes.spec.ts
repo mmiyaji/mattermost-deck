@@ -91,13 +91,15 @@ test("preset picker previews, applies, persists and returns to live Mattermost c
     const search = options.getByRole("searchbox");
     await search.fill("dracula");
     await expect(list.getByRole("option")).toHaveCount(1);
+    // Filtering is a preview; choosing a preset is the save gesture.
+    await expect.poll(deckTheme, { timeout: 20_000 }).toMatchObject({ theme: "mattermost", preset: null });
     await search.press("Enter");
     await expect(options.locator(themeSelector)).toHaveText("Dracula");
     const preview = options.getByTestId("appearance-preview-deck");
     await expect(preview).toHaveCSS("background-color", "rgb(33, 34, 44)");
     await expect(options.getByTestId("appearance-preview-pane").first()).toHaveCSS("background-color", "rgb(40, 42, 54)");
-    await expect.poll(deckTheme, { timeout: 20_000 }).toMatchObject({ theme: "mattermost", preset: null });
-    await options.getByTestId("options-save").click();
+    const appearanceFooter = options.getByTestId("options-save-footer");
+    await expect(appearanceFooter).toHaveAttribute("data-state", "saved");
     await expect.poll(deckTheme, { timeout: 20_000 }).toMatchObject({ theme: "preset", preset: "community-dracula", header: "rgb(33, 34, 44)" });
     await hostHeader("rgb(72, 40, 60)");
     await expect(host.locator("html")).toHaveCSS("--sidebar-teambar-bg", "rgb(72, 40, 60)");
@@ -112,12 +114,12 @@ test("preset picker previews, applies, persists and returns to live Mattermost c
     await expect.poll(deckTheme, { timeout: 20_000 }).toMatchObject({ theme: "preset", preset: "community-dracula", header: "rgb(33, 34, 44)" });
     await setTheme(options, "Quartz");
     await expect(preview).toHaveCSS("background-color", "rgb(229, 231, 235)");
-    await options.getByTestId("options-save").click();
+    await expect(appearanceFooter).toHaveAttribute("data-state", "saved");
     await expect.poll(deckTheme, { timeout: 20_000 }).toMatchObject({ theme: "preset", preset: "mm-quartz", header: "rgb(229, 231, 235)" });
     await host.screenshot({ path: testInfo.outputPath("deck-quartz.png"), animations: "disabled" });
 
     await setTheme(options, "Mattermostに追随（自動）");
-    await options.getByTestId("options-save").click();
+    await expect(appearanceFooter).toHaveAttribute("data-state", "saved");
     await expect.poll(deckTheme, { timeout: 20_000 }).toMatchObject({ theme: "mattermost", preset: null });
     await hostHeader("rgb(72, 40, 60)");
     await expect.poll(deckTheme, { timeout: 20_000 }).toMatchObject({ header: "rgb(72, 40, 60)" });

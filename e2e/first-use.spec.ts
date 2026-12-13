@@ -760,19 +760,23 @@ for (const compact of [false, true]) {
       const initial = Number(await slider.inputValue());
       const moveLeft = initial === Number(await slider.getAttribute("max"));
       await slider.press(moveLeft ? "ArrowLeft" : "ArrowRight");
-      const draftSize = String(initial + (moveLeft ? -1 : 1));
-      await expect(slider).toHaveValue(draftSize);
-      await expect(settings.getByTestId("options-save")).toBeEnabled();
+      const savedSize = String(initial + (moveLeft ? -1 : 1));
+      await expect(slider).toHaveValue(savedSize);
+      await expect(settings.getByTestId("options-save-footer")).toHaveAttribute("data-state", "saved");
+      const openedAt = await settings.evaluate(() => performance.timeOrigin);
       await fixture.page.bringToFront();
       await expect.poll(fixture.activeUrl).toBe(fixture.page.url());
       await fixture.click(moreTrigger);
       await fixture.click(settingsCommand);
-      // Reopening the same entry keeps exactly one tab and does not reload
-      // the settings draft.
+      // Reopening keeps one tab with its current Undo history, not just
+      // the persisted value that a newly loaded tab would also display.
       await expect.poll(fixture.activeUrl).toBe(settings.url());
       expect(context.pages().filter(tab => tab.url() === settings.url())).toHaveLength(1);
-      await expect(slider).toHaveValue(draftSize);
-      await settings.getByRole("button", { name: "Discard changes", exact: true }).click();
+      expect(await settings.evaluate(() => performance.timeOrigin)).toBe(openedAt);
+      await expect(slider).toHaveValue(savedSize);
+      await settings.getByTestId("appearance-undo").click();
+      await expect(slider).toHaveValue(String(initial));
+      await expect(settings.getByTestId("options-save-footer")).toHaveAttribute("data-state", "saved");
       await settings.close();
       await fixture.page.bringToFront();
       await fixture.click(moreTrigger);

@@ -116,6 +116,9 @@ test("Deck follows or overrides Mattermost names, clocks and date boundaries wit
     await options.bringToFront();
     await options.reload();
     await options.getByTestId("options-nav-appearance").click();
+    const details = options.getByTestId("appearance-post-details").locator("summary");
+    const appearanceFooter = options.getByTestId("options-save-footer");
+    await details.click();
     const control = (key: string) => options.locator(`button[aria-labelledby="${key}-label"]`);
     const select = async (key: string, label: string, query?: string) => {
       await control(key).click();
@@ -128,7 +131,7 @@ test("Deck follows or overrides Mattermost names, clocks and date boundaries wit
     await select(keys[0], "First and last name");
     await select(keys[1], "12-hour (4:00 PM)");
     await select(keys[2], "(UTC+09:00) Asia/Tokyo", "UTC+09:00");
-    await options.getByTestId("options-save").click();
+    await expect(appearanceFooter).toHaveAttribute("data-state", "saved");
     await page.bringToFront();
     await expect.poll(read).toMatchObject({ times: ["12:05 AM", expect.stringMatching(/11:55 PM$/)],
       separators: ["Today"], names: ["Ada Tester", "Ada Tester"], mentions: ["@Ada Tester", "@Ada Tester"] });
@@ -145,9 +148,10 @@ test("Deck follows or overrides Mattermost names, clocks and date boundaries wit
     await options.bringToFront();
     await options.reload();
     await options.getByTestId("options-nav-appearance").click();
+    await details.click();
     await expect(control(keys[2])).toContainText("(UTC+09:00) Asia/Tokyo");
     for (const key of keys) await select(key, "Follow Mattermost");
-    await options.getByTestId("options-save").click();
+    await expect(appearanceFooter).toHaveAttribute("data-state", "saved");
     await page.bringToFront();
     await expect.poll(read).toMatchObject({ times: [expect.stringMatching(/15:05$/), expect.stringMatching(/14:55$/)],
       separators: [], names: ["Night Owl", "Night Owl"], mentions: ["@Night Owl", "@Night Owl"] });

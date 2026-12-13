@@ -171,6 +171,14 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
       .toBeCloseTo(20, 0);
     await options.getByTestId("appearance-preview-fold").getByRole("button", { name: "Show more" }).click();
     await expect(sample).toHaveAttribute("data-expanded", "true");
+    // Cards use the same width-aware folding for ordinary long text, not
+    // the old fixed-character snippet (search and Compact stay separate).
+    await select(options, "post-display-style", "Cards");
+    await lines.press("Home");
+    await expect.poll(liveFoldState).toMatchObject({ lines: "3", hasToggle: true, content: post.message });
+    await lines.press("End");
+    await expect.poll(liveFoldState).toMatchObject({ lines: "21", hasToggle: false, unclipped: true, content: post.message });
+    await select(options, "post-display-style", "Mattermost-style");
     await options.getByRole("button", { name: "Long post example" }).click();
     await expect(times).toHaveText(["1:30 PM", "1:30 AM"]);
 

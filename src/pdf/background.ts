@@ -4,6 +4,7 @@ const OFFSCREEN_PAGE = "pdf-renderer.html";
 const MAX_SESSIONS = 4;
 const sessions = new Set<string>();
 let lifecycle: Promise<unknown> = Promise.resolve();
+let ownsRenderer = false;
 
 function withRenderer<T>(fn: () => Promise<T>): Promise<T> {
   const result = lifecycle.catch(() => undefined).then(fn);
@@ -21,12 +22,19 @@ async function isRendererOpen(): Promise<boolean> {
 
 async function startRenderer(): Promise<void> {
   await withRenderer(async () => {
-    if (await isRendererOpen()) return;
+    if (await isRendererOpen()) {
+      if (ownsRenderer) return;
+      // A previous worker's sessions cannot be reached after a restart.
+      // Release their documents before accepting a new generation of ports.
+      await chrome.offscreen.closeDocument();
+    }
+    ownsRenderer = false;
     await chrome.offscreen.createDocument({
       url: OFFSCREEN_PAGE,
       reasons: [chrome.offscreen.Reason.WORKERS],
       justification: "Render the PDF chosen by the user with the bundled PDF parser and a canvas.",
     });
+    ownsRenderer = true;
   });
 }
 
@@ -69,7 +77,10 @@ export function registerPdfPreviewPorts(): void {
       void withRenderer(async () => {
         if (!(await isRendererOpen())) return;
         await chrome.runtime.sendMessage({ target: PDF_TARGET, session, command: { action: "close" } }).catch(() => undefined);
-        if (!sessions.size) await chrome.offscreen.closeDocument();
+        if (!sessions.size) {
+          await chrome.offscreen.closeDocument();
+          ownsRenderer = false;
+        }
       }).catch(() => undefined);
     });
   });

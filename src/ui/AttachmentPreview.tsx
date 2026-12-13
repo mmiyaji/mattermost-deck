@@ -124,11 +124,11 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: Attach
     let active = true;
     void (async () => {
       try {
-        const { data, blob } = await readPdfAttachment(src, size, controller.signal);
+        const blob = await readPdfAttachment(src, size, controller.signal);
         if (!active) return;
         original.current = blob;
-        renderer.current = connectPdfRenderer();
-        const result = await renderer.current.send({ action: "open", data });
+        renderer.current = connectPdfRenderer(blob);
+        const result = await renderer.current.opened;
         if (!active) return;
         if (!result.ok) {
           renderer.current.close();
@@ -174,7 +174,7 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: Attach
     const api = renderer.current;
     if (!api) return;
     let active = true;
-    void api.send({ action: "render", page, width: rasterWidth }).then(result => {
+    void api.render(page, rasterWidth).then(result => {
       if (!active) return;
       if (result.ok && "image" in result) setImage({ page, url: result.image });
       else if (!result.ok && result.failure === "incomplete" && result.page === page) {

@@ -1922,8 +1922,12 @@ function OptionsApp(): React.JSX.Element {
   const [previewColumnType, setPreviewColumnType] = useState<ColumnColorKey>("mentions");
   const [previewFoldSample, setPreviewFoldSample] = useState(false);
   const operationRef = useRef(false);
-  const previewAppearance = (patch: AppearancePatch) => setSettings(s => ({ ...s, ...patch }));
-  const appearance = useAppearanceAutosave(previewAppearance, patch => setSavedSettings(s => ({ ...s, ...patch })));
+  const previewAppearance = (patch: AppearancePatch) => {
+    if (!operationRef.current) setSettings(s => ({ ...s, ...patch }));
+  };
+  const appearance = useAppearanceAutosave(
+    previewAppearance, patch => setSavedSettings(s => ({ ...s, ...patch })), () => !operationRef.current,
+  );
   const switchDialogRef = useRef<HTMLDialogElement>(null);
   const switchTriggerRef = useRef<HTMLElement | null>(null);
   const acceptSettings = (next: LoadedDeckSettings) => {

@@ -693,6 +693,19 @@ export async function saveDeckAppearance(profileId: string, patch: AppearancePat
   await saveStoredStrings(appearanceStorageValues(profileId, patch));
 }
 
+async function appearanceForFullSave(profileId: string, settings: DeckSettings, keepSavedAppearanceOf?: string) {
+  if (keepSavedAppearanceOf !== profileId) return appearanceStorageValues(profileId, settings);
+  if (await hasStoredValue(getProfileStorageKey(profileId, PROFILE_SETTINGS_INITIALIZED_KEY))) return {};
+
+  // The first full save ends legacy fallback. Seed missing fields, but another
+  // tab may already have autosaved scoped appearance without initializing it.
+  const seed = appearanceStorageValues(profileId, settings);
+  await Promise.all(Object.keys(seed).map(async key => {
+    if (await hasStoredValue(key)) delete seed[key];
+  }));
+  return seed;
+}
+
 export async function saveDeckSettings(settings: DeckSettings, origin?: string, keepSavedAppearanceOf?: string): Promise<void> {
   const normalizedServerUrl = normaliseServerUrl(settings.serverUrl);
   // The profile registry normalizes its argument to an origin. The credential
@@ -750,10 +763,7 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string, 
       [profileKey(SETTINGS_KEYS.allowedRouteKinds)]: normaliseAllowedRouteKinds(settings.allowedRouteKinds),
       [profileKey(SETTINGS_KEYS.allowedRouteKindsThreadsMigration)]: "true",
       [profileKey(SETTINGS_KEYS.healthCheckPath)]: normaliseHealthCheckPath(settings.healthCheckPath),
-      // The first full save must seed legacy fallback values before marking the profile initialized.
-      ...((keepSavedAppearanceOf === profile.id &&
-        await hasStoredValue(profileKey(PROFILE_SETTINGS_INITIALIZED_KEY), "local"))
-        ? {} : appearanceStorageValues(profile.id, settings)),
+      ...await appearanceForFullSave(profile.id, settings, keepSavedAppearanceOf),
       [profileKey(SETTINGS_KEYS.postClickAction)]: normalisePostClickAction(settings.postClickAction),
       [profileKey(SETTINGS_KEYS.highlightKeywords)]: normaliseHighlightKeywords(settings.highlightKeywords),
       [profileKey(SETTINGS_KEYS.highlightOwnMentions)]: String(settings.highlightOwnMentions),
