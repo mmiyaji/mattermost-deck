@@ -353,6 +353,7 @@
     "pdfPreviewUnavailable": "This PDF can’t be previewed. Open or download the original file.",
     "pdfPreviousPage": "Previous page",
     "pdfNextPage": "Next page",
+    "pdfPageEdgeShortcuts": "First page ({{first}}) / Last page ({{last}})",
     "downloadImage": "Download image",
     "close": "Close",
     "zoomOut": "Zoom out",

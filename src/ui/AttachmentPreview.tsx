@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import i18n from "./i18n";
 import {
-  AttachmentViewerControl, AttachmentViewerFrame, AttachmentZoomControls, downloadAttachment,
+  AttachmentViewerControl, AttachmentViewerFrame, AttachmentZoomControls, attachmentPreviewKeys, downloadAttachment,
   openOriginalAttachment, useAttachmentPreviewInput, useAttachmentViewer,
   type AttachmentViewerProps, type PreviewPoint,
 } from "./AttachmentViewer";
@@ -285,12 +285,12 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: Attach
     },
     extraKey: key => {
       if (!pages || failure) return false;
-      if (key === "PageUp") movePageView(-1);
-      else if (key === "PageDown") movePageView(1);
-      else if (key === "Home") {
+      if (key === attachmentPreviewKeys.previousPage) movePageView(-1);
+      else if (key === attachmentPreviewKeys.nextPage) movePageView(1);
+      else if (key === attachmentPreviewKeys.firstPage) {
         if (page === 1) stageRef.current?.scrollTo(0, 0);
         else goToPage(1);
-      } else if (key === "End") {
+      } else if (key === attachmentPreviewKeys.lastPage) {
         if (page === pages && stageRef.current) stageRef.current.scrollTop = stageRef.current.scrollHeight;
         else goToPage(pages, true);
       } else return false;
@@ -304,11 +304,14 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: Attach
         {!incomplete && <AttachmentZoomControls pdf label={zoomLabel} step={stepZoom} fit={resetFit}
           canZoomOut={zoomIndex > 0} canZoomIn={zoomIndex < PDF_ZOOM_LEVELS.length - 1} />}
         <div className="deck-lightbox-zoom-group deck-pdf-nav">
-          <AttachmentViewerControl label={previousPageLabel} unavailable={page <= 1} onActivate={() => goToPage(page - 1)}>
+          <AttachmentViewerControl label={previousPageLabel} shortcut={attachmentPreviewKeys.previousPage} unavailable={page <= 1} onActivate={() => goToPage(page - 1)}>
             <ArrowIcon direction="left" />
           </AttachmentViewerControl>
-          <span className="deck-pdf-page-number" data-deck-pdf-page-count="" aria-live="polite">{page} / {pages}</span>
-          <AttachmentViewerControl label={nextPageLabel} unavailable={page >= pages} onActivate={() => goToPage(page + 1)}>
+          <span className="deck-pdf-page-number" data-deck-pdf-page-count="" aria-live="polite"
+            data-deck-tooltip={pages > 1 ? i18n.t("deck.pdfPageEdgeShortcuts", {
+              first: attachmentPreviewKeys.firstPage, last: attachmentPreviewKeys.lastPage,
+            }) : undefined}>{page} / {pages}</span>
+          <AttachmentViewerControl label={nextPageLabel} shortcut={attachmentPreviewKeys.nextPage} unavailable={page >= pages} onActivate={() => goToPage(page + 1)}>
             <ArrowIcon direction="right" />
           </AttachmentViewerControl>
         </div>

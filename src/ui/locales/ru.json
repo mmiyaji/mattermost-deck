@@ -365,6 +365,7 @@
     "pdfPreviewUnavailable": "Не удалось открыть предпросмотр PDF. Откройте или скачайте исходный файл.",
     "pdfPreviousPage": "Предыдущая страница",
     "pdfNextPage": "Следующая страница",
+    "pdfPageEdgeShortcuts": "Первая страница ({{first}}) / Последняя страница ({{last}})",
     "downloadImage": "Скачать изображение",
     "close": "Закрыть",
     "zoomOut": "Уменьшить",

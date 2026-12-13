@@ -12,6 +12,15 @@ const controls = ":is(button, [href], [tabindex]):not([disabled], [aria-disabled
 
 export type PreviewPoint = { x: number; y: number };
 
+export const attachmentPreviewKeys = {
+  close: "Escape", zoomIn: ["+", "="], zoomOut: "-", fit: "0",
+  previousPage: "PageUp", nextPage: "PageDown", firstPage: "Home", lastPage: "End",
+} as const;
+
+function withShortcut(label: string, shortcut?: string): string {
+  return shortcut ? label + " (" + shortcut + ")" : label;
+}
+
 // The isolated Shadow DOM still needs a non-passive listener to keep a
 // viewer wheel gesture from scrolling the Mattermost page behind it.
 function usePreviewWheelZoom(stageRef: React.RefObject<HTMLDivElement | null>, ready: boolean,
@@ -101,7 +110,7 @@ export function useAttachmentViewer(onClose: () => void, opener?: HTMLElement | 
       const dialog = dialogRef.current;
       const focused = shadow.activeElement ?? doc.activeElement;
       if (!dialog || (scopeRef.current !== "tab" && !dialog.contains(focused))) return;
-      if (event.key === "Escape") {
+      if (event.key === attachmentPreviewKeys.close) {
         event.preventDefault();
         event.stopPropagation();
         closeRef.current();
@@ -169,7 +178,7 @@ function AttachmentViewerToolbar({ author, scope, toggle, onOpenOriginal, onDown
       <button type="button" className="deck-lightbox-btn" aria-label={downloadLabel}
         data-deck-tooltip={downloadLabel} onClick={onDownload}><IconDownload /></button>
       <button type="button" className="deck-lightbox-btn deck-lightbox-btn--close" aria-label={closeLabel}
-        data-deck-tooltip={closeLabel} onClick={onClose}><IconClose /></button>
+        data-deck-tooltip={withShortcut(closeLabel, "Esc")} onClick={onClose}><IconClose /></button>
     </div>
   </div>;
 }
@@ -240,8 +249,9 @@ export function AttachmentViewerFrame({ viewer, pdf, name, author, onOpenOrigina
 }
 
 // Keep keyboard focus if a move/zoom makes the pressed control unavailable.
-export function AttachmentViewerControl({ label, unavailable = false, onActivate, children, scale = false, pdfScale = false }: {
+export function AttachmentViewerControl({ label, shortcut, unavailable = false, onActivate, children, scale = false, pdfScale = false }: {
   label: string;
+  shortcut?: string;
   unavailable?: boolean;
   onActivate: () => void;
   children: React.ReactNode;
@@ -249,7 +259,7 @@ export function AttachmentViewerControl({ label, unavailable = false, onActivate
   pdfScale?: boolean;
 }) {
   return <button type="button" className={"deck-lightbox-ctrl" + (scale ? " deck-lightbox-ctrl--scale" : "")}
-    data-deck-tooltip={scale ? i18n.t("deck.fitToScreen") : label} aria-label={label}
+    data-deck-tooltip={withShortcut(scale ? i18n.t("deck.fitToScreen") : label, shortcut)} aria-label={label}
     aria-disabled={unavailable || undefined} tabIndex={unavailable ? -1 : undefined}
     data-deck-pdf-zoom={pdfScale ? "" : undefined} onClick={() => { if (!unavailable) onActivate(); }}>
     {children}
@@ -266,13 +276,13 @@ export function AttachmentZoomControls({ label, step, fit, canZoomOut, canZoomIn
   pdf?: boolean;
 }) {
   return <div className={"deck-lightbox-zoom-group" + (pdf ? " deck-pdf-zoom" : "")}>
-    <AttachmentViewerControl label={i18n.t("deck.zoomOut")} unavailable={!canZoomOut} onActivate={() => step(-1)}>
+    <AttachmentViewerControl label={i18n.t("deck.zoomOut")} shortcut={attachmentPreviewKeys.zoomOut} unavailable={!canZoomOut} onActivate={() => step(-1)}>
       <IconZoomOut />
     </AttachmentViewerControl>
-    <AttachmentViewerControl label={i18n.t("deck.fitToScreen") + " (" + label + ")"} onActivate={fit} scale pdfScale={pdf}>
+    <AttachmentViewerControl label={i18n.t("deck.fitToScreen") + " (" + label + ")"} shortcut={attachmentPreviewKeys.fit} onActivate={fit} scale pdfScale={pdf}>
       {label}
     </AttachmentViewerControl>
-    <AttachmentViewerControl label={i18n.t("deck.zoomIn")} unavailable={!canZoomIn} onActivate={() => step(1)}>
+    <AttachmentViewerControl label={i18n.t("deck.zoomIn")} shortcut={attachmentPreviewKeys.zoomIn.join(" / ")} unavailable={!canZoomIn} onActivate={() => step(1)}>
       <IconZoomIn />
     </AttachmentViewerControl>
     {fill && <AttachmentViewerControl label={i18n.t("deck.fillScreen")} onActivate={fill}><IconMaximize /></AttachmentViewerControl>}
@@ -385,9 +395,9 @@ export function useAttachmentPreviewInput({ stageRef, dialogRef, ready, close, s
   const onKeyDown: React.KeyboardEventHandler<HTMLDivElement> = event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
     const step = event.shiftKey ? 64 : 24;
-    if (ready && (event.key === "+" || event.key === "=")) stepZoom(1);
-    else if (ready && event.key === "-") stepZoom(-1);
-    else if (ready && event.key === "0") fit();
+    if (ready && attachmentPreviewKeys.zoomIn.some(key => key === event.key)) stepZoom(1);
+    else if (ready && event.key === attachmentPreviewKeys.zoomOut) stepZoom(-1);
+    else if (ready && event.key === attachmentPreviewKeys.fit) fit();
     else if (ready && event.key === "ArrowLeft") pan(step, 0);
     else if (ready && event.key === "ArrowRight") pan(-step, 0);
     else if (ready && event.key === "ArrowUp") pan(0, step);

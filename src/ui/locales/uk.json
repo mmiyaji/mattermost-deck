@@ -365,6 +365,7 @@
     "pdfPreviewUnavailable": "Не вдалося переглянути PDF. Відкрийте або завантажте оригінальний файл.",
     "pdfPreviousPage": "Попередня сторінка",
     "pdfNextPage": "Наступна сторінка",
+    "pdfPageEdgeShortcuts": "Перша сторінка ({{first}}) / Остання сторінка ({{last}})",
     "downloadImage": "Завантажити зображення",
     "close": "Закрити",
     "zoomOut": "Зменшити",

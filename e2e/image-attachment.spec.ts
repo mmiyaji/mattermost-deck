@@ -390,6 +390,12 @@ test("image and file attachments preserve their controls in a narrow channel pan
               pdfZoomOut: pointOf(dialog?.querySelector(".deck-pdf-zoom button:first-child")),
               pdfZoomReset: pointOf(dialog?.querySelector("[data-deck-pdf-zoom]")),
               pdfNext: pointOf(nextButton),
+              pdfPrevious: pointOf(dialog?.querySelector(".deck-pdf-nav button:first-child")),
+              pdfPageCount: pointOf(dialog?.querySelector("[data-deck-pdf-page-count]")),
+              previewClose: pointOf(dialog?.querySelector(".deck-lightbox-btn--close")),
+              imageZoomReset: pointOf(dialog?.querySelector(".deck-lightbox-ctrl--scale")),
+              tooltip: [...(root?.querySelectorAll<HTMLElement>('.deck-pointer-tooltip[role="tooltip"]') ?? [])]
+                .find(node => node.style.visibility === "visible")?.textContent,
               pdfNextUnavailableFocused: nextButton?.getAttribute("aria-disabled") === "true" && nextButton === root?.activeElement,
               previewFooterPoint: pointOf(dialog?.querySelector(".deck-lightbox-filename")),
               imageTop: pageBox?.top ?? 0,
@@ -465,6 +471,18 @@ test("image and file attachments preserve their controls in a narrow channel pan
       expect(firstPdf.previewAvatar).toContain("/api/v4/users/" + activeUser.id + "/image");
       await expect.poll(() => viewer()).toMatchObject({ previewAvatarLoaded: true, pdfZoomLabel: "100%" });
 
+      const expectHoverHint = async (point: { x: number; y: number } | null | undefined, label: string) => {
+        if (!point) throw new Error("Missing tooltip target: " + label);
+        await page.mouse.move(point.x, point.y);
+        await expect.poll(async () => (await viewer())?.tooltip).toBe(label);
+      };
+      await expectHoverHint(firstPdf.pdfPrevious, "Previous page (PageUp)");
+      await expectHoverHint(firstPdf.pdfNext, "Next page (PageDown)");
+      await expectHoverHint(firstPdf.pdfPageCount, "First page (Home) / Last page (End)");
+      await expectHoverHint(firstPdf.pdfZoomIn, "Zoom in (+ / =)");
+      await expectHoverHint(firstPdf.pdfZoomOut, "Zoom out (-)");
+      await expectHoverHint(firstPdf.pdfZoomReset, "Fit to screen (0)");
+      await expectHoverHint(firstPdf.previewClose, "Close (Esc)");
       await page.mouse.click(firstPdf.pdfZoomIn.x, firstPdf.pdfZoomIn.y);
       if (await dismissOfflinePrompt()) await page.mouse.click(firstPdf.pdfZoomIn.x, firstPdf.pdfZoomIn.y);
       await expect.poll(() => viewer()).toMatchObject({ open: true, pdfZoomLabel: "125%", pdfScrollableX: true });
@@ -590,6 +608,8 @@ test("image and file attachments preserve their controls in a narrow channel pan
         previewAuthor: pdfTab.previewAuthor, previewAvatar: pdfTab.previewAvatar, previewAvatarLoaded: true,
       });
       const imagePreview = await viewer();
+      await expectHoverHint(imagePreview?.imageZoomReset, "Fit to screen (0)");
+      await expectHoverHint(imagePreview?.previewClose, "Close (Esc)");
       if (!imagePreview?.pagePoint || !imagePreview.imageScale) throw new Error("Missing image zoom");
       await page.mouse.move(imagePreview.pagePoint.x, imagePreview.pagePoint.y);
       await page.mouse.wheel(0, -96);

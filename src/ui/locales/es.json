@@ -359,6 +359,7 @@
     "pdfPreviewUnavailable": "No se puede previsualizar este PDF. Abre o descarga el archivo original.",
     "pdfPreviousPage": "Página anterior",
     "pdfNextPage": "Página siguiente",
+    "pdfPageEdgeShortcuts": "Primera página ({{first}}) / Última página ({{last}})",
     "downloadImage": "Descargar imagen",
     "close": "Cerrar",
     "zoomOut": "Alejar",

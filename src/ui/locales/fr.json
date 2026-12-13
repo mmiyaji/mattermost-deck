@@ -359,6 +359,7 @@
     "pdfPreviewUnavailable": "Aperçu impossible. Ouvrez ou téléchargez le fichier original.",
     "pdfPreviousPage": "Page précédente",
     "pdfNextPage": "Page suivante",
+    "pdfPageEdgeShortcuts": "Première page ({{first}}) / Dernière page ({{last}})",
     "downloadImage": "Télécharger l’image",
     "close": "Fermer",
     "zoomOut": "Réduire",

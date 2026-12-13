@@ -353,6 +353,7 @@
     "pdfPreviewUnavailable": "Dieses PDF kann nicht angezeigt werden. Öffne die Originaldatei oder lade sie herunter.",
     "pdfPreviousPage": "Vorherige Seite",
     "pdfNextPage": "Nächste Seite",
+    "pdfPageEdgeShortcuts": "Erste Seite ({{first}}) / Letzte Seite ({{last}})",
     "downloadImage": "Bild herunterladen",
     "close": "Schließen",
     "zoomOut": "Verkleinern",

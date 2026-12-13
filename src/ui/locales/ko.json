@@ -347,6 +347,7 @@
     "pdfPreviewUnavailable": "이 PDF를 미리 볼 수 없습니다. 원본 파일을 열거나 다운로드하세요.",
     "pdfPreviousPage": "이전 페이지",
     "pdfNextPage": "다음 페이지",
+    "pdfPageEdgeShortcuts": "첫 페이지 ({{first}}) / 마지막 페이지 ({{last}})",
     "downloadImage": "이미지 다운로드",
     "close": "닫기",
     "zoomOut": "축소",
