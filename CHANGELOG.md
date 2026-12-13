@@ -12,6 +12,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Save or unsave a post or reply in Mattermost from the Deck post menu. The Saved pane reflects those private bookmarks; Deck favorites and channel pins stay separate.
+- Preview PDF attachments up to 12 MiB. Deck fetches the original from the configured Mattermost server and renders it on the device using the new `offscreen` permission. Image and PDF previews share zoom, pan, download, and a remembered choice of Deck or full-tab view.
 - Read Markdown headings, quotes, strikethrough, task lists and tables. Wide tables scroll within the post. Copy code with indentation and blank lines intact, with local syntax highlighting for supported snippets.
 - Show Important and Urgent labels when supplied by Mattermost. Open the original post from a thread or surrounding-post view, or use the mouse Back button over the view to return within Deck.
 - Let one pane span all rows on the left. Drop a regular pane onto it to swap places, or scroll the workspace horizontally to reach the other panes on narrow screens.

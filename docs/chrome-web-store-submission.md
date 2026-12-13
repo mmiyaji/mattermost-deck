@@ -11,7 +11,8 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 ## v1.6.1 release notes
 
 - Follow a reply from its arrow or parent excerpt. Read the thread in Deck, then jump to the original post in Mattermost or return to your list.
-- Save or unsave a post in Mattermost from the ⋯ menu. Deck favorites (★) and channel pins remain separate.
+- Open the ⋯ menu on a post or reply and choose Save in Mattermost or Remove from Saved. This updates your private Saved list in Mattermost without changing Deck favorites (★) or channel pins.
+- Preview PDF attachments in Deck or across the tab. The new `offscreen` permission lets Deck render PDFs on your device after fetching them from Mattermost.
 - Read Markdown tables and checklists, scroll wide tables in place and copy code without losing indentation. Supported code snippets use syntax highlighting. Important and urgent posts have labels.
 - Keep one pane full height on the left, even in a narrow layout. Drag another pane onto it to swap them.
 - Narrow panes give titles more room. Auto-fit lets you choose the destination row from Add.
@@ -164,7 +165,7 @@ Mattermost Deck adds a multi-pane viewing and search workspace to Mattermost Web
 
 ## Detailed description
 
-Keep mentions, channels, DMs, search results and saved posts beside your current conversation in Mattermost Web. Read a thread in Deck without switching channels. Sign in, post and reply in Mattermost as usual.
+Keep mentions, channels, DMs, search results and saved posts beside your current conversation in Mattermost Web. Read threads, zoom in on attached images and PDFs, or save a post to your Mattermost account without switching channels. Sign in, post and reply in Mattermost as usual.
 
 Save named layouts and follow your Mattermost theme, name display, and clock settings. Check channel members and pinned posts in place, and add or remove your own reaction to emoji already on a post. When updates stop, Deck keeps loaded posts visible and lets you retry the connection without reloading the page.
 
@@ -216,7 +217,11 @@ Mattermost Deck은 Mattermost Web 오른쪽에 모니터링용 패널을 추가�
 
 ### alarms
 
-Removes a temporary helper script if a PWA installation tab does not complete normally. The alarm is used only for cleanup, not analytics, tracking, or periodic transmission.
+Checks the Mentions and Favorites caches every 30 minutes while Chrome is running and removes expired post content. A separate alarm removes a temporary helper script if PWA installation does not finish. Neither alarm is used for analytics, tracking, or periodic transmission of user data.
+
+### offscreen
+
+When the user previews an attached PDF, Deck fetches the original file from the configured Mattermost server. This permission allows the bundled PDF.js worker and a canvas to render pages on the user's device in a hidden extension document. Deck does not send the PDF to an external conversion service.
 
 ### storage
 
@@ -241,7 +246,8 @@ Allows API requests and Deck UI injection only for the Mattermost server explici
 | Personally identifiable information | Display Mattermost authors and direct-message participants | User identifiers, usernames, display names, and avatars are processed only in the browser and with the configured Mattermost server |
 | Authentication information | Optional Mattermost PAT for WebSocket connectivity | Session-only by default; optional persisted values are encrypted client-side and are not sent to developer-operated servers |
 | Personal communications | Display Mattermost posts, DMs, and mentions | Processed in the browser and exchanged only with the configured Mattermost server |
-| Website content | Display channels, posts, search results, and saved posts | Retrieved only from a user-permitted Mattermost origin |
-| User activity | Retain display settings, pane layout, and read state | Stored locally in Chrome extension storage |
+| Website content | Display channels, posts, search results, saved posts, and attachments | Retrieved from the permitted Mattermost server. PDFs are rendered on the device |
+| User activity | Retain display settings, pane layout, read state, and Deck favorites (★) | Stored in the browser |
+| User activity | Save or unsave posts and replies, add or remove reactions | Send the user's selected action to the configured Mattermost server |
 
 The data is not used for advertising, analytics, profiling, credit decisions, sale, or disclosure to unrelated third parties.

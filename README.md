@@ -76,8 +76,8 @@ Select a channel chip to filter the display or select **All** to clear it. This 
 
 - Expand long posts with **Read more**. In Mattermost-style, hover over a consecutive post or focus an action to see its time in the avatar column. Posts can display bold, italics, inline code, fenced code blocks, lists, and named HTTP(S) links. Standard cards can expand long lists and fenced code blocks; Compact keeps a short inline preview.
 - Select a reaction summary to see who reacted, including custom Mattermost emoji. You can add your own reaction to an existing emoji or remove it in the details. Reaction display is optional in Appearance.
-- The **Saved** pane lists your private bookmarks from Mattermost. In v1.6.0, save or unsave posts in Mattermost itself.
-- Select the star to add or remove a post from **Favorites**. Deck stores up to 100 favorites per server and account in this browser, separate from Mattermost saved posts and shared pins. The open pane shows cached posts first and refreshes every five minutes. You can pause or refresh manually. Cached bodies older than seven days are discarded on the next load; favorite membership remains until removed.
+- The **Saved** pane lists your private bookmarks from Mattermost. In v1.6.0, save or unsave posts in Mattermost itself. In the v1.6.1 candidate you can also use the **⋯** menu in Deck.
+- Select the star to add or remove a post from **Favorites**. Deck keeps up to 100 favorites per server and account in this browser, separate from Mattermost saved posts and channel pins. The open pane shows cached posts first and refreshes every five minutes. You can pause or refresh manually. Cached post content expires seven days after its last check. Expiry doesn't remove the star.
 - In a channel pane, select the member count to see the roster or open a person's DM in Mattermost. Pane settings include channel information, pinned posts, and a shortcut to the original channel. Pinned posts open in the pane; **Back to channel** restores the reading position.
 
 ### Pause new-post notices or check the connection
@@ -127,11 +127,17 @@ These notes describe the release candidate, not the published v1.6.0 build.
 
 - Replies have a marker on the left and an arrow near the timestamp. If the parent is loaded, its excerpt appears beside the arrow. Select either to open the thread in Deck. With **Choose action**, select the reply to choose between Deck and Mattermost.
 - With your pointer over an open thread, pinned-post list, or surrounding-post view, the mouse Back button returns within that pane. Outside the view it remains the browser Back button. From a thread or surrounding-post view, use the arrow in the header to jump to that exact post in Mattermost without closing the Deck view.
-- Save or unsave a post in Mattermost directly from its **⋯** menu in Deck.
+- In the **⋯** menu on a post or reply, select **Save in Mattermost** or **Remove from Saved**. Deck sends the change to your configured Mattermost server. Your private **Saved** list changes, not your local ★ favorites or channel pins.
 - To copy a complete fenced code block, select the copy icon at the top right of that block after expanding the post if needed. In Compact mode, open **View surrounding posts** to see the complete code. If clipboard access is blocked, Deck shows selectable code instead.
 - Deck shows Mattermost’s **Important** and **Urgent** labels beside the timestamp in all post styles when the server provides them. Standard posts have no badge.
 - Deck renders Markdown headings, quotes, strikethrough, read-only task lists, and tables. Expand the post to read a table; wide tables scroll within the table rather than the pane. In Compact mode, use **View surrounding posts** for the expanded layout.
 - Fenced code blocks use the declared language when supported and can recognize common unlabelled snippets. Uncertain, unsupported, and large blocks remain plain text. The copy icon preserves indentation and blank lines.
+
+### Attachment previews
+
+Select an image or PDF to preview it. Switch between Deck and the full tab; Deck remembers your choice for both formats. Use the mouse wheel to zoom and drag to pan. Select the download icon to save the file instead.
+
+Opening a PDF preview fetches the original file from your configured Mattermost server. Chrome’s `offscreen` permission lets the bundled PDF.js renderer draw pages on your device without an external conversion service. The preview limit is 12 MiB per PDF. If a file is larger or password-protected, or a preview looks incomplete, open the original or download it.
 
 ## Mention Review
 
@@ -304,7 +310,7 @@ least-privilege `CLOUDFLARE_API_TOKEN` with Cloudflare Pages edit access.
 
 Push a tag in `v` format, such as `v1.6.1`, to trigger GitHub Actions. The release job rejects tags that do not match the versions recorded in the package, manifest, in-app source, website, and changelog.
 
-- Runs type checks, unit tests, the full Mattermost 9.5.4 Playwright suite, and the release compatibility matrix for 9.5.11, 10.11.22, 11.8.2, and 12.1.1
+- Runs type checks, unit tests, the default Playwright suite on Mattermost 9.5.4, and selected compatibility tests on 9.5.11, 10.11.22, 11.8.2, and 12.1.1. Tests that require separate fixtures, such as the real-server Saved round trip, can skip without them.
 - Builds the Chrome Web Store archive with `STORE_BUILD=true`, extracts that exact archive, and smoke-tests its ungranted first-run state and safe handling when Chrome cannot approve the native permission prompt
 - Packages `dist/` as `mattermost-deck-<tag>.zip`
 - Creates a SHA-256 checksum and uploads both the zip and checksum to the GitHub Release
@@ -313,6 +319,9 @@ For a local release build on PowerShell:
 
 ```powershell
 npm ci
+npm run check:release -- v1.6.1
+npm run check:site
+npm run test:site-navigation
 npm run check
 npm test
 npm run build
@@ -329,7 +338,12 @@ $releaseHash = (Get-FileHash mattermost-deck-v1.6.1.zip -Algorithm SHA256).Hash.
 
 The archive must contain `manifest.json` at its root. Store builds intentionally omit the localhost-only static content script; local development builds retain it for E2E testing.
 
-Before uploading to Chrome Web Store, load the extracted release archive as an unpacked extension in Chrome, save the test Mattermost URL, approve Chrome's native host-permission prompt, and confirm that Deck appears only on that configured origin. The headless release smoke test verifies the exact archive's initially ungranted state and safe denial path without falsely pre-granting permission. Approval of Chrome's native prompt and the resulting Deck injection remain a required visible manual release check; the normal development E2E suite separately covers permitted injection behavior.
+The headless smoke test checks that the extracted ZIP starts without a site grant and handles denial safely. Before submitting to the Chrome Web Store, load that same extracted ZIP as an unpacked extension in Chrome and check the approved path separately:
+
+1. Save a test Mattermost URL, approve Chrome's host permission prompt, and confirm that Deck appears only on the configured origin.
+2. In a test account, save a post or reply from Deck and remove it again. Check both changes in Mattermost and confirm that the Deck star and channel pins did not change.
+3. Preview a text PDF and a scanned PDF from the test server. Compare page content, not just the page count, against the originals. Check zoom and download. Repeat on the minimum supported Chrome version.
+4. Match the Store permission explanations to the packaged manifest, including `offscreen` for PDF previews and `alarms` for cache and PWA cleanup.
 
 Use [Chrome Web Store submission copy](./docs/chrome-web-store-submission.md) when maintaining the listing, privacy declarations, and permission justifications.
 
