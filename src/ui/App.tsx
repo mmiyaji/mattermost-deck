@@ -1,4 +1,4 @@
-import { AttachmentDownload, AttachmentViewerFooter, AttachmentViewerToolbar, PdfLightbox, downloadAttachment, useAttachmentViewer, type AttachmentPreviewAuthor } from "./AttachmentPreview";
+import { AttachmentDownload, AttachmentViewerFooter, AttachmentViewerToolbar, PdfLightbox, downloadAttachment, useAttachmentViewer, usePreviewWheelZoom, type AttachmentPreviewAuthor } from "./AttachmentPreview";
 import { NO_POST_HIGHLIGHTS, withSearchHighlights, type PostHighlights } from "./postHighlights";
 import { indexReplySources, replySourcePreview, resolveReplySource } from "./replySource";
 import { indexReplyParticipation, isReplyLineEmphasized, ReplyNotificationContext } from "./replyLine";
@@ -2887,11 +2887,32 @@ function ImageLightbox({ src, name, author, opener, onClose }: {
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
   const fitScaleRef = useRef(1);
   const posRef = useRef({ x: 0, y: 0 });
+  const scaleRef = useRef<number | null>(null);
+  const removeDragListeners = useRef<(() => void) | null>(null);
   const dragRef = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
   const hasDragged = useRef(false);
   const stageRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { posRef.current = pos; }, [pos]);
+  useLayoutEffect(() => {
+    posRef.current = pos;
+    scaleRef.current = scale;
+  }, [pos, scale]);
+  usePreviewWheelZoom(stageRef, !!viewer.scope && naturalSize !== null, (steps, point) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const oldScale = scaleRef.current ?? fitScaleRef.current;
+    const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, oldScale * ZOOM_STEP ** steps));
+    if (oldScale === next) return;
+    const x = point.x - (rect.left + rect.right) / 2;
+    const y = point.y - (rect.top + rect.bottom) / 2;
+    const old = posRef.current;
+    const nextPos = { x: x - (x - old.x) * next / oldScale, y: y - (y - old.y) * next / oldScale };
+    posRef.current = nextPos;
+    scaleRef.current = next;
+    setPos(nextPos);
+    setScale(next);
+  });
+  useEffect(() => () => removeDragListeners.current?.(), []);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -2926,6 +2947,7 @@ function ImageLightbox({ src, name, author, opener, onClose }: {
   const onStageMouseDown = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     hasDragged.current = false;
+    removeDragListeners.current?.();
     dragRef.current = { mx: e.clientX, my: e.clientY, px: posRef.current.x, py: posRef.current.y };
     setGrabbing(true);
 
@@ -2939,11 +2961,17 @@ function ImageLightbox({ src, name, author, opener, onClose }: {
     const onUp = () => {
       dragRef.current = null;
       setGrabbing(false);
+      removeDragListeners.current?.();
+    };
+    removeDragListeners.current = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("blur", onUp);
+      removeDragListeners.current = null;
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", onUp);
   }, []);
 
   const onStageClick = (e: React.MouseEvent) => {
@@ -2988,29 +3016,18 @@ function ImageLightbox({ src, name, author, opener, onClose }: {
       aria-label={name}
       tabIndex={-1}
       onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
         const step = event.shiftKey ? 64 : 24;
-        if (event.key === "ArrowLeft") {
-          event.preventDefault();
-          setPos((current) => ({ ...current, x: current.x - step }));
-        } else if (event.key === "ArrowRight") {
-          event.preventDefault();
-          setPos((current) => ({ ...current, x: current.x + step }));
-        } else if (event.key === "ArrowUp") {
-          event.preventDefault();
-          setPos((current) => ({ ...current, y: current.y - step }));
-        } else if (event.key === "ArrowDown") {
-          event.preventDefault();
-          setPos((current) => ({ ...current, y: current.y + step }));
-        } else if (event.key === "+" || event.key === "=") {
-          event.preventDefault();
-          zoomIn();
-        } else if (event.key === "-") {
-          event.preventDefault();
-          zoomOut();
-        } else if (event.key === "0") {
-          event.preventDefault();
-          fitScreen();
-        }
+        if (event.key === "ArrowLeft") setPos(current => ({ ...current, x: current.x + step }));
+        else if (event.key === "ArrowRight") setPos(current => ({ ...current, x: current.x - step }));
+        else if (event.key === "ArrowUp") setPos(current => ({ ...current, y: current.y + step }));
+        else if (event.key === "ArrowDown") setPos(current => ({ ...current, y: current.y - step }));
+        else if (event.key === "+" || event.key === "=") zoomIn();
+        else if (event.key === "-") zoomOut();
+        else if (event.key === "0") fitScreen();
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
       }}
     >
       <AttachmentViewerToolbar author={author} scope={viewer.scope} toggle={viewer.toggle} onClose={onClose}

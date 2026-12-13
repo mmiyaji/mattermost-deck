@@ -2658,7 +2658,8 @@ export const railCssText = `
   .deck-pdf-stage { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px; }
   /* Auto block margins center a short page but become zero on overflow,
      keeping the top of a tall page reachable without negative scroll. */
-  .deck-pdf-page { display: block; flex: none; height: auto; margin: auto; background: white; border-radius: 6px; }
+  .deck-pdf-page { display: block; flex: none; height: auto; margin: auto; background: white; border-radius: 6px; cursor: grab; user-select: none; touch-action: none; }
+  .deck-pdf-stage--grabbing, .deck-pdf-stage--grabbing .deck-pdf-page { cursor: grabbing; }
   .deck-pdf-status { text-align: center; font-size: 13px; line-height: 1.5; margin: auto 8px; }
 
   /* Top-right toolbar */

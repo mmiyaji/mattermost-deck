@@ -408,6 +408,9 @@ test("image and file attachments preserve their controls in a narrow channel pan
               tallPageStartsAtTop: !!(stageBox && pageBox && pageBox.height > stageBox.height &&
                 Math.abs(pageBox.top - stageBox.top - 12) <= 1),
               pdfStageScrolled: (stage?.scrollTop ?? 0) > 0,
+              pdfScrollLeft: stage?.scrollLeft ?? 0,
+              pdfScrollTop: stage?.scrollTop ?? 0,
+              paperTop: pageBox?.top ?? 0,
               pagePoint: pointOf(img),
               stagePoint: pointOf(stage),
               pdfBackgroundPoint: stageBox ? { x: stageBox.left + stageBox.width / 2, y: stageBox.top + 5 } : null,
@@ -459,6 +462,16 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await expect.poll(async () => (await viewer())?.pdfWidth ?? 0).toBeGreaterThan(firstPdf.pdfWidth);
       await page.mouse.click(firstPdf.pdfZoomReset.x, firstPdf.pdfZoomReset.y);
       await expect.poll(() => viewer()).toMatchObject({ pdfZoomLabel: "100%", pageCentered: true, pdfScrollableX: false });
+      await page.mouse.move(firstPdf.pagePoint.x, firstPdf.pagePoint.y);
+      await page.mouse.wheel(0, -96);
+      await expect.poll(() => viewer()).toMatchObject({ pdfZoomLabel: "125%", pdfScrollableX: true });
+      const beforePdfPan = (await viewer())?.pdfScrollLeft ?? 0;
+      await page.mouse.down();
+      await page.mouse.move(firstPdf.pagePoint.x - 32, firstPdf.pagePoint.y, { steps: 6 });
+      await page.mouse.up();
+      await expect.poll(async () => (await viewer())?.pdfScrollLeft ?? 0).toBeGreaterThan(beforePdfPan);
+      await page.mouse.wheel(0, 96);
+      await expect.poll(() => viewer()).toMatchObject({ pdfZoomLabel: "100%", pdfScrollableX: false });
       await page.mouse.click(firstPdf.pdfZoomOut.x, firstPdf.pdfZoomOut.y);
       await expect.poll(() => viewer()).toMatchObject({ pdfZoomLabel: "80%", pageCentered: true });
       await expect.poll(async () => (await viewer())?.pdfWidth ?? 0).toBeLessThan(firstPdf.pdfWidth);
@@ -473,19 +486,31 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await page.mouse.move(firstPdf.pdfBackgroundPoint.x, firstPdf.pdfBackgroundPoint.y, { steps: 6 });
       await page.mouse.up();
       await expect.poll(() => viewer()).toMatchObject({ open: true, postDialogOpen: false });
+      await expect.poll(async () => (await viewer())?.paperTop ?? 0).toBeLessThan(firstPdf.paperTop - 10);
+      await page.keyboard.press("0");
+      await expect.poll(() => viewer()).toMatchObject({ pageCentered: true });
       await page.mouse.click(firstPdf.pdfBackgroundPoint.x, firstPdf.pdfBackgroundPoint.y);
       await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, postDialogOpen: false });
       await viewer("pdf");
       await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({ open: true, mode: "deck", pageCentered: true });
-      await viewer("next");
+      await page.keyboard.press("PageDown");
       await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({
         page: "2 / 2", rendered: true, imageAlt: "two-page-preview.pdf 2 / 2", tallPageStartsAtTop: true,
       });
       const stage = (await viewer())?.stagePoint;
       if (!stage) throw new Error("Missing PDF stage");
       await page.mouse.move(stage.x, stage.y);
-      await page.mouse.wheel(0, 500);
+      await page.mouse.down();
+      await page.mouse.move(stage.x, stage.y - 110, { steps: 8 });
+      await page.mouse.up();
       await expect.poll(() => viewer()).toMatchObject({ open: true, pdfStageScrolled: true });
+      const pdfScrollTop = (await viewer())?.pdfScrollTop ?? 0;
+      await page.keyboard.press("ArrowDown");
+      await expect.poll(async () => (await viewer())?.pdfScrollTop ?? 0).toBeGreaterThan(pdfScrollTop);
+      await page.keyboard.press("PageUp");
+      await expect.poll(() => viewer()).toMatchObject({ page: "2 / 2", pdfScrollTop: 0 });
+      await page.keyboard.press("PageDown");
+      await expect.poll(() => viewer()).toMatchObject({ page: "2 / 2", pdfStageScrolled: true });
       expect(pdfRequests).toBe(2);
       const toggle = (await viewer())?.togglePoint;
       if (!toggle) throw new Error("Missing preview size toggle");
@@ -533,8 +558,15 @@ test("image and file attachments preserve their controls in a narrow channel pan
       });
       const imagePreview = await viewer();
       if (!imagePreview?.pagePoint || !imagePreview.imageScale) throw new Error("Missing image zoom");
-      await page.mouse.click(imagePreview.pagePoint.x, imagePreview.pagePoint.y);
+      await page.mouse.move(imagePreview.pagePoint.x, imagePreview.pagePoint.y);
+      await page.mouse.wheel(0, -96);
       await expect.poll(async () => (await viewer())?.imageScale).not.toBe(imagePreview.imageScale);
+      await page.mouse.wheel(0, 96);
+      await expect.poll(async () => (await viewer())?.imageScale).toBe(imagePreview.imageScale);
+      await page.keyboard.press("+");
+      await expect.poll(async () => (await viewer())?.imageScale).not.toBe(imagePreview.imageScale);
+      await page.keyboard.press("0");
+      await expect.poll(async () => (await viewer())?.imageScale).toBe(imagePreview.imageScale);
       await viewer("toggle");
       await expect.poll(() => viewer()).toMatchObject({ mode: "deck", fullTab: false });
       const imageOutside = (await viewer())?.imageBackgroundPoint;
