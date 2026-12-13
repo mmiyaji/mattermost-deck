@@ -2230,6 +2230,8 @@ export const railCssText = `
     font-weight: 700;
   }
 
+  .search-highlight--mention { font-weight: inherit; }
+
   .deck-card--post p {
     margin-top: 8px;
     overflow-wrap: anywhere;

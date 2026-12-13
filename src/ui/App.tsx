@@ -1,3 +1,4 @@
+import { NO_POST_HIGHLIGHTS, withSearchHighlights, type PostHighlights } from "./postHighlights";
 import { indexReplySources, replySourcePreview, resolveReplySource } from "./replySource";
 import { indexReplyParticipation, isReplyLineEmphasized, ReplyNotificationContext } from "./replyLine";
 import { mayHavePostMarkdownBlock } from "./postMarkdown";
@@ -192,9 +193,8 @@ import {
   insertArrivalSeparator,
   mergePosts,
   renderPostSnippet,
-  resolveHighlightTerms,
+  resolvePostHighlights,
   summarisePost,
-  uniqueTerms,
   type PostListEntry,
 } from "./postHelpers";
 import { shouldGroupAdjacentPosts } from "./postGrouping";
@@ -3273,7 +3273,6 @@ const PostLinkLabelsContext = React.createContext<PostLinkMenuLabels>({
 const ShowPostReactionsContext = React.createContext(DEFAULT_SETTINGS.showPostReactions);
 const emptyArrivalSubscription = () => () => {};
 const emptyArrivalSnapshot = () => EMPTY_PANE_ARRIVALS;
-const NO_HIGHLIGHT_TERMS: string[] = [];
 
 function PostListItem({
   entry,
@@ -3318,7 +3317,7 @@ function PostListItem({
   onOpenPost?: OpenPostFromPane;
   postClickAction: PostClickAction;
   showImagePreviews: boolean;
-  highlightTerms: string[];
+  highlightTerms: PostHighlights;
   currentUserId?: string | null;
   deferRemoteContent: boolean;
   viewport: HTMLDivElement | null;
@@ -3641,7 +3640,7 @@ function PostList({
   showImagePreviews = true,
   language = "ja",
   reversedPostOrder = false,
-  highlightTerms = NO_HIGHLIGHT_TERMS,
+  highlightTerms = NO_POST_HIGHLIGHTS,
   currentUserId,
   disclosureTarget,
   lastViewedAt,
@@ -3684,7 +3683,7 @@ function PostList({
   showImagePreviews?: boolean;
   language?: DeckLanguage;
   reversedPostOrder?: boolean;
-  highlightTerms?: string[];
+  highlightTerms?: PostHighlights;
   currentUserId?: string | null;
   disclosureTarget?: string;
   lastViewedAt?: number | null;
@@ -3732,7 +3731,7 @@ function PostList({
     if (node) reversedFooterHeightRef.current = node.getBoundingClientRect().height;
   }, []);
   const mentionNames = useContext(PostMentionNamesContext);
-  const filteredHighlightTerms = useMemo(() => filterQuery ? [...highlightTerms, filterQuery] : highlightTerms, [highlightTerms, filterQuery]);
+  const filteredHighlightTerms = useMemo(() => withSearchHighlights(highlightTerms, filterQuery ? [filterQuery] : []), [highlightTerms, filterQuery]);
   const filteredRenderBody = useCallback((post: MattermostPost, { isVisible }: { isVisible: boolean }) => {
     const snippet = buildSearchSnippet(post.message, filterQuery);
     return isVisible ? renderPostSnippet(post.message, filteredHighlightTerms, filterQuery, mentionNames) : snippet;
@@ -4349,7 +4348,7 @@ function MentionsColumn({
   language: DeckLanguage;
   reversedPostOrder: boolean;
   alwaysFollowNewPosts: boolean;
-  highlightTerms: string[];
+  highlightTerms: PostHighlights;
   /** null until the saved settings load, so no fetch picks the wrong area. */
   persistMentionCache: boolean | null;
   isFocusedPane: boolean;
@@ -7749,7 +7748,7 @@ function MergedWatchColumn({
   language: DeckLanguage;
   reversedPostOrder: boolean;
   alwaysFollowNewPosts: boolean;
-  highlightTerms: string[];
+  highlightTerms: PostHighlights;
   isFocusedPane: boolean;
   onToggleFocus: (id: string) => void;
 }): React.JSX.Element {
@@ -7971,7 +7970,7 @@ function ChannelWatchColumn({
   language: DeckLanguage;
   reversedPostOrder: boolean;
   alwaysFollowNewPosts: boolean;
-  highlightTerms: string[];
+  highlightTerms: PostHighlights;
   isFocusedPane: boolean;
   onToggleFocus: (id: string) => void;
 }): React.JSX.Element {
@@ -8929,7 +8928,7 @@ function SearchLikeColumn({
   showImagePreviews: boolean;
   language: DeckLanguage;
   reversedPostOrder: boolean;
-  highlightTerms: string[];
+  highlightTerms: PostHighlights;
   isFocusedPane: boolean;
   onToggleFocus: (id: string) => void;
 }): React.JSX.Element {
@@ -9010,7 +9009,7 @@ function SearchLikeColumn({
   const selectedTeam = teams.find((team) => team.id === column.teamId);
   const query = column.query?.trim() ?? "";
   const highlightTerms = useMemo(
-    () => uniqueTerms([...extractSearchTerms(query), ...baseHighlightTerms]),
+    () => withSearchHighlights(baseHighlightTerms, extractSearchTerms(query)),
     [baseHighlightTerms, query],
   );
   const apiQuery = useMemo(() => expandSearchQueryForApi(query), [query]);
@@ -9495,7 +9494,7 @@ function SavedPostsColumn({
   showImagePreviews: boolean;
   language: DeckLanguage;
   reversedPostOrder: boolean;
-  highlightTerms: string[];
+  highlightTerms: PostHighlights;
   isFocusedPane: boolean;
   onToggleFocus: (id: string) => void;
 }): React.JSX.Element {
@@ -9893,7 +9892,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const { state, connectionNotice, retryConnection } = useDeckState(currentRouteKey, stateRefreshNonce, effectiveRealtimeEnabled, deckSettings.pollingIntervalSeconds);
   const { highlightKeywords, highlightOwnMentions, highlightBroadcastMentions } = deckSettings;
   const displayHighlightTerms = useMemo(
-    () => resolveHighlightTerms(highlightKeywords, state.username, { highlightOwnMentions, highlightBroadcastMentions }),
+    () => resolvePostHighlights(highlightKeywords, state.username, { highlightOwnMentions, highlightBroadcastMentions }),
     [highlightKeywords, state.username, highlightOwnMentions, highlightBroadcastMentions],
   );
   const postClockValue = usePostClockValue(

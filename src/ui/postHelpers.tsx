@@ -6,7 +6,8 @@ import { replaceEmojiShortcodes } from "./emoji";
 import React from "react";
 import { getMattermostUrl, type MattermostPost, type MattermostUser } from "../mattermost/api";
 import type { createPostClock } from "./postClock";
-import { buildHighlightPattern, extractHighlightKeywords, tokenizePostText, truncateDisplayToken, type PostTextToken } from "./postText";
+import { extractHighlightKeywords, tokenizePostText, truncateDisplayToken, type PostTextToken } from "./postText";
+import { compilePostHighlights, type PostHighlightInput, type PostHighlights } from "./postHighlights";
 
 const COMPACT_AUTHOR_COLORS = [
   "#57c7ff",
@@ -146,34 +147,43 @@ export function uniqueTerms(terms: string[]): string[] {
 
 export const BROADCAST_MENTION_TERMS = ["@all", "@here", "@channel"] as const;
 
-export function resolveHighlightTerms(
+export function resolvePostHighlights(
   highlightKeywords: string,
   username?: string | null,
   { highlightOwnMentions = true, highlightBroadcastMentions = true } = {},
-): string[] {
+): PostHighlights {
   const name = username?.trim();
-  return uniqueTerms([
+  const mentions = [
     ...(highlightOwnMentions && name ? [`@${name}`] : []),
     ...(highlightBroadcastMentions ? BROADCAST_MENTION_TERMS : []),
-    ...extractHighlightKeywords(highlightKeywords),
-  ]);
+  ];
+  const keywords = extractHighlightKeywords(highlightKeywords);
+  const explicit = new Set(keywords.map(term => term.toLowerCase()));
+  return {
+    terms: uniqueTerms([...mentions, ...keywords]),
+    normalMentions: mentions.map(term => term.toLowerCase()).filter(term => !explicit.has(term)),
+  };
 }
 
-function renderTextHighlights(text: string, pattern: RegExp | null): React.ReactNode {
+export function resolveHighlightTerms(...args: Parameters<typeof resolvePostHighlights>): string[] {
+  return resolvePostHighlights(...args).terms;
+}
+
+function renderTextHighlights(text: string, { pattern, isNormalMention }: ReturnType<typeof compilePostHighlights>): React.ReactNode {
   if (!pattern) return text;
   const segments = text.split(pattern);
   if (segments.length === 1) return text;
   // String.split includes the single captured match between plain segments.
   return segments.map((segment, index) =>
     index % 2 === 1 ? (
-      <mark key={`${segment}-${index}`} className="search-highlight">{segment}</mark>
+      <mark key={`${segment}-${index}`} className={isNormalMention(segment) ? "search-highlight search-highlight--mention" : "search-highlight"}>{segment}</mark>
     ) : (
       <React.Fragment key={`${segment}-${index}`}>{segment}</React.Fragment>
     ),
   );
 }
 
-export function renderHighlightedTextFromTerms(text: string, terms: string[]): React.ReactNode {
+export function renderHighlightedTextFromTerms(text: string, terms: PostHighlightInput): React.ReactNode {
   return renderHighlightedTokens(tokenizePostText(text), terms);
 }
 
@@ -193,7 +203,7 @@ function getSnippetRange(normalized: string, query?: string) {
   return { start, end };
 }
 
-function renderMarkdownSnippet(message: string, terms: string[], query?: string, names?: PostMentionNames | null) {
+function renderMarkdownSnippet(message: string, terms: PostHighlightInput, query?: string, names?: PostMentionNames | null) {
   const parts: ReadablePostPart[] = [];
   let normalized = "";
   for (const part of formatReadablePost(message, terms, names).parts) {
@@ -210,7 +220,7 @@ function renderMarkdownSnippet(message: string, terms: string[], query?: string,
 }
 
 /** Determine links from the complete message before shortening their labels. */
-export function renderPostSnippet(message: string, terms: string[], query?: string, names?: PostMentionNames | null): React.ReactNode {
+export function renderPostSnippet(message: string, terms: PostHighlightInput, query?: string, names?: PostMentionNames | null): React.ReactNode {
   if (mayHavePostMarkdown(message) || (names && message.includes("@") && !findPostMentionNames(message, names).next().done)) {
     return renderMarkdownSnippet(message, terms, query, names);
   }
@@ -233,9 +243,9 @@ export function renderPostSnippet(message: string, terms: string[], query?: stri
   return renderHighlightedTokens(visible, terms);
 }
 
-function renderHighlightedTokens(tokens: PostTextToken[], terms: string[]): React.ReactNode {
+function renderHighlightedTokens(tokens: PostTextToken[], terms: PostHighlightInput): React.ReactNode {
   const nodes: React.ReactNode[] = [];
-  const highlightPattern = buildHighlightPattern(terms.map(replaceEmojiShortcodes));
+  const highlights = compilePostHighlights(terms);
   let index = 0;
   for (const token of tokens) {
     if (token.type === "url" && token.href) {
@@ -257,7 +267,7 @@ function renderHighlightedTokens(tokens: PostTextToken[], terms: string[]): Reac
     } else if (token.display !== token.raw) {
       nodes.push(<span key={`token-${index}`} className="deck-inline-ellipsis" data-deck-tooltip={replaceEmojiShortcodes(token.raw)}>{replaceEmojiShortcodes(token.display)}</span>);
     } else {
-      nodes.push(<React.Fragment key={`token-${index}`}>{renderTextHighlights(replaceEmojiShortcodes(token.raw), highlightPattern)}</React.Fragment>);
+      nodes.push(<React.Fragment key={`token-${index}`}>{renderTextHighlights(replaceEmojiShortcodes(token.raw), highlights)}</React.Fragment>);
     }
     index += 1;
   }

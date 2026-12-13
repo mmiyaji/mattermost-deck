@@ -1,6 +1,7 @@
 import { replaceEmojiShortcodes } from "./emoji";
 import { findPostMentionNames, type PostMentionNames } from "./postMentionNames";
-import { buildHighlightPattern, tokenizePostText } from "./postText";
+import { tokenizePostText } from "./postText";
+import { compilePostHighlights, type PostHighlightInput } from "./postHighlights";
 import { parsePostMarkdown, type PostMarkdownRun } from "./postMarkdown";
 
 export interface ReadablePostPart {
@@ -13,6 +14,7 @@ export interface ReadablePostPart {
   blocks?: PostMarkdownRun["blocks"];
   tableMeta?: PostMarkdownRun["tableMeta"];
   highlighted?: boolean;
+  normalMentionHighlight?: boolean;
   tags?: PostMarkdownRun["tags"];
   code?: PostMarkdownRun["code"];
   codeLanguage?: PostMarkdownRun["codeLanguage"];
@@ -45,17 +47,19 @@ function useDisplayLabels(text: string, parts: ReadablePostPart[], names?: PostM
     if (!first || first.code || first.href) continue;
     let last = containingIndex;
     let highlighted = false;
+    let normalMentionHighlight = false;
     while (last < parts.length && parts[last].start < match.end) {
       const part = parts[last];
       // Keep links and code verbatim and don't change mentions split by markup.
       if (part.code || part.href || part.tableMeta || part.listMeta || part.tags !== first.tags ||
           part.blocks?.at(-1)?.id !== first.blocks?.at(-1)?.id) break;
       highlighted ||= Boolean(part.highlighted);
+      normalMentionHighlight ||= Boolean(part.normalMentionHighlight);
       last++;
     }
     if (last < parts.length && parts[last].start < match.end) continue;
     copyRawThrough(match.start);
-    append({ ...first, highlighted }, match.label);
+    append({ ...first, highlighted, normalMentionHighlight }, match.label);
     cursor = match.end;
     partIndex = parts[last - 1].start + parts[last - 1].value.length === cursor ? last : last - 1;
   }
@@ -64,7 +68,7 @@ function useDisplayLabels(text: string, parts: ReadablePostPart[], names?: PostM
   return { text: displayText, parts: displayParts };
 }
 
-export function formatReadablePost(message: string, terms: string[], mentionNames?: PostMentionNames | null): { text: string; parts: ReadablePostPart[] } {
+export function formatReadablePost(message: string, terms: PostHighlightInput, mentionNames?: PostMentionNames | null): { text: string; parts: ReadablePostPart[] } {
   const parts: ReadablePostPart[] = [];
   let text = "";
   let pending: string[] = [];
@@ -110,20 +114,20 @@ export function formatReadablePost(message: string, terms: string[], mentionName
     }
     flushText(layout);
   }
-  const pattern = buildHighlightPattern(terms.map(replaceEmojiShortcodes));
+  const { pattern, isNormalMention } = compilePostHighlights(terms);
   if (!pattern) return useDisplayLabels(text, parts, mentionNames);
 
   // Test boundaries on the displayed message: an inline formatting change
   // does not turn a username prefix into a standalone mention.
   const protectedParts = parts.filter(part => part.href || part.code || part.listMeta || part.tableMeta);
-  const ranges: Array<{ start: number; end: number }> = [];
+  const ranges: Array<{ start: number; end: number; normalMention: boolean }> = [];
   let protectedIndex = 0;
   for (const match of text.matchAll(pattern)) {
     const start = match.index;
     const end = start + match[0].length;
     while (protectedIndex < protectedParts.length &&
       protectedParts[protectedIndex].start + protectedParts[protectedIndex].value.length <= start) protectedIndex++;
-    if (protectedIndex === protectedParts.length || protectedParts[protectedIndex].start >= end) ranges.push({ start, end });
+    if (protectedIndex === protectedParts.length || protectedParts[protectedIndex].start >= end) ranges.push({ start, end, normalMention: isNormalMention(match[0]) });
   }
   if (!ranges.length) return useDisplayLabels(text, parts, mentionNames);
 
@@ -133,15 +137,15 @@ export function formatReadablePost(message: string, terms: string[], mentionName
     while (rangeIndex < ranges.length && ranges[rangeIndex].end <= part.start) rangeIndex++;
     if (rangeIndex === ranges.length || ranges[rangeIndex].start >= end) return [part];
     const slices: ReadablePostPart[] = [];
-    const slice = (start: number, stop: number, highlighted = false) => {
-      if (start < stop) slices.push({ ...part, start, value: part.value.slice(start - part.start, stop - part.start), ...(highlighted ? { highlighted } : {}) });
+    const slice = (start: number, stop: number, highlighted = false, normalMentionHighlight = false) => {
+      if (start < stop) slices.push({ ...part, start, value: part.value.slice(start - part.start, stop - part.start), ...(highlighted ? { highlighted } : {}), ...(normalMentionHighlight ? { normalMentionHighlight } : {}) });
     };
     let cursor = part.start;
     for (let i = rangeIndex; i < ranges.length && ranges[i].start < end; i++) {
       const start = Math.max(cursor, ranges[i].start);
       slice(cursor, start);
       cursor = Math.min(end, ranges[i].end);
-      slice(start, cursor, true);
+      slice(start, cursor, true, ranges[i].normalMention);
     }
     slice(cursor, end);
     return slices;

@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BROADCAST_MENTION_TERMS, renderHighlightedTextFromTerms, resolveHighlightTerms, uniqueTerms } from "../ui/postHelpers";
+import { BROADCAST_MENTION_TERMS, renderHighlightedTextFromTerms, resolvePostHighlights, uniqueTerms } from "../ui/postHelpers";
 import { extractHighlightKeywords } from "../ui/postText";
 import type { DeckSettings } from "../ui/settings";
 
@@ -22,7 +22,7 @@ export function PostHighlightSettings({ settings, onChange }: {
   const chips = keywordsFrom(base);
   const previewKeyword = keywordsFrom(value)[0] ?? t("options.postHighlightExampleKeyword");
   const preview = t("options.postHighlightExample", { keyword: previewKeyword });
-  const previewTerms = resolveHighlightTerms(value, PREVIEW_USERNAME, settings);
+  const previewTerms = resolvePostHighlights(value, PREVIEW_USERNAME, settings);
 
   function updateDraft(nextBase: string, nextDraft: string) {
     // The parent owns the full value so a Save also includes unsubmitted text.

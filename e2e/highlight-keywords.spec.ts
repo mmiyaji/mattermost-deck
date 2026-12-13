@@ -206,6 +206,28 @@ test("highlight keywords are rendered with Mattermost mention colors", async () 
     expect(normaliseColor(highlightStyle?.color)).toBe(normaliseColor(mentionHighlightStyle?.color));
     expect(normaliseColor(highlightStyle?.backgroundColor)).toBe(normaliseColor(mentionHighlightStyle?.backgroundColor));
     expect(highlightStyle?.boxShadow).not.toBe("none");
+
+    const weights = await sw.evaluate(async ({ origin, columnId, postId, mention, keyword }) => {
+      const tab = (await chrome.tabs.query({})).find(item => item.url?.startsWith(origin));
+      if (tab?.id === undefined) return null;
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [columnId, postId, mention, keyword], func: (columnId, postId, mention, keyword) => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host);
+          const post = root?.querySelector('[data-pane-id="' + columnId + '"] [data-deck-post-id="' + postId + '"]');
+          const marks = [...post?.querySelectorAll<HTMLElement>("mark.search-highlight") ?? []];
+          const describe = (term: string) => {
+            const el = marks.find(mark => mark.textContent === term);
+            return el && { actual: getComputedStyle(el).fontWeight, parent: getComputedStyle(el.parentElement!).fontWeight };
+          };
+          return { mention: describe(mention), keyword: describe(keyword) };
+        },
+      });
+      return result;
+    }, { origin: baseUrl, columnId, postId, mention: "@" + state.memberUser.username, keyword });
+    expect(weights?.mention?.actual).toBe(weights?.mention?.parent);
+    expect(weights?.mention).toBeDefined();
+    expect(weights?.keyword?.actual).toBe("700");
   } finally {
     await context.close();
     await fs.rm(userDataDir, { recursive: true, force: true });

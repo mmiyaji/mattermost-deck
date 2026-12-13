@@ -28,7 +28,7 @@ function partPath(part: ReadablePostPart, inline: boolean, showTables: boolean):
   for (const [i, tag] of (part.tags ?? []).entries()) path.push({ tag, key: tag + ":" + i });
   if (part.code === "block" && !inline) path.push({ tag: "pre", key: "pre:" + part.start, codeLanguage: part.codeLanguage });
   if (part.code) path.push({ tag: "code", key: "code" });
-  else if (part.highlighted && !part.href) path.push({ tag: "mark", key: "mark" });
+  else if (part.highlighted && !part.href) path.push({ tag: "mark", key: part.normalMentionHighlight ? "mention-mark" : "mark" });
   return path;
 }
 
@@ -57,7 +57,7 @@ function treeFor(parts: readonly ReadablePostPart[], end: number, inline: boolea
 
 function tagClass(node: Branch): string | undefined {
   const { tag } = node;
-  return tag === "a" ? "deck-inline-link" : tag === "mark" ? "search-highlight"
+  return tag === "a" ? "deck-inline-link" : tag === "mark" ? (node.key === "mention-mark" ? "search-highlight search-highlight--mention" : "search-highlight")
     : tag === "code" ? "deck-markdown-code" : tag === "pre" ? "deck-markdown-pre"
     : tag === "ul" || tag === "ol" ? "deck-markdown-list"
     : tag === "li" && node.task ? "deck-markdown-task"

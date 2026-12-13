@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatReadablePost, getCollapsedTableEnd, shouldShowPostEllipsis } from "./postDisclosureText";
 import type { PostMentionNames } from "./postMentionNames";
+import type { PostHighlightInput } from "./postHighlights";
 import { createReadablePostProbeParts, renderReadablePostParts } from "./postDisclosureRendering";
 import { createPostPreviewMemory } from "./postPreviewMemory";
 
@@ -307,7 +308,7 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   postId: string;
   message: string;
   editedAt: number;
-  terms: string[];
+  terms: PostHighlightInput;
   mentionNames?: PostMentionNames | null;
   viewport: HTMLDivElement | null;
   memory: ReturnType<typeof createPostDisclosureMemory>;

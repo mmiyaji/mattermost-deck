@@ -227,6 +227,7 @@ export const settingsShellCss = `
   .options-highlight-preview { min-width: 0; margin-top: 4px; padding: 8px 10px; border-radius: 7px; background: var(--settings-subtle); font-size: 12px; }
   .options-highlight-preview > span { color: var(--settings-muted); font-size: 11px; }
   .options-highlight-preview > p { margin: 2px 0 0; overflow-wrap: anywhere; }
+  .options-highlight-preview .search-highlight:not(.search-highlight--mention) { font-weight: 700; }
   .options-highlight-preview .search-highlight { border-radius: 2px; color: var(--settings-text); background: color-mix(in srgb, var(--settings-accent) 28%, var(--settings-surface)); }
   @media (forced-colors: active) {
     .options-highlight-preview .search-highlight { color: HighlightText; background: Highlight; forced-color-adjust: none; }
