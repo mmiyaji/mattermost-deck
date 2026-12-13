@@ -119,7 +119,7 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
     <div className="options-preview-footer">
       <label className="options-choice"><input type="checkbox" checked={actualSize} data-testid="appearance-preview-actual-size"
         onChange={(event) => setActualSize(event.currentTarget.checked)} />{t("options.appearanceActualSize")}</label>
-      {settings.theme === "mattermost" && !live?.theme && <p className="options-hint">{t("options.previewThemeHint")}</p>}
+      {settings.theme === "mattermost" && !live?.theme && <p className="options-hint" data-testid="appearance-preview-theme-fallback">{t("options.previewThemeHint")}</p>}
     </div>
     </div>
   </section>;

@@ -514,7 +514,7 @@
     "currentUpdateMethod": "保存済みの更新方法",
     "configureRealtime": "リアルタイム更新を設定",
     "updateDraftHint": "表示は保存済みの設定で、接続テストの結果ではありません。変更は保存後に反映されます。定期更新に戻すにはトークンを空にして保存してください。",
-    "previewThemeHint": "Mattermostテーマはサンプル配色で表示しています。実際のDeckはMattermost本体の配色に従います。",
+    "previewThemeHint": "今はサンプル配色を表示しています。設定先のMattermostを開き、Deckが読み込まれると、本体の配色がここにも反映されます。",
     "title": "Mattermost Deck",
     "documentTitle": "Mattermost Deck 設定",
     "version": "\u30d0\u30fc\u30b8\u30e7\u30f3",

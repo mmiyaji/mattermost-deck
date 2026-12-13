@@ -68,15 +68,18 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
       "mattermostDeck.pollingIntervalSeconds.v1": "300",
       "mattermostDeck.layout.v1": [{ id: "appearance-preview-channel", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 400 }],
     }), { configured, team, channel });
-    await options.reload();
-    await options.getByTestId("options-nav-appearance").click();
+    const appearanceUrl = new URL(options.url());
+    appearanceUrl.searchParams.set("section", "appearance");
+    await options.goto(appearanceUrl.href);
+    await expect(options.getByTestId("options-nav-appearance")).toHaveAttribute("aria-current", "page");
     const preview = options.getByTestId("appearance-preview-deck");
     const pane = preview.getByTestId("appearance-preview-pane").first();
     const times = pane.locator(".options-preview-post-meta > strong");
-    const hint = options.getByText(/Mattermost theme uses sample colors here/i);
+    const hint = options.getByTestId("appearance-preview-theme-fallback");
     await expect(times).toHaveText(["04:30", "16:30"]);
     await expect(preview).toHaveCSS("background-color", "rgb(31, 47, 74)");
     await expect(hint).toBeVisible();
+    await expect(hint).toContainText("Open the configured Mattermost site");
     const optionsTheme = await options.locator("body").getAttribute("data-theme");
 
     const source = await context.newPage();

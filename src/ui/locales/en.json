@@ -520,7 +520,7 @@
     "currentUpdateMethod": "Saved update method",
     "configureRealtime": "Configure realtime updates",
     "updateDraftHint": "The method shown is the saved configuration, not a live connection test. Save to apply changes. Clear the token and save to return to periodic updates.",
-    "previewThemeHint": "The Mattermost theme uses sample colors here. The actual Deck follows your Mattermost page.",
+    "previewThemeHint": "The Mattermost theme uses sample colors here. Open the configured Mattermost site and wait for Deck to load to preview its colors.",
     "title": "Mattermost Deck",
     "documentTitle": "Mattermost Deck Settings",
     "version": "Version",

@@ -526,7 +526,7 @@
     "currentUpdateMethod": "Méthode de mise à jour enregistrée",
     "configureRealtime": "Configurer les mises à jour en temps réel",
     "updateDraftHint": "La méthode affichée est la configuration enregistrée, pas un test de connexion. Enregistrez pour appliquer. Pour revenir aux mises à jour périodiques, videz le jeton et enregistrez.",
-    "previewThemeHint": "Le thème Mattermost utilise ici des couleurs d’exemple. Le Deck réel suit votre page Mattermost.",
+    "previewThemeHint": "Des couleurs d’exemple sont affichées ici. Ouvrez le site Mattermost configuré et attendez que Deck se charge pour voir ses couleurs dans l’aperçu.",
     "title": "Mattermost Deck",
     "documentTitle": "Paramètres de Mattermost Deck",
     "version": "Version",

@@ -526,7 +526,7 @@
     "currentUpdateMethod": "Método de actualización guardado",
     "configureRealtime": "Configurar actualizaciones en tiempo real",
     "updateDraftHint": "Se muestra la configuración guardada, no una prueba de conexión. Guarda para aplicar. Para volver a actualizaciones periódicas, vacía el token y guarda.",
-    "previewThemeHint": "El tema Mattermost usa colores de ejemplo aquí. El Deck real sigue tu página Mattermost.",
+    "previewThemeHint": "Aquí se muestran colores de ejemplo. Abre el sitio de Mattermost configurado y espera a que cargue Deck para ver sus colores en la vista previa.",
     "title": "Mattermost Deck",
     "documentTitle": "Configuración de Mattermost Deck",
     "version": "Versión",

@@ -2055,8 +2055,10 @@ function OptionsApp(): React.JSX.Element {
   const [releaseNotice, setReleaseNotice] = useState<ReleaseNotice | null>(null);
   const [showReleaseNotesModal, setShowReleaseNotesModal] = useState(false);
   const [jumpToLanguage, setJumpToLanguage] = useState(false);
-  const [activePanel, setActivePanel] = useState<ActivePanel>(() =>
-    new URLSearchParams(window.location.search).get("section") === "post-style" ? "appearance" : "conn");
+  const [activePanel, setActivePanel] = useState<ActivePanel>(() => {
+    const section = new URLSearchParams(window.location.search).get("section");
+    return section === "appearance" || section === "post-style" ? "appearance" : "conn";
+  });
   useEffect(() => {
     if (!jumpToLanguage || activePanel !== "appearance") return;
     const frame = requestAnimationFrame(() => {

@@ -514,7 +514,7 @@
     "currentUpdateMethod": "已保存的更新方式",
     "configureRealtime": "设置实时更新",
     "updateDraftHint": "这里显示已保存的配置，而非连接测试结果。保存后生效。要恢复定期更新，请清空令牌并保存。",
-    "previewThemeHint": "Mattermost 主题在此使用示例配色。实际 Deck 会跟随 Mattermost 页面的配色。",
+    "previewThemeHint": "此处暂时显示示例配色。打开已配置的 Mattermost 站点并等待 Deck 加载，即可在预览中看到实际配色。",
     "title": "Mattermost Deck",
     "documentTitle": "Mattermost Deck 设置",
     "version": "\u7248\u672c",

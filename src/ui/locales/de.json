@@ -520,7 +520,7 @@
     "currentUpdateMethod": "Gespeicherte Aktualisierungsmethode",
     "configureRealtime": "Echtzeit-Updates konfigurieren",
     "updateDraftHint": "Angezeigt wird die gespeicherte Konfiguration, kein Verbindungstest. Speichern Sie Änderungen. Für regelmäßige Updates leeren Sie das Token-Feld und speichern Sie.",
-    "previewThemeHint": "Das Mattermost-Design nutzt hier Beispielfarben. Das tatsächliche Deck folgt Ihrer Mattermost-Seite.",
+    "previewThemeHint": "Hier werden Beispielfarben angezeigt. Öffnen Sie die konfigurierte Mattermost-Seite und warten Sie, bis Deck geladen ist, um deren Farben in der Vorschau zu sehen.",
     "title": "Mattermost Deck",
     "documentTitle": "Mattermost Deck – Einstellungen",
     "version": "Version",

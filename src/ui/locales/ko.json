@@ -514,7 +514,7 @@
     "currentUpdateMethod": "저장된 업데이트 방식",
     "configureRealtime": "실시간 업데이트 설정",
     "updateDraftHint": "저장된 설정이며 연결 테스트 결과가 아닙니다. 저장하면 적용됩니다. 정기 업데이트로 돌아가려면 토큰을 비우고 저장하세요.",
-    "previewThemeHint": "Mattermost 테마는 예시 색상을 사용합니다. 실제 Deck은 Mattermost 페이지의 색상을 따릅니다.",
+    "previewThemeHint": "지금은 예시 색상을 표시하고 있습니다. 설정한 Mattermost 사이트를 열고 Deck이 로드되면 해당 색상이 미리보기에 반영됩니다.",
     "title": "Mattermost Deck",
     "documentTitle": "Mattermost Deck 설정",
     "version": "버전",
