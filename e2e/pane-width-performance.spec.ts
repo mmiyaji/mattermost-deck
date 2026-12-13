@@ -322,7 +322,8 @@ test("automatic pane widths remain bounded under sustained resize and go idle", 
     await expect.poll(inspect).toMatchObject({ style: "mattermost", auto: false, renderedPanes: rows * panesPerRow });
     await expect.poll(stablePreview).toMatchObject({ pending: 0, viewportResizing: false });
     await phase("manual single-pane resize");
-    const handle = await point('[data-pane-id="perf-pane-0"] .deck-column-resize');
+    // Use the physical grip in the gutter, not the hit target's overlap with the next pane.
+    const handle = await point('[data-pane-id="perf-pane-0"] .deck-column-resize > span');
     const manualStart = (await inspect())!.widths;
     const storedBeforeManualDrag = await paneStorage();
     const manualRequests = postRequests;

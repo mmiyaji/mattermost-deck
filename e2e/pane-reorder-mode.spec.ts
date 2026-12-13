@@ -412,8 +412,11 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
 
     await page.keyboard.press("Escape");
     const widthHandle = (id: string) => '[data-pane-id="' + id + '"] .deck-column-resize';
+    // The handle overlaps the next pane for hit slop; its visible grip, not
+    // the unpainted box midpoint, stays centered in every supported gap.
+    const widthCue = (id: string) => widthHandle(id) + " > span";
     const dragLock = async (id: string, dx: number) => {
-      const b = await pos(widthHandle(id));
+      const b = await pos(widthCue(id));
       await page.mouse.move(b.x + b.w / 2, b.y + b.h / 2);
       await page.mouse.down();
       await page.mouse.move(b.x + b.w / 2 + dx, b.y + b.h / 2, { steps: 7 });
@@ -430,7 +433,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await page.reload();
     await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, locks: ["mentions"] });
     await expect.poll(measure).toEqual(locked);
-    const lockedHandle = await pos(widthHandle("mentions"));
+    const lockedHandle = await pos(widthCue("mentions"));
     await page.mouse.dblclick(lockedHandle.x + lockedHandle.w / 2, lockedHandle.y + lockedHandle.h / 2);
     await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, locks: [] });
     await expect.poll(measure).toEqual(wide);
