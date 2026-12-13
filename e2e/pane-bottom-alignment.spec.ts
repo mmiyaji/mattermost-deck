@@ -67,6 +67,7 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
         return {
           topGap: Math.round(Math.min(...panes.map(pane => pane.getBoundingClientRect().top)) - menu.getBoundingClientRect().bottom),
           rightGap: Math.round(viewport.getBoundingClientRect().right - deckRight),
+          leftGap: Math.round(Math.min(...panes.map(pane => pane.getBoundingClientRect().left)) - viewport.getBoundingClientRect().left),
           delta: Math.round(deckBottom - nativeBottom),
           padding: parseFloat(getComputedStyle(viewport).paddingBottom),
           rightPadding: parseFloat(getComputedStyle(viewport).paddingRight),
@@ -76,7 +77,7 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
       return result ?? null;
     }, origin);
 
-    await expect.poll(read, { timeout: 15_000 }).toEqual({ delta: -3, padding: 8, rightPadding: 8, rightGap: 8, topGap: 9, scroll: false });
+    await expect.poll(read, { timeout: 15_000 }).toEqual({ delta: -1, padding: 6, rightPadding: 6, rightGap: 6, leftGap: 6, topGap: 7, scroll: false });
     // Constrain just one row so the fixture exercises nested overflow even
     // when it does not model Mattermost's host-width breakpoints.
     const setRowWidth = (narrow: boolean) => worker.evaluate(async ({ origin, narrow }) => {
@@ -91,11 +92,11 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
       } });
     }, { origin, narrow });
     await setRowWidth(true);
-    await expect.poll(read).toMatchObject({ padding: 8, rightPadding: 8, scroll: true });
+    await expect.poll(read).toMatchObject({ padding: 6, rightPadding: 6, scroll: true });
     await setRowWidth(false);
-    await expect.poll(read).toEqual({ delta: -3, padding: 8, rightPadding: 8, rightGap: 8, topGap: 9, scroll: false });
+    await expect.poll(read).toEqual({ delta: -1, padding: 6, rightPadding: 6, rightGap: 6, leftGap: 6, topGap: 7, scroll: false });
     await page.locator("#app-content").evaluate(node => { node.style.height = "calc(100vh - 9px)"; });
-    await expect.poll(read).toEqual({ delta: 1, padding: 8, rightPadding: 8, rightGap: 8, topGap: 9, scroll: false });
+    await expect.poll(read).toEqual({ delta: 3, padding: 6, rightPadding: 6, rightGap: 6, leftGap: 6, topGap: 7, scroll: false });
   } finally {
     await context?.close();
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });

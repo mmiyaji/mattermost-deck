@@ -1031,7 +1031,7 @@ export const railCssText = `
     min-height: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 8px;
+    padding: 6px;
     scrollbar-color: rgba(143, 164, 193, 0.45) transparent;
   }
 
