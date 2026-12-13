@@ -167,8 +167,14 @@ for (const style of ["mattermost", "standard", "compact"] as const) {
       const click = async (scope: string, selector: string, index = 0) => {
         const target: { point: { x: number; y: number } | null } = { point: null };
         await expect.poll(async () => {
+          const previous = target.point;
           target.point = (await inspect(scope, "point", selector, index))?.point ?? null;
-          return target.point;
+          if (selector !== toggleSelector) return target.point;
+          // A just-collapsed post can still move while the virtual list settles.
+          // Use the real pointer after the control has stopped moving.
+          return previous && target.point &&
+            Math.abs(target.point.x - previous.x) < 0.5 && Math.abs(target.point.y - previous.y) < 0.5
+            ? target.point : null;
         }).not.toBeNull();
         if (!target.point) throw new Error("No clickable code control");
         if (style === "compact") await page.touchscreen.tap(target.point.x, target.point.y);

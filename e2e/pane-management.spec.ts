@@ -2,6 +2,7 @@ import { test, expect, chromium } from "@playwright/test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 const baseUrl = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 const stateFile = process.env.MM95_STATE_FILE ?? path.resolve("e2e/mm95-state.json");
@@ -80,6 +81,7 @@ test("can add, move, and remove panes through the deck state bridge", async () =
       });
     }, baseUrl);
 
+    await waitForInstalledOptions(context, sw);
     const page = await context.newPage();
     await page.addInitScript(() => {
       window.localStorage.setItem("mattermostDeck.debugLogs", "1");
@@ -94,7 +96,13 @@ test("can add, move, and remove panes through the deck state bridge", async () =
       }, { timeout: 20_000 })
       .toBe("ready");
 
-    const initial = (await debugRequest<{ columns: Array<{ id: string; type: string }> }>(page, "getState")).columns;
+    // Authentication can be ready before the fresh profile's default panes mount.
+    // Do not snapshot the transient empty list as the starting layout.
+    const currentColumns = async () =>
+      (await debugRequest<{ columns: Array<{ id: string; type: string }> }>(page, "getState")).columns;
+    await expect.poll(async () => (await currentColumns()).map(column => column.type), { timeout: 20_000 })
+      .toEqual(["mentions", "channelWatch"]);
+    const initial = await currentColumns();
     const mentionsId = await debugRequest<string>(page, "addColumn", { type: "mentions" });
     const channelId = await debugRequest<string>(page, "addColumn", { type: "channelWatch" });
     const savedId = await debugRequest<string>(page, "addColumn", { type: "saved" });
