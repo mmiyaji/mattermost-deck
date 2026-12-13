@@ -116,6 +116,7 @@ async function firstUseFixture(legacyBuild?: string) {
     const extensionWorker = (browser: BrowserContext) => browser.serviceWorkers()[0] ?? browser.waitForEvent("serviceworker", { timeout: 15_000 });
     let worker = await extensionWorker(context);
     const options = await waitForInstalledOptions(context, worker);
+    if (!legacyBuild) await expect(options.getByTestId("options-nav-conn")).toHaveAttribute("aria-current", "page");
     let page = await context.newPage();
     await options.close();
     const set = (values: Record<string, unknown>) => worker.evaluate(values => chrome.storage.local.set(values), values);
@@ -126,6 +127,7 @@ async function firstUseFixture(legacyBuild?: string) {
       get page() { return page; }, origin, alternateOrigin, set, read, dispose,
       remove: (keys: string[]) => worker.evaluate(keys => chrome.storage.local.remove(keys), keys),
       version: () => worker.evaluate(() => chrome.runtime.getManifest().version),
+      activeUrl: () => worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.url),
       upgrade: async (targetBuild = currentBuild) => {
         if (!legacyBuild || !context) throw new Error("Legacy build required");
         const before = new URL(worker.url()).host;
@@ -747,15 +749,33 @@ for (const compact of [false, true]) {
         await expect.poll(async () => (await fixture.inspect())?.headerMenu).toMatchObject({
           commands: ["settings", "export", "import"], heading: "More", status: "2 panes",
         });
-        const [settings] = await Promise.all([
-          fixture.page.context().waitForEvent("page", { timeout: 10_000 }),
-          fixture.click(moreMenu + ' [data-deck-menu-action="settings"]'),
-        ]);
-        await expect(settings).toHaveURL(/^chrome-extension:\/\/[^/]+\/options\.html/);
-        await settings.close();
-        await fixture.page.bringToFront();
-        await fixture.click(moreTrigger);
       }
+      const context = fixture.page.context();
+      const settingsCommand = moreMenu + ' [data-deck-menu-action="settings"]';
+      const [settings] = await Promise.all([context.waitForEvent("page", { timeout: 10_000 }), fixture.click(settingsCommand)]);
+      await expect(settings).toHaveURL(/^chrome-extension:\/\/[^/]+\/options\.html\?section=appearance$/);
+      await expect(settings.locator(".options-app")).toHaveAttribute("data-loaded", "true");
+      await expect(settings.getByTestId("options-nav-appearance")).toHaveAttribute("aria-current", "page");
+      const slider = settings.getByTestId("appearance-font-size");
+      const initial = Number(await slider.inputValue());
+      const moveLeft = initial === Number(await slider.getAttribute("max"));
+      await slider.press(moveLeft ? "ArrowLeft" : "ArrowRight");
+      const draftSize = String(initial + (moveLeft ? -1 : 1));
+      await expect(slider).toHaveValue(draftSize);
+      await expect(settings.getByTestId("options-save")).toBeEnabled();
+      await fixture.page.bringToFront();
+      await expect.poll(fixture.activeUrl).toBe(fixture.page.url());
+      await fixture.click(moreTrigger);
+      await fixture.click(settingsCommand);
+      // Reopening the same entry keeps exactly one tab and does not reload
+      // the settings draft.
+      await expect.poll(fixture.activeUrl).toBe(settings.url());
+      expect(context.pages().filter(tab => tab.url() === settings.url())).toHaveLength(1);
+      await expect(slider).toHaveValue(draftSize);
+      await settings.getByRole("button", { name: "Discard changes", exact: true }).click();
+      await settings.close();
+      await fixture.page.bringToFront();
+      await fixture.click(moreTrigger);
       const [download] = await Promise.all([
         fixture.page.waitForEvent("download", { timeout: 10_000 }),
         fixture.click(moreMenu + ' [data-deck-menu-action="export"]'),

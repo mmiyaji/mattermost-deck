@@ -65,6 +65,10 @@ async function loadBackground(
   const tabsQuery = vi.fn(async () => [] as chrome.tabs.Tab[]);
   const tabsReload = vi.fn(async () => undefined);
   const tabsCreate = vi.fn(async () => ({ id: 42 }));
+  const tabsUpdate = vi.fn(async () => ({ id: 42 }));
+  const windowsGet = vi.fn(async () => ({ type: "normal" as chrome.windows.WindowType }));
+  const windowsUpdate = vi.fn(async () => undefined);
+  const openOptionsPage = vi.fn(async () => undefined);
 
   vi.stubGlobal("navigator", {
     language: navigatorLanguages[0] ?? "",
@@ -80,7 +84,8 @@ async function loadBackground(
     runtime: {
       onConnect: { addListener },
       getManifest: () => ({ version: manifestVersion }),
-      openOptionsPage: vi.fn(async () => undefined),
+      getURL: (path: string) => "chrome-extension://fixture/" + path,
+      openOptionsPage,
       onInstalled: {
         addListener: vi.fn((listener: (details: chrome.runtime.InstalledDetails) => void) => {
           installedListeners.push(listener);
@@ -102,10 +107,12 @@ async function loadBackground(
     tabs: {
       query: tabsQuery,
       create: tabsCreate,
+      update: tabsUpdate,
       reload: tabsReload,
       onUpdated: { addListener: vi.fn((listener) => tabUpdatedListeners.push(listener)) },
       onRemoved: { addListener },
     },
+    windows: { get: windowsGet, update: windowsUpdate },
     alarms: {
       clear: vi.fn(async () => true),
       create: vi.fn(async () => undefined),
@@ -129,6 +136,10 @@ async function loadBackground(
     tabsQuery,
     tabsReload,
     tabsCreate,
+    tabsUpdate,
+    openOptionsPage,
+    windowsGet,
+    windowsUpdate,
     tabUpdatedListeners,
   };
 }
@@ -153,15 +164,67 @@ function sendBackgroundMessage(
     sendResponse: (response: unknown) => void,
   ) => boolean | void,
   message: unknown,
+  sender: chrome.runtime.MessageSender = {},
 ): Promise<unknown> {
   return new Promise((resolve) => {
-    listener(message, {} as chrome.runtime.MessageSender, resolve);
+    listener(message, sender, resolve);
   });
 }
 
 describe("background active profile settings", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("keeps connection setup and troubleshooting on the default options page", async () => {
+    const initial = await loadBackground(new Map());
+    await expect(sendBackgroundMessage(initial.messageListeners[0], {
+      type: "mattermost-deck:open-options", section: "appearance",
+    })).resolves.toEqual({ success: true });
+    expect(initial.openOptionsPage).toHaveBeenCalledOnce();
+    expect(initial.tabsCreate).not.toHaveBeenCalled();
+
+    const configured = await loadBackground(new Map([[SETTINGS_KEYS.serverUrl, "https://mattermost.example.test"]]));
+    await expect(sendBackgroundMessage(configured.messageListeners[0], {
+      type: "mattermost-deck:open-options", section: "connection",
+    })).resolves.toEqual({ success: true });
+    expect(configured.openOptionsPage).toHaveBeenCalledOnce();
+    expect(configured.tabsCreate).not.toHaveBeenCalled();
+  });
+
+  it("opens Appearance for configured Decks and focuses the existing page without reloading its draft", async () => {
+    const { messageListeners, tabsQuery, tabsCreate, tabsUpdate, openOptionsPage } = await loadBackground(new Map([
+      [SETTINGS_KEYS.serverUrl, "https://mattermost.example.test"],
+    ]));
+    const url = "chrome-extension://fixture/options.html?section=appearance";
+    const repairUrl = "chrome-extension://fixture/options.html";
+    const open = () => sendBackgroundMessage(messageListeners[0], { type: "mattermost-deck:open-options", section: "appearance" });
+    tabsQuery.mockResolvedValue([{ id: 17, url: repairUrl } as chrome.tabs.Tab]);
+    await expect(open()).resolves.toEqual({ success: true });
+    expect(tabsCreate).toHaveBeenCalledWith({ url });
+    tabsQuery.mockResolvedValue([{ id: 17, url: repairUrl }, { id: 42, url }] as chrome.tabs.Tab[]);
+    await expect(open()).resolves.toEqual({ success: true });
+    expect(tabsUpdate).toHaveBeenCalledWith(42, { active: true });
+    expect(tabsCreate).toHaveBeenCalledOnce();
+    expect(openOptionsPage).not.toHaveBeenCalled();
+  });
+
+  it("opens Appearance in the browser when Deck runs in a standalone app window", async () => {
+    const { messageListeners, tabsQuery, tabsCreate, tabsUpdate, windowsGet, windowsUpdate } = await loadBackground(new Map([
+      [SETTINGS_KEYS.serverUrl, "https://mattermost.example.test"],
+    ]));
+    windowsGet.mockResolvedValue({ type: "popup" as chrome.windows.WindowType });
+    const url = "chrome-extension://fixture/options.html?section=appearance";
+    const open = () => sendBackgroundMessage(messageListeners[0],
+      { type: "mattermost-deck:open-options", section: "appearance" },
+      { tab: { windowId: 9 } as chrome.tabs.Tab });
+    await expect(open()).resolves.toEqual({ success: true });
+    expect(tabsCreate).toHaveBeenCalledWith({ url });
+    tabsQuery.mockResolvedValue([{ id: 42, windowId: 4, url } as chrome.tabs.Tab]);
+    await expect(open()).resolves.toEqual({ success: true });
+    expect(tabsUpdate).toHaveBeenCalledWith(42, { active: true });
+    expect(windowsUpdate).toHaveBeenCalledWith(4, { focused: true });
+    expect(tabsCreate).toHaveBeenCalledOnce();
   });
 
   it("prefers the active profile URL over a stale global migration value", async () => {

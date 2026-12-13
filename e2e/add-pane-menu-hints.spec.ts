@@ -212,8 +212,11 @@ test("all Add pane launchers explain their choices and emphasize the current cha
     await click('[aria-controls="' + ids.compact + '"]');
     expect(await snapshot(".deck-settings-button")).toBeNull();
     expect((await snapshot("#" + ids.compact))?.settings).toBe(true);
-    await click("#" + ids.compact + ' [data-deck-menu-action="settings"]');
-    const opened = await waitForInstalledOptions(context!, worker);
+    const [opened] = await Promise.all([
+      context!.waitForEvent("page"),
+      click("#" + ids.compact + ' [data-deck-menu-action="settings"]'),
+    ]);
+    await expect(opened.getByTestId("options-nav-appearance")).toHaveAttribute("aria-current", "page");
     await opened.close();
 
     await page.setViewportSize({ width: 1650, height: 950 });

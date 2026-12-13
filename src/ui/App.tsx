@@ -11404,16 +11404,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     setDrawerOpen(!drawerOpen);
   };
 
-  const handleOpenSettings = () => {
-    if (chrome.runtime?.openOptionsPage) {
-      void chrome.runtime.openOptionsPage();
-      return;
-    }
-
-    if (chrome.runtime?.sendMessage) {
-      void chrome.runtime.sendMessage({ type: "mattermost-deck:open-options" });
-    }
+  const openSettings = (section: "appearance" | "connection") => {
+    void chrome.runtime?.sendMessage?.({ type: "mattermost-deck:open-options", section }).catch(() => undefined);
   };
+  const handleOpenSettings = () => openSettings("appearance");
+  const handleOpenConnectionSettings = () => openSettings("connection");
 
   const toggleRailAdd = (button: HTMLButtonElement) => {
     const same = railAddButtonRef.current === button;
@@ -12713,7 +12708,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                             ? text.reloadMattermost
                             : i18n.t("deck.retry")}
                         </button>
-                        <button type="button" className="deck-add-item deck-add-item--secondary" onClick={handleOpenSettings}>
+                        <button type="button" className="deck-add-item deck-add-item--secondary" onClick={handleOpenConnectionSettings}>
                           {text.settingsButton}
                         </button>
                       </div>
@@ -13060,7 +13055,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           connectionNotice={headerConnectionNotice}
                           onRetryConnection={handleConnectionRetry}
                           onRemove={removeColumn}
-                          onOpenSettings={handleOpenSettings}
+                          onOpenSettings={handleOpenConnectionSettings}
                           columnColors={deckSettings.columnColors}
                           language={deckSettings.language}
                           isFocusedPane={isFocusedPane}

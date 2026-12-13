@@ -491,6 +491,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message?.type === "mattermost-deck:open-options") {
         if (message.section === "post-style") {
           await chrome.tabs.create({ url: chrome.runtime.getURL("options.html?section=post-style") });
+        } else if (message.section === "appearance" && await getConfiguredServerUrl()) {
+          const url = chrome.runtime.getURL("options.html?section=appearance");
+          const windowId = sender.tab?.windowId;
+          // A standalone Mattermost/PWA window cannot always host a new tab.
+          const windowType = windowId === undefined ? undefined
+            : await chrome.windows.get(windowId).then(window => window.type, () => undefined);
+          const targetWindow = windowType === "normal" ? { windowId } : {};
+          const candidates = await chrome.tabs.query({
+            url: chrome.runtime.getURL("options.html*"),
+            ...targetWindow,
+          }).catch(() => []);
+          const existing = candidates.find(tab => tab.url === url && tab.id !== undefined);
+          // Focus an existing appearance entry without navigating it: its
+          // React state may still hold an unsaved settings draft.
+          const focused = existing?.id === undefined
+            ? false : await chrome.tabs.update(existing.id, { active: true }).then(() => true, () => false);
+          if (focused) {
+            if (existing?.windowId !== undefined && existing.windowId !== windowId) {
+              await chrome.windows.update(existing.windowId, { focused: true }).catch(() => undefined);
+            }
+          } else {
+            await chrome.tabs.create({ url, ...targetWindow }).catch(error => {
+              if (windowType !== "normal") throw error;
+              return chrome.tabs.create({ url });
+            });
+          }
         } else {
           await chrome.runtime.openOptionsPage();
         }
