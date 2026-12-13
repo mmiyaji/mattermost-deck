@@ -1,7 +1,7 @@
 export const MIN_PREFERRED_COLUMN_WIDTH = 200;
 export const MAX_PREFERRED_COLUMN_WIDTH = 800;
 export const DEFAULT_PREFERRED_COLUMN_WIDTH = 320;
-export const DECK_PANE_GAPS = [6, 7, 8] as const;
+export const DECK_PANE_GAPS = [4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 export type DeckPaneGap = (typeof DECK_PANE_GAPS)[number];
 export const DEFAULT_DECK_PANE_GAP: DeckPaneGap = 6;
 export const DECK_WORKSPACE_GUTTER = 6;
@@ -9,9 +9,7 @@ export const DECK_WORKSPACE_GUTTER = 6;
 const FULL_HEIGHT_READING_WIDTH = 300;
 
 export function normaliseDeckPaneGap(value: unknown): DeckPaneGap {
-  if (value === 7 || value === "7") return 7;
-  if (value === 8 || value === "8") return 8;
-  return DEFAULT_DECK_PANE_GAP;
+  return DECK_PANE_GAPS.find(gap => value === gap || value === String(gap)) ?? DEFAULT_DECK_PANE_GAP;
 }
 
 /** Widen the right-hand workspace only when the pinned left pane would squeeze it. */

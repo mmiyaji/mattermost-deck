@@ -7,7 +7,7 @@ describe("the pane-spacing preference", () => {
     expect(normaliseDeckPaneGap(String(gap))).toBe(gap);
   });
 
-  it.each([undefined, null, NaN, 5, 7.5, 9, "", "9", "12px"])("uses 6px for an unset or unknown value (%s)", gap => {
+  it.each([undefined, null, NaN, 3, 7.5, 13, "", "13", "12px", "08"])("uses 6px for an unset or unknown value (%s)", gap => {
     expect(normaliseDeckPaneGap(gap)).toBe(6);
   });
 });

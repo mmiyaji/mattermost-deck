@@ -166,8 +166,8 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
     const picker = options.getByTestId("pane-gap");
     await openAppearance();
     await expect(picker).toHaveValue("6");
-    await expect(picker.locator("option")).toHaveText(["6px", "7px", "8px"]);
-    for (const gap of [7, 6, 8]) {
+    await expect(picker.locator("option")).toHaveText(["4px", "5px", "6px", "7px", "8px", "9px", "10px", "11px", "12px"]);
+    for (const gap of [4, 7, 6, 8, 12]) {
       await picker.selectOption(String(gap));
       await expect(options.getByTestId("appearance-preview-deck")).toHaveCSS("gap", `${gap}px`);
       await options.getByTestId("options-save").click();
@@ -176,9 +176,9 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
     }
     await options.reload();
     await openAppearance();
-    await expect(picker).toHaveValue("8");
+    await expect(picker).toHaveValue("12");
     await page.reload();
-    await expect.poll(read).toEqual({ ...autoAligned, delta: -1, columnGaps: [8, 8, 8, 8], rowGap: 8 });
+    await expect.poll(read).toEqual({ ...autoAligned, delta: -1, columnGaps: [12, 12, 12, 12], rowGap: 12 });
   } finally {
     await context?.close();
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
