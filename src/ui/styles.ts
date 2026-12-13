@@ -2517,9 +2517,9 @@ export const railCssText = `
   .deck-post-priority { color: #fff; background: #405fc2; }
   .deck-post-priority[data-deck-post-priority="urgent"] { background: #b73136; }
   .deck-post-pinned {
-    color: var(--deck-text-soft);
-    background: color-mix(in srgb, var(--deck-text) 7%, var(--deck-panel));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--deck-text) 14%, transparent);
+    color: var(--deck-text);
+    background: color-mix(in srgb, var(--deck-accent) 8%, var(--deck-panel));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--deck-accent) 26%, transparent);
   }
   :is(.deck-post-priority, .deck-post-pinned) > svg { width: 1em; height: 1em; flex: none; }
   .deck-post-time-meta:has(> :is(.deck-post-priority, .deck-post-pinned)) { align-items: center; gap: 2px 5px; }
