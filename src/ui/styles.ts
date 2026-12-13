@@ -92,6 +92,8 @@ export const railCssText = `
 
   .deck-topbar {
     --deck-topbar-action-height: 36px;
+    /* A newly mounted or scrollable workspace must not shrink the header. */
+    flex: none;
     position: relative;
     /* Header popovers sit above the isolated pane scroller and update banner. */
     z-index: 1;
@@ -4125,15 +4127,12 @@ export const railCssText = `
   .deck-columns--full-height .deck-full-height-slot > .deck-pane-frame { height: auto; min-height: 0; max-width: 100%; }
   .deck-full-height-slot > .deck-pane-frame > .deck-column { width: 100%; min-width: 0; max-width: 100%; }
 
-  /* The widest occupied row sets the common track count. Using the workspace's
-     inline size keeps the left pane and unlocked right rows in sync without
-     per-pane measurements; shorter rows leave spare tracks empty. */
+  /* Size the shared left pane from the fullest row, then let the normal row
+     flex rules distribute the remaining width independently in each row. */
   .deck-columns--full-height[data-auto-pane-widths="true"] {
     container-type: inline-size;
     --deck-auto-span-track: max(${MIN_PREFERRED_COLUMN_WIDTH}px,
       calc((100cqw - var(--deck-ordinary-columns) * var(--deck-pane-gap)) / (1 + var(--deck-ordinary-columns))));
-    --deck-auto-span-right-track: max(${MIN_PREFERRED_COLUMN_WIDTH}px,
-      calc((100% - (var(--deck-ordinary-columns) - 1) * var(--deck-pane-gap)) / var(--deck-ordinary-columns)));
   }
   .deck-columns--full-height[data-auto-pane-widths="true"]
     > .deck-full-height-slot:has(> .deck-pane-frame:not([data-pane-width-locked], [data-pane-width-preview])) {
@@ -4142,17 +4141,6 @@ export const railCssText = `
   .deck-columns--full-height[data-auto-pane-widths="true"]
     > .deck-full-height-slot > .deck-pane-frame:not([data-pane-width-locked], [data-pane-width-preview]) {
     width: 100%;
-  }
-  .deck-columns--full-height[data-auto-pane-widths="true"]
-    .deck-row-scroll:not(:has(> .deck-pane-frame:is([data-pane-width-locked], [data-pane-width-preview])))
-    > .deck-pane-frame:not([data-pane-full-height]) {
-    flex: 0 0 var(--deck-auto-span-right-track);
-  }
-  .deck-columns--full-height[data-auto-pane-widths="true"]
-    > .deck-full-height-slot:has(> .deck-pane-frame:not([data-pane-width-locked], [data-pane-width-preview])) + .deck-spanning-rows
-    .deck-row-scroll:not(:has(> .deck-pane-frame:is([data-pane-width-locked], [data-pane-width-preview])))
-    > .deck-pane-frame:not([data-pane-full-height]) {
-    flex-basis: var(--deck-auto-span-track);
   }
   .deck-columns--full-height .deck-spanning-rows {
     display: flex; flex: 1 1 0; min-width: 0; min-height: 0; flex-direction: column; gap: var(--deck-pane-gap);

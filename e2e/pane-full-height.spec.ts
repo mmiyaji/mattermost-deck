@@ -188,7 +188,8 @@ for (const style of ["mattermost", "compact"] as const) {
       const fitted = (await status())!.panes;
       expect(fitted.span.width).toBe(fitted.mention.width);
       expect(fitted.mention.width).toBe(fitted.saved.width);
-      expect(fitted.search.width).toBe(fitted.span.width);
+      expect(fitted.search.width).toBeGreaterThan(fitted.span.width);
+      expect(Math.abs(fitted.search.right - fitted.saved.right)).toBeLessThan(1);
       expect(fitted.span.right).toBeLessThan(fitted.mention.left);
       expect(Math.abs(fitted.span.top - fitted.mention.top)).toBeLessThanOrEqual(1);
       expect(Math.abs(fitted.span.bottom - fitted.search.bottom)).toBeLessThanOrEqual(1);

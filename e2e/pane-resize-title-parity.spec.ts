@@ -160,6 +160,8 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
           focusedPane: columns.classList.contains("deck-columns--focus"),
           collapsed: shell.classList.contains("deck-shell--collapsed"),
           railWidth: Math.round(shell.getBoundingClientRect().width),
+          topbarHeight: shadow.querySelector(".deck-topbar")?.getBoundingClientRect().height,
+          verticalWorkspaceOverflow: scroll.scrollHeight - scroll.clientHeight,
           handles: shadow.querySelectorAll(".deck-column-resize").length,
           widthGuides: [...shadow.querySelectorAll<HTMLElement>(".deck-width-guide:not([hidden])")].map(guide => ({
             id: guide.closest<HTMLElement>(".deck-pane-frame")?.dataset.paneId,
@@ -183,10 +185,14 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
           fullHeightColumnGap: right && tallBox ? Math.round(right.left - tallBox.right) : null,
           fullHeightRowGap: right && rows[0] && rows[1]
             ? Math.round(rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().bottom) : null,
-          rows: rows.map(row => ({
-            scroll: row.scrollLeft, max: row.scrollWidth - row.clientWidth,
-            widths: [...row.querySelectorAll(":scope > .deck-pane-frame")].map(frame => Math.round(frame.getBoundingClientRect().width)),
-          })),
+          rows: rows.map(row => {
+            const panes = [...row.querySelectorAll(":scope > .deck-pane-frame")].map(frame => frame.getBoundingClientRect());
+            return {
+              scroll: row.scrollLeft, max: row.scrollWidth - row.clientWidth,
+              widths: panes.map(frame => Math.round(frame.width)),
+              trailingGap: panes.length ? row.getBoundingClientRect().right - panes.at(-1)!.right : null,
+            };
+          }),
           target: target && box ? {
             x, y: target.matches(".deck-pane-frame") ? y : middleY,
             width: Math.round(box.width), height: Math.round(box.height), hit,
@@ -351,7 +357,11 @@ test("auto width keeps a full-height pane and independently scrollable rows thro
     });
     const original = (await inspect())!;
     expect(original).toMatchObject({ fullHeightColumnGap: 6, fullHeightRowGap: 6 });
-    expect(original.rows.flatMap(row => row.widths)).toEqual(Array(5).fill(original.tall?.width));
+    expect(original.rows[0].widths).toEqual(Array(3).fill(original.tall?.width));
+    const shortRow = original.rows[1];
+    expect(shortRow.widths[0]).toBeGreaterThan(original.tall!.width);
+    expect(Math.abs(shortRow.widths[0] - shortRow.widths[1])).toBeLessThanOrEqual(1);
+    expect(Math.abs(shortRow.trailingGap!)).toBeLessThan(1);
     await inspect(pane("tall"), "flag");
     await page.setViewportSize({ width: 1160, height: 810 });
     await expect.poll(() => inspect(), { timeout: 10_000 }).toMatchObject({
@@ -389,20 +399,43 @@ test("auto width keeps a full-height pane and independently scrollable rows thro
 });
 
 
+test("Deck header keeps its height when a taller workspace loads into a short window", async () => {
+  const layout: Layout[] = [
+    { id: "tall", type: "channelWatch", width: 270, row: 0, fullHeight: true },
+    { id: "upper", type: "diagnostics", width: 240, row: 0 },
+    { id: "middle", type: "favorites", width: 245, row: 1 },
+    { id: "lower", type: "diagnostics", width: 250, row: 2 },
+  ];
+  await withFixture(layout, "twoRows", true, async ({ page, inspect, errors }) => {
+    await expect.poll(() => inspect()).toMatchObject({ tall: { body: true }, rows: [{ widths: [expect.any(Number)] }, { widths: [expect.any(Number)] }, { widths: [expect.any(Number)] }] });
+    const header = (await inspect())!.topbarHeight!;
+    expect(header).toBeGreaterThanOrEqual(36);
+    await page.setViewportSize({ width: 1780, height: 460 });
+    await expect.poll(async () => (await inspect())?.verticalWorkspaceOverflow).toBeGreaterThan(100);
+    expect(Math.abs((await inspect())!.topbarHeight! - header)).toBeLessThan(1);
+    await page.reload();
+    await expect.poll(() => inspect(), { timeout: 15_000 }).toMatchObject({ tall: { body: true }, topbarHeight: header });
+    expect(errors).toEqual([]);
+  });
+});
+
 test("automatic widths can exceed 800px with a full-height lane, even after resize and reload", async () => {
   const layout: Layout[] = [
     { id: "tall", type: "channelWatch", width: 270, row: 0, fullHeight: true },
     { id: "first", type: "diagnostics", width: 240, row: 0 },
     { id: "second", type: "favorites", width: 250, row: 0 },
+    { id: "below", type: "diagnostics", width: 280, row: 1 },
   ];
   await withFixture(layout, "twoRows", true, async ({ page, inspect, stored, click, errors }) => {
     const width = async () => (await inspect())?.tall?.width ?? 0;
     await expect.poll(width).toBeGreaterThan(800);
     const geometry = (await inspect())!;
     expect(geometry).toMatchObject({
-      rows: [{ widths: [geometry.tall!.width, geometry.tall!.width] }, { widths: [] }],
+      rows: [{ widths: [geometry.tall!.width, geometry.tall!.width] }, { max: 0 }],
       outer: { enabled: false, max: 0 }, rightFullyVisible: true,
     });
+    expect(geometry.rows[1].widths[0]).toBeGreaterThan(geometry.tall!.width * 2);
+    expect(Math.abs(geometry.rows[1].trailingGap!)).toBeLessThan(1);
     const handle = pane("tall") + " .deck-column-resize";
     await expect.poll(async () => (await inspect(handle))?.target?.hit).toBe(true);
     const grip = (await inspect(handle))!.target!;
@@ -418,6 +451,8 @@ test("automatic widths can exceed 800px with a full-height lane, even after resi
     await page.reload();
     await expect.poll(width, { timeout: 15_000, message: "restores the locked wide pane after the extension loads" }).toBe(locked);
     expect((await stored())[0].width).toBe(270);
+    await expect.poll(async () => (await inspect())?.rows[1]?.trailingGap).toBeCloseTo(0, 0);
+
     await inspect(handle, "focus");
     await page.keyboard.press("Home");
     await expect.poll(width).toBe(geometry.tall!.width);
@@ -433,6 +468,25 @@ test("automatic widths can exceed 800px with a full-height lane, even after resi
   }, { viewportWidth: 3440, railWidth: 2650 });
 });
 
+
+test("a fixed pane in a shorter full-height row keeps its chosen width", async () => {
+  const layout: Layout[] = [
+    { id: "tall", type: "channelWatch", width: 270, row: 0, fullHeight: true },
+    { id: "upper-a", type: "diagnostics", width: 240, row: 0 },
+    { id: "upper-b", type: "favorites", width: 250, row: 0 },
+    { id: "below", type: "diagnostics", width: 280, autoWidthLock: 310, row: 1 },
+  ];
+  await withFixture(layout, "twoRows", true, async ({ page, inspect, stored, errors }) => {
+    await expect.poll(async () => (await inspect())?.rows[1]).toMatchObject({ widths: [310], max: 0 });
+    expect((await inspect())!.rows[1].trailingGap).toBeGreaterThan(200);
+    await page.setViewportSize({ width: 1680, height: 900 });
+    await expect.poll(async () => (await inspect())?.rows[1]).toMatchObject({ widths: [310] });
+    await page.reload();
+    await expect.poll(async () => (await inspect())?.rows[1]).toMatchObject({ widths: [310] });
+    expect((await stored()).find(column => column.id === "below")).toMatchObject({ width: 280, autoWidthLock: 310 });
+    expect(errors).toEqual([]);
+  });
+});
 
 test("the resize guide distinguishes active, automatic and fixed widths and honors Appearance settings", async ({}, testInfo) => {
   const layout: Layout[] = [
