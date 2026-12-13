@@ -11,7 +11,7 @@ import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailW
 import { useInitialLayout } from "./firstUse";
 import { extractMattermostThemeStyle, type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
 import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
-import { MentionPaneEmpty } from "./MentionPaneEmpty";
+import { MentionPaneEmpty, MentionPaneLoading } from "./MentionPaneEmpty";
 import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, DeckBrandIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewMenuIcon, ViewsIcon, HamburgerIcon, RefreshIcon, JumpToLatestIcon, SearchIcon, PaneReorderGripIcon } from "./icons";
 import { isInitialPostWindow } from "./postListWindow";
 import { isReviewContextInvalidated } from "./reviewStorageClient";
@@ -4382,6 +4382,7 @@ function MentionsColumn({
     try { await review.confirm(id, confirmed); setLastConfirmed(confirmed ? id : null); } catch { /* The durable store exposes the failure. */ }
     finally { setReviewBusy(false); }
   };
+  const mattermostPostStyle = useContext(PostStyleContext);
   const reviewEnabledRef = useRef(feedHasReview);
   reviewEnabledRef.current = feedHasReview;
   const reviewReadStateRef = useRef<MentionReadState | null>(null);
@@ -4950,6 +4951,11 @@ function MentionsColumn({
     teamIds.length > 0 &&
     Boolean(username) &&
     !hasCompletedInitialLoad;
+  const showNativeColdLoading = mattermostPostStyle && shouldShowLoadingState;
+  const coldLoadingDetail = showNativeColdLoading && mentionLoadProgress.active &&
+    mentionLoadProgress.completedTeams > 0 && mentionLoadProgress.completedTeams < mentionLoadProgress.totalTeams
+    ? text.loadingMentionsTeamsProgress(mentionLoadProgress.completedTeams, mentionLoadProgress.totalTeams)
+    : undefined;
   const suppressMentionNewPostNotifications =
     (
       (mentionLoadProgress.active || mentionCacheActiveForContext) &&
@@ -7375,7 +7381,7 @@ function MentionsColumn({
           <PaneFocusButton active={isFocusedPane} onClick={() => onToggleFocus(column.id)} />
         </div>
         <div className="deck-mention-subtitle">
-          {mentionLoadProgress.active ? (
+          {!showNativeColdLoading && mentionLoadProgress.active ? (
             <ColumnLoadingProgress
               title={
                 mentionCacheActiveForContext
@@ -7407,7 +7413,7 @@ function MentionsColumn({
               completed={mentionLoadProgress.completedTeams}
               total={mentionLoadProgress.totalTeams}
             />
-          ) : !column.mentionReview && mentionDisplaySnapshot &&
+          ) : !showNativeColdLoading && !column.mentionReview && mentionDisplaySnapshot &&
             pendingMentionUpdateCount > 0 ? (
             <div className="deck-mention-updates">
               <button
@@ -7559,6 +7565,8 @@ function MentionsColumn({
               : undefined
           }
         />
+      ) : showNativeColdLoading ? (
+        <MentionPaneLoading title={text.loadingMentions} detail={coldLoadingDetail} />
       ) : shouldShowLoadingState ? (
         <ColumnLoadingState
           title={text.loadingMentions}

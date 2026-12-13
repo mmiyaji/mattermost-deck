@@ -63,10 +63,12 @@ test("cached unread mentions stay mounted and stationary through progressive tea
           const copy = status?.querySelector<HTMLElement>(".deck-column-loading-copy");
           const spinner = status?.querySelector<HTMLElement>(".deck-loading-spinner");
           const track = status?.querySelector<HTMLElement>(".deck-column-loading-track");
+          const style = root?.querySelector<HTMLElement>(".deck-shell")?.dataset.postStyle;
           const rect = (el?: HTMLElement | null) => el ? { top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom } : null;
           const cardTop = first?.getBoundingClientRect().top;
-          return { rows: viewport?.querySelectorAll("[data-deck-post-id]").length ?? 0,
+          return { style, rows: viewport?.querySelectorAll("[data-deck-post-id]").length ?? 0,
             busy: !!pane?.querySelector('[aria-busy="true"]'), loading: !!status, twoRows: !!root?.querySelector(".deck-columns--two-rows"),
+            bodyLoading: !!pane?.querySelector(".deck-loading-state--column, .deck-mention-loading"),
             text: pane?.textContent, author: first?.querySelector(".deck-card-author-label")?.textContent,
             meta: first?.querySelector(".deck-card-meta")?.textContent,
             stripGap: status && cardTop !== undefined ? cardTop - status.getBoundingClientRect().bottom : null,
@@ -153,6 +155,19 @@ test("cached unread mentions stay mounted and stationary through progressive tea
     expect(report.missing).toBe(0);
     expect(report.replaced).toBe(0);
     expect(report.maxDrift).toBeLessThan(1);
+
+    // The flat initial treatment is only for a cold Mattermost-style pane.
+    // Cached posts stay mounted with progress in the same compact header slot.
+    await worker.evaluate(async () => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "mattermost" }));
+    slow = true;
+    await page.reload();
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    await expect.poll(() => inside("inspect")).toMatchObject({ style: "mattermost", loading: true, bodyLoading: false, author: "author" });
+    await expect.poll(async () => (await inside("inspect"))?.rows).toBeGreaterThan(0);
+    await page.screenshot({ path: info.outputPath("native-cached-mention-loading.png") });
+    slow = false;
+    for (const release of held.splice(0)) release();
+    await expect.poll(async () => (await inside("inspect"))?.loading).toBe(false);
     expect(errors).toEqual([]);
   }finally{slow=false;for(const release of held.splice(0))release();await context.close();await new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();});await fs.rm(profile,{recursive:true,force:true});}
 });

@@ -1,5 +1,6 @@
 export const mentionPaneEmptyCss = `
-  .deck-mention-empty {
+  .deck-mention-empty,
+  .deck-mention-loading {
     display: grid;
     justify-items: center;
     gap: 3px;
@@ -10,7 +11,8 @@ export const mentionPaneEmptyCss = `
     overflow-wrap: anywhere;
   }
 
-  .deck-mention-empty-title {
+  .deck-mention-empty-title,
+  .deck-mention-loading-title {
     display: flex;
     align-items: baseline;
     justify-content: center;
@@ -31,7 +33,19 @@ export const mentionPaneEmptyCss = `
     font-weight: 600;
   }
 
-  .deck-mention-empty > p {
+  .deck-mention-loading-title { align-items: center; font-weight: 550; text-align: start; }
+
+  .deck-mention-loading .deck-loading-spinner {
+    flex: none;
+    inline-size: calc(12px * var(--deck-font-scale));
+    block-size: calc(12px * var(--deck-font-scale));
+    border-width: 1.5px;
+    border-color: color-mix(in srgb, var(--deck-button-bg) 22%, transparent);
+    border-block-start-color: var(--deck-button-bg);
+  }
+
+  .deck-mention-empty > p,
+  .deck-mention-loading > p {
     max-inline-size: 34ch;
     text-wrap: balance;
     margin: 0;
