@@ -31,20 +31,18 @@ Each list on the right is a **pane**. Select a pane title to change its settings
 
 ## Screenshots
 
-Mattermost-style posts with the host's light theme:
+These examples show a development build of Deck 1.6.1 on Mattermost 12.1.1 with sample conversations.
 
-![Mattermost Deck overview](./docs/assets/readme-overview.png)
+![Light theme with several panes beside Mattermost](./docs/assets/shots/overview-light-en.png)
 
 <details>
 <summary>Dark theme and two-row layout</summary>
 
-Mattermost-style posts with the host's dark theme:
+![Posts in the dark theme](./docs/assets/shots/overview-dark-en.png)
 
-![Mattermost Deck overview dark](./docs/assets/readme-overview-dark.png)
+Keep one pane full height on the left while the others use two rows on the right.
 
-Example: a two-row layout with custom pane titles:
-
-![Two-row pane layout](./docs/assets/layout-two-rows.png)
+![Full-height pane beside two rows](./docs/assets/shots/two-rows-light-en.png)
 
 </details>
 
@@ -74,7 +72,7 @@ Select a channel chip to filter the display or select **All** to clear it. This 
 
 ### Read posts and keep favorites
 
-- Expand long posts with **Read more**. In Mattermost-style, hover over a consecutive post or focus an action to see its time in the avatar column. Posts can display bold, italics, inline code, fenced code blocks, lists, and named HTTP(S) links. Standard cards can expand long lists and fenced code blocks; Compact keeps a short inline preview.
+- Expand long posts with **Read more**. In Mattermost-style, hover over a consecutive post or focus an action to see its time in the avatar column. Posts can display bold, italics, inline code, fenced code blocks, lists, and named HTTP(S) links. Cards can expand long lists and fenced code blocks; Compact keeps a short inline preview.
 - Select a reaction summary to see who reacted, including custom Mattermost emoji. You can add your own reaction to an existing emoji or remove it in the details. Reaction display is optional in Appearance.
 - The **Saved** pane lists your private bookmarks from Mattermost. In v1.6.0, save or unsave posts in Mattermost itself. In the v1.6.1 candidate you can also use the **⋯** menu in Deck.
 - Select the star to add or remove a post from **Favorites**. Deck keeps up to 100 favorites per server and account in this browser, separate from Mattermost saved posts and channel pins. The open pane shows cached posts first and refreshes every five minutes. You can pause or refresh manually. Cached post content expires seven days after its last check. Expiry doesn't remove the star.
@@ -93,7 +91,7 @@ Select a channel chip to filter the display or select **All** to clear it. This 
 - To remove a pane, choose **Remove from Deck** at the bottom of its settings and confirm. This does not delete Mattermost posts.
 - Rename a pane from its settings, by right-clicking its title, or with F2. Save an empty title to restore the original. Aliases are kept in saved sets and layout exports. The title shows a small pause icon when periodic refresh is off.
 
-Drag a title to preview a move with a dashed outline. Release to save, or press Esc while dragging to cancel. To make several changes together, choose **Views → Reorder panes**. Drag a pane or use the arrow keys. **Done** saves the layout; **Cancel** or Esc discards the changes.
+Drag the title or empty space in a pane header to see the destination highlighted. Release to move, or press Esc to cancel. To move several panes, choose **Views → Reorder panes**. Drag or use the arrow keys. **Done** saves the layout; **Cancel** or Esc discards the changes.
 
 Open **Views** to switch between **Single row** and **Stacked rows**. The first stacked layout uses two rows; use **Add a row below** to expand to four. In the header **Add** menu, choose **Add pane to the right** or **Add a row below**, then choose the pane type. The pane-area shortcuts also let you add panes or rows directly.
 
@@ -109,19 +107,28 @@ Select **Views → Save current set** and give the set a name to keep the curren
 
 - Each row scrolls horizontally on its own. Drag the divider to adjust the split in two rows. With three or four rows, drag a row’s bottom edge to adjust only that row. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
 - Drag a pane’s right edge or use the arrow keys on its handle to adjust the width (200–800 px). Double-click or press Home to return to Auto-fit or to the default manual width. Switching from Manual to Auto-fit clears all locks. Saved sets and layout exports retain the widths, locks, and arrangement.
-- In **Settings → Appearance → Deck and column layout**, choose a pane gap of **6 px** (default), **7 px**, or **8 px**. This does not change the 6 px margin around the workspace.
+- In **Settings → Appearance → Layout and spacing**, set **Pane spacing** to **2–15 px** (default **6 px**). This sets the gaps between panes and all four outer margins. **Show resize guides** displays widths and identifies fixed and automatic panes only while dragging.
 - When a thread or search opens in Mattermost, Deck narrows to preserve the conversation width. If less than 280 px remains, it folds into a 52 px bar. Close the thread or search to restore the previous width and reading position. Manual resizing leaves at least 320 px for Mattermost; automatic sizing reserves 720 px.
 
 ## v1.6.1 release candidate
 
 These notes describe the release candidate, not the published v1.6.0 build.
 
+### Adjust the reading view
+
+Choose **More (☰) → Open settings** in the Deck header to go straight to **Appearance**.
+
+- **Save and undo:** Appearance changes save automatically. Drag a slider to preview a value and release to apply it. Choose **Undo** to reverse the last change or **Reset to default** beside a setting to restore just that value.
+- **Connection changes stay separate:** Editing Appearance does not save a pending server URL or token. For connection changes, use **Save** or **Discard changes** at the bottom left of Settings.
+- **Long posts:** Under **Post display → Lines before collapsing**, choose **3–20 lines** (default **6**) for Mattermost-style and Cards. Slide all the way right for **Don’t collapse**. Compact instead fits each preview to the pane width, up to three lines.
+
 ### Panes and layout
 
 - Click anywhere on the collapsed Deck bar to reopen it. The Deck icon identifies the bar.
-- Open **More actions (☰) → Settings** for Deck-wide settings. The header and row-end **+** menus group pane types the same way; a row-end button fixes where the pane will be added. The quick action names the channel when it can be identified, and the newly added pane is briefly outlined.
+- In a stacked Auto-fit layout, choose a row from **Add** in the header. Hover over a row button or focus it to see the destination outlined. Deck briefly highlights the new pane.
 - In a stacked layout, the far-left pane can span all rows. Scroll horizontally along the bottom of Deck if space is tight. Drop a regular pane onto the tall pane to swap them. In reorder mode, press Enter or Space on the grip or click empty space outside the panes to confirm.
-- In Auto-fit, use **Add** in the header to pick a row. Hover or focus a row button to outline its destination.
+- In Auto-fit, drag a divider to fix the width of the pane on its left. The remaining unlocked panes share the space. Double-click the divider to release the fixed width.
+- Merged Watch follows incoming posts at the latest position. When you scroll back to read, it shows a new-post notice without moving your place.
 
 ### Replies and post actions
 
@@ -136,6 +143,8 @@ These notes describe the release candidate, not the published v1.6.0 build.
 ### Attachment previews
 
 Select an image or PDF to preview it. Switch between Deck and the full tab; Deck remembers your choice for both formats. Use the mouse wheel to zoom and drag to pan. Select the download icon to save the file instead.
+
+Use `+` / `-` to zoom, `0` to fit, the arrow keys to pan, and `Esc` to close. In a PDF, use `Page Up` / `Page Down` to navigate and `Home` / `End` for the first or last page.
 
 Opening a PDF preview fetches the original file from your configured Mattermost server. Chrome’s `offscreen` permission lets the bundled PDF.js renderer draw pages on your device without an external conversion service. The preview limit is 12 MiB per PDF. If a file is larger or password-protected, or a preview looks incomplete, open the original or download it.
 
@@ -188,11 +197,7 @@ Exclusions affect display only: fetching, Mattermost notifications, read state, 
 ## Compatibility
 
 - Google Chrome version 120 or later
-- The full Docker-backed E2E suite runs on Mattermost 9.5.4
-- Every pull request and release also gates core route, team-switch, thread-layout, and responsive behavior on Mattermost 9.5.11, 10.11.22, and 11.8.2
-- The v1.6.1 release plan adds 12.1.1 to the compatibility matrix. Targeted checks cover polling and WebSocket updates on all four versions, plus reply navigation, Markdown and narrow layouts. This is planned coverage, not a test result.
-
-Other Mattermost patch releases and Chromium-based browsers are not part of the release-gated support matrix. Validate the extension in a staging environment before deploying it to a business-critical Mattermost instance.
+- Tested Mattermost versions: 9.5.11, 10.11.22, 11.8.2, and 12.1.1
 
 - Japanese, English, German, Chinese (Simplified), French, Russian, Ukrainian, Spanish, and Korean UI
 - Localized extension package name and description for Chrome
@@ -221,7 +226,7 @@ Other Mattermost patch releases and Chromium-based browsers are not part of the 
 
 ### Appearance
 
-- Mattermost-aware colors, optional pane accents, and three post displays: Standard (cards), Compact, and Mattermost-style.
+- Preview changes to the theme, font size, pane spacing, and post display as you adjust them.
 
 - In **Settings → Appearance**, names, clock format, and time zone each follow Mattermost by default. You can set each separately in Deck. An administrator-enforced name format still takes precedence. If Mattermost has no clock or time-zone setting, Deck uses 24-hour time and the browser’s time zone, respectively.
 - Deck theme: follow Mattermost by default, keep a fixed Light or Dark theme, match the system, or choose a preset. Includes Mattermost’s Denim, Sapphire, Quartz, Indigo and Onyx, plus Deck adaptations inspired by Dracula, One Dark Pro, Catppuccin Mocha and GitHub Light. The setting does not change Mattermost itself. Palette references: [Mattermost](https://docs.mattermost.com/end-user-guide/preferences/manage-your-display-options), [Dracula](https://draculatheme.com/), [One Dark Pro](https://github.com/Binaryify/OneDark-Pro), [Catppuccin](https://catppuccin.com/palette/), and [GitHub Light](https://github.com/primer/github-vscode-theme).
@@ -229,7 +234,7 @@ Other Mattermost patch releases and Chromium-based browsers are not part of the 
 - Font scale
 - Preferred rail width
 - Preferred column width
-- Post display and post order: Standard uses cards, Compact uses dense `time author: content` rows, and Mattermost-style uses a conversation layout with newest posts at the bottom. Standard and Compact share a separate order setting. New installs start in Mattermost-style. Upgrades keep the existing display. If you use Standard or Compact and upgrade from below 1.5.0 to 1.5.0 or later, the update bar lets you try Mattermost style and undo it.
+- Choose **Mattermost-style** (default for new installs, newest at the bottom), **Cards**, or **Compact**. Cards and Compact share a post order. Switching to Mattermost-style keeps your choice for the other two displays.
 - Image previews
 - Pane identity color accents
 

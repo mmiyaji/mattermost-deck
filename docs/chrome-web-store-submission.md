@@ -10,13 +10,14 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 
 ## v1.6.1 release notes
 
-- Follow a reply from its arrow or parent excerpt. Read the thread in Deck, then jump to the original post in Mattermost or return to your list.
-- Open the ⋯ menu on a post or reply and choose Save in Mattermost or Remove from Saved. This updates your private Saved list in Mattermost without changing Deck favorites (★) or channel pins.
-- Preview PDF attachments in Deck or across the tab. The new `offscreen` permission lets Deck render PDFs on your device after fetching them from Mattermost.
-- Read Markdown tables and checklists, scroll wide tables in place and copy code without losing indentation. Supported code snippets use syntax highlighting. Important and urgent posts have labels.
-- Keep one pane full height on the left, even in a narrow layout. Drag another pane onto it to swap them.
-- Narrow panes give titles more room. Auto-fit lets you choose the destination row from Add.
-- Moving into empty rows, resizing a tall pane and confirming moves with the keyboard are more reliable.
+- Preview Appearance changes as you adjust them. Changes save automatically when applied. Undo the last change or reset one setting to its default. For connection edits, use Save or Discard changes at the bottom left.
+- In Mattermost-style and Cards, collapse long posts after 3–20 lines or keep them open. Compact previews fit the pane width, up to three lines.
+- Adjust pane gaps and outer margins together from 2 to 15 px. In Auto-fit, drag a divider to fix the pane on its left. Double-click to release it.
+- Keep one pane full height on the left. Drag a header or use Reorder panes to preview the destination and swap another pane with the full-height one.
+- Merged Watch follows incoming posts when you’re at the latest message. While you read older posts, a notice appears without moving your place.
+- Open threads from the reply arrow or parent excerpt. Use the ⋯ menu to save or unsave posts and replies in your Mattermost account, separately from Deck favorites (★) and channel pins.
+- Zoom and pan images and PDFs in Deck or across the tab. The new `offscreen` permission lets Deck render PDFs on your device after fetching them from your configured Mattermost server.
+- Read Markdown tables and checklists, copy code with indentation and blank lines intact, and see Important and Urgent labels on posts.
 
 ## v1.6.0 release notes
 
@@ -167,7 +168,9 @@ Mattermost Deck adds a multi-pane viewing and search workspace to Mattermost Web
 
 Keep mentions, channels, DMs, search results and saved posts beside your current conversation in Mattermost Web. Read threads, zoom in on attached images and PDFs, or save a post to your Mattermost account without switching channels. Sign in, post and reply in Mattermost as usual.
 
-Save named layouts and follow your Mattermost theme, name display, and clock settings. Check channel members and pinned posts in place, and add or remove your own reaction to emoji already on a post. When updates stop, Deck keeps loaded posts visible and lets you retry the connection without reloading the page.
+Combine several channels in one pane or keep a favorite channel full height on the left. Follow incoming messages automatically at the latest post. Scroll back to read older messages and a notice appears instead of moving your place.
+
+Save named layouts. Match your Mattermost theme and clock while choosing your own text size, pane spacing, and how much of a long post to show in Deck.
 
 ## Localized detailed descriptions
 

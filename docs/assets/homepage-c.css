@@ -242,3 +242,5 @@ details p{margin:0 0 10px;color:var(--soft);font-size:15px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+
+.preview-note{margin:8px 2px 0;color:var(--soft);font-size:13px;text-align:right}

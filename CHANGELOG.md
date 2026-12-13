@@ -7,7 +7,7 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.6.1] - 2026-12-13
+## [1.6.1] - Release candidate
 
 ### Added
 
@@ -15,11 +15,15 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preview PDF attachments up to 12 MiB. Deck fetches the original from the configured Mattermost server and renders it on the device using the new `offscreen` permission. Image and PDF previews share zoom, pan, download, and a remembered choice of Deck or full-tab view.
 - Read Markdown headings, quotes, strikethrough, task lists and tables. Wide tables scroll within the post. Copy code with indentation and blank lines intact, with local syntax highlighting for supported snippets.
 - Show Important and Urgent labels when supplied by Mattermost. Open the original post from a thread or surrounding-post view, or use the mouse Back button over the view to return within Deck.
-- Let one pane span all rows on the left. Drop a regular pane onto it to swap places, or scroll the workspace horizontally to reach the other panes on narrow screens.
+- Keep a pane full height on the left across all rows. Drop another pane onto it to swap places. If the workspace narrows, the tall pane stays in the layout.
+- In Auto-fit, drag the edge of one pane to fix its width while the rest share the space. Double-click to release it. Optional guides show widths and fixed panes during the drag.
+- Set one spacing value for both pane gaps and all four outer margins (2–15 px, default 6 px). Choose how much of a post to show before collapsing it in Mattermost-style and Cards (3–20 lines, default 6), or turn folding off.
 
 ### Changed
 
-- Open threads from the reply arrow or parent excerpt. Merged watch follows the selected post order in Mattermost-style panes.
+- Open Settings from Deck to go straight to Appearance. Preview changes, undo the last automatic save, or reset individual settings. Pending connection edits stay separate. Save and Discard changes are now at the bottom left.
+- Compact previews use the actual pane width and show up to three lines, independent of the folding setting.
+- Open threads from the reply arrow or parent excerpt. Merged Watch follows new posts at the latest position and shows a notice instead of pulling you away from older posts.
 - Give titles more room in narrow panes by moving secondary actions into settings. Auto-fit lets you choose a destination row from Add without reserving a button column.
 - Drag from the pane header or use Reorder panes for the same drop preview. The collapsed Deck bar now reopens anywhere along its length.
 
