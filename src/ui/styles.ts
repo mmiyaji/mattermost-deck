@@ -2752,7 +2752,6 @@ export const railCssText = `
     flex: 1;
     min-height: 0;
     overflow: hidden;
-    cursor: grab;
     user-select: none;
   }
 
@@ -2769,6 +2768,7 @@ export const railCssText = `
     transform-origin: center center;
     cursor: zoom-in;
     user-select: none;
+    touch-action: none;
     -webkit-user-drag: none;
   }
 
@@ -2825,12 +2825,12 @@ export const railCssText = `
     line-height: 0;
   }
 
-  .deck-lightbox-ctrl:not(:disabled):hover {
+  .deck-lightbox-ctrl:not([aria-disabled="true"]):hover {
     background: rgba(255, 255, 255, 0.22);
     color: #fff;
   }
 
-  .deck-lightbox-ctrl:disabled { opacity: .4; cursor: default; }
+  .deck-lightbox-ctrl[aria-disabled="true"] { opacity: .4; cursor: default; }
   .deck-pdf-page-number {
     min-width: 56px;
     text-align: center;

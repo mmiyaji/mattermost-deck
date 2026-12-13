@@ -1,209 +1,111 @@
-import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import i18n from "./i18n";
-import { ShadowRootContext } from "./ShadowRootContext";
-import { loadStoredJson, saveStoredJson } from "./storage";
-import { IconClose, IconDownload, IconExternalLink, IconFitScreen, IconMaximize, IconZoomIn, IconZoomOut } from "./fileIcons";
+import {
+  AttachmentViewerControl, AttachmentViewerFrame, AttachmentZoomControls, downloadAttachment,
+  openOriginalAttachment, useAttachmentPreviewInput, useAttachmentViewer,
+  type AttachmentViewerProps, type PreviewPoint,
+} from "./AttachmentViewer";
 import { connectPdfRenderer, readPdfAttachment, PdfAttachmentError } from "../pdf/client";
 import { MAX_PAGE_WIDTH } from "../pdf/protocol";
 import { ArrowIcon } from "./icons";
 
-type PreviewScope = "deck" | "tab";
-export type AttachmentPreviewAuthor = { name: string; avatarSrc?: string };
+export { AttachmentDownload, type AttachmentPreviewAuthor } from "./AttachmentViewer";
+
 const PDF_ZOOM_LEVELS = [0.5, 0.625, 0.8, 1, 1.25, 1.5, 2, 2.5, 3] as const;
 const PDF_FIT_INDEX = 3;
 const PDF_FIT_MAX_WIDTH = 900;
-const PREVIEW_SCOPE_KEY = "mattermostDeck.attachmentPreviewScope.v1";
-const controls = "button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])";
+const ZOOM_STEP = 1.3;
+const MAX_SCALE = 16;
+const MIN_SCALE = 0.02;
 
-type PreviewPoint = { x: number; y: number };
-
-// The isolated Shadow DOM still needs a non-passive listener to keep a
-// viewer wheel gesture from scrolling the Mattermost page behind it.
-export function usePreviewWheelZoom(stageRef: React.RefObject<HTMLDivElement | null>, ready: boolean,
-  onStep: (steps: number, point: PreviewPoint) => void) {
-  const handle = useRef(onStep);
-  handle.current = onStep;
-  useEffect(() => {
+export function ImageLightbox({ src, name, author, opener, onClose }: AttachmentViewerProps) {
+  const viewer = useAttachmentViewer(onClose, opener);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const fitScale = useRef(1);
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
+  const [view, setView] = useState<{ scale: number; pos: PreviewPoint } | null>(null);
+  const current = useRef(view);
+  const update = (next: NonNullable<typeof view>) => {
+    current.current = next;
+    setView(next);
+  };
+  const reset = (scale: number) => update({ scale, pos: { x: 0, y: 0 } });
+  const ready = viewer.scope !== null;
+  useLayoutEffect(() => {
     const stage = stageRef.current;
-    if (!stage || !ready) return;
-    let pending = 0;
-    let lastTime = -Infinity;
-    const wheel = (event: WheelEvent) => {
-      if (!event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.shiftKey ||
-          event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
-      const delta = event.deltaY * units;
-      if (event.timeStamp - lastTime > 160 || Math.sign(delta) !== Math.sign(pending)) pending = 0;
-      lastTime = event.timeStamp;
-      pending += delta;
-      const notches = Math.trunc(pending / 64);
-      if (!notches) return;
-      pending %= 64;
-      handle.current(-Math.max(-3, Math.min(3, notches)), { x: event.clientX, y: event.clientY });
+    if (!stage || !naturalSize || !ready) return;
+    const fit = () => {
+      const next = Math.min(stage.clientWidth / naturalSize.width, stage.clientHeight / naturalSize.height, 1);
+      if (!(next > 0)) return;
+      fitScale.current = next;
+      reset(next);
     };
-    stage.addEventListener("wheel", wheel, { passive: false });
-    return () => stage.removeEventListener("wheel", wheel);
-  }, [stageRef, ready]);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [ready, naturalSize]);
+
+  const stepZoom = (steps: number, point?: PreviewPoint) => {
+    const old = current.current;
+    if (!old) return;
+    const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, old.scale * ZOOM_STEP ** steps));
+    if (old.scale === next) return;
+    const rect = point ? stageRef.current?.getBoundingClientRect() : null;
+    const x = point && rect ? point.x - (rect.left + rect.right) / 2 : 0;
+    const y = point && rect ? point.y - (rect.top + rect.bottom) / 2 : 0;
+    update({ scale: next, pos: {
+      x: x - (x - old.pos.x) * next / old.scale,
+      y: y - (y - old.pos.y) * next / old.scale,
+    } });
+  };
+  const fit = () => { if (current.current) reset(fitScale.current); };
+  const fill = () => {
+    const stage = stageRef.current;
+    if (!naturalSize || !stage) return;
+    reset(Math.min(MAX_SCALE, Math.max(stage.clientWidth / naturalSize.width, stage.clientHeight / naturalSize.height)));
+  };
+  const input = useAttachmentPreviewInput({
+    stageRef, dialogRef: viewer.dialogRef, ready: ready && view !== null, close: onClose, fit, stepZoom,
+    pan: (dx, dy) => {
+      const old = current.current;
+      if (old) update({ scale: old.scale, pos: { x: old.pos.x + dx, y: old.pos.y + dy } });
+    },
+    tapMedia: point => stepZoom(1, point),
+  });
+  const scale = view?.scale ?? 0.001;
+  const { x, y } = view?.pos ?? { x: 0, y: 0 };
+  return (
+    <AttachmentViewerFrame viewer={viewer} name={name} author={author} onClose={onClose} onKeyDown={input.onKeyDown}
+      onOpenOriginal={() => openOriginalAttachment(src)} onDownload={() => downloadAttachment(src, name)}
+      footer={<AttachmentZoomControls label={view ? Math.round(scale * 100) + "%" : "—"} step={stepZoom} fit={fit}
+        canZoomOut={view !== null && scale > MIN_SCALE} canZoomIn={view !== null && scale < MAX_SCALE} fill={fill} />}>
+      <div ref={stageRef} className={input.grabbing ? "deck-lightbox-stage deck-lightbox-stage--grabbing" : "deck-lightbox-stage"}
+        {...input.stage}>
+        <img className="deck-lightbox-img" src={src} alt={name} draggable={false} {...input.media}
+          onLoad={event => {
+            const img = event.currentTarget;
+            setNaturalSize({ width: Math.max(img.naturalWidth, 1), height: Math.max(img.naturalHeight, 1) });
+          }}
+          style={{ opacity: view ? 1 : 0, transform: "translate(calc(-50% + " + x + "px), calc(-50% + " + y + "px)) scale(" + scale + ")" }} />
+      </div>
+    </AttachmentViewerFrame>
+  );
 }
 
-export function downloadAttachment(src: string, name: string): void {
-  const link = document.createElement("a");
-  link.href = src;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}
-
-export function AttachmentDownload({ src, name }: { src: string; name: string }) {
-  const label = i18n.t("deck.downloadAttachment");
-  return <button type="button" className="deck-attachment-download" aria-label={label + " " + name}
-    data-deck-tooltip={label} onClick={event => { event.stopPropagation(); downloadAttachment(src, name); }}>
-    <IconDownload />
-  </button>;
-}
-
-export function useAttachmentViewer(onClose: () => void, opener?: HTMLElement | null) {
-  const shadow = useContext(ShadowRootContext);
-  const root = shadow?.querySelector<HTMLElement>(".deck-shell") ?? shadow;
-  const [scope, setScope] = useState<PreviewScope | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose);
-  const scopeRef = useRef(scope);
-  closeRef.current = onClose;
-  scopeRef.current = scope;
-
-  useEffect(() => {
-    let current = true;
-    void loadStoredJson<string>(PREVIEW_SCOPE_KEY, "deck").then(value => {
-      if (current) setScope(value === "tab" ? "tab" : "deck");
-    }, () => { if (current) setScope("deck"); });
-    return () => { current = false; };
-  }, []);
-
-  const toggle = useCallback(() => {
-    const next = scopeRef.current === "tab" ? "deck" : "tab";
-    scopeRef.current = next;
-    setScope(next);
-    void saveStoredJson(PREVIEW_SCOPE_KEY, next).catch(() => undefined);
-  }, []);
-
-  const ready = scope !== null;
-  useEffect(() => {
-    if (!ready || !shadow) return;
-    const doc = shadow.host.ownerDocument;
-    const view = doc.defaultView;
-    if (!view) return;
-    const previous = opener ?? shadow.activeElement ?? doc.activeElement;
-    const attachmentId = opener?.dataset.deckAttachmentId;
-    const pane = opener?.closest("[data-pane-id]");
-    const focus = view.requestAnimationFrame(() => {
-      (dialogRef.current?.querySelector<HTMLElement>(controls) ?? dialogRef.current)?.focus({ preventScroll: true });
-    });
-    const handleKey = (event: KeyboardEvent) => {
-      const dialog = dialogRef.current;
-      const focused = shadow.activeElement ?? doc.activeElement;
-      if (!dialog || (scopeRef.current !== "tab" && !dialog.contains(focused))) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        closeRef.current();
-      } else if (event.key === "Tab" && scopeRef.current === "tab") {
-        const items = [...dialog.querySelectorAll<HTMLElement>(controls)].filter(item => item.getClientRects().length > 0);
-        const index = items.indexOf(focused as HTMLElement);
-        const next = event.shiftKey ? (index <= 0 ? items.length - 1 : index - 1) : (index + 1) % items.length;
-        event.preventDefault();
-        event.stopPropagation();
-        (items[next] ?? dialog).focus({ preventScroll: true });
-      }
-    };
-    view.addEventListener("keydown", handleKey, true);
-    return () => {
-      view.cancelAnimationFrame(focus);
-      view.removeEventListener("keydown", handleKey, true);
-      const fallback = attachmentId && pane?.isConnected
-        ? pane.querySelector<HTMLElement>('[data-deck-attachment-id="' + CSS.escape(attachmentId) + '"]')
-        : null;
-      const target = previous instanceof HTMLElement && previous.isConnected ? previous : fallback;
-      target?.focus({ preventScroll: true });
-      // Closing a portal can still be followed by the host's focus recovery.
-      // Retry once after that commit, but never steal an intentional focus move.
-      view.requestAnimationFrame(() => {
-        if (!target?.isConnected || shadow.querySelector(".deck-lightbox-backdrop")) return;
-        const active = shadow.activeElement ?? doc.activeElement;
-        if (active === target || (active && active !== doc.body && active !== shadow.host)) return;
-        target.focus({ preventScroll: true });
-      });
-    };
-  }, [ready, shadow, opener]);
-
-  return { scope, toggle, root, dialogRef };
-}
-
-function AttachmentScopeButton({ scope, toggle }: { scope: PreviewScope; toggle: () => void }) {
-  const label = i18n.t(scope === "tab" ? "deck.previewScopeDeck" : "deck.previewScopeTab");
-  return <button type="button" className="deck-lightbox-btn" aria-label={label} data-deck-tooltip={label}
-    data-deck-preview-toggle="" onClick={toggle}>
-    {scope === "tab" ? <IconFitScreen /> : <IconMaximize />}
-  </button>;
-}
-
-export function AttachmentViewerToolbar({ author, scope, toggle, onOpenOriginal, onDownload, onClose }: {
-  author: AttachmentPreviewAuthor; scope: PreviewScope; toggle: () => void; onOpenOriginal: () => void; onDownload: () => void; onClose: () => void;
-}) {
-  const openLabel = i18n.t("deck.openInNewTab");
-  const downloadLabel = i18n.t("deck.downloadAttachment");
-  const closeLabel = i18n.t("deck.close");
-  return <div className="deck-lightbox-toolbar">
-    <div className="deck-lightbox-author">
-      {author.avatarSrc && <img className="deck-lightbox-author-avatar" key={author.avatarSrc} src={author.avatarSrc}
-        alt="" decoding="async" referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} />}
-      <span className="deck-lightbox-author-name" dir="auto" data-deck-tooltip={author.name}>{author.name}</span>
-    </div>
-    <div className="deck-lightbox-toolbar-actions">
-      <AttachmentScopeButton scope={scope} toggle={toggle} />
-      <button type="button" className="deck-lightbox-btn" aria-label={openLabel}
-        data-deck-tooltip={openLabel} onClick={onOpenOriginal}><IconExternalLink /></button>
-      <button type="button" className="deck-lightbox-btn" aria-label={downloadLabel}
-        data-deck-tooltip={downloadLabel} onClick={onDownload}><IconDownload /></button>
-      <button type="button" className="deck-lightbox-btn deck-lightbox-btn--close" aria-label={closeLabel}
-        data-deck-tooltip={closeLabel} onClick={onClose}><IconClose /></button>
-    </div>
-  </div>;
-}
-
-type AttachmentFooterProps = Pick<React.HTMLAttributes<HTMLDivElement>, "onClick" | "onPointerDown" | "onPointerCancel">
-  & { name: string; children?: React.ReactNode };
-
-export function AttachmentViewerFooter({ name, children, ...events }: AttachmentFooterProps) {
-  return <div className="deck-lightbox-controls" {...events}>
-    <span className="deck-lightbox-filename" data-deck-tooltip={name}>{name}</span>
-    {children}
-  </div>;
-}
-
-export function PdfLightbox({ src, name, size, author, opener, onClose }: {
-  src: string; name: string; size: number; author: AttachmentPreviewAuthor; opener: HTMLElement; onClose: () => void;
-}) {
+export function PdfLightbox({ src, name, size, author, opener, onClose }: AttachmentViewerProps & { size: number }) {
   const viewer = useAttachmentViewer(onClose, opener);
   const stageRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLImageElement>(null);
   const zoomAnchor = useRef<{ x: number; y: number; target: PreviewPoint } | null>(null);
   const panOffset = useRef<PreviewPoint>({ x: 0, y: 0 });
-  const drag = useRef<(PreviewPoint & { pointerId: number; roomX: number; roomY: number }) | null>(null);
-  const [grabbing, setGrabbing] = useState(false);
   const fromPageEnd = useRef(false);
-  const backdropPress = useRef<{ target: HTMLDivElement; x: number; y: number } | null>(null);
   const renderer = useRef<ReturnType<typeof connectPdfRenderer> | null>(null);
   const original = useRef<Blob | null>(null);
   const [fitWidth, setFitWidth] = useState(0);
   const [rasterWidth, setRasterWidth] = useState(0);
   const [zoomIndex, setZoomIndex] = useState(PDF_FIT_INDEX);
   const latestZoomIndex = useRef(zoomIndex);
-  latestZoomIndex.current = zoomIndex;
   const zoom = PDF_ZOOM_LEVELS[zoomIndex];
   const zoomLabel = Math.round(zoom * 100) + "%";
   const [pages, setPages] = useState(0);
@@ -212,9 +114,6 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: {
   const [failure, setFailure] = useState<"large" | "password" | "unavailable" | null>(null);
   const previousPageLabel = i18n.t("deck.pdfPreviousPage");
   const nextPageLabel = i18n.t("deck.pdfNextPage");
-  const zoomOutLabel = i18n.t("deck.zoomOut");
-  const zoomInLabel = i18n.t("deck.zoomIn");
-  const fitLabel = i18n.t("deck.fitToScreen");
   const ready = viewer.scope !== null;
 
   useEffect(() => {
@@ -310,31 +209,8 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: {
       paper.style.transform = "translate(" + x + "px," + y + "px)";
     }
   };
-  const startPan = (event: React.PointerEvent<HTMLImageElement>) => {
-    if (!event.isPrimary || event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    backdropPress.current = null;
-    drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, ...panRoom() };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setGrabbing(true);
-  };
-  const movePan = (event: React.PointerEvent<HTMLImageElement>) => {
-    const active = drag.current;
-    if (!active || active.pointerId !== event.pointerId) return;
-    event.stopPropagation();
-    panBy(event.clientX - active.x, event.clientY - active.y, active);
-    active.x = event.clientX;
-    active.y = event.clientY;
-  };
-  const endPan = (event: React.PointerEvent<HTMLImageElement>) => {
-    if (drag.current?.pointerId !== event.pointerId) return;
-    drag.current = null;
-    setGrabbing(false);
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-  };
-  const changeZoom = (index: number, point?: PreviewPoint) => {
-    const next = Math.max(0, Math.min(PDF_ZOOM_LEVELS.length - 1, index));
+  const stepZoom = (steps: number, point?: PreviewPoint) => {
+    const next = Math.max(0, Math.min(PDF_ZOOM_LEVELS.length - 1, latestZoomIndex.current + steps));
     if (next === latestZoomIndex.current) return;
     const stage = stageRef.current?.getBoundingClientRect();
     const paper = pageRef.current?.getBoundingClientRect();
@@ -349,9 +225,6 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: {
     latestZoomIndex.current = next;
     setZoomIndex(next);
   };
-  usePreviewWheelZoom(stageRef, ready && image?.page === page && !failure, (steps, point) => {
-    changeZoom(latestZoomIndex.current + steps, point);
-  });
   useLayoutEffect(() => {
     panOffset.current = { x: 0, y: 0 };
     pageRef.current?.style.removeProperty("transform");
@@ -359,11 +232,10 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: {
   useLayoutEffect(() => {
     const anchor = zoomAnchor.current;
     zoomAnchor.current = null;
-    const stage = stageRef.current;
     const paper = pageRef.current?.getBoundingClientRect();
-    if (!anchor || !stage || !paper) return;
-    stage.scrollLeft += paper.left + anchor.x * paper.width - anchor.target.x;
-    stage.scrollTop += paper.top + anchor.y * paper.height - anchor.target.y;
+    if (!anchor || !paper) return;
+    panBy(anchor.target.x - paper.left - anchor.x * paper.width,
+      anchor.target.y - paper.top - anchor.y * paper.height);
   }, [zoom]);
 
   const resetFit = () => {
@@ -394,64 +266,53 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: {
       const url = URL.createObjectURL(original.current);
       window.open(url, "_blank", "noopener,noreferrer");
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } else {
-      void chrome.runtime.sendMessage({ type: "mattermost-deck:open-tab", url: src }).catch(() => undefined);
-    }
+    } else openOriginalAttachment(src);
   };
-  const onBackdropPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    backdropPress.current = event.isPrimary && event.button === 0 && event.target === event.currentTarget
-      ? { target: event.currentTarget, x: event.clientX, y: event.clientY }
-      : null;
-  };
-  const onBackdropClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const press = backdropPress.current;
-    backdropPress.current = null;
-    if (press?.target === event.currentTarget && event.target === event.currentTarget &&
-        Math.hypot(press.x - event.clientX, press.y - event.clientY) <= 6) onClose();
-  };
-  const cancelBackdropPress = () => { backdropPress.current = null; };
-  if (!viewer.root || !viewer.scope) return null;
-  return createPortal(
-    <div className="deck-lightbox-backdrop deck-pdf-viewer" data-preview-scope={viewer.scope}
-      ref={viewer.dialogRef} role="dialog" tabIndex={-1} aria-modal={viewer.scope === "tab" || undefined} aria-label={name}
-      onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
-      onKeyDown={event => {
-        if (!pages || failure || event.altKey || event.ctrlKey || event.metaKey) return;
-        const next = event.key === "+" || event.key === "=" ? zoomIndex + 1
-          : event.key === "-" ? zoomIndex - 1 : null;
-        if (event.key === "0") resetFit();
-        else if (next !== null) changeZoom(next);
-        else {
-          const step = event.shiftKey ? 64 : 24;
-          if (event.key === "ArrowLeft") panBy(step, 0);
-          else if (event.key === "ArrowRight") panBy(-step, 0);
-          else if (event.key === "ArrowUp") panBy(0, step);
-          else if (event.key === "ArrowDown") panBy(0, -step);
-          else if (event.key === "PageUp") movePageView(-1);
-          else if (event.key === "PageDown") movePageView(1);
-          else if (event.key === "Home") {
-            if (page === 1) stageRef.current?.scrollTo(0, 0);
-            else goToPage(1);
-          } else if (event.key === "End") {
-            if (page === pages && stageRef.current) stageRef.current.scrollTop = stageRef.current.scrollHeight;
-            else goToPage(pages, true);
-          }
-          else return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-      }}>
-      <AttachmentViewerToolbar author={author} scope={viewer.scope} toggle={viewer.toggle} onOpenOriginal={openTab}
-        onDownload={() => downloadAttachment(src, name)} onClose={onClose} />
-      <div className={grabbing ? "deck-pdf-stage deck-pdf-stage--grabbing" : "deck-pdf-stage"} ref={stageRef} aria-busy={!failure && image?.page !== page}
-        onPointerDown={onBackdropPointerDown} onPointerCancel={cancelBackdropPress} onClick={onBackdropClick}>
+  const input = useAttachmentPreviewInput({
+    stageRef, dialogRef: viewer.dialogRef, ready: ready && image?.page === page && !failure,
+    close: onClose, stepZoom, fit: resetFit, pan: panBy,
+    beginPan: () => {
+      const room = panRoom();
+      return (dx, dy) => panBy(dx, dy, room);
+    },
+    extraKey: key => {
+      if (!pages || failure) return false;
+      if (key === "PageUp") movePageView(-1);
+      else if (key === "PageDown") movePageView(1);
+      else if (key === "Home") {
+        if (page === 1) stageRef.current?.scrollTo(0, 0);
+        else goToPage(1);
+      } else if (key === "End") {
+        if (page === pages && stageRef.current) stageRef.current.scrollTop = stageRef.current.scrollHeight;
+        else goToPage(pages, true);
+      } else return false;
+      return true;
+    },
+  });
+  return (
+    <AttachmentViewerFrame viewer={viewer} pdf name={name} author={author} onKeyDown={input.onKeyDown}
+      onOpenOriginal={openTab} onDownload={() => downloadAttachment(src, name)} onClose={onClose}
+      footer={pages > 0 && !failure && <div className="deck-pdf-footer-actions">
+        <AttachmentZoomControls pdf label={zoomLabel} step={stepZoom} fit={resetFit}
+          canZoomOut={zoomIndex > 0} canZoomIn={zoomIndex < PDF_ZOOM_LEVELS.length - 1} />
+        <div className="deck-lightbox-zoom-group deck-pdf-nav">
+          <AttachmentViewerControl label={previousPageLabel} unavailable={page <= 1} onActivate={() => goToPage(page - 1)}>
+            <ArrowIcon direction="left" />
+          </AttachmentViewerControl>
+          <span className="deck-pdf-page-number" data-deck-pdf-page-count="" aria-live="polite">{page} / {pages}</span>
+          <AttachmentViewerControl label={nextPageLabel} unavailable={page >= pages} onActivate={() => goToPage(page + 1)}>
+            <ArrowIcon direction="right" />
+          </AttachmentViewerControl>
+        </div>
+      </div>}>
+      <div className={input.grabbing ? "deck-pdf-stage deck-pdf-stage--grabbing" : "deck-pdf-stage"}
+        ref={stageRef} aria-busy={!failure && image?.page !== page} {...input.stage}>
         {failure
           ? <p className="deck-pdf-status" role="status">{i18n.t("deck.pdfPreviewUnavailable")}</p>
           : image?.page === page
             ? <img className="deck-pdf-page" ref={pageRef} src={image.url} alt={name + " " + page + " / " + pages} draggable={false}
               style={{ width: "min(" + zoom * 100 + "%, " + PDF_FIT_MAX_WIDTH * zoom + "px)" }}
-              onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan}
-              onPointerCancel={endPan} onLostPointerCapture={endPan}
+              {...input.media}
               onLoad={() => {
                 if (!fromPageEnd.current || !stageRef.current) return;
                 fromPageEnd.current = false;
@@ -460,32 +321,6 @@ export function PdfLightbox({ src, name, size, author, opener, onClose }: {
               onError={() => { renderer.current?.close(); setFailure("unavailable"); }} />
             : <p className="deck-pdf-status" role="status">{i18n.t("deck.pdfPreviewLoading")}</p>}
       </div>
-      <AttachmentViewerFooter name={name} onPointerDown={onBackdropPointerDown}
-        onPointerCancel={cancelBackdropPress} onClick={onBackdropClick}>
-        {pages > 0 && !failure && <div className="deck-pdf-footer-actions">
-          <div className="deck-lightbox-zoom-group deck-pdf-zoom">
-            <button type="button" className="deck-lightbox-ctrl" aria-label={zoomOutLabel} data-deck-tooltip={zoomOutLabel}
-              disabled={zoomIndex === 0} onClick={() => changeZoom(zoomIndex - 1)}><IconZoomOut /></button>
-            <button type="button" className="deck-lightbox-ctrl deck-lightbox-ctrl--scale" data-deck-pdf-zoom=""
-              data-deck-tooltip={fitLabel} aria-label={fitLabel + " (" + zoomLabel + ")"} onClick={resetFit}>
-              {zoomLabel}
-            </button>
-            <button type="button" className="deck-lightbox-ctrl" aria-label={zoomInLabel} data-deck-tooltip={zoomInLabel}
-              disabled={zoomIndex === PDF_ZOOM_LEVELS.length - 1} onClick={() => changeZoom(zoomIndex + 1)}><IconZoomIn /></button>
-          </div>
-          <div className="deck-lightbox-zoom-group deck-pdf-nav">
-            <button type="button" className="deck-lightbox-ctrl" aria-label={previousPageLabel} data-deck-tooltip={previousPageLabel}
-              disabled={page <= 1} onClick={() => goToPage(page - 1)}>
-              <ArrowIcon direction="left" />
-            </button>
-            <span className="deck-pdf-page-number" data-deck-pdf-page-count="" aria-live="polite">{page} / {pages}</span>
-            <button type="button" className="deck-lightbox-ctrl" aria-label={nextPageLabel} data-deck-tooltip={nextPageLabel}
-              disabled={page >= pages} onClick={() => goToPage(page + 1)}>
-              <ArrowIcon direction="right" />
-            </button>
-          </div>
-        </div>}
-
-      </AttachmentViewerFooter>
-    </div>, viewer.root);
+    </AttachmentViewerFrame>
+  );
 }

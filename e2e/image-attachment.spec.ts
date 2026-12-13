@@ -368,6 +368,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
             const stage = dialog?.querySelector(".deck-pdf-stage");
             const stageBox = stage?.getBoundingClientRect();
             const pageBox = img?.getBoundingClientRect();
+            const nextButton = dialog?.querySelector(".deck-pdf-nav button:last-child");
             const background = (element?: Element | null) => element && getComputedStyle(element).backgroundColor;
             const toggle = dialog?.querySelector("[data-deck-preview-toggle]")?.getBoundingClientRect();
             const togglePoint = toggle ? { x: toggle.x + toggle.width / 2, y: toggle.y + toggle.height / 2 } : null;
@@ -387,6 +388,11 @@ test("image and file attachments preserve their controls in a narrow channel pan
               pdfZoomIn: pointOf(dialog?.querySelector(".deck-pdf-zoom button:last-child")),
               pdfZoomOut: pointOf(dialog?.querySelector(".deck-pdf-zoom button:first-child")),
               pdfZoomReset: pointOf(dialog?.querySelector("[data-deck-pdf-zoom]")),
+              pdfNext: pointOf(nextButton),
+              pdfNextUnavailableFocused: nextButton?.getAttribute("aria-disabled") === "true" && nextButton === root?.activeElement,
+              previewFooterPoint: pointOf(dialog?.querySelector(".deck-lightbox-filename")),
+              imageTop: pageBox?.top ?? 0,
+              imageLeft: pageBox?.left ?? 0,
               pdfWidth: pageBox?.width ?? 0,
               rasterWidth: img?.naturalWidth ?? 0,
               pdfScrollableX: !!stage && stage.scrollWidth > stage.clientWidth,
@@ -496,6 +502,16 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, postDialogOpen: false });
       await viewer("pdf");
       await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({ open: true, mode: "deck", pageCentered: true });
+      const nextPage = (await viewer())?.pdfNext;
+      if (!nextPage) throw new Error("Missing PDF next-page control");
+      await page.mouse.click(nextPage.x, nextPage.y);
+      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({
+        page: "2 / 2", pdfNextUnavailableFocused: true,
+      });
+      await page.keyboard.press("Escape");
+      await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, postDialogOpen: false });
+      await viewer("pdf");
+      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({ open: true, mode: "deck", pageCentered: true });
       await page.keyboard.press("PageDown");
       await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({
         page: "2 / 2", rendered: true, imageAlt: "two-page-preview.pdf 2 / 2", tallPageStartsAtTop: true,
@@ -514,7 +530,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await expect.poll(() => viewer()).toMatchObject({ page: "2 / 2", pdfScrollTop: 0 });
       await page.keyboard.press("PageDown");
       await expect.poll(() => viewer()).toMatchObject({ page: "2 / 2", pdfStageScrolled: true });
-      expect(pdfRequests).toBe(2);
+      expect(pdfRequests).toBe(3);
       const toggle = (await viewer())?.togglePoint;
       if (!toggle) throw new Error("Missing preview size toggle");
       await page.mouse.click(toggle.x, toggle.y);
@@ -555,6 +571,15 @@ test("image and file attachments preserve their controls in a narrow channel pan
       const outside = pdfTab?.pdfBackgroundPoint;
       if (!outside || !pdfTab) throw new Error("Missing letterboxed background");
       expect(pdfTab.previewToolbar.map(button => button.width)).toEqual([36, 36, 36, 36]);
+      if (!pdfTab.previewFooterPoint) throw new Error("Missing PDF footer");
+      await page.mouse.click(pdfTab.previewFooterPoint.x, pdfTab.previewFooterPoint.y);
+      await expect.poll(() => viewer()).toMatchObject({ open: true, page: "1 / 2" });
+      await page.mouse.move(outside.x, outside.y);
+      await page.mouse.down();
+      await page.mouse.move(outside.x + 35, outside.y, { steps: 3 });
+      await page.mouse.move(outside.x, outside.y, { steps: 3 });
+      await page.mouse.up();
+      await expect.poll(() => viewer()).toMatchObject({ open: true, page: "1 / 2" });
       await page.mouse.click(outside.x, outside.y);
       await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, pdfOverlay: false, postDialogOpen: false, pdfIconAligned: true });
       await viewer("image");
@@ -574,10 +599,31 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await expect.poll(async () => (await viewer())?.imageScale).not.toBe(imagePreview.imageScale);
       await page.keyboard.press("0");
       await expect.poll(async () => (await viewer())?.imageScale).toBe(imagePreview.imageScale);
+      await page.mouse.move(imagePreview.pagePoint.x, imagePreview.pagePoint.y);
+      await page.mouse.down();
+      await page.mouse.move(imagePreview.pagePoint.x + 35, imagePreview.pagePoint.y + 24, { steps: 6 });
+      await page.mouse.up();
+      await expect.poll(() => viewer()).toMatchObject({ open: true, imageScale: imagePreview.imageScale });
+      await expect.poll(async () => (await viewer())?.imageLeft ?? 0).toBeGreaterThan(imagePreview.imageLeft + 20);
+      await page.keyboard.press("ArrowDown");
+      await expect.poll(async () => (await viewer())?.imageTop ?? 0).toBeLessThan(imagePreview.imageTop + 12);
+      await page.keyboard.press("0");
+      await expect.poll(() => viewer()).toMatchObject({
+        open: true, imageScale: imagePreview.imageScale, imageTop: imagePreview.imageTop, imageLeft: imagePreview.imageLeft,
+      });
+      await page.mouse.click(imagePreview.pagePoint.x, imagePreview.pagePoint.y);
+      await expect.poll(async () => (await viewer())?.imageScale).not.toBe(imagePreview.imageScale);
+      await page.keyboard.press("0");
       await viewer("toggle");
       await expect.poll(() => viewer()).toMatchObject({ mode: "deck", fullTab: false });
       const imageOutside = (await viewer())?.imageBackgroundPoint;
       if (!imageOutside) throw new Error("Missing image backdrop");
+      await page.mouse.move(imageOutside.x, imageOutside.y);
+      await page.mouse.down();
+      await page.mouse.move(imageOutside.x + 20, imageOutside.y, { steps: 3 });
+      await page.mouse.move(imageOutside.x, imageOutside.y, { steps: 3 });
+      await page.mouse.up();
+      await expect.poll(() => viewer()).toMatchObject({ open: true, imageScale: imagePreview.imageScale });
       await page.mouse.click(imageOutside.x, imageOutside.y);
       await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnImage: true, imageOverlay: false });
 
