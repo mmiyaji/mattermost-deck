@@ -7,7 +7,7 @@ Chrome Web Store の「プライバシーへの取り組み」タブで使用す
 - 公式サイト: https://mattermost-deck.ruhenheim.org/
 - サポートURL: https://github.com/mmiyaji/mattermost-deck/issues
 - プライバシーポリシーURL: https://mattermost-deck.ruhenheim.org/privacy/
-- ストア用スクリーンショット（1280 × 800）: [日本語](assets/webstore/screenshots/ja)・[英語](assets/webstore/screenshots/en)。メンション＋2つのスレッド（ライト）、同じ配置の投稿一覧、メンション＋2つのスレッド（ダーク）の順に掲載します。
+- ストア用スクリーンショット（1280 × 800）: [日本語](assets/webstore/screenshots/ja)・[英語](assets/webstore/screenshots/en)。メンションと上下2つのチャンネル（ライト）、自動幅を選んだビューメニュー、メンションと上下2つのチャンネル（ダーク）の順に掲載します。
 
 ## v1.6.1 リリースノート
 
