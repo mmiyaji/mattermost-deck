@@ -169,6 +169,8 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
             width: Math.round(guide.closest(".deck-pane-frame")!.getBoundingClientRect().width),
             headerHeight: guide.parentElement!.getBoundingClientRect().height,
             pointerEvents: getComputedStyle(guide).pointerEvents,
+            fade: getComputedStyle(guide, "::before").backgroundImage,
+            backdropFilter: getComputedStyle(guide, "::before").backdropFilter,
             line: getComputedStyle(guide.querySelector(".deck-width-guide-axis")!).borderTopStyle,
           })),
           paneIds: [...shadow.querySelectorAll<HTMLElement>("[data-pane-id]")].map(node => node.dataset.paneId).sort(),
@@ -457,6 +459,8 @@ test("the resize guide distinguishes active, automatic and fixed widths and hono
       .toBe("Fixed " + (await inspect(pane("watch")))!.target!.width + " px");
     for (const guide of await guides()) {
       expect(guide.pointerEvents).toBe("none");
+      expect(guide.fade).toMatch(/^linear-gradient\(/);
+      expect(guide.backdropFilter).toBe("none");
       expect(guide.line).toBe(guide.id === "auto" ? "dashed" : "solid");
       const prefix = guide.id === "auto" ? "Auto " : "Fixed ";
       expect(guide.text).toBe(prefix + guide.width + " px");
@@ -472,10 +476,14 @@ test("the resize guide distinguishes active, automatic and fixed widths and hono
     await expect.poll(guides).toEqual([]);
     expect((await stored())[0].autoWidthLock).toBeUndefined();
 
+    await page.emulateMedia({ forcedColors: "active" });
     await drag(30);
+    await expect.poll(guides).toHaveLength(3);
+    for (const guide of await guides()) expect(guide.fade).toBe("none");
     await page.mouse.up();
     await expect.poll(async () => (await stored())[0].autoWidthLock).toBeGreaterThan(0);
     await expect.poll(guides).toEqual([]);
+    await page.emulateMedia({ forcedColors: "none" });
 
     await click(VIEWS);
     await click(WIDTH_MODE.replace("%s", "manual"));

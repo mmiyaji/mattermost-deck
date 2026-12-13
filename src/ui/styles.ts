@@ -3945,6 +3945,17 @@ export const railCssText = `
     color: var(--deck-width-guide-ink);
   }
   .deck-width-guide:not([hidden]) { display: grid; place-items: center; }
+  /* A paint-only tint behind the ruler, not a backdrop filter or another row. */
+  @media (forced-colors: none) {
+    .deck-width-guide:not([hidden])::before {
+      content: ""; position: absolute; inset: -13px -4px;
+      background: linear-gradient(to bottom, transparent 0%,
+        color-mix(in srgb, var(--deck-panel) 84%, transparent) 35%,
+        color-mix(in srgb, var(--deck-panel) 94%, transparent) 58%,
+        color-mix(in srgb, var(--deck-panel) 72%, transparent) 74%, transparent 100%);
+      pointer-events: none;
+    }
+  }
   .deck-width-guide[data-width-guide="active"] { --deck-width-guide-ink: var(--deck-interaction-cue); }
   .deck-width-guide-axis {
     position: absolute; inset-inline: 3px; inset-block-start: 50%;
