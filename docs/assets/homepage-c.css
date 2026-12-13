@@ -112,10 +112,12 @@ main{padding:0 0 48px;display:grid;gap:0}
 .quick-setup{padding:16px 0 36px;text-align:center;border-top:1px solid var(--line2)}
 .quick-setup h2{font-size:28px;font-weight:600;margin:0 0 16px;line-height:1.35}
 .setup-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;list-style:none;counter-reset:setup;margin:0;padding:0;text-align:left}
-.setup-overview li{display:flex;align-items:center;gap:16px;counter-increment:setup;min-width:0}
+.setup-overview li{display:flex;align-items:flex-start;gap:16px;counter-increment:setup;min-width:0}
 .setup-overview li::before{content:counter(setup);display:grid;place-items:center;width:36px;height:36px;flex:none;background:var(--btn);color:#fff;border-radius:50%;font-weight:600}
 .setup-overview a{color:var(--text);font-weight:600;font-size:20px;text-decoration:none;text-underline-offset:5px}
 .setup-overview a:hover{text-decoration:underline}
+.setup-overview li p{font-size:15px;color:var(--soft);margin:4px 0 0}
+#setup-details .card p+p{margin-top:12px}
 .text-link{display:inline-block;margin-top:22px;font-size:15px;text-underline-offset:4px}
 .install-actions{display:flex;align-items:center;justify-content:center;gap:28px;padding:32px 0;border-top:1px solid var(--line2)}
 .sub{display:block;font-size:15px;font-weight:400;color:var(--soft);margin-top:8px}
@@ -230,7 +232,7 @@ details p{margin:0 0 10px;color:var(--soft);font-size:15px}
   .quick-setup h2{font-size:24px}
   .setup-overview{grid-template-columns:1fr;gap:18px}
   .setup-overview a{font-size:18px;min-height:44px;display:flex;align-items:center}
-  .setup-overview li::before{width:32px;height:32px}
+  .setup-overview li::before{width:32px;height:32px;margin-top:6px}
   .pane,.cols{padding-block:28px}
   .pane>h2{font-size:24px}
   .cols{gap:24px}
@@ -240,3 +242,5 @@ details p{margin:0 0 10px;color:var(--soft);font-size:15px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+
+.preview-note{margin:8px 2px 0;color:var(--soft);font-size:13px;text-align:right}
