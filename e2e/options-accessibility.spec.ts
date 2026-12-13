@@ -551,6 +551,49 @@ test("performance purposes and the settings title follow the selected language",
   }
 });
 
+test("Save and Discard stay beside the settings' left edge on ultrawide and narrow screens", async () => {
+  const fixture = await openOptions();
+  const { page } = fixture;
+  try {
+    await seedProfiles(page);
+    const footer = page.getByTestId("options-save-footer");
+    const save = page.getByTestId("options-save");
+    const discard = footer.getByRole("button", { name: "Discard changes", exact: true });
+    const heading = page.locator(".options-panel-header h2");
+    await editTeam(page, "layout-test");
+    await expect(footer).toHaveAttribute("data-state", "dirty");
+    for (const width of [3440, 1440, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      await expect(save).toBeInViewport();
+      await expect(discard).toBeInViewport();
+      const [left, keep, remove, bar] = await Promise.all([
+        heading.boundingBox(), save.boundingBox(), discard.boundingBox(), footer.boundingBox(),
+      ]);
+      expect(Math.abs(keep!.x - left!.x)).toBeLessThanOrEqual(2);
+      expect(remove!.x - (keep!.x + keep!.width)).toBeGreaterThanOrEqual(4);
+      expect(remove!.x - (keep!.x + keep!.width)).toBeLessThanOrEqual(12);
+      expect(Math.abs(remove!.y - keep!.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(bar!.y + bar!.height - 850)).toBeLessThanOrEqual(2);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+    }
+    await save.focus();
+    await page.keyboard.press("Tab");
+    await expect(discard).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("textbox", { name: "Team (optional)", exact: true })).toHaveValue("");
+    await expect(save).toBeDisabled();
+    await expect(discard).toBeDisabled();
+
+    await page.setViewportSize({ width: 3440, height: 850 });
+    await page.getByTestId("options-nav-appearance").click();
+    await page.getByTestId("post-reactions").uncheck();
+    const undo = page.getByTestId("appearance-undo");
+    await expect(undo).toBeEnabled();
+    await expect(save).toHaveCount(0);
+    expect(Math.abs((await undo.boundingBox())!.x - (await heading.boundingBox())!.x)).toBeLessThanOrEqual(2);
+  } finally { await closeOptions(fixture); }
+});
+
 test("read-only panels drop the save footer but keep it while a draft is pending", async () => {
   const fixture = await openOptions();
   const { page } = fixture;

@@ -167,7 +167,7 @@ export const settingsShellCss = `
     background: color-mix(in srgb, var(--settings-surface) 95%, var(--settings-accent));
   }
   .options-save-footer-inner { max-width: none; margin: 0; min-width: 0; }
-  .options-save-message { display: grid; gap: 2px; min-width: 0; }
+  .options-save-message { display: grid; flex: 1 1 180px; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
   .options-save-footer[data-state="dirty"] .options-status { color: var(--settings-text); font-weight: 700; }
   .options-save-footer[data-state="dirty"] .options-status::before {
     content: ""; display: inline-block; inline-size: 7px; block-size: 7px; border-radius: 50%;

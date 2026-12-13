@@ -859,7 +859,7 @@ const pageCss = `
   .options-save-footer-inner {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 12px;
     max-width: 740px;
     margin: 0 auto;
@@ -4401,6 +4401,17 @@ function OptionsApp(): React.JSX.Element {
           <footer className="options-save-footer" data-testid="options-save-footer"
             data-state={appearanceFailed ? "error" : appearanceSaving ? "saving" : appearanceDirty ? "preview" : appearance.state === "saved" ? "saved" : "clean"}>
             <div className="options-save-footer-inner">
+              <div className="options-save-actions">
+                {appearanceFailed ? <>
+                  <button type="button" className="options-button" onClick={appearance.retry}>{t("deck.retry")}</button>
+                  <button type="button" className="options-button options-button--ghost" onClick={() => appearance.discard(settings)}>
+                    {t("options.discardChanges")}
+                  </button>
+                </> : appearance.canUndo && <button type="button" className="options-button options-button--ghost"
+                  data-testid="appearance-undo" disabled={appearanceSaving || appearanceDirty || saving} onClick={appearance.undo}>
+                  {t("options.appearanceUndo")}
+                </button>}
+              </div>
               <div className="options-save-message">
                 <span id="options-save-status" className={`options-status${appearanceFailed ? " options-status--error" : ""}`}
                   role={appearanceFailed ? "alert" : "status"} aria-atomic="true">
@@ -4411,23 +4422,28 @@ function OptionsApp(): React.JSX.Element {
                 {hasUnsavedChanges && !appearanceDirty &&
                   <span className="options-save-guidance">{t("options.appearanceOtherDraft")}</span>}
               </div>
-              <div className="options-save-actions">
-                {appearanceFailed ? <>
-                  <button type="button" className="options-button options-button--ghost" onClick={() => appearance.discard(settings)}>
-                    {t("options.discardChanges")}
-                  </button>
-                  <button type="button" className="options-button" onClick={appearance.retry}>{t("deck.retry")}</button>
-                </> : appearance.canUndo && <button type="button" className="options-button options-button--ghost"
-                  data-testid="appearance-undo" disabled={appearanceSaving || appearanceDirty || saving} onClick={appearance.undo}>
-                  {t("options.appearanceUndo")}
-                </button>}
-              </div>
             </div>
           </footer>
           ) : showSaveFooter && (
           <footer className="options-save-footer" data-testid="options-save-footer"
             data-state={saveError ? "error" : saving ? "saving" : hasUnsavedChanges ? "dirty" : savedNotice ? "saved" : "clean"}>
             <div className="options-save-footer-inner">
+              <div className="options-save-actions">
+                <button
+                  type="button"
+                  data-testid="options-save"
+                  className="options-button"
+                  onClick={() => void handleSave()}
+                  disabled={!loaded || saving || appearanceSaving || !hasUnsavedChanges}
+                  aria-describedby="options-save-status"
+                >
+                  {saving ? text.saving : text.save}
+                </button>
+                <button type="button" className="options-button options-button--ghost"
+                  disabled={!hasUnsavedChanges || saving || appearanceSaving} onClick={resetDraft}>
+                  {t("options.discardChanges")}
+                </button>
+              </div>
               <div className="options-save-message">
               <span
                 id="options-save-status"
@@ -4449,22 +4465,6 @@ function OptionsApp(): React.JSX.Element {
               >
                 {loaded ? saveError ?? (saving ? text.saving : hasUnsavedChanges ? t("options.unsavedChanges") : savedNotice ? text.saved : t("options.noUnsavedChanges")) : loadError ? "" : text.saving}
               </span>
-              </div>
-              <div className="options-save-actions">
-              <button type="button" className="options-button options-button--ghost"
-                disabled={!hasUnsavedChanges || saving || appearanceSaving} onClick={resetDraft}>
-                {t("options.discardChanges")}
-              </button>
-              <button
-                type="button"
-                data-testid="options-save"
-                className="options-button"
-                onClick={() => void handleSave()}
-                disabled={!loaded || saving || appearanceSaving || !hasUnsavedChanges}
-                aria-describedby="options-save-status"
-              >
-                {saving ? text.saving : text.save}
-              </button>
               </div>
             </div>
           </footer>

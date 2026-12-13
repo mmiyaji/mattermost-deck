@@ -45,8 +45,10 @@ export const settingsExperienceCss = `
   .options-nav-group + .options-nav-group { border-top: 1px solid rgba(123,178,255,.2); margin-top: 12px; padding-top: 12px; }
   .options-nav-group > h2 { font-size: 11px; font-weight: 600; color: #8facd5; padding: 8px 12px; }
   .options-save-footer-inner { gap: 12px; flex-wrap: wrap; }
-  .options-save-actions, .options-switch-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-  .options-save-actions { margin-left: auto; }
+  .options-save-actions, .options-switch-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .options-save-actions { flex: none; max-inline-size: 100%; }
+  .options-save-actions:empty { display: none; }
+  .options-switch-actions { justify-content: flex-end; }
   .options-switch-dialog { margin: auto; max-width: min(540px, calc(100vw - 32px)); padding: 24px; border-radius: 12px; border: 1px solid #496583; background: #142237; color: #e5eefb; }
   .options-switch-dialog::backdrop { background: rgba(0,0,0,.55); }
   .options-switch-dialog h2 { font-size: 18px; }
