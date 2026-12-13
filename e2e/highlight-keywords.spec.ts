@@ -2,6 +2,7 @@ import { test, expect, chromium } from "@playwright/test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 const baseUrl = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 const stateFile =
@@ -150,6 +151,7 @@ test("highlight keywords are rendered with Mattermost mention colors", async () 
       });
     }, { serverUrl: baseUrl, ignoredKeyword, keyword });
 
+    await waitForInstalledOptions(context, sw);
     const page = await context.newPage();
     await page.addInitScript(() => {
       window.localStorage.setItem("mattermostDeck.debugLogs", "1");

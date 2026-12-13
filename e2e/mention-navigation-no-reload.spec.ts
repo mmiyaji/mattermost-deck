@@ -103,6 +103,10 @@ test(`opening a reply during ${phase} preserves every mention pane`, async ({}, 
       }, args: [selector, click] });
       return result.result;
     }, { origin, selector, click });
+    // A cold Mentions pane uses an indeterminate status; cached refreshes
+    // retain their determinate progress bar. Both are still loading.
+    const progress = ':is(.deck-mention-loading[role="status"], [role="progressbar"])';
+    const mentionsProgress = `[data-deck-column-id="mentions"] ${progress}`;
     const source = phase === 'initial loading' ? '[data-deck-column-id="review"]' : '[data-deck-column-id="mentions"]';
     await expect.poll(async () => (await inspect(`${source} .deck-card--post`))?.text, { timeout: 15_000, message: "Initial mention collection" }).toContain("Review fixture").catch(async error => {
       console.log("Review fixture diagnostic", await inspect(".deck-shell"), await inspect(source), searchRequests, requests);
@@ -111,7 +115,7 @@ test(`opening a reply during ${phase} preserves every mention pane`, async ({}, 
 
     if (phase === 'reconnecting') {
       await expect.poll(() => connections).toBe(1);
-      await expect.poll(() => inspect('[data-deck-column-id="mentions"] [role="progressbar"]')).toBeNull();
+      await expect.poll(() => inspect(mentionsProgress)).toBeNull();
       const beforeReconnectSearches = searchRequests;
       holdSearch = true;
       disconnect!();
@@ -121,7 +125,7 @@ test(`opening a reply during ${phase} preserves every mention pane`, async ({}, 
       await expect.poll(() => searchRequests, { timeout: 15000 }).toBeGreaterThan(beforeReconnectSearches);
     }
     if (phase === 'refreshing') {
-      await expect.poll(() => inspect('[data-deck-column-id="mentions"] [role="progressbar"]')).toBeNull();
+      await expect.poll(() => inspect(mentionsProgress)).toBeNull();
       const beforeRefreshSearches = searchRequests;
       holdSearch = true;
       await inspect('[data-deck-column-id="mentions"] [data-pane-settings-toggle]', true);
@@ -140,9 +144,9 @@ test(`opening a reply during ${phase} preserves every mention pane`, async ({}, 
       }, { timeout: 30_000, message: "Feed reconciliation settles" }).toBe(true);
       // Reconnect can cancel the old scan while its shared HTTP request is
       // still held. The socket and server request above establish that phase.
-      if (phase !== 'reconnecting') await expect.poll(() => inspect('[data-deck-column-id="mentions"] [role="progressbar"]')).not.toBeNull();
+      if (phase !== 'reconnecting') await expect.poll(() => inspect(mentionsProgress)).not.toBeNull();
     } else {
-      await expect.poll(() => inspect(`${source} [role="progressbar"]`)).toBeNull();
+      await expect.poll(() => inspect(`${source} ${progress}`)).toBeNull();
     }
     const feedRequests = () => requests.filter(p => p === "/users/me" || p.includes("/posts/search") || p.includes("/threads"));
     const baseline = searchRequests;

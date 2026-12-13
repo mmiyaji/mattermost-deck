@@ -8,7 +8,7 @@ const baseUrl = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 
 async function openProfilesPanel(page: import("@playwright/test").Page) {
   await page.getByTestId("options-nav-profiles").click();
-  await expect(page.getByRole("heading", { name: /Profiles|プロファイル/i })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: /^(Profiles|プロファイル)$/i, level: 2 })).toBeVisible({ timeout: 10_000 });
 }
 
 test("options page shows server-scoped profiles", async () => {
