@@ -78,7 +78,9 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
           columnHitWidth: columnHandle?.getBoundingClientRect().width,
           rowHitHeight: rowHandle?.getBoundingClientRect().height,
           rowEndPadding: rows.map(row => parseFloat(getComputedStyle(row).paddingInlineEnd)),
-          topGap: Math.round(Math.min(...panes.map(pane => pane.getBoundingClientRect().top)) - menu.getBoundingClientRect().bottom),
+          topGap: Math.round(Math.min(...panes.map(pane => pane.getBoundingClientRect().top)) - viewport.getBoundingClientRect().top),
+          bottomGap: Math.round(viewport.getBoundingClientRect().bottom - deckBottom),
+          headerInset: Math.round(viewport.getBoundingClientRect().top - menu.getBoundingClientRect().bottom),
           rightGap: Math.round(viewport.getBoundingClientRect().right - deckRight),
           leftGap: Math.round(Math.min(...panes.map(pane => pane.getBoundingClientRect().left)) - viewport.getBoundingClientRect().left),
           delta: Math.round(deckBottom - nativeBottom),
@@ -90,8 +92,11 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
       return result ?? null;
     }, origin);
 
-    const aligned = { padding: 6, rightPadding: 6, leftGap: 6, topGap: 7, scroll: false,
-      columnGaps: [6, 6, 6, 6], rowGap: 6, rowEndPadding: [0, 0], columnHitWidth: 20, rowHitHeight: 12 };
+    const spacing = (gap: number) => ({
+      padding: gap, rightPadding: gap, leftGap: gap, topGap: gap, bottomGap: gap, headerInset: 1, scroll: false,
+      columnGaps: [gap, gap, gap, gap], rowGap: gap, rowEndPadding: [0, 0], columnHitWidth: 20, rowHitHeight: 12,
+    });
+    const aligned = spacing(6);
     const autoAligned = { ...aligned, rightGap: 6 };
     await expect.poll(read, { timeout: 15_000 }).toEqual({ ...autoAligned, delta: -1 });
     const control = (selector: string) => worker.evaluate(async ({ origin, selector }) => {
@@ -159,7 +164,7 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
     await page.locator("#app-content").evaluate(node => { node.style.height = "calc(100vh - 9px)"; });
     await expect.poll(read).toEqual({ ...autoAligned, delta: 3 });
 
-    // Exercise the real settings save flow while the Deck remains open.
+    // The preview and the open Deck must agree after each appearance autosave.
     const options = await context.newPage();
     await options.goto(optionsUrl);
     const openAppearance = () => options.getByTestId("options-nav-appearance").click();
@@ -172,15 +177,23 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
     for (const gap of [4, 7, 6, 8, 12]) {
       await picker.fill(String(gap));
       await expect(options.getByTestId("appearance-preview-deck")).toHaveCSS("gap", `${gap}px`);
-      await options.getByTestId("options-save").click();
-      await expect(options.getByTestId("options-save")).toBeDisabled();
-      await expect.poll(read).toEqual({ ...autoAligned, delta: 3, columnGaps: [gap, gap, gap, gap], rowGap: gap });
+      await expect(options.getByTestId("appearance-preview-deck")).toHaveCSS("padding", `${gap}px`);
+      await expect(options.getByTestId("options-save-footer")).toHaveAttribute("data-state", "saved");
+      await expect.poll(read).toEqual({ ...spacing(gap), rightGap: gap, delta: 9 - gap });
     }
     await options.reload();
     await openAppearance();
     await expect(picker).toHaveValue("12");
     await page.reload();
-    await expect.poll(read).toEqual({ ...autoAligned, delta: -1, columnGaps: [12, 12, 12, 12], rowGap: 12 });
+    await expect.poll(read, { timeout: 15_000 }).toEqual({ ...spacing(12), rightGap: 12, delta: 5 - 12 });
+    await page.bringToFront();
+    await clickDeckControl(views);
+    await clickDeckControl('[data-pane-width-mode="manual"]');
+    // At 12px, the three 220px manual widths and their 44px Add control no
+    // longer fit in the 755px workspace. Keep the insets and the Add target.
+    await expect.poll(read).toMatchObject({ padding: 12, rightPadding: 12, leftGap: 12, topGap: 12, rowGap: 12, scroll: true });
+    await page.keyboard.press("Escape");
+    await expect.poll(() => control('.deck-column-add-button[data-add-row="0"]')).toMatchObject({ hit: true });
   } finally {
     await context?.close();
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });

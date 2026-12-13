@@ -3,7 +3,7 @@ import { postCodeBlockCss } from "./postCodeBlockStyles";
 import { postMarkdownStyles } from "./postMarkdownStyles";
 import { mentionPaneEmptyCss } from "./mentionPaneEmptyStyles";
 import { tooltipCss } from "./tooltipCss";
-import { DEFAULT_DECK_PANE_GAP, DECK_WORKSPACE_GUTTER, MIN_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
+import { DEFAULT_DECK_PANE_GAP, MIN_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
 import { deckBaseDarkTokens, deckBaseLightTokens } from "./deckBaseThemeCss";
 import { MAX_DECK_ROWS } from "./layout";
 
@@ -1050,7 +1050,8 @@ export const railCssText = `
     min-height: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: ${DECK_WORKSPACE_GUTTER}px;
+    --deck-pane-gap: ${DEFAULT_DECK_PANE_GAP}px;
+    padding: var(--deck-pane-gap);
     scrollbar-color: rgba(143, 164, 193, 0.45) transparent;
   }
 
@@ -1162,7 +1163,6 @@ export const railCssText = `
   }
 
   .deck-columns {
-    --deck-pane-gap: ${DEFAULT_DECK_PANE_GAP}px;
     display: flex;
     align-items: stretch;
     flex: 1 1 auto;
@@ -4172,7 +4172,7 @@ export const railCssText = `
     /* The padding is part of the scrollable box but does not narrow the rows.
        Keep both insets when the left pane has scrolled fully out of view. */
     box-sizing: content-box;
-    padding-inline-end: 8px;
+    padding-inline-end: var(--deck-pane-gap);
   }
   .deck-view-section {
     flex: none; min-width: 0; display: flex; flex-direction: column; gap: 6px;

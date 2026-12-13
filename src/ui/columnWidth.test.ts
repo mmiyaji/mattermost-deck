@@ -13,17 +13,18 @@ describe("the pane-spacing preference", () => {
 });
 
 describe("the full-height pane workspace", () => {
-  it.each(DECK_PANE_GAPS)("uses the %ipx pane gap and both 6px outer gutters for the right-hand width", gap => {
-    const threshold = 300 + 300 + 12 + gap;
+  it.each(DECK_PANE_GAPS)("uses the same %ipx gap between panes and on both sides", gap => {
+    const threshold = 300 + 300 + 3 * gap;
     expect(shouldScrollFullHeightWorkspace(threshold - 1, 300, gap)).toBe(true);
     expect(shouldScrollFullHeightWorkspace(threshold, 300, gap)).toBe(false);
+    expect(getFullHeightAutoColumnWidth(threshold, 1, gap)).toBe(300);
   });
 });
 
 describe("automatic widths", () => {
   it("divides the widest full-height row after reserving gutters and gaps without the 800px cap", () => {
     expect(getFullHeightAutoColumnWidth(1_440, 2, 6)).toBe(472);
-    expect(getFullHeightAutoColumnWidth(2_700, 2, 9)).toBe(890);
+    expect(getFullHeightAutoColumnWidth(2_700, 2, 9)).toBe(888);
     expect(getFullHeightAutoColumnWidth(360, 3, 6)).toBe(200);
     expect(normaliseAutoColumnWidth(911.5)).toBe(912);
   });

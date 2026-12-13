@@ -26,7 +26,7 @@ type Command = "" | "flag" | "outerEnd" | "innerEnd" | "focus" | "scrollIntoView
 async function withFixture(layout: Layout[], mode: "row" | "twoRows", auto: boolean, run: (state: {
   page: Page; inspect: ReturnType<typeof inspection>; stored: () => Promise<Layout[]>; openAppearance: () => Promise<Page>;
   click: (selector: string, hover?: string) => Promise<void>; errors: string[];
-}) => Promise<void>, { viewportWidth = 1780, railWidth = 940, theme = "mm-denim" } = {}) {
+}) => Promise<void>, { viewportWidth = 1780, railWidth = 940, theme = "mm-denim", paneGap = 6 } = {}) {
   const viewer = { id: "u".repeat(26), username: "tester", notify_props: {} };
   const team = { id: "t".repeat(26), name: "resize-qa", display_name: "Resize QA" };
   const channel = {
@@ -74,15 +74,16 @@ async function withFixture(layout: Layout[], mode: "row" | "twoRows", auto: bool
     });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     await (await waitForInstalledOptions(context, worker)).close();
-    await worker.evaluate(({ origin, layout, mode, auto, team, channel, railWidth, theme }) => chrome.storage.local.set({
+    await worker.evaluate(({ origin, layout, mode, auto, team, channel, railWidth, theme, paneGap }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en",
       "mattermostDeck.theme.v1": theme, "mattermostDeck.postDisplayStyle.v1": "mattermost",
+      "mattermostDeck.paneGap.v1": String(paneGap),
       "mattermostDeck.drawerOpen.v1": 1, "mattermostDeck.layoutMode.v1": mode,
       "mattermostDeck.autoFitPaneWidths.v1": auto, "mattermostDeck.pollingIntervalSeconds.v1": 300,
       "mattermostDeck.railWidth.v1": railWidth, "mattermostDeck.preferredRailWidth.v1": String(railWidth),
       "mattermostDeck.layout.v1": layout.map(row => row.type === "channelWatch"
         ? { ...row, teamId: team.id, channelId: channel.id } : row),
-    }), { origin, layout, mode, auto, team, channel, railWidth, theme });
+    }), { origin, layout, mode, auto, team, channel, railWidth, theme, paneGap });
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -182,6 +183,13 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
             marker: tall.dataset.testResizeRetained, body: !!tall.querySelector("[data-deck-post-id]"),
           },
           rightFullyVisible: right && right.right <= inner.right + 1,
+          tallInsets: tallBox && rows.length ? {
+            left: Math.round(tallBox.left - inner.left),
+            top: Math.round(tallBox.top - inner.top),
+            bottom: Math.round(inner.top + scroll.clientHeight - tallBox.bottom),
+            right: inner.left + scroll.clientWidth - rows[0].getBoundingClientRect().right,
+            rightRowsStart: rows[0].getBoundingClientRect().left - inner.left,
+          } : null,
           fullHeightColumnGap: right && tallBox ? Math.round(right.left - tallBox.right) : null,
           fullHeightRowGap: right && rows[0] && rows[1]
             ? Math.round(rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().bottom) : null,
@@ -343,6 +351,54 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
       expect(errors).toEqual([]);
     });
 });
+
+for (const gap of [4, 12]) {
+  test(`the ${gap}px pane gap also frames the tall workspace and both ends of its outer scroll`, async () => {
+    const layout: Layout[] = [
+      { id: "tall", type: "channelWatch", width: 270, row: 0, fullHeight: true },
+      { id: "upper", type: "diagnostics", width: 240, row: 0 },
+      { id: "lower", type: "saved", width: 240, row: 1 },
+    ];
+    await withFixture(layout, "twoRows", true, async ({ page, inspect, stored, errors }) => {
+      const grip = pane("tall") + " .deck-column-resize";
+      const wide = {
+        fullHeightColumnGap: gap, fullHeightRowGap: gap, outer: { enabled: false, max: 0 },
+        tallInsets: { left: gap, right: gap, top: gap, bottom: gap }, target: { hit: true },
+      };
+      await expect.poll(() => inspect(grip), { timeout: 15_000 }).toMatchObject(wide);
+      const { x, y } = (await inspect(grip))!.target!;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 24, y, { steps: 5 });
+      await expect.poll(async () => {
+        const guides = (await inspect())?.widthGuides ?? [];
+        return guides.filter(guide => guide.text?.endsWith(" " + guide.width + " px")).map(guide => guide.id).sort();
+      }).toEqual(["lower", "tall", "upper"]);
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      await expect.poll(() => inspect(grip)).toMatchObject({ ...wide, widthGuides: [] });
+      expect((await stored())[0].autoWidthLock).toBeUndefined();
+
+      await page.setViewportSize({ width: 1160, height: 810 });
+      await expect.poll(() => inspect()).toMatchObject({
+        outer: { enabled: true, x: 0 }, tallInsets: { left: gap, top: gap, bottom: gap },
+        fullHeightColumnGap: gap, fullHeightRowGap: gap,
+      });
+      const last = (await inspect("", "outerEnd"))!;
+      expect(last.tall?.visible).toBe(false);
+      expect(last.outer.x).toBe(last.outer.max);
+      // A fractional auto track can meet an integer scrollLeft. Compare both
+      // painted edges and also require the exact total (no extra end padding).
+      const { rightRowsStart, right } = last.tallInsets!;
+      expect(rightRowsStart + right).toBe(2 * gap);
+      expect(Math.round(rightRowsStart)).toBe(gap);
+      expect(-Math.round(-right)).toBe(gap);
+      await page.setViewportSize({ width: 1780, height: 900 });
+      await expect.poll(() => inspect(grip)).toMatchObject(wide);
+      expect(errors).toEqual([]);
+    }, { paneGap: gap });
+  });
+}
 
 test("auto width keeps a full-height pane and independently scrollable rows through a window resize", async () => {
   const layout: Layout[] = [
@@ -552,8 +608,7 @@ test("the resize guide distinguishes active, automatic and fixed widths and hono
     const toggle = options.getByTestId("pane-resize-guide");
     await expect(toggle).toBeChecked();
     await toggle.uncheck();
-    await options.getByTestId("options-save").click();
-    await expect(options.getByTestId("options-save")).toBeDisabled();
+    await expect(options.getByTestId("options-save-footer")).toHaveAttribute("data-state", "saved");
     await options.reload();
     await expect(toggle).not.toBeChecked();
     await options.close();

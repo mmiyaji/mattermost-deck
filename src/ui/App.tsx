@@ -12662,6 +12662,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           <div
             ref={scrollWrapRef}
             className={`deck-scroll-wrap${scrollableRows ? " deck-scroll-wrap--multi" : ""}`}
+            style={{ "--deck-pane-gap": `${deckSettings.paneGap}px` } as React.CSSProperties}
             data-full-height-scroll={fullHeightWorkspaceScroll ? "true" : undefined}
             tabIndex={fullHeightWorkspaceScroll ? 0 : undefined}
             role={fullHeightWorkspaceScroll ? "region" : undefined}
@@ -12683,7 +12684,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               data-row-sizing={scrollableRows && rowHeights.length ? "fixed" : undefined}
               style={{
                 minWidth: "100%",
-                "--deck-pane-gap": `${deckSettings.paneGap}px`,
                 ...(fullHeightPaneId && autoFitPaneWidths && { "--deck-ordinary-columns": maxOrdinaryColumns }),
                 "--deck-top-row-grow": rowSplit,
                 "--deck-bottom-row-grow": 100 - rowSplit,

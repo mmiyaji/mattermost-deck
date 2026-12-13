@@ -93,7 +93,8 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
       <div className="options-preview-deck" data-theme={theme}
         data-testid="appearance-preview-deck"
         data-configured-rail-width={settings.preferredRailWidth}
-        style={{ width: actualSize ? settings.preferredRailWidth : undefined, gap: settings.paneGap, fontSize: 14 * settings.fontScalePercent / 100 }}>
+        style={{ width: actualSize ? settings.preferredRailWidth : undefined,
+          gap: settings.paneGap, padding: settings.paneGap, fontSize: 14 * settings.fontScalePercent / 100 }}>
         {foldSample ? (
           <article className="options-preview-pane options-preview-fold-demo" data-testid="appearance-preview-fold">
             <h4>{t("options.postFoldLineCountLabel")}</h4>
