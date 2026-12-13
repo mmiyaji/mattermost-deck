@@ -11976,7 +11976,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           .sort((a, b) => b.querySelectorAll("[data-deck-post-id]").length - a.querySelectorAll("[data-deck-post-id]").length)[0];
         if (list && action === "scrollPostWindow") {
           list.closest(".deck-column")?.scrollIntoView({ block: "nearest", inline: "center" });
-          if (payload.focus === "first") list.querySelector<HTMLElement>(".deck-card--post")?.focus();
+          if (payload.focus === "first") {
+            list.querySelector<HTMLElement>(".deck-card--post[tabindex], .deck-post-keyboard-open")?.focus();
+          }
           if (payload.focus === "clear" && debugShadowRoot.activeElement instanceof HTMLElement) debugShadowRoot.activeElement.blur();
           list.scrollTop = payload.edge === "end" ? list.scrollHeight : 0;
         }
@@ -12198,6 +12200,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             "deck-card--clickable",
           ) ?? false,
           role: postCard?.getAttribute("role") ?? null,
+          keyboardOpen: Boolean(postCard?.matches('[role="button"][tabindex="0"]') ||
+            postCard?.querySelector("button.deck-post-keyboard-open:not(:disabled)")),
           top: postRect?.top ?? null,
           height: postRect?.height ?? null,
           // A pointer click needs the card's own horizontal span: the pane is

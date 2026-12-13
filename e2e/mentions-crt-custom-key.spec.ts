@@ -2,6 +2,7 @@ import { test, expect, chromium, type BrowserContext, type Page } from "@playwri
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 const baseUrl = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 const stateFile = process.env.MM95_STATE_FILE ?? path.resolve("e2e/mm95-state.json");
@@ -271,6 +272,7 @@ test("custom-key CRT mention follows the thread read marker", async ({}, testInf
     });
     const [existingSw] = context.serviceWorkers();
     const sw = existingSw ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
+    await waitForInstalledOptions(context, sw);
     await sw.evaluate(({ serverUrl, teamId, layoutStorageKey }) => {
       return new Promise<void>((resolve) => {
         chrome.storage.local.set({
@@ -549,6 +551,7 @@ test("non-CRT plain reply to my root follows the channel read marker", async ({}
     });
     const [existingSw] = context.serviceWorkers();
     const sw = existingSw ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
+    await waitForInstalledOptions(context, sw);
     await sw.evaluate(({ serverUrl, teamId, layoutStorageKey }) => {
       return new Promise<void>((resolve) => {
         chrome.storage.local.set({

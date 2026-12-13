@@ -196,6 +196,54 @@ describe("profile-aware settings", () => {
     });
   });
 
+  it("serializes the first full save with an autosave that arrives during the scoped migration", async () => {
+    const origin = "https://legacy-appearance-race.example.test";
+    localValues.set(SETTINGS_KEYS.serverUrl, origin);
+    localValues.set(SETTINGS_KEYS.theme, "light");
+    const draft = await loadDeckSettings(origin);
+    const scoped = (key: string) => getProfileStorageKey(draft.activeProfileId, key);
+    const marker = scoped(PROFILE_SETTINGS_INITIALIZED_KEY);
+    const theme = scoped(SETTINGS_KEYS.theme);
+
+    const deferred = () => {
+      let resolve!: () => void;
+      const promise = new Promise<void>(done => { resolve = done; });
+      return { promise, resolve };
+    };
+    const entered = deferred();
+    const release = deferred();
+    const autosaveRequested = deferred();
+    let lockQueue: Promise<unknown> = Promise.resolve();
+    let requests = 0;
+    const request = vi.fn((_key: string, operation: () => Promise<unknown>) => {
+      const result = lockQueue.then(operation);
+      lockQueue = result.catch(() => undefined);
+      if (++requests === 2) autosaveRequested.resolve();
+      return result;
+    });
+    vi.stubGlobal("navigator", { ...navigator, locks: { request } });
+    const originalSet = chrome.storage.local.set as (items: Record<string, unknown>) => Promise<void>;
+    chrome.storage.local.set = vi.fn(async items => {
+      if (items[marker] === "true") {
+        entered.resolve();
+        await release.promise;
+      }
+      if (items[theme] === "dark") autosaveRequested.resolve();
+      await originalSet(items);
+    }) as typeof chrome.storage.local.set;
+
+    const manual = saveDeckSettings({ ...draft, teamSlug: "manual-save" }, origin, draft.activeProfileId);
+    await entered.promise;
+    const autosave = saveDeckAppearance(draft.activeProfileId, { theme: "dark" });
+    await autosaveRequested.promise;
+    release.resolve();
+    await Promise.all([manual, autosave]);
+
+    expect(await loadDeckSettings(origin)).toMatchObject({ teamSlug: "manual-save", theme: "dark" });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[0][0]).toBe(request.mock.calls[1][0]);
+  });
+
   it("does not let a stale full settings draft overwrite newer saved appearance on the same initialized profile", async () => {
     const origin = "https://appearance.example.test";
     await saveDeckSettings({ ...DEFAULT_SETTINGS, serverUrl: origin, theme: "light" }, origin);

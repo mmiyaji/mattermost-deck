@@ -688,9 +688,16 @@ function appearanceStorageValues(profileId: string, patch: AppearancePatch): Rec
   return values;
 }
 
+function withAppearanceWriteLock(profileId: string, write: () => Promise<void>): Promise<void> {
+  // All Options tabs share the extension origin. Serialize the first full
+  // save's read-and-seed operation with appearance patches for this profile.
+  const locks = globalThis.navigator?.locks;
+  return locks ? locks.request(`mattermostDeck.appearance:${profileId}`, write) : write();
+}
+
 /** Patch the profile shown in Options, not the active connection or its credentials. */
 export async function saveDeckAppearance(profileId: string, patch: AppearancePatch): Promise<void> {
-  await saveStoredStrings(appearanceStorageValues(profileId, patch));
+  await withAppearanceWriteLock(profileId, () => saveStoredStrings(appearanceStorageValues(profileId, patch)));
 }
 
 async function appearanceForFullSave(profileId: string, settings: DeckSettings, keepSavedAppearanceOf?: string) {
@@ -750,7 +757,7 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string, 
     // Keep the active server URL available to extension-only contexts such as
     // the service worker and popup. All remaining settings stay profile-scoped.
     saveStoredStrings({ [SETTINGS_KEYS.serverUrl]: normalizedServerUrl }),
-    saveStoredStrings({
+    withAppearanceWriteLock(profile.id, async () => saveStoredStrings({
       ...Object.fromEntries(
         (Object.keys(PERFORMANCE_DEFAULTS) as (keyof PerformanceSettings)[])
           .map((key) => [profileKey(SETTINGS_KEYS[key]), String(performanceSettings[key])]),
@@ -773,7 +780,7 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string, 
       [profileKey(SETTINGS_KEYS.alwaysFollowNewPosts)]: settings.alwaysFollowNewPosts ? "true" : "false",
       [profileKey(SETTINGS_KEYS.persistMentionCache)]: settings.persistMentionCache ? "true" : "false",
       [profileKey(PROFILE_SETTINGS_INITIALIZED_KEY)]: "true",
-    }),
+    })),
   ]);
 
   // Saving a connection is also selecting it. Keep the registry's last-active

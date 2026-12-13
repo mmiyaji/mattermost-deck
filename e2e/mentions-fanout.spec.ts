@@ -73,7 +73,7 @@ interface MentionPresentationState {
 interface PostCardDebugState {
   present?: boolean;
   clickable?: boolean;
-  role?: string | null;
+  keyboardOpen?: boolean;
   top?: number | null;
   height?: number | null;
   left?: number | null;
@@ -1068,6 +1068,12 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
     if (!seededResponse.success || !snapshot?.posts || !snapshot.readState) {
       throw new Error(`mention cache snapshot was not available: ${JSON.stringify(seededResponse)}`);
     }
+    // Other tests or prior local runs can leave unread mentions in the
+    // account. A remote revalidation may legitimately prune those old posts;
+    // isolate this cached ordering assertion to the channels we seeded.
+    snapshot.posts = snapshot.posts.filter((post: { channel_id: string }) =>
+      createdStandaloneChannelIds.includes(post.channel_id),
+    );
     const cachedAt = Date.now();
     snapshot.posts.unshift({
       id: `cached-${cachedAt}`,
@@ -1319,7 +1325,7 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
     expect(scrolledCachedCardState).toMatchObject({
       present: true,
       clickable: true,
-      role: "button",
+      keyboardOpen: true,
     });
     await page.screenshot({
       path: testInfo.outputPath("mentions-cache-revalidating.png"),
@@ -1387,7 +1393,7 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
     });
     expectStablePixels(earlyPresentationState, cachedPresentationState,
       ["viewportTop", "viewportScrollTop", "firstPostTop", "firstPostHeight"]);
-    expect(earlyCardState).toMatchObject({ present: true, clickable: true, role: "button" });
+    expect(earlyCardState).toMatchObject({ present: true, clickable: true, keyboardOpen: true });
     expectStablePixels(earlyCardState, scrolledCachedCardState,
       ["top", "height", "relativeTop", "viewportTop", "viewportScrollTop"]);
 
@@ -1404,13 +1410,15 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
           const pane = root?.querySelector(".deck-column--mentions .deck-list-viewport");
           if (!pane) return false;
           const viewport = pane.getBoundingClientRect();
-          const card = [...pane.querySelectorAll<HTMLElement>('.deck-card--post[tabindex]')].find(row => {
+          const card = [...pane.querySelectorAll<HTMLElement>('.deck-card--post')].find(row => {
             const bounds = row.getBoundingClientRect();
             return bounds.top > viewport.top + 140 && bounds.bottom < viewport.bottom;
           });
-          if (!card) return false;
-          card.focus({ preventScroll: true });
-          return root?.activeElement === card;
+          const opener = card?.matches('[tabindex="0"]') ? card :
+            card?.querySelector<HTMLElement>("button.deck-post-keyboard-open");
+          if (!opener) return false;
+          opener.focus({ preventScroll: true });
+          return root?.activeElement === opener;
         },
       });
       return result?.result === true;
@@ -1520,7 +1528,7 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
     // Remaining rows retain their order and size; only genuinely new rows stay
     // behind the update affordance. Removing a row may reposition its siblings.
     expectStablePixels(pendingPresentationState, earlyPresentationState, ["viewportTop"]);
-    expect(pendingCardState).toMatchObject({ present: true, clickable: true, role: "button" });
+    expect(pendingCardState).toMatchObject({ present: true, clickable: true, keyboardOpen: true });
     expect(pendingCardState.height).toBe(earlyCardState.height);
 
     const realtimePendingMarker =
