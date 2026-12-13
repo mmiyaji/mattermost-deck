@@ -79,7 +79,10 @@ test("Deck survives browser window changes, physical scrolling, clicks and drag 
           const list = pane?.querySelector<HTMLElement>(".deck-list-viewport");
           if (!pane || !list || !root) return null;
           const hit = (node: HTMLElement) => {
-            const rect = node.getBoundingClientRect();
+            // The touch target overlaps the neighboring pane; test its
+            // rendered cue, not the center of the larger invisible region.
+            const cue = node.matches(".deck-column-resize") ? node.querySelector(":scope > span") : null;
+            const rect = (cue ?? node).getBoundingClientRect();
             const x = rect.left + rect.width / 2;
             const y = rect.top + rect.height / 2;
             return rect.width && rect.height && node.contains(root.elementFromPoint(x, y)) ? { x, y } : undefined;
