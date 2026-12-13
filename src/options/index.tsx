@@ -63,6 +63,7 @@ import { PerformanceOverview } from "./PerformanceOverview";
 import { settingsExperienceCss } from "./settingsExperienceStyles";
 import { settingsShellCss } from "./settingsShellStyles";
 import { SettingsThemeControl } from "./SettingsThemeControl";
+import { SettingsGuide, settingsGuideCss } from "./SettingsGuide";
 import { PostHighlightSettings } from "./PostHighlightSettings";
 import { DisplayPreferenceControls } from "./DisplayPreferenceControls";
 import { performanceDrilldownCss } from "./performanceDrilldownStyles";
@@ -328,11 +329,6 @@ function useOptionsText() {
     postClickActionLabel: t("options.postClickActionLabel"),
     postClickActionHint: t("options.postClickActionHint"),
     patStorageLabel: t("options.patStorageLabel", { defaultValue: "PAT storage" }),
-    guideDiagramTitle: t("options.guideDiagramTitle", { defaultValue: "Mattermost Deck" }),
-    guideDiagramMentions: t("options.guideDiagramMentions", { defaultValue: "@ mentions" }),
-    guideDiagramDm: t("options.guideDiagramDm", { defaultValue: "DM Watch" }),
-    guideDiagramMattermost: t("options.guideDiagramMattermost", { defaultValue: "Mattermost" }),
-    guideDiagramDeck: t("options.guideDiagramDeck", { defaultValue: "Deck overlay" }),
     highZIndexLabel: t("options.highZIndexLabel"),
     highZIndexHint: t("options.highZIndexHint"),
     reversedPostOrderLabel: t("options.reversedPostOrderLabel"),
@@ -1459,110 +1455,6 @@ const pageCss = `
     margin: 0;
   }
 
-  /* Guide */
-  .options-guide-diagram {
-    border-radius: 10px;
-    overflow: hidden;
-    border: 1px solid rgba(123, 178, 255, 0.12);
-    line-height: 0;
-  }
-
-  .options-steps {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .options-step {
-    display: flex;
-    align-items: flex-start;
-    gap: 14px;
-  }
-
-  .options-step-num {
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    background: rgba(31, 157, 255, 0.18);
-    color: #1f9dff;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 12px;
-    font-weight: 700;
-    flex: none;
-    margin-top: 1px;
-  }
-
-  .options-step-content {
-    flex: 1;
-  }
-
-  .options-step-title {
-    font-size: 13px;
-    font-weight: 600;
-    margin-bottom: 3px;
-  }
-
-  .options-step-desc {
-    font-size: 12px;
-    color: #8facd5;
-    line-height: 1.55;
-  }
-
-  body[data-theme="light"] .options-step-desc {
-    color: #496583;
-  }
-
-  .options-col-types {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-  }
-
-  .options-col-type {
-    padding: 12px;
-    border-radius: 9px;
-    border: 1px solid rgba(123, 178, 255, 0.12);
-    background: rgba(255, 255, 255, 0.025);
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-
-  body[data-theme="light"] .options-col-type {
-    background: rgba(255, 255, 255, 0.5);
-    border-color: rgba(84, 120, 168, 0.14);
-  }
-
-  .options-col-type-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .options-col-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    flex: none;
-  }
-
-  .options-col-type-name {
-    font-size: 13px;
-    font-weight: 500;
-  }
-
-  .options-col-type-desc {
-    font-size: 11px;
-    color: #8facd5;
-    line-height: 1.5;
-  }
-
-  body[data-theme="light"] .options-col-type-desc {
-    color: #496583;
-  }
-
   .options-metric-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -1772,7 +1664,6 @@ const pageCss = `
   }
 
   @media (max-width: 520px) {
-    .options-col-types { grid-template-columns: repeat(2, 1fr); }
     .options-website-link {
       width: 100%;
       white-space: normal;
@@ -2165,7 +2056,7 @@ function OptionsApp(): React.JSX.Element {
 
   useEffect(() => {
     const style = document.createElement("style");
-    style.textContent = pageCss + settingsExperienceCss + settingsShellCss + performanceDrilldownCss;
+    style.textContent = pageCss + settingsExperienceCss + settingsShellCss + performanceDrilldownCss + settingsGuideCss;
     document.head.append(style);
     return () => { style.remove(); };
   }, []);
@@ -3163,143 +3054,18 @@ function OptionsApp(): React.JSX.Element {
                 </a>
               </div>
 
-              {/* Browser layout diagram */}
-              <div className="options-guide-diagram">
-                <svg viewBox="0 0 680 260" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label={t("options.guideLayoutAlt")}>
-                  {/* browser chrome */}
-                  <rect width="680" height="260" fill="#0b1322" />
-                  <rect width="680" height="32" fill="#111d2e" />
-                  {/* tab bar dots */}
-                  <circle cx="18" cy="16" r="5" fill="#ff5f57" />
-                  <circle cx="36" cy="16" r="5" fill="#febc2e" />
-                  <circle cx="54" cy="16" r="5" fill="#28c840" />
-                  {/* address bar */}
-                  <rect x="80" y="8" width="280" height="16" rx="4" fill="#1a2842" />
-                  <text x="220" y="20" textAnchor="middle" fill="#8facd5" fontSize="10" fontFamily="monospace">https://mattermost.example.com</text>
-                  {/* Mattermost main area */}
-                  <rect x="0" y="32" width="400" height="228" fill="#16202c" />
-                  {/* MM sidebar */}
-                  <rect x="0" y="32" width="60" height="228" fill="#0e1924" />
-                  {/* MM channel list */}
-                  <rect x="60" y="32" width="120" height="228" fill="#131e2b" />
-                  <rect x="72" y="48" width="88" height="8" rx="3" fill="#1f2e3f" />
-                  <rect x="72" y="62" width="68" height="8" rx="3" fill="#1f3a5c" />
-                  <rect x="72" y="76" width="72" height="8" rx="3" fill="#1f2e3f" />
-                  <rect x="72" y="90" width="60" height="8" rx="3" fill="#1f2e3f" />
-                  {/* MM main content */}
-                  <rect x="180" y="32" width="220" height="228" fill="#16202c" />
-                  {/* posts */}
-                  <rect x="196" y="56" width="180" height="10" rx="3" fill="#1f2e3f" />
-                  <rect x="196" y="72" width="140" height="8" rx="3" fill="#1c2a3a" />
-                  <rect x="196" y="100" width="180" height="10" rx="3" fill="#1f2e3f" />
-                  <rect x="196" y="116" width="100" height="8" rx="3" fill="#1c2a3a" />
-                  <rect x="196" y="144" width="180" height="10" rx="3" fill="#1f2e3f" />
-                  <rect x="196" y="160" width="160" height="8" rx="3" fill="#1c2a3a" />
-                  {/* Deck rail */}
-                  <rect x="400" y="32" width="280" height="228" fill="#0f1a2b" />
-                  {/* deck header */}
-                  <rect x="400" y="32" width="280" height="36" fill="#0b1322" />
-                  <text x="416" y="55" fill="#7bb2ff" fontSize="12" fontWeight="600" fontFamily="sans-serif">{text.guideDiagramTitle}</text>
-                  {/* column dividers */}
-                  <line x1="540" y1="68" x2="540" y2="260" stroke="#1a2a3f" strokeWidth="1" />
-                  {/* column 1 header */}
-                  <rect x="404" y="72" width="128" height="22" rx="4" fill="#1a2842" />
-                  <text x="468" y="87" textAnchor="middle" fill="#2f6fed" fontSize="10" fontFamily="sans-serif">{text.guideDiagramMentions}</text>
-                  {/* column 1 cards */}
-                  <rect x="404" y="100" width="128" height="36" rx="4" fill="#162030" />
-                  <rect x="410" y="106" width="80" height="7" rx="2" fill="#1f2e42" />
-                  <rect x="410" y="118" width="60" height="6" rx="2" fill="#1a2838" />
-                  <rect x="404" y="142" width="128" height="36" rx="4" fill="#162030" />
-                  <rect x="410" y="148" width="90" height="7" rx="2" fill="#1f2e42" />
-                  <rect x="410" y="160" width="50" height="6" rx="2" fill="#1a2838" />
-                  <rect x="404" y="184" width="128" height="36" rx="4" fill="#162030" />
-                  <rect x="410" y="190" width="70" height="7" rx="2" fill="#1f2e42" />
-                  <rect x="410" y="202" width="80" height="6" rx="2" fill="#1a2838" />
-                  {/* column 2 header */}
-                  <rect x="544" y="72" width="128" height="22" rx="4" fill="#1a2842" />
-                  <text x="608" y="87" textAnchor="middle" fill="#8b5cf6" fontSize="10" fontFamily="sans-serif">{text.guideDiagramDm}</text>
-                  {/* column 2 cards */}
-                  <rect x="544" y="100" width="128" height="36" rx="4" fill="#162030" />
-                  <rect x="550" y="106" width="70" height="7" rx="2" fill="#1f2e42" />
-                  <rect x="550" y="118" width="90" height="6" rx="2" fill="#1a2838" />
-                  <rect x="544" y="142" width="128" height="36" rx="4" fill="#162030" />
-                  <rect x="550" y="148" width="100" height="7" rx="2" fill="#1f2e42" />
-                  <rect x="550" y="160" width="60" height="6" rx="2" fill="#1a2838" />
-                  {/* label arrow */}
-                  <text x="414" y="250" fill="#496583" fontSize="9" fontFamily="sans-serif">{text.guideDiagramMattermost}</text>
-                  <text x="544" y="250" fill="#7bb2ff" fontSize="9" fontFamily="sans-serif">{text.guideDiagramDeck}</text>
-                  <line x1="400" y1="244" x2="400" y2="236" stroke="#496583" strokeWidth="1" />
-                </svg>
-              </div>
-
-              {/* Setup steps */}
-              <div className="options-subsection">
-                <span className="options-subsection-label">
-                  {t("options.guideSetupLabel")}
-                </span>
-                <div className="options-steps">
-                  <div className="options-step">
-                    <div className="options-step-num">1</div>
-                    <div className="options-step-content">
-                      <div className="options-step-title">
-                        {t("options.guideStep1Title")}
-                      </div>
-                      <div className="options-step-desc">
-                        {t("options.guideStep1Desc")}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="options-step">
-                    <div className="options-step-num">2</div>
-                    <div className="options-step-content">
-                      <div className="options-step-title">
-                        {t("options.guideStep2Title")}
-                      </div>
-                      <div className="options-step-desc">
-                        {t("options.guideStep2Desc")}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="options-step">
-                    <div className="options-step-num">3</div>
-                    <div className="options-step-content">
-                      <div className="options-step-title">
-                        {t("options.guideStep3Title")}
-                      </div>
-                      <div className="options-step-desc">
-                        {t("options.guideStep3Desc")}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="options-divider" />
-
-              {/* Column types */}
-              <div className="options-subsection">
-                <span className="options-subsection-label">
-                  {t("options.guidePaneTypesLabel")}
-                </span>
-                <div className="options-col-types">
-                  {[
-                    { key: "mentions",     color: "#2f6fed", name: t("options.paneTypeMentions"),     desc: t("options.paneTypeMentionsDesc") },
-                    { key: "channelWatch", color: "#1f9d7a", name: t("options.paneTypeChannelWatch"), desc: t("options.paneTypeChannelWatchDesc") },
-                    { key: "dmWatch",      color: "#8b5cf6", name: t("options.paneTypeDmWatch"),      desc: t("options.paneTypeDmWatchDesc") },
-                    { key: "keywordWatch", color: "#d97706", name: t("options.paneTypeKeywordWatch"), desc: t("options.paneTypeKeywordWatchDesc") },
-                    { key: "search",       color: "#0891b2", name: t("options.paneTypeSearch"),       desc: t("options.paneTypeSearchDesc") },
-                    { key: "saved",        color: "#c2410c", name: t("options.paneTypeSaved"),        desc: t("options.paneTypeSavedDesc") },
-                  ].map(({ key, color, name, desc }) => (
-                    <div key={key} className="options-col-type">
-                      <div className="options-col-type-header">
-                        <div className="options-col-dot" style={{ background: color }} />
-                        <span className="options-col-type-name">{name}</span>
-                      </div>
-                      <div className="options-col-type-desc">{desc}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <SettingsGuide language={activeLanguage}
+                canOpenMattermost={Boolean(savedSettings.serverUrl)}
+                onOpenMattermost={() => {
+                  if (savedSettings.serverUrl) void chrome.tabs.create({ url: savedSettings.serverUrl });
+                }}
+                onShowSettings={(section) => {
+                  setActivePanel(section);
+                  window.requestAnimationFrame(() => {
+                    const target = section === "conn" ? "#mattermost-server-url" : '[data-testid="options-nav-' + section + '"]';
+                    document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+                  });
+                }} />
             </div>
           )}
 

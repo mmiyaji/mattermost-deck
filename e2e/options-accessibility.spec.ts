@@ -594,6 +594,56 @@ test("Save and Discard stay beside the settings' left edge on ultrawide and narr
   } finally { await closeOptions(fixture); }
 });
 
+test("Guide teaches setup and layout with a local screenshot, working shortcuts and no narrow overflow", async () => {
+  const fixture = await openOptions();
+  const { page, context } = fixture;
+  try {
+    const guide = page.getByTestId("options-nav-guide");
+    await guide.click();
+    const setup = page.getByRole("region", { name: "Get started" });
+    const panels = page.getByRole("region", { name: "Pane types" });
+    const daily = page.getByRole("region", { name: "Make Deck yours" });
+    const screenshot = page.locator(".options-guide-screenshot img:visible");
+    await expect(setup.getByRole("listitem")).toHaveCount(3);
+    await expect(panels.getByRole("listitem")).toHaveCount(7);
+    await expect(panels.locator('[data-guide-pane="mergedWatch"]')).toContainText("Merged watch");
+    await expect(setup.getByRole("button", { name: "Open Mattermost" })).toBeDisabled();
+    await expect(page.getByTestId("options-save-footer")).toHaveCount(0);
+    await setup.getByRole("button", { name: "Connection" }).click();
+    await expect(page.locator("#mattermost-server-url")).toBeFocused();
+
+    await seedProfiles(page);
+    await guide.click();
+    await page.getByTestId("settings-theme-light").click();
+    await screenshot.scrollIntoViewIfNeeded();
+    await expect(screenshot).toHaveAttribute("src", "./assets/guide/deck-light-en.webp");
+    await expect.poll(() => screenshot.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1720);
+    await page.getByTestId("settings-theme-dark").click();
+    await expect(screenshot).toHaveAttribute("src", "./assets/guide/deck-dark-en.webp");
+    for (const width of [1440, 760, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+      const box = (await screenshot.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+    }
+    await daily.getByRole("button", { name: "Update method" }).click();
+    await expect(page.getByTestId("options-nav-realtime")).toHaveAttribute("aria-current", "page");
+    await guide.click();
+    await daily.getByRole("button", { name: "Appearance" }).click();
+    await expect(page.getByTestId("options-nav-appearance")).toHaveAttribute("aria-current", "page");
+    await page.getByTestId("options-nav-conn").click();
+    await page.locator("#mattermost-server-url").fill("https://not-saved.example.test");
+    await guide.click();
+    await context.route("https://mattermost.example.test/**", route => route.fulfill({ body: "Guide fixture" }));
+    const opened = context.waitForEvent("page");
+    await setup.getByRole("button", { name: "Open Mattermost" }).click();
+    const target = await opened;
+    await expect(target).toHaveURL("https://mattermost.example.test/");
+    await target.close();
+    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
+  } finally { await closeOptions(fixture); }
+});
+
 test("read-only panels drop the save footer but keep it while a draft is pending", async () => {
   const fixture = await openOptions();
   const { page } = fixture;
