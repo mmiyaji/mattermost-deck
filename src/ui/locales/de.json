@@ -32,6 +32,7 @@
     "paneWidthManual": "Manuell",
     "paneWidthManualHint": "Ziehen Sie den Rand, um die Breite eines Fensters zu ändern.",
     "rowAdjustments": "Zeilen anpassen",
+    "unlockPaneWidth": "Breite dieses Fensters automatisch anpassen",
     "resetPaneWidths": "Standardbreiten wiederherstellen",
     "resetPaneWidthsHint": "Verwendet die Paneelbreite aus Einstellungen → Darstellung.",
     "balanceRows": "Paneele gleichmäßig auf Zeilen verteilen",

@@ -4723,7 +4723,7 @@ ${tooltipCss}
     margin-block-start: calc(var(--deck-pane-divider-gap) - var(--deck-pane-settings-gap));
   }
   @media (hover: none), (pointer: coarse) {
-    .deck-pane-settings .deck-pane-reorder-entry { min-block-size: 40px; }
+    .deck-pane-settings :is(.deck-pane-reorder-entry, [data-pane-control="unlock-width"]) { min-block-size: 40px; }
   }
   .deck-pane-reorder-toolbar {
     /* Replacing the normal actions must not shift the pane workspace. */

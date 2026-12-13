@@ -14,7 +14,7 @@ const kind = (menu: string, type: string) => menu + ' [data-pane-add-kind="' + t
 const rowButton = (row: number) => HEADER_MENU + ' [data-add-target-row="' + row + '"]';
 const overlayButton = (row: number) => REORDER_ADD + '[data-add-row="' + row + '"]';
 
-type Pane = { id: string; type: string; row?: number; width?: number; fullHeight?: boolean };
+type Pane = { id: string; type: string; row?: number; width?: number; autoWidthLock?: number; fullHeight?: boolean };
 type BrowserContext = Awaited<ReturnType<typeof chromium.launchPersistentContext>>;
 type View = {
   selectedRow: string | null;
@@ -515,5 +515,51 @@ test("duplicating tall Mentions creates an ordinary review pane that can swap in
     await expect.poll(() => inspect(source + "[data-pane-full-height]")).toMatchObject({
       target: { hit: true }, rows: [["mentions"], ["diagnostics"]],
     });
+  });
+});
+
+test("Auto-fit settings can unlock a last pane without clearing another lock or manual widths", async () => {
+  const first = { id: "mentions", type: "mentions", width: 279, autoWidthLock: 245 };
+  const last = { id: "diagnostics", type: "diagnostics", width: 325, autoWidthLock: 213 };
+  await withDeck("row", [first, last], async ({ inspect, click, stored, reload, manual }) => {
+    const frame = '[data-pane-id="diagnostics"]';
+    const toggle = frame + " [data-pane-settings-toggle]";
+    const unlock = frame + ' [data-pane-settings-section="management"] [data-pane-control="unlock-width"]';
+    await expect.poll(inspect).toMatchObject({ widths: [[245, 213]] });
+    expect((await inspect(frame + " .deck-column-resize"))?.target).toBeNull();
+    await click(toggle);
+    await click(unlock);
+    await expect.poll(async () => (await stored()).panes).toEqual([first, { id: last.id, type: last.type, width: last.width }]);
+    await expect.poll(async () => (await inspect())?.widths[0]?.[1]).toBeGreaterThan(last.autoWidthLock);
+    await reload();
+    await expect.poll(async () => (await inspect())?.widths[0]?.[0]).toBe(first.autoWidthLock);
+    await click(toggle);
+    await expect.poll(() => inspect(frame + ' [data-pane-settings-section="management"]')).toMatchObject({ target: { width: expect.any(Number) } });
+    expect((await inspect(unlock))?.target).toBeNull();
+    await manual();
+    await expect.poll(inspect).toMatchObject({ widths: [[first.width, last.width]] });
+    await click('[data-pane-id="mentions"] [data-pane-settings-toggle]');
+    await expect.poll(() => inspect('[data-pane-settings-section="management"]')).toMatchObject({ target: { width: expect.any(Number) } });
+    expect((await inspect('[data-pane-control="unlock-width"]'))?.target).toBeNull();
+  });
+});
+
+test("an only pane on a narrow rail can be unlocked from settings with the keyboard", async () => {
+  const pane = { id: "mentions", type: "mentions", width: 330 };
+  await withDeck("row", [{ ...pane, autoWidthLock: 205 }], async ({ inspect, click, press, stored, narrow }) => {
+    await narrow();
+    await expect.poll(inspect).toMatchObject({ compact: true, widths: [[205]] });
+    expect((await inspect(".deck-column-resize"))?.target).toBeNull();
+    const toggle = "[data-pane-settings-toggle]";
+    const unlock = '[data-pane-control="unlock-width"]';
+    await click(toggle);
+    await expect.poll(() => inspect(unlock)).toMatchObject({ target: { width: expect.any(Number) } });
+    for (let i = 0; i < 24 && !(await inspect(unlock))?.focused; ++i) await press("Tab");
+    await expect.poll(() => inspect(unlock)).toMatchObject({ focused: true, target: { hit: true } });
+    await press("Enter");
+    await expect.poll(async () => (await stored()).panes).toEqual([pane]);
+    await expect.poll(() => inspect(toggle)).toMatchObject({ focused: true, tails: 0 });
+    await expect.poll(async () => (await inspect())?.widths[0]?.[0]).toBeGreaterThan(205);
+    expect((await inspect(".deck-column-resize"))?.target).toBeNull();
   });
 });

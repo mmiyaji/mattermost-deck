@@ -32,6 +32,7 @@
     "paneWidthManual": "수동",
     "paneWidthManualHint": "패널 가장자리를 드래그해 너비를 조정하세요.",
     "rowAdjustments": "행 조정",
+    "unlockPaneWidth": "이 페인 너비를 자동 맞춤으로 복원",
     "resetPaneWidths": "창 너비를 기본값으로 복원",
     "resetPaneWidthsHint": "설정 → 모양에서 지정한 창 너비를 사용합니다.",
     "balanceRows": "행마다 창 개수 맞추기",

@@ -32,6 +32,7 @@
     "paneWidthManual": "Manual",
     "paneWidthManualHint": "Drag a pane edge to change its width.",
     "rowAdjustments": "Row adjustments",
+    "unlockPaneWidth": "Return this pane to Auto-fit",
     "resetPaneWidths": "Restore default pane widths",
     "resetPaneWidthsHint": "Use the pane width from Settings → Appearance.",
     "balanceRows": "Balance panes across rows",

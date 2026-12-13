@@ -32,6 +32,7 @@
     "paneWidthManual": "手动",
     "paneWidthManualHint": "拖动窗格边界可单独调整宽度。",
     "rowAdjustments": "行调整",
+    "unlockPaneWidth": "恢复此窗格的自动宽度",
     "resetPaneWidths": "恢复默认窗格宽度",
     "resetPaneWidthsHint": "使用设置 → 外观中的窗格宽度。",
     "balanceRows": "均衡每行的窗格数量",

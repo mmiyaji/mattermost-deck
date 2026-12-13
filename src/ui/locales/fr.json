@@ -32,6 +32,7 @@
     "paneWidthManual": "Manuel",
     "paneWidthManualHint": "Faites glisser le bord d’un panneau pour modifier sa largeur.",
     "rowAdjustments": "Réglages des rangées",
+    "unlockPaneWidth": "Rétablir la largeur automatique de ce panneau",
     "resetPaneWidths": "Rétablir la largeur par défaut",
     "resetPaneWidthsHint": "Utilise la largeur définie dans Paramètres → Apparence.",
     "balanceRows": "Équilibrer les volets par rangée",

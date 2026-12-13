@@ -104,7 +104,11 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   useLayoutEffect(() => () => { frameRef(null); host.remove(); }, [host]);
   // A stable portal host keeps pane state and effects alive across row boundaries.
   return mounted ? createPortal(<>
-    <PaneTitleContext.Provider value={{ paneId, customTitle, onRename, fullHeight, fullHeightOption }}>{children}</PaneTitleContext.Provider>
+    <PaneTitleContext.Provider value={{
+      paneId, customTitle, onRename, fullHeight, fullHeightOption,
+      // A locked pane can become the last or only pane and lose its resize handle.
+      unlockAutoWidth: autoWidth && autoWidthLock !== undefined ? () => onResize(undefined) : undefined,
+    }}>{children}</PaneTitleContext.Provider>
     {reorder && <button type="button" className="deck-pane-order-grip" data-pane-order-grip=""
       aria-label={i18n.t("deck.paneReorderGrip", { name: customTitle ?? host.querySelector("h2")?.textContent?.trim() ?? "" })}
       aria-description={i18n.t(fullHeight ? "deck.paneFullHeightReorderHint" : "deck.paneReorderHint") + " " + i18n.t("deck.paneReorderConfirmHint")}

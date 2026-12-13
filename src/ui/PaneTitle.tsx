@@ -11,6 +11,7 @@ export type PaneFullHeightOption = { selected: boolean; replacing: boolean; onTo
 export const PaneTitleContext = createContext<{
   paneId?: string; customTitle?: string; fullHeight?: boolean; fullHeightOption?: PaneFullHeightOption;
   onRename: (title: string | undefined) => void;
+  unlockAutoWidth?: () => void;
 }>({ onRename: () => {} });
 
 type TitleDisclosure = {

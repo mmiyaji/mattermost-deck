@@ -32,6 +32,7 @@
     "paneWidthManual": "Manual",
     "paneWidthManualHint": "Arrastra el borde de un panel para cambiar su ancho.",
     "rowAdjustments": "Ajustes de filas",
+    "unlockPaneWidth": "Ajustar el ancho de este panel automáticamente",
     "resetPaneWidths": "Restaurar el ancho predeterminado",
     "resetPaneWidthsHint": "Usa el ancho de panel de Ajustes → Apariencia.",
     "balanceRows": "Equilibrar los paneles por fila",

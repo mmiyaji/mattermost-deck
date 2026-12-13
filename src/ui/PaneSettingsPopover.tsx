@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useId, useLayoutEffect, 
 import type { DeckColumn, DeckColumnType } from "./layout";
 import { useTranslation } from "react-i18next";
 import { PaneTitleContext } from "./PaneTitle";
-import { PaneFullHeightIcon } from "./icons";
+import { PaneFullHeightIcon, ViewMenuIcon } from "./icons";
 import { PaneArrivalMuteControls } from "./PaneArrivalMuteControls";
 import { useDeckAreaDialog } from "./useDeckAreaDialog";
 
@@ -57,7 +57,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
   onRename?: () => void; management?: React.ReactNode; quickActions?: React.ReactNode; kind?: "settings" | "members"; maxWidth?: number;
 }>): React.JSX.Element {
   const { t } = useTranslation();
-  const { customTitle, fullHeightOption } = useContext(PaneTitleContext);
+  const { customTitle, fullHeightOption, unlockAutoWidth } = useContext(PaneTitleContext);
   const confirmId = useId();
   const fullHeightHintId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -350,7 +350,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       {kind === "settings" && quickActions}
       {children}
       {kind === "settings" && <PaneArrivalMuteControls paneId={id} />}
-      {kind === "settings" && (onRename || management != null || fullHeightOption) &&
+      {kind === "settings" && (onRename || management != null || fullHeightOption || unlockAutoWidth) &&
         <PaneSettingsGroup section="management" title={t("deck.paneSettingsManagement")}>
           {fullHeightOption && <div className="deck-pane-full-height-option">
             <button type="button" role="switch" aria-checked={fullHeightOption.selected} aria-describedby={fullHeightHintId}
@@ -363,6 +363,10 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
               {t(fullHeightOption.replacing ? "deck.paneFullHeightReplaceHint" : "deck.paneFullHeightHint")}
             </span>
           </div>}
+          {unlockAutoWidth && <button type="button" className="deck-channel-details-action" data-pane-control="unlock-width"
+            onClick={() => { onClose(); unlockAutoWidth(); }}>
+            <ViewMenuIcon kind="width" /><span>{t("deck.unlockPaneWidth")}</span>
+          </button>}
           {onRename && <button type="button" className="deck-channel-details-action deck-pane-rename-action" onClick={onRename}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35"
               strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

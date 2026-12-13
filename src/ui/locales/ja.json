@@ -32,6 +32,7 @@
     "paneWidthManual": "手動",
     "paneWidthManualHint": "境界をドラッグして個別に調整できます。",
     "rowAdjustments": "段の調整",
+    "unlockPaneWidth": "このペインの幅を自動に戻す",
     "resetPaneWidths": "ペインの幅を既定に戻す",
     "resetPaneWidthsHint": "個別に指定した幅を解除し、「設定 → 外観」のペイン幅に戻します。",
     "balanceRows": "段ごとのペイン数をそろえる",
