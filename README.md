@@ -109,6 +109,7 @@ Select **Views → Save current set** and give the set a name to keep the curren
 
 - Each row scrolls horizontally on its own. Drag the divider to adjust the split in two rows. With three or four rows, drag a row’s bottom edge to adjust only that row. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
 - Drag a pane’s right edge or use the arrow keys on its handle to adjust the width (200–800 px). Double-click or press Home to return to Auto-fit or to the default manual width. Switching from Manual to Auto-fit clears all locks. Saved sets and layout exports retain the widths, locks, and arrangement.
+- In **Settings → Appearance → Deck and column layout**, choose a pane gap of **6 px** (default), **7 px**, or **8 px**. This does not change the 6 px margin around the workspace.
 - When a thread or search opens in Mattermost, Deck narrows to preserve the conversation width. If less than 280 px remains, it folds into a 52 px bar. Close the thread or search to restore the previous width and reading position. Manual resizing leaves at least 320 px for Mattermost; automatic sizing reserves 720 px.
 
 ## v1.6.1 release candidate
