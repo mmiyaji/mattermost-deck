@@ -51,6 +51,13 @@ test("aligns header and pane controls under browser zoom and translated labels",
         if(!shell||!header)return null;
         const shellBox=shell.getBoundingClientRect();
         const headerBox=header.getBoundingClientRect();
+        const headerActions=Array.from(header.querySelectorAll<HTMLButtonElement>(".deck-topbar-actions > .deck-add-wrap > button")).flatMap(button=>{
+          const box=button.getBoundingClientRect();
+          const icon=button.querySelector(":scope > svg")?.getBoundingClientRect();
+          if (!box.width || !box.height || !icon) return [];
+          return [{top:box.top,bottom:box.bottom,width:box.width,height:box.height,iconWidth:icon.width,iconHeight:icon.height,
+            more:button.classList.contains("deck-actions-button")}];
+        });
         const pick=".deck-topbar button,.deck-drawer-toggle,.deck-column-header button,.deck-column .deck-inline-actions button,.deck-column-add-button";
         const buttons=[...new Set(Array.from(root!.querySelectorAll<HTMLButtonElement>(pick)))];
         const rows=buttons.flatMap(button=>{
@@ -78,7 +85,7 @@ test("aligns header and pane controls under browser zoom and translated labels",
           }];
         });
         return {language:shell.lang,zoom:devicePixelRatio,scale:Number(getComputedStyle(shell).getPropertyValue("--deck-font-scale")),
-          width:Math.round(shellBox.width),compact:header.classList.contains("deck-topbar--collapsed"),rows};
+          width:Math.round(shellBox.width),compact:header.classList.contains("deck-topbar--collapsed"),rows,headerActions};
       }});
       return value.result;
     },page.url());
@@ -103,6 +110,15 @@ test("aligns header and pane controls under browser zoom and translated labels",
     await fs.writeFile(testInfo.outputPath("alignment.json"),JSON.stringify(results,null,2));
     if (process.env.DECK_ALIGNMENT_BASELINE !== "1") {
       for(const row of results) {
+        const more=row.headerActions.find(action=>action.more);
+        expect(more).toBeDefined();
+        expect(Math.abs(more!.width-more!.height)).toBeLessThanOrEqual(1);
+        for (const action of row.headerActions) {
+          expect(Math.abs(action.top-more!.top)).toBeLessThanOrEqual(1);
+          expect(Math.abs(action.bottom-more!.bottom)).toBeLessThanOrEqual(1);
+          expect(Math.abs(action.iconWidth-more!.iconWidth)).toBeLessThanOrEqual(1);
+          expect(Math.abs(action.iconHeight-more!.iconHeight)).toBeLessThanOrEqual(1);
+        }
         expect(row.rows.every(r=>!r.clipped&&!r.headerOverflow&&Math.abs(r.y)<=1.01&&(r.label||Math.abs(r.x)<=1.01)&&Math.abs(r.opticalY)<=1.5&&(r.label||Math.abs(r.opticalX)<=1.5)),
           row.language+" zoom "+row.browserZoom+" text "+row.textScale+" "+JSON.stringify(row.rows.filter(r=>r.clipped||r.headerOverflow||Math.abs(r.y)>1.01||!r.label&&Math.abs(r.x)>1.01))).toBe(true);
       }

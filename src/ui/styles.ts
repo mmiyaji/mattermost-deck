@@ -184,6 +184,7 @@ export const railCssText = `
   }
 
   .deck-topbar-actions {
+    --deck-topbar-icon-size: 16px;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -910,9 +911,21 @@ export const railCssText = `
   }
 
   .deck-topbar-actions .deck-actions-button {
+    width: var(--deck-topbar-action-height);
+    min-width: var(--deck-topbar-action-height);
+    height: var(--deck-topbar-action-height);
+    padding: 0;
     color: var(--deck-text);
     background: var(--deck-panel);
   }
+
+  /* Give each action the same centered icon slot. The plus needs a small
+     optical inset to match the visible strokes of Views and More. */
+  .deck-topbar-actions :is(.deck-topbar-button, .deck-actions-button) > svg {
+    width: var(--deck-topbar-icon-size);
+    height: var(--deck-topbar-icon-size);
+  }
+  .deck-topbar-actions .deck-topbar-button > .deck-plus-icon { padding: 1px; }
 
   .deck-topbar-actions :is(.deck-topbar-button.deck-button--secondary, .deck-actions-button):hover:not(:disabled, [aria-expanded="true"]) {
     background: color-mix(in srgb, var(--deck-text) 10%, var(--deck-panel));
