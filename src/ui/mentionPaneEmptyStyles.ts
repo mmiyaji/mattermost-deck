@@ -35,15 +35,6 @@ export const mentionPaneEmptyCss = `
 
   .deck-mention-loading-title { align-items: center; font-weight: 550; text-align: start; }
 
-  .deck-mention-loading .deck-loading-spinner {
-    flex: none;
-    inline-size: calc(12px * var(--deck-font-scale));
-    block-size: calc(12px * var(--deck-font-scale));
-    border-width: 1.5px;
-    border-color: color-mix(in srgb, var(--deck-button-bg) 22%, transparent);
-    border-block-start-color: var(--deck-button-bg);
-  }
-
   .deck-mention-empty > p,
   .deck-mention-loading > p {
     max-inline-size: 34ch;

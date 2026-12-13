@@ -3359,11 +3359,16 @@ export const railCssText = `
   .deck-shell[data-post-style="mattermost"] .deck-feed-loading-heading > strong {
     min-inline-size: 0;
     font-weight: 550;
+    text-align: start;
   }
-  .deck-shell[data-post-style="mattermost"] .deck-feed-loading-heading > .deck-loading-spinner {
+  .deck-shell[data-post-style="mattermost"]
+    :is(.deck-feed-loading-heading, .deck-mention-loading-title) > .deck-loading-spinner {
     flex: none;
     inline-size: calc(12px * var(--deck-font-scale));
     block-size: calc(12px * var(--deck-font-scale));
+    border-width: 1.5px;
+    border-color: color-mix(in srgb, var(--deck-button-bg) 22%, transparent);
+    border-block-start-color: var(--deck-button-bg);
   }
   /* Mattermost-style conversation rows use the host's adapted surface tokens. */
   .deck-shell[data-post-style="mattermost"] .deck-post-list {
