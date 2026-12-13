@@ -419,6 +419,9 @@ test("image and file attachments preserve their controls in a narrow channel pan
               pdfOverlay: overlayState(pdfCard),
               imageOverlay: overlayState(imageThumb),
               pdfPoint: pointOf(pdfCard),
+              pdfIconPoint: pointOf(pdfCard?.nextElementSibling),
+              pdfIconBackground: background(pdfCard?.nextElementSibling),
+              pdfIconAligned: !!(pdfOverlay && pdfText && Math.abs((pdfOverlay.top + pdfOverlay.bottom) - (pdfText.top + pdfText.bottom)) < 2),
               focusOnImage: !!imageThumb && root?.activeElement === imageThumb,
               focusOnPdfDownload: !!pdfCard && root?.activeElement === pdfCard.nextElementSibling,
               pdfRightGutter: pdfBounds && listBounds ? Math.round(listBounds.right - pdfBounds.right) : null,
@@ -522,7 +525,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
         previewHeaderBackground: "rgb(20, 22, 27)", previewFooterBackground: "rgb(20, 22, 27)",
       });
       await page.keyboard.press("Escape");
-      await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, pdfOverlay: false, postDialogOpen: false });
+      await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, pdfOverlay: false, postDialogOpen: false, pdfIconAligned: true });
       // Restoring focus to the preview opener must not reveal the download
       // control. It should still be discoverable via Tab and mouse hover.
       await page.keyboard.press("Tab");
@@ -535,7 +538,11 @@ test("image and file attachments preserve their controls in a narrow channel pan
       const pdfPoint = (await viewer())?.pdfPoint;
       if (!pdfPoint) throw new Error("Missing PDF card");
       await page.mouse.move(pdfPoint.x, pdfPoint.y);
-      await expect.poll(() => viewer()).toMatchObject({ pdfOverlay: true, pdfRightGutter: 0, pdfTextClearsOverlay: true });
+      await expect.poll(() => viewer()).toMatchObject({ pdfOverlay: true, pdfRightGutter: 0, pdfTextClearsOverlay: true, pdfIconAligned: true });
+      const cardHover = await viewer();
+      if (!cardHover?.pdfIconPoint) throw new Error("Missing attachment download button");
+      await page.mouse.move(cardHover.pdfIconPoint.x, cardHover.pdfIconPoint.y);
+      await expect.poll(async () => (await viewer())?.pdfIconBackground).not.toBe(cardHover.pdfIconBackground);
       await page.mouse.move(toggle.x, toggle.y);
       await expect.poll(() => viewer()).toMatchObject({ pdfOverlay: false });
       // A click on the empty stage, unlike a click or drag on the paper,
@@ -549,7 +556,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
       if (!outside || !pdfTab) throw new Error("Missing letterboxed background");
       expect(pdfTab.previewToolbar.map(button => button.width)).toEqual([36, 36, 36, 36]);
       await page.mouse.click(outside.x, outside.y);
-      await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, pdfOverlay: false, postDialogOpen: false });
+      await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, pdfOverlay: false, postDialogOpen: false, pdfIconAligned: true });
       await viewer("image");
       await expect.poll(() => viewer(), { timeout: 15_000 }).toMatchObject({
         open: true, rendered: true, mode: "tab", fullTab: true, backdrop: "rgba(0, 0, 0, 0.88)",

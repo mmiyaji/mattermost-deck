@@ -2598,6 +2598,14 @@ export const railCssText = `
      intrinsic, and pack multiple file cards when the pane is wide enough. */
   .deck-file-attachment:has(> .deck-file-card) { flex: 1 1 min(260px, 100%); }
 
+  .deck-file-card + .deck-attachment-download {
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+  }
+  .deck-attachment-download:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--deck-text) 12%, var(--deck-panel));
+  }
+
   .deck-attachment-download svg { width: 15px; height: 15px; }
   /* The preview opener regains focus on close. Only hovering the attachment
      or tabbing to the download button should reveal the overlay. */
