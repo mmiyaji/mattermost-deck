@@ -297,8 +297,8 @@ export const railCssText = `
     background: color-mix(in srgb, var(--deck-accent) 12%, var(--deck-panel));
     font-size: calc(10px * var(--deck-font-scale));
   }
-  [data-deck-arrival-revealed] .deck-column,
-  .deck-pane-frame[data-deck-pane-added] > .deck-column { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+  [data-deck-arrival-revealed] .deck-column { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
+  .deck-pane-frame[data-deck-pane-added] > .deck-column { outline: 2px solid var(--deck-interaction-cue); outline-offset: -2px; }
 
   .deck-add-menu-title {
     padding: 4px 6px 2px;
@@ -400,7 +400,7 @@ export const railCssText = `
   .deck-add-placement .deck-add-item:disabled { opacity: .5; cursor: not-allowed; }
   :is(${addPlacementPreview}) > .deck-pane-frame > .deck-column,
   :is(${addPlacementPreview}):not(:has(> .deck-pane-frame)) {
-    outline: 2px solid color-mix(in srgb, var(--deck-selection-hue) 68%, transparent); outline-offset: -2px;
+    outline: 2px solid var(--deck-interaction-cue); outline-offset: -2px;
   }
   .deck-add-menu .deck-add-placement [aria-pressed="true"] {
     color: var(--deck-selection-ink); background: var(--deck-menu-selection-fill);
@@ -3937,7 +3937,7 @@ export const railCssText = `
   /* Keep the whole resize target, but emphasize only the small grip until drag. */
   :is(.deck-resizer, .deck-column-resize)[data-resizing]::before {
     content: ""; position: absolute; inset: 0 auto 0 50%; width: 2px;
-    pointer-events: none; background: var(--deck-accent);
+    pointer-events: none; background: var(--deck-interaction-cue);
   }
   .deck-column-resize[data-resizing]::before { left: var(--deck-column-resize-cue); transform: translateX(-50%); }
   .deck-resizer > span, .deck-column-resize > span {
@@ -3948,10 +3948,10 @@ export const railCssText = `
   .deck-column-resize > span { left: var(--deck-column-resize-cue); }
   :is(.deck-resizer, .deck-column-resize, .deck-row-resize):focus-visible { outline: none; }
   :is(.deck-resizer:not(:disabled), .deck-column-resize, .deck-row-resize):is(:hover, :focus-visible) > span {
-    background: var(--deck-accent);
+    background: var(--deck-interaction-cue);
   }
   :is(.deck-resizer, .deck-column-resize, .deck-row-resize):focus-visible > span {
-    outline: 2px solid var(--deck-accent); outline-offset: 2px;
+    outline: 2px solid var(--deck-interaction-cue); outline-offset: 2px;
   }
   :is(.deck-resizer, .deck-column-resize, .deck-row-resize)[data-resizing] > span { visibility: hidden; }
   :is(.deck-layout-mode, .deck-pane-width-modes) { display: flex; gap: 6px; }
@@ -4033,7 +4033,7 @@ export const railCssText = `
   }
   .deck-row-resize[data-resizing]::before {
     content: ""; position: absolute; inset: var(--deck-row-resize-cue) 0 auto; height: 2px;
-    transform: translateY(-50%); pointer-events: none; background: var(--deck-accent);
+    transform: translateY(-50%); pointer-events: none; background: var(--deck-interaction-cue);
   }
 
   .deck-row-scroll { display: flex; gap: var(--deck-pane-gap); flex: none; width: max-content; height: 100%; min-height: 0; }

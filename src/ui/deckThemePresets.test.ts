@@ -18,6 +18,9 @@ describe("Deck theme presets", () => {
 
   it.each(DECK_THEME_PRESET_IDS)("%s passes primary foreground contrast checks", theme => {
     const style = getDeckThemePresetStyle(theme)!;
+    for (const bg of ["--deck-bg", "--deck-panel"] as const) {
+      expect(contrastRatio(asRgb(style["--deck-interaction-cue"]!), asRgb(style[bg]!)), "interaction cue on " + bg).toBeGreaterThanOrEqual(3);
+    }
     const pairs = [
       ["--deck-topbar-text", "--deck-bg"], ["--deck-topbar-text-soft", "--deck-bg-elevated"],
       ["--deck-text", "--deck-panel"], ["--deck-text-soft", "--deck-card"],

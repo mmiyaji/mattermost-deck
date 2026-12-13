@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { colorMixFallback, contrastRatio, darkenRgb, extractMattermostThemeStyle, lightenRgb, parseCssColor, rgbaFromRgb } from "./mattermostTheme";
+import { colorMixFallback, contrastRatio, darkenRgb, extractMattermostThemeStyle, lightenRgb, parseCssColor, pickDeckInteractionCue, rgbaFromRgb } from "./mattermostTheme";
 
 describe("Mattermost theme color conversion", () => {
   it("keeps the actual RGB channels when a CSS hex value contains several runs of digits", () => {
@@ -68,5 +68,20 @@ describe("Mattermost pane checkbox color scheme", () => {
     try {
       expect(extractMattermostThemeStyle()["--deck-pane-control-scheme"]).toBe(expected);
     } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+describe("interaction cues on native themes", () => {
+  it("skips Denim button and neutral ink when the seam is too dark, without changing the accent", () => {
+    const candidates = ["#1c58d9", "#386fe5", "#5d89ea", "#1b1d22"];
+    expect(contrastRatio(candidates[3], "#162545")).toBeLessThan(1.2);
+    const cue = pickDeckInteractionCue("#162545", "#ffffff", candidates);
+    expect(cue).toBe("#386fe5");
+    expect(contrastRatio(cue, "#162545")).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(cue, "#ffffff")).toBeGreaterThanOrEqual(3);
+  });
+
+  it("retains the theme button hue when it already stands out on both surfaces", () => {
+    expect(pickDeckInteractionCue("#292c33", "#191b1f", ["#4a7ce8", "#a4f4f4"])).toBe("#4a7ce8");
   });
 });

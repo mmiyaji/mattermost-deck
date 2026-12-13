@@ -22,6 +22,7 @@ export type MattermostThemeStyle = React.CSSProperties & {
   ["--deck-accent-strong"]?: string;
   ["--deck-accent-soft"]?: string;
   ["--deck-accent-text"]?: string;
+  ["--deck-interaction-cue"]?: string;
   ["--deck-button-bg"]?: string;
   ["--deck-button-text"]?: string;
   ["--deck-badge-bg"]?: string;
@@ -194,6 +195,17 @@ export function pickBestAccent(background: string, candidates: Array<string | un
   return usable
     .map((candidate) => ({ candidate, score: contrastRatio(candidate, background) }))
     .sort((left, right) => right.score - left.score)[0]?.candidate ?? fallback;
+}
+
+/** Paint resize guides and addition outlines against both the rail and the pane.
+ * Keep the first usable native hue instead of picking a dark body-text fallback. */
+export function pickDeckInteractionCue(rail: string, pane: string, candidates: string[]): string {
+  const contrast = (color: string) => Math.min(contrastRatio(color, rail), contrastRatio(color, pane));
+  const usable = candidates.filter(color => parseCssColor(color) !== null);
+  const themed = usable.find(color => contrast(color) >= 3);
+  if (themed) return themed;
+  const fallbacks = ["#5d89ea", "#6684bd", "#767676", "#ffffff", "#202631"];
+  return [...usable, ...fallbacks].reduce((best, color) => contrast(color) > contrast(best) ? color : best);
 }
 
 export function pickReadableForeground(background: string, candidates: Array<string | undefined>, fallback: string): string {
@@ -412,6 +424,12 @@ export function extractMattermostThemeStyle(): MattermostThemeStyle {
     "--deck-accent-soft": accentSoft,
     "--deck-accent-text": accentText,
     "--deck-button-bg": buttonBg,
+    "--deck-interaction-cue": pickDeckInteractionCue(shellBg, popupBackground, [
+      buttonBg,
+      readMattermostThemeValue(rootStyle, ["--link-color"]),
+      readMattermostThemeValue(rootStyle, ["--sidebar-text-active-border"]),
+      accent,
+    ]),
     "--deck-button-text": buttonText,
     "--deck-badge-bg": badgeBg,
     "--deck-badge-text": badgeText,

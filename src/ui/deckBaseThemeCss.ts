@@ -17,6 +17,7 @@ export const deckBaseDarkTokens = `
     --deck-font-scale: 1;
     --deck-column-width: 320px;
     --deck-accent: #8ab4ff;
+    --deck-interaction-cue: #8ab4ff;
     --deck-accent-strong: #b8d0ff;
     --deck-accent-soft: rgba(138, 180, 255, 0.18);
     --deck-accent-text: #ffffff;
@@ -48,6 +49,7 @@ export const deckBaseLightTokens = `
     --deck-topbar-text-soft: var(--deck-text-soft);
     --deck-text-faint: #5f728a;
     --deck-accent: #1c58d9;
+    --deck-interaction-cue: #1c58d9;
     --deck-accent-strong: #166de0;
     --deck-accent-soft: rgba(28, 88, 217, 0.1);
     --deck-accent-text: #ffffff;

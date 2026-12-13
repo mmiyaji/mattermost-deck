@@ -1,4 +1,4 @@
-import type { MattermostThemeStyle } from "./mattermostTheme";
+import { pickDeckInteractionCue, type MattermostThemeStyle } from "./mattermostTheme";
 
 // Mattermost standard colors: Preferences.THEMES (pinned public reference):
 // https://github.com/mattermost/mattermost/blob/5ce5eb3a5224ac1fc42f2608db7e5f5fb4903ba4/webapp/channels/src/packages/mattermost-redux/src/constants/preferences.ts
@@ -103,6 +103,7 @@ export function getDeckThemePresetStyle(theme: string): MattermostThemeStyle | u
     "--deck-accent-soft": mix(p.accent, p.panel, .15),
     "--deck-accent-text": readable(p.accent, scheme === "dark" ? "#111318" : "#ffffff"),
     "--deck-button-bg": p.button,
+    "--deck-interaction-cue": pickDeckInteractionCue(p.header, p.panel, [p.button, p.accent]),
     "--deck-button-text": readable(p.button, "#ffffff"),
     "--deck-badge-bg": p.badge,
     "--deck-badge-text": readable(p.badge, scheme === "light" ? p.header : p.panel),
