@@ -12662,8 +12662,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             });
           }}
         >
-          <header className={`deck-topbar deck-topbar--compact${isCompactHeader ? " deck-topbar--collapsed" : ""}`}
-            data-fit-pane-gutter={layoutModeReady && autoFitPaneWidths ? "" : undefined}>
+          <header className={`deck-topbar deck-topbar--compact${isCompactHeader ? " deck-topbar--collapsed" : ""}`}>
             <div className="deck-topbar-copy">
               <h1>
                 <span>{text.title}</span>

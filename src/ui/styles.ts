@@ -85,6 +85,7 @@ export const railCssText = `
   }
 
   .deck-topbar {
+    --deck-topbar-action-height: 36px;
     position: relative;
     /* Header popovers sit above the isolated pane scroller and update banner. */
     z-index: 1;
@@ -122,10 +123,7 @@ export const railCssText = `
   .deck-topbar--compact {
     gap: 10px;
     padding-right: 12px;
-  }
-
-  /* The pane workspace already supplies the gutter below the compact bar. */
-  .deck-topbar[data-fit-pane-gutter] {
+    /* Let the workspace provide the gutter below the bar in either width mode. */
     min-height: 0;
     padding-block-end: 0;
   }
@@ -677,7 +675,7 @@ export const railCssText = `
   }
 
   .deck-topbar-button {
-    height: 36px;
+    height: var(--deck-topbar-action-height, 36px);
     padding: 0 8px;
     gap: 8px;
     font-size: calc(12px * var(--deck-font-scale));
@@ -3971,7 +3969,8 @@ export const railCssText = `
   .deck-columns--two-rows .deck-column-row { width: 100%; min-width: 0; }
   .deck-columns--two-rows .deck-row-scroll {
     display: flex; flex: 1 1 auto; min-width: 0; height: 100%;
-    overflow-x: auto; overflow-y: hidden; padding-right: 8px;
+    /* The workspace already provides the outer gutter. */
+    overflow-x: auto; overflow-y: hidden;
     overscroll-behavior-x: contain;
     scrollbar-color: rgba(143, 164, 193, 0.45) transparent;
   }
@@ -3980,8 +3979,6 @@ export const railCssText = `
      persisted manual width untouched, and scroll if minimum widths do not fit. */
   .deck-columns[data-auto-pane-widths="true"] { width: 100%; }
   .deck-columns[data-auto-pane-widths="true"] :is(.deck-column-row, .deck-row-scroll) { width: 100%; min-width: 0; }
-  /* The workspace already has the outer gutter; do not reserve it twice. */
-  .deck-columns[data-auto-pane-widths="true"] .deck-row-scroll { padding-right: 0; }
   .deck-columns[data-auto-pane-widths="true"] .deck-pane-frame:not([data-pane-full-height]) {
     flex: 1 0 ${MIN_PREFERRED_COLUMN_WIDTH}px;
     min-width: ${MIN_PREFERRED_COLUMN_WIDTH}px;
@@ -4648,7 +4645,11 @@ ${tooltipCss}
   @media (hover: none), (pointer: coarse) {
     .deck-pane-settings .deck-pane-reorder-entry { min-block-size: 40px; }
   }
-  .deck-pane-reorder-toolbar { display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: 5px; color: var(--deck-topbar-text); }
+  .deck-pane-reorder-toolbar {
+    /* Replacing the normal actions must not shift the pane workspace. */
+    display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: 5px;
+    min-height: var(--deck-topbar-action-height); color: var(--deck-topbar-text);
+  }
   .deck-pane-reorder-status { font-size: 12px; font-weight: 550; }
   .deck-pane-reorder-toolbar .deck-button { justify-content: center; min-height: 30px; height: auto; padding: 5px 10px; white-space: nowrap; }
   .deck-pane-reorder-toolbar .deck-button--secondary:hover { background: color-mix(in srgb, var(--deck-text) 10%, var(--deck-panel)); }

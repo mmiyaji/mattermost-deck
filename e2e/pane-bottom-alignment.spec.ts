@@ -71,6 +71,7 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
         });
         return {
           columnGaps, rowGap: Math.round(rowsBounds[1].top - rowsBounds[0].bottom),
+          rowEndPadding: rows.map(row => parseFloat(getComputedStyle(row).paddingInlineEnd)),
           topGap: Math.round(Math.min(...panes.map(pane => pane.getBoundingClientRect().top)) - menu.getBoundingClientRect().bottom),
           rightGap: Math.round(viewport.getBoundingClientRect().right - deckRight),
           leftGap: Math.round(Math.min(...panes.map(pane => pane.getBoundingClientRect().left)) - viewport.getBoundingClientRect().left),
@@ -83,9 +84,34 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
       return result ?? null;
     }, origin);
 
-    const aligned = { padding: 6, rightPadding: 6, rightGap: 6, leftGap: 6, topGap: 7, scroll: false,
-      columnGaps: [8, 8, 8, 8], rowGap: 8 };
-    await expect.poll(read, { timeout: 15_000 }).toEqual({ ...aligned, delta: -1 });
+    const aligned = { padding: 6, rightPadding: 6, leftGap: 6, topGap: 7, scroll: false,
+      columnGaps: [8, 8, 8, 8], rowGap: 8, rowEndPadding: [0, 0] };
+    const autoAligned = { ...aligned, rightGap: 6 };
+    await expect.poll(read, { timeout: 15_000 }).toEqual({ ...autoAligned, delta: -1 });
+    const clickDeckControl = async (selector: string) => {
+      const locate = () => worker.evaluate(async ({ origin, selector }) => {
+        const tab = (await chrome.tabs.query({})).find(x => x.url?.startsWith(origin));
+        if (tab?.id === undefined) return null;
+        const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [selector], func: selector => {
+          const host = document.getElementById("mattermost-deck-root");
+          const node = host && chrome.dom.openOrClosedShadowRoot(host)?.querySelector(selector);
+          const rect = node?.getBoundingClientRect();
+          return rect?.width && rect.height ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
+        } });
+        return result ?? null;
+      }, { origin, selector });
+      await expect.poll(locate).not.toBeNull();
+      const point = (await locate())!;
+      await page.mouse.click(point.x, point.y);
+    };
+    const views = ".deck-views-wrap > button";
+    await clickDeckControl(views);
+    await clickDeckControl('[data-pane-width-mode="manual"]');
+    // Fixed pane widths and the per-row add controls may leave unused room on
+    // the right; the workspace's own padding must still match auto-fit.
+    await expect.poll(read).toMatchObject({ ...aligned, delta: -1 });
+    await clickDeckControl('[data-pane-width-mode="auto"]');
+    await expect.poll(read).toEqual({ ...autoAligned, delta: -1 });
     // Constrain just one row so the fixture exercises nested overflow even
     // when it does not model Mattermost's host-width breakpoints.
     const setRowWidth = (narrow: boolean) => worker.evaluate(async ({ origin, narrow }) => {
@@ -102,9 +128,9 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
     await setRowWidth(true);
     await expect.poll(read).toMatchObject({ padding: 6, rightPadding: 6, scroll: true });
     await setRowWidth(false);
-    await expect.poll(read).toEqual({ ...aligned, delta: -1 });
+    await expect.poll(read).toEqual({ ...autoAligned, delta: -1 });
     await page.locator("#app-content").evaluate(node => { node.style.height = "calc(100vh - 9px)"; });
-    await expect.poll(read).toEqual({ ...aligned, delta: 3 });
+    await expect.poll(read).toEqual({ ...autoAligned, delta: 3 });
   } finally {
     await context?.close();
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
