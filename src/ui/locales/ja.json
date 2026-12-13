@@ -643,7 +643,7 @@
     "newPostScrollLabel": "新着が来たときのスクロール",
     "newPostScrollPreserve": "読み位置を保つ（既定）",
     "newPostScrollFollow": "常に最新へ移動",
-    "newPostScrollHint": "メンション・チャンネル監視・DMが対象です。どちらでも新着は自動で読み込みます。",
+    "newPostScrollHint": "メンション・チャンネル監視・まとめ監視・DMが対象です。どちらでも新着は自動で読み込みます。",
     "displayFollowMattermost": "Mattermost\u306b\u5408\u308f\u305b\u308b",
     "teammateNameLabel": "\u540d\u524d\u306e\u8868\u793a",
     "teammateNameUsername": "\u30e6\u30fc\u30b6\u30fc\u540d",

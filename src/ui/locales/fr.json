@@ -655,7 +655,7 @@
     "newPostScrollLabel": "Défilement à l’arrivée de nouveaux messages",
     "newPostScrollPreserve": "Garder la position de lecture (par défaut)",
     "newPostScrollFollow": "Aller toujours au plus récent",
-    "newPostScrollHint": "S’applique aux mentions, aux canaux suivis et aux messages directs. Les nouveaux messages se chargent automatiquement dans les deux modes.",
+    "newPostScrollHint": "S’applique aux mentions, aux canaux suivis, au suivi groupé et aux messages directs. Les nouveaux messages se chargent automatiquement dans les deux modes.",
     "displayFollowMattermost": "Suivre Mattermost",
     "teammateNameLabel": "Affichage des noms",
     "teammateNameUsername": "Nom d\u2019utilisateur",

@@ -649,7 +649,7 @@
     "newPostScrollLabel": "Scrolling on new posts",
     "newPostScrollPreserve": "Keep reading position (default)",
     "newPostScrollFollow": "Always go to the latest",
-    "newPostScrollHint": "Applies to mentions, watched channels, and DMs. New posts load automatically in both modes.",
+    "newPostScrollHint": "Applies to mentions, watched channels, Merged watch, and DMs. New posts load automatically in both modes.",
     "displayFollowMattermost": "Follow Mattermost",
     "teammateNameLabel": "Name display",
     "teammateNameUsername": "Username",

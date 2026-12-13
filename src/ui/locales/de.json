@@ -649,7 +649,7 @@
     "newPostScrollLabel": "Scrollen bei neuen Beiträgen",
     "newPostScrollPreserve": "Leseposition beibehalten (Standard)",
     "newPostScrollFollow": "Immer zum neuesten Beitrag",
-    "newPostScrollHint": "Gilt für Erwähnungen, beobachtete Kanäle und Direktnachrichten. Neue Beiträge werden in beiden Modi automatisch geladen.",
+    "newPostScrollHint": "Gilt für Erwähnungen, beobachtete Kanäle, die Sammelansicht und Direktnachrichten. Neue Beiträge werden in beiden Modi automatisch geladen.",
     "displayFollowMattermost": "Mattermost-Einstellung \u00fcbernehmen",
     "teammateNameLabel": "Namensanzeige",
     "teammateNameUsername": "Benutzername",

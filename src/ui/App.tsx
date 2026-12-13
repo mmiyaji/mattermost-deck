@@ -3658,6 +3658,7 @@ function PostList({
   followLatestGeneration,
   floatingNewPosts = false,
   alwaysFollowNewPosts = false,
+  liveNoticeScope,
   arrivalPane,
   emptyState,
   disablePostDetails = false,
@@ -3700,6 +3701,7 @@ function PostList({
   followLatestGeneration?: number;
   floatingNewPosts?: boolean;
   alwaysFollowNewPosts?: boolean;
+  liveNoticeScope?: string;
   arrivalPane?: { id: string; title: string; subtitle: string; scope?: string };
   emptyState?: React.ReactNode;
   disablePostDetails?: boolean;
@@ -3753,6 +3755,7 @@ function PostList({
   const previousTopPostIdRef = useRef<string | null>(posts[0]?.id ?? null);
   const previousPostCountRef = useRef(posts.length);
   const previouslyLoadedPosts = useRef(posts);
+  const previousLiveNoticeScopeRef = useRef(liveNoticeScope);
   const unseenNewPosts = useRef(new Set<string>());
   const [localFollowLatest, setLocalFollowLatest] = useState(0);
   const clearNewPosts = useCallback(() => {
@@ -3876,7 +3879,12 @@ function PostList({
     if (floatingNewPosts) {
       const previous = previouslyLoadedPosts.current;
       previouslyLoadedPosts.current = posts;
-      if (filterQuery || filterChanged || posts.length === 0) {
+      // Switching the combined feed or its channel chip is navigation,
+      // not an insertion of newly received posts into the previous feed.
+      const scopeChanged = previousLiveNoticeScopeRef.current !== liveNoticeScope;
+      previousLiveNoticeScopeRef.current = liveNoticeScope;
+      if (scopeChanged && posts.length > 0) setLocalFollowLatest(value => value + 1);
+      if (scopeChanged || filterQuery || filterChanged || posts.length === 0) {
         clearNewPosts();
         setShowJumpToLatest(false);
         return;
@@ -3955,7 +3963,7 @@ function PostList({
       setNewPostCount(0);
       setShowJumpToLatest(false);
     }
-  }, [posts, suppressNewPostNotifications, filterQuery, floatingNewPosts, alwaysFollowNewPosts, clearNewPosts, reversedPostOrder, postNoticesMuted]);
+  }, [posts, suppressNewPostNotifications, filterQuery, floatingNewPosts, alwaysFollowNewPosts, liveNoticeScope, clearNewPosts, reversedPostOrder, postNoticesMuted]);
 
   const Separator = "div";
   const renderEntry = (entry: PostListEntry, entryIndex: number): React.ReactNode => {
@@ -7719,7 +7727,7 @@ function PinnedPostList({ posts, ensureUsers, ...list }: Pick<React.ComponentPro
 function MergedWatchColumn({
   column, currentUserId, realtimeEnabled, teams, userDirectory, ensureUsers, postedEvents, deletedPostIds,
   reconnectNonce, pollingIntervalSeconds, onUpdate, onRemove, onOpenPost, postClickAction, compactMode,
-  columnColors, showImagePreviews, language, reversedPostOrder, highlightTerms, isFocusedPane, onToggleFocus,
+  columnColors, showImagePreviews, language, reversedPostOrder, alwaysFollowNewPosts, highlightTerms, isFocusedPane, onToggleFocus,
 }: {
   column: DeckColumn;
   currentUserId: string | null;
@@ -7740,6 +7748,7 @@ function MergedWatchColumn({
   showImagePreviews: boolean;
   language: DeckLanguage;
   reversedPostOrder: boolean;
+  alwaysFollowNewPosts: boolean;
   highlightTerms: string[];
   isFocusedPane: boolean;
   onToggleFocus: (id: string) => void;
@@ -7887,6 +7896,8 @@ function MergedWatchColumn({
               postClickAction={postClickAction} language={language} highlightTerms={highlightTerms}
               currentUserId={currentUserId} disclosureTarget={`merged:${enabledTeam}:${selected.join(",")}`}
               reversedPostOrder={reversedPostOrder} suppressEndState groupAdjacentMeta listId={`mattermost-deck-merged-${column.id}`}
+              floatingNewPosts alwaysFollowNewPosts={alwaysFollowNewPosts}
+              liveNoticeScope={JSON.stringify([filterScope, selected, activeChannelId])}
               renderMeta={post => {
                 const channel = channelById.get(post.channel_id);
                 return channel ? <span className="deck-merged-watch-post-source"
@@ -13027,6 +13038,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                         postClickAction={deckSettings.postClickAction} compactMode={isCompactPostStyle}
                         columnColors={deckSettings.columnColors} showImagePreviews={deckSettings.showImagePreviews}
                         language={deckSettings.language} reversedPostOrder={displayPostsNewestAtBottom} highlightTerms={displayHighlightTerms}
+                        alwaysFollowNewPosts={deckSettings.alwaysFollowNewPosts}
                         isFocusedPane={isFocusedPane} onToggleFocus={togglePaneFocus} />
                     </PaneFrame>;
                   case "channelWatch":
