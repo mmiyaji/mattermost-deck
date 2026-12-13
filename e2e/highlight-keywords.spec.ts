@@ -209,7 +209,7 @@ test("highlight keywords are rendered with Mattermost mention colors", async () 
     expect(normaliseColor(highlightStyle?.backgroundColor)).toBe(normaliseColor(mentionHighlightStyle?.backgroundColor));
     expect(highlightStyle?.boxShadow).not.toBe("none");
 
-    const weights = await sw.evaluate(async ({ origin, columnId, postId, mention, keyword }) => {
+    const readWeights = () => sw.evaluate(async ({ origin, columnId, postId, mention, keyword }) => {
       const tab = (await chrome.tabs.query({})).find(item => item.url?.startsWith(origin));
       if (tab?.id === undefined) return null;
       const [{ result }] = await chrome.scripting.executeScript({
@@ -227,9 +227,18 @@ test("highlight keywords are rendered with Mattermost mention colors", async () 
       });
       return result;
     }, { origin: baseUrl, columnId, postId, mention: "@" + state.memberUser.username, keyword });
-    expect(weights?.mention?.actual).toBe(weights?.mention?.parent);
+    // The same keyword can already be visible in the first-use Watch pane.
+    // Wait for the specific post in the newly added pane before reading its styles.
+    await expect.poll(async () => {
+      const weights = await readWeights();
+      return { mention: weights?.mention, keyword: weights?.keyword };
+    }, { timeout: 15_000 }).toMatchObject({
+      mention: { actual: expect.any(String), parent: expect.any(String) },
+      keyword: { actual: "700" },
+    });
+    const weights = await readWeights();
     expect(weights?.mention).toBeDefined();
-    expect(weights?.keyword?.actual).toBe("700");
+    expect(weights?.mention?.actual).toBe(weights?.mention?.parent);
   } finally {
     await context.close();
     await fs.rm(userDataDir, { recursive: true, force: true });
