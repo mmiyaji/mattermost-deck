@@ -2576,7 +2576,7 @@ export const railCssText = `
     background: none;
     border: none;
     padding: 0;
-    border-radius: 6px;
+    border-radius: 8px;
     transition: opacity 0.12s;
   }
 
@@ -2590,8 +2590,11 @@ export const railCssText = `
     max-width: 100%;
     height: 60px;
     object-fit: cover;
-    border-radius: 6px;
+    box-sizing: border-box;
+    border: 1px solid var(--deck-border);
+    border-radius: 8px;
     background: var(--deck-border);
+    background-clip: padding-box;
   }
 
   .deck-lightbox-backdrop {

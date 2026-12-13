@@ -216,7 +216,14 @@ test("image attachment posts load in a configured channel watch column", async (
             post.scrollIntoView({ block: "nearest", inline: "nearest" });
             const image = post.querySelector<HTMLImageElement>("img.deck-file-thumb");
             if (!image) return null;
+            const style = getComputedStyle(image);
+            const size = image.getBoundingClientRect();
             return {
+              borderWidth: style.borderTopWidth,
+              borderStyle: style.borderTopStyle,
+              visibleBorder: !["transparent", "rgba(0, 0, 0, 0)"].includes(style.borderTopColor),
+              outerWidth: size.width,
+              outerHeight: size.height,
               name: image.alt,
               sourceMatchesAttachment: image.currentSrc.includes("/api/v4/files/" + fileId),
               decoded: image.complete && image.naturalWidth > 0 && image.naturalHeight > 0,
@@ -227,7 +234,10 @@ test("image attachment posts load in a configured channel watch column", async (
       }, { url: page.url(), columnId, postId: createdPostId, fileId }), {
         timeout: 30_000,
         message: "The uploaded file decodes as a thumbnail in the configured Deck pane",
-      }).toEqual({ name: "test-image.png", sourceMatchesAttachment: true, decoded: true });
+      }).toEqual({
+        name: "test-image.png", sourceMatchesAttachment: true, decoded: true,
+        borderWidth: "1px", borderStyle: "solid", visibleBorder: true, outerWidth: 80, outerHeight: 60,
+      });
     } finally {
       await context.close();
       await fs.rm(userDataDir, { recursive: true, force: true });
