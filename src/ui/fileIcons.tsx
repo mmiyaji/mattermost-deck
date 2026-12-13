@@ -136,9 +136,7 @@ const EXTENSION_FAMILIES: ReadonlyArray<readonly [AttachmentIconKind, readonly s
   ["text", ["doc", "docx", "log", "md", "odt", "pages", "rtf", "txt"]],
 ];
 
-export function getAttachmentIconKind(mimeType: string, extension: string): AttachmentIconKind {
-  const ext = extension.trim().replace(/^\.+/, "").toLowerCase();
-  const mime = mimeType.split(";", 1)[0].trim().toLowerCase();
+function resolveAttachmentIconKind(mime: string, ext: string): AttachmentIconKind {
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("video/")) return "video";
   if (mime.startsWith("audio/")) return "audio";
@@ -155,9 +153,27 @@ export function getAttachmentIconKind(mimeType: string, extension: string): Atta
   return "generic";
 }
 
+function normalizeAttachmentType(mimeType: string, extension: string): [mime: string, ext: string] {
+  return [mimeType.split(";", 1)[0].trim().toLowerCase(), extension.trim().replace(/^\.+/, "").toLowerCase()];
+}
+
+export function getAttachmentIconKind(mimeType: string, extension: string): AttachmentIconKind {
+  return resolveAttachmentIconKind(...normalizeAttachmentType(mimeType, extension));
+}
+
+const STRUCTURED_TEXT_EXTENSIONS = new Set(["doc", "docx", "odt", "pages", "log", "md", "diff", "patch"]);
+const DOCUMENT_MIME = /msword|wordprocessing|opendocument\.text|vnd\.apple\.pages/;
+
 export function FileTypeIcon({ mimeType, extension }: { mimeType: string; extension: string }): React.JSX.Element {
-  const Icon = FILE_ICONS[getAttachmentIconKind(mimeType, extension)];
-  return <Icon />;
+  const [mime, ext] = normalizeAttachmentType(mimeType, extension);
+  const kind = resolveAttachmentIconKind(mime, ext);
+  const Icon = FILE_ICONS[kind];
+  // Deck's text glyph also represents office documents, logs and Markdown.
+  // Keep that drawing while using the same blue family as Word/Code.
+  const tone = kind === "text"
+    ? (STRUCTURED_TEXT_EXTENSIONS.has(ext) || DOCUMENT_MIME.test(mime) ? "standard" : "plain")
+    : kind === "pdf" || kind === "slides" || kind === "spreadsheet" ? kind : "standard";
+  return <span className="deck-file-icon" data-file-tone={tone}><Icon /></span>;
 }
 
 export function IconExternalLink(): React.JSX.Element {

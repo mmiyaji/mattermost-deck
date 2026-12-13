@@ -3027,9 +3027,7 @@ function PostFileAttachments({
                 else void chrome.runtime.sendMessage({ type: "mattermost-deck:open-tab", url });
               }}
             >
-              <span className="deck-file-icon">
-                <FileTypeIcon mimeType={info.mime_type} extension={extension} />
-              </span>
+              <FileTypeIcon mimeType={info.mime_type} extension={extension} />
               <span className="deck-file-details">
                 <span className="deck-file-name">{info.name}</span>
                 <span className="deck-file-meta">

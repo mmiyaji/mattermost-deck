@@ -2877,11 +2877,23 @@ export const railCssText = `
   }
 
   .deck-file-icon {
+    /* Hue reference only (Mattermost v12.1.1 attachment palette). Blend
+       toward the pane ink so the fine Deck strokes stay legible in both
+       light and dark themes. No upstream artwork is used. */
+    --deck-file-hue: #338aff;
     flex: none;
     display: flex;
     align-items: center;
-    color: var(--deck-accent);
+    color: color-mix(in srgb, var(--deck-file-hue) 72%, var(--deck-text));
     line-height: 0;
+  }
+
+  .deck-file-icon[data-file-tone="pdf"] { --deck-file-hue: #ee4f5c; }
+  .deck-file-icon[data-file-tone="slides"] { --deck-file-hue: #ed522a; }
+  .deck-file-icon[data-file-tone="spreadsheet"] { --deck-file-hue: #1ca660; }
+  .deck-file-icon[data-file-tone="plain"] { --deck-file-hue: #999999; }
+  @media (forced-colors: active) {
+    .deck-file-icon { color: ButtonText; }
   }
 
   .deck-file-details {
