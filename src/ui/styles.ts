@@ -3,7 +3,7 @@ import { postCodeBlockCss } from "./postCodeBlockStyles";
 import { postMarkdownStyles } from "./postMarkdownStyles";
 import { mentionPaneEmptyCss } from "./mentionPaneEmptyStyles";
 import { tooltipCss } from "./tooltipCss";
-import { DECK_PANE_GAP, DECK_WORKSPACE_GUTTER, MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
+import { DEFAULT_DECK_PANE_GAP, DECK_WORKSPACE_GUTTER, MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
 import { deckBaseDarkTokens, deckBaseLightTokens } from "./deckBaseThemeCss";
 import { MAX_DECK_ROWS } from "./layout";
 
@@ -1147,7 +1147,7 @@ export const railCssText = `
   }
 
   .deck-columns {
-    --deck-pane-gap: ${DECK_PANE_GAP}px;
+    --deck-pane-gap: ${DEFAULT_DECK_PANE_GAP}px;
     display: flex;
     align-items: stretch;
     flex: 1 1 auto;

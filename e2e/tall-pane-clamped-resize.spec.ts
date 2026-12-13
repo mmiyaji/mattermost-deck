@@ -58,11 +58,15 @@ for (const auto of [true, false]) {
           const root = host && chrome.dom.openOrClosedShadowRoot(host);
           const pane = root?.querySelector("[data-pane-full-height]");
           const grip = pane?.querySelector(".deck-column-resize");
-          if (!root || !pane || !grip) return null;
-          const box = grip.getBoundingClientRect();
+          const cue = grip?.querySelector("span");
+          if (!root || !pane || !grip || !cue) return null;
+          // The invisible handle extends beyond the gap. Aim at its rendered cue,
+          // whose center follows the configured space between panes.
+          const box = cue.getBoundingClientRect();
           const x = Math.round(box.left + box.width / 2), y = Math.round(box.top + box.height / 2);
           return { x, y, width: Math.round(pane.getBoundingClientRect().width),
-            hit: grip.contains(root.elementFromPoint(x, y)), now: Number(grip.getAttribute("aria-valuenow")) };
+            hit: [-1, 0, 1].every(offset => grip.contains(root.elementFromPoint(x + offset, y))),
+            now: Number(grip.getAttribute("aria-valuenow")) };
         } });
         const layout = (await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"] as { id: string; width: number }[];
         return result && { ...result, saved: layout.find(pane => pane.id === "tall")?.width };

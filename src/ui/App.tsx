@@ -42,7 +42,7 @@ import { ColumnTypeIcon } from "./ColumnTypeIcon";
 import { preservePaneScroll } from "./paneScroll";
 import { usePaneReorder } from "./usePaneReorder";
 import { useAddedPaneCue } from "./useAddedPaneCue";
-import { DECK_PANE_GAP, MIN_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
+import { MIN_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
 import { shouldScrollFullHeightWorkspace } from "./columnWidth";
 import { movePaneRelative, movePaneByKey, paneRow, initialisePaneRows, balancePaneRows, occupiedPaneRows, compactExtraPaneRows, dropFullHeightPane, orderWithoutFullHeightPane, toggleFullHeightPane, swapPaneIntoFullHeight } from "./paneOrder";
 import { RowSplitter } from "./RowSplitter";
@@ -1770,6 +1770,7 @@ function useDeckSettingsState(): {
   preferredRailWidth: number;
   autoAdjustThreadLayout: boolean;
   preferredColumnWidth: number;
+  paneGap: DeckSettings["paneGap"];
   healthCheckPath: string;
   postDisplayStyle: PostDisplayStyle;
   teammateNamePreference: DeckSettings["teammateNamePreference"];
@@ -1800,6 +1801,7 @@ function useDeckSettingsState(): {
     preferredRailWidth: number;
     autoAdjustThreadLayout: boolean;
     preferredColumnWidth: number;
+    paneGap: DeckSettings["paneGap"];
     healthCheckPath: string;
     postDisplayStyle: PostDisplayStyle;
     teammateNamePreference: DeckSettings["teammateNamePreference"];
@@ -1829,6 +1831,7 @@ function useDeckSettingsState(): {
     preferredRailWidth: DEFAULT_SETTINGS.preferredRailWidth,
     autoAdjustThreadLayout: DEFAULT_SETTINGS.autoAdjustThreadLayout,
     preferredColumnWidth: DEFAULT_SETTINGS.preferredColumnWidth,
+    paneGap: DEFAULT_SETTINGS.paneGap,
     healthCheckPath: DEFAULT_SETTINGS.healthCheckPath,
     postDisplayStyle: DEFAULT_SETTINGS.postDisplayStyle,
     teammateNamePreference: DEFAULT_SETTINGS.teammateNamePreference,
@@ -10292,7 +10295,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   }, [displayedColumns, fullHeightPaneId, layoutMode]);
   const fullHeightPane = fullHeightPaneId ? displayedColumns.find(column => column.id === fullHeightPaneId) : undefined;
   const fullHeightWorkspaceScroll = Boolean(fullHeightPane && shouldScrollFullHeightWorkspace(railWidth,
-    normalisePreferredColumnWidth(fullHeightPane.width ?? deckSettings.preferredColumnWidth)));
+    normalisePreferredColumnWidth(fullHeightPane.width ?? deckSettings.preferredColumnWidth), deckSettings.paneGap));
   const fullHeightSlotRef = useRef<HTMLDivElement | null>(null);
   const fullHeightSettingsFocus = useRef<string | null>(null);
   const changeFullHeightPane = (id: string) => {
@@ -12833,7 +12836,13 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               data-auto-pane-widths={layoutModeReady && autoFitPaneWidths && !focusedColumnId ? "true" : undefined}
               data-row-count={rowCount}
               data-row-sizing={scrollableRows && rowHeights.length ? "fixed" : undefined}
-              style={{ minWidth: "100%", "--deck-top-row-grow": rowSplit, "--deck-bottom-row-grow": 100 - rowSplit, "--deck-multi-min-height": `${rowCount * MIN_DECK_ROW_HEIGHT + (rowCount - 1) * DECK_PANE_GAP}px` } as React.CSSProperties}
+              style={{
+                minWidth: "100%",
+                "--deck-pane-gap": `${deckSettings.paneGap}px`,
+                "--deck-top-row-grow": rowSplit,
+                "--deck-bottom-row-grow": 100 - rowSplit,
+                "--deck-multi-min-height": `${rowCount * MIN_DECK_ROW_HEIGHT + (rowCount - 1) * deckSettings.paneGap}px`,
+              } as React.CSSProperties}
             >
               {isInitialLoading ? (
                 <div className="deck-column-motion">

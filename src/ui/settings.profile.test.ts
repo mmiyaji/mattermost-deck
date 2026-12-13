@@ -181,6 +181,30 @@ describe("profile-aware settings", () => {
     expect((await loadDeckSettings(origin)).showPostReactions).toBe(false);
   });
 
+  it("defaults the space between panes to 6px and keeps other choices with the profile", async () => {
+    const origin = "https://mattermost.example.test";
+    const initial = await loadDeckSettings(origin);
+    expect(initial.paneGap).toBe(6);
+    await saveDeckSettings({ ...initial, serverUrl: origin, paneGap: 7 }, origin);
+    const { activeProfileId } = await loadDeckProfiles(origin);
+    const key = getProfileStorageKey(activeProfileId, SETTINGS_KEYS.paneGap);
+    expect(localValues.get(key)).toBe("7");
+    expect(localValues.has(SETTINGS_KEYS.paneGap)).toBe(false);
+    const copy = await duplicateDeckProfile(activeProfileId);
+    expect(copy).not.toBeNull();
+    await switchDeckProfile(copy!.id);
+    expect((await loadDeckSettings(origin)).paneGap).toBe(7);
+    const second = await createDeckProfile("Other", origin);
+    await switchDeckProfile(second.id);
+    expect((await loadDeckSettings(origin)).paneGap).toBe(6);
+    await saveDeckSettings({ ...(await loadDeckSettings(origin)), serverUrl: origin, paneGap: 8 }, origin);
+    expect((await loadDeckSettings(origin)).paneGap).toBe(8);
+    await switchDeckProfile(activeProfileId);
+    expect((await loadDeckSettings(origin)).paneGap).toBe(7);
+    localValues.set(key, "invalid-gap");
+    expect((await loadDeckSettings(origin)).paneGap).toBe(6);
+  });
+
   it("defaults all three display preferences to Mattermost and keeps overrides scoped to the profile", async () => {
     const origin = "https://mattermost.example.test";
     const initial = await loadDeckSettings(origin);

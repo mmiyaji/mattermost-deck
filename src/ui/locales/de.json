@@ -546,6 +546,8 @@
     "autoAdjustThreadLayoutHint": "Zieht die vollst\u00e4ndige gemessene Breite rechter Mattermost-Bereiche, etwa Threads, Suchergebnisse oder angeheftete Beitr\u00e4ge, von Deck ab, damit der Hauptinhalt seine vorherige Breite beh\u00e4lt. Bleiben weniger als 280 px, wird Deck auf die 52-px-Leiste minimiert. Deaktivieren Sie dies, um die normale responsive Deck-Breite beizubehalten.",
     "columnWidthLabel": "Breite einer Spalte (px)",
     "columnWidthHint": "Einstellbar von {{min}}px bis {{max}}px.",
+    "paneGapLabel": "Abstand zwischen den Spalten",
+    "paneGapHint": "Standard sind 6 px. Der Außenabstand des Decks bleibt gleich.",
     "compactModeLabel": "Kompaktmodus",
     "compactModeHint": "Der Kompaktmodus verwendet ein dichtes, zeilenbasiertes Layout ohne Karten. Beitr\u00e4ge erscheinen wie \"Zeit Autor: Inhalt\"; der eigene Name nutzt die Akzentfarbe des Themes, andere Autoren erhalten stabile Farben pro Benutzer. Der normale Modus beh\u00e4lt das Standardlayout und zieht nur nahe Beitr\u00e4ge derselben Person leicht zusammen.",
     "showPostReactionsLabel": "Reaktionen anzeigen",

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
 import { DECK_THEME_PRESETS, DECK_THEME_PRESET_IDS } from "../ui/deckThemePresets";
+import { DECK_PANE_GAPS, normaliseDeckPaneGap } from "../ui/columnWidth";
 import { CustomSelect, type CustomSelectOption } from "../ui/CustomSelect";
 import { IconExternalLink } from "../ui/fileIcons";
 import i18n from "../ui/i18n";
@@ -3814,6 +3815,15 @@ function OptionsApp(): React.JSX.Element {
                     }
                   />
                   <span className="options-hint">{text.columnWidthHint}</span>
+                </label>
+                <label className="options-field">
+                  <span id="pane-gap-label" className="options-label">{t("options.paneGapLabel")}</span>
+                  <select className="options-input" data-testid="pane-gap" value={settings.paneGap}
+                    aria-labelledby="pane-gap-label" aria-describedby="pane-gap-hint"
+                    onChange={(e) => setSettings((s) => ({ ...s, paneGap: normaliseDeckPaneGap(e.target.value) }))}>
+                    {DECK_PANE_GAPS.map(gap => <option key={gap} value={gap}>{gap}px</option>)}
+                  </select>
+                  <span id="pane-gap-hint" className="options-hint">{t("options.paneGapHint")}</span>
                 </label>
                 <div className="options-field">
                   <span id="auto-adjust-thread-layout-label" className="options-label">

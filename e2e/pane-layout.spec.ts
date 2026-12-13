@@ -332,7 +332,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     const widthGrip = (await inspect(handle + ' > span'))!;
     const firstPane = (await inspect('[data-pane-id="watch"]'))!;
     const nextPane = (await inspect('[data-pane-id="favorites"]'))!;
-    expect(nextPane.left - firstPane.right).toBe(8);
+    expect(nextPane.left - firstPane.right).toBe(6);
     expect(Math.abs((widthGrip.left + widthGrip.right) / 2 - (firstPane.right + nextPane.left) / 2)).toBeLessThan(1);
     await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toContain("Double-click");
     await page.mouse.down();
@@ -370,7 +370,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     const grid = await geometry();
     expect(grid[0].y).toBe(grid[1].y);
     expect(grid[2].y).toBe(grid[3].y);
-    expect(grid[2].y - grid[0].y - grid[0].height).toBeCloseTo(8, 1);
+    expect(grid[2].y - grid[0].y - grid[0].height).toBeCloseTo(6, 1);
     expect(Math.abs(grid[0].height - grid[2].height)).toBeLessThan(2);
     expect(grid.every(p => p.contained)).toBe(true);
     // Resize the row boundary with a real pointer and retain the ratio after reload.
@@ -379,9 +379,9 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     expect(boundary).toMatchObject({ height: 12, cursor: "row-resize", resizeLine: null });
     const rowGrip = (await inspect(divider + " > span"))!;
     expect(rowGrip).toMatchObject({ width: 28, height: 2 });
-    expect((rowGrip.top + rowGrip.bottom) / 2 - (grid[0].y + grid[0].height)).toBeCloseTo(4, 1);
+    expect((rowGrip.top + rowGrip.bottom) / 2 - (grid[0].y + grid[0].height)).toBeCloseTo(3, 1);
     const dragX = boundary.left + 40;
-    const dragY = boundary.top + 6;
+    const dragY = (rowGrip.top + rowGrip.bottom) / 2;
     await page.mouse.move(dragX, dragY);
     expect(await inspect(divider)).toMatchObject({ background: "rgba(0, 0, 0, 0)", resizeLine: null });
     await page.mouse.down();

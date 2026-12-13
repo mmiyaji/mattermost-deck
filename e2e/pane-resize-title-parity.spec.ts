@@ -136,7 +136,10 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
           target.scrollIntoView({ block: "nearest", inline: "nearest" });
         }
         const box = target?.getBoundingClientRect();
-        const x = box ? box.left + box.width / 2 : 0;
+        // Own the visible seam, not the center of an intentionally wider hitbox.
+        const cue = target?.matches(".deck-column-resize") ? target.querySelector("span")?.getBoundingClientRect() : null;
+        const clickBox = cue ?? box;
+        const x = clickBox ? clickBox.left + clickBox.width / 2 : 0;
         // Use the middle of the visible header (rather than the full pane's body) for hover.
         const y = box ? box.top + Math.min(18, box.height / 2) : 0;
         const middleY = box ? box.top + box.height / 2 : 0;
@@ -329,7 +332,7 @@ test("auto width keeps a full-height pane and independently scrollable rows thro
       outer: { enabled: false, x: 0, max: 0 }, rightFullyVisible: true,
     });
     const original = (await inspect())!;
-    expect(original).toMatchObject({ fullHeightColumnGap: 8, fullHeightRowGap: 8 });
+    expect(original).toMatchObject({ fullHeightColumnGap: 6, fullHeightRowGap: 6 });
     await inspect(pane("tall"), "flag");
     await page.setViewportSize({ width: 1160, height: 810 });
     await expect.poll(() => inspect(), { timeout: 10_000 }).toMatchObject({
@@ -338,7 +341,7 @@ test("auto width keeps a full-height pane and independently scrollable rows thro
       outer: { enabled: true, x: 0 },
     });
     const narrow = (await inspect())!;
-    expect(narrow).toMatchObject({ fullHeightColumnGap: 8, fullHeightRowGap: 8 });
+    expect(narrow).toMatchObject({ fullHeightColumnGap: 6, fullHeightRowGap: 6 });
     expect(narrow.railWidth).toBeLessThan(550);
     expect(narrow.outer.max).toBeGreaterThan(200);
     expect(narrow.rows[0].max).toBeGreaterThan(100);

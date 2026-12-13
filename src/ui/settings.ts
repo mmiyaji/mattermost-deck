@@ -1,6 +1,6 @@
 import { POST_DISPLAY_DEFAULT_STORAGE_KEY } from "../featureUpdateNotices";
 import { isDeckThemePreset, type DeckThemePresetId } from "./deckThemePresets";
-import { DEFAULT_PREFERRED_COLUMN_WIDTH, normalisePreferredColumnWidth } from "./columnWidth";
+import { DEFAULT_DECK_PANE_GAP, DEFAULT_PREFERRED_COLUMN_WIDTH, normaliseDeckPaneGap, normalisePreferredColumnWidth, type DeckPaneGap } from "./columnWidth";
 export { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH, normalisePreferredColumnWidth } from "./columnWidth";
 import {
   encodeStoredEncryptedString,
@@ -69,6 +69,7 @@ export interface DeckSettings extends PerformanceSettings {
   preferredRailWidth: number;
   autoAdjustThreadLayout: boolean;
   preferredColumnWidth: number;
+  paneGap: DeckPaneGap;
   postDisplayStyle: PostDisplayStyle;
   teammateNamePreference: TeammateNamePreference;
   postClockPreference: PostClockPreference;
@@ -107,6 +108,7 @@ export const SETTINGS_KEYS = {
   preferredRailWidth: "mattermostDeck.preferredRailWidth.v1",
   autoAdjustThreadLayout: "mattermostDeck.autoAdjustThreadLayout.v1",
   preferredColumnWidth: "mattermostDeck.preferredColumnWidth.v1",
+  paneGap: "mattermostDeck.paneGap.v1",
   postDisplayStyle: "mattermostDeck.postDisplayStyle.v1",
   teammateNamePreference: "mattermostDeck.teammateNamePreference.v1",
   postClockPreference: "mattermostDeck.postClockPreference.v1",
@@ -156,6 +158,7 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   preferredRailWidth: 720,
   autoAdjustThreadLayout: true,
   preferredColumnWidth: DEFAULT_PREFERRED_COLUMN_WIDTH,
+  paneGap: DEFAULT_DECK_PANE_GAP,
   postDisplayStyle: "mattermost",
   teammateNamePreference: "mattermost",
   postClockPreference: "mattermost",
@@ -507,6 +510,7 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
     preferredRailWidth,
     autoAdjustThreadLayout,
     preferredColumnWidth,
+    paneGap,
     compactMode,
     postDisplayStyle,
     teammateNamePreference,
@@ -543,6 +547,7 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
     loadScopedStoredString(SETTINGS_KEYS.preferredRailWidth, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.autoAdjustThreadLayout, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.preferredColumnWidth, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.paneGap, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.compactMode, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.postDisplayStyle, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.teammateNamePreference, "local", profile),
@@ -586,6 +591,7 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
       DEFAULT_SETTINGS.autoAdjustThreadLayout,
     ),
     preferredColumnWidth: normalisePreferredColumnWidth(preferredColumnWidth),
+    paneGap: normaliseDeckPaneGap(paneGap),
     postDisplayStyle: resolvePostDisplayStyle(postDisplayStyle, compactMode, mattermostPostStyle, freshPostDisplayDefault),
     teammateNamePreference: normaliseTeammateNamePreference(teammateNamePreference),
     postClockPreference: normalisePostClockPreference(postClockPreference),
@@ -680,6 +686,7 @@ export async function saveDeckSettings(settings: DeckSettings, origin?: string):
       [profileKey(SETTINGS_KEYS.preferredRailWidth)]: String(normalisePreferredRailWidth(settings.preferredRailWidth)),
       [profileKey(SETTINGS_KEYS.autoAdjustThreadLayout)]: settings.autoAdjustThreadLayout ? "true" : "false",
       [profileKey(SETTINGS_KEYS.preferredColumnWidth)]: String(normalisePreferredColumnWidth(settings.preferredColumnWidth)),
+      [profileKey(SETTINGS_KEYS.paneGap)]: String(normaliseDeckPaneGap(settings.paneGap)),
       [profileKey(SETTINGS_KEYS.postDisplayStyle)]: settings.postDisplayStyle,
       [profileKey(SETTINGS_KEYS.teammateNamePreference)]: normaliseTeammateNamePreference(settings.teammateNamePreference),
       [profileKey(SETTINGS_KEYS.postClockPreference)]: normalisePostClockPreference(settings.postClockPreference),

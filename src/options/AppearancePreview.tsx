@@ -70,7 +70,7 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
       <div className="options-preview-deck" data-theme={theme}
         data-testid="appearance-preview-deck"
         data-configured-rail-width={settings.preferredRailWidth}
-        style={{ width: settings.preferredRailWidth, fontSize: 14 * settings.fontScalePercent / 100 }}>
+        style={{ width: settings.preferredRailWidth, gap: settings.paneGap, fontSize: 14 * settings.fontScalePercent / 100 }}>
         {types.map((type) => (
           <article key={type} className="options-preview-pane" data-testid="appearance-preview-pane"
             data-configured-column-width={settings.preferredColumnWidth}
