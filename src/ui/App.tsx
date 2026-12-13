@@ -12469,6 +12469,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <button
       type="button"
       className={`deck-resizer${isResizing ? " deck-resizer--active" : ""}`}
+      data-resizing={isResizing && resizeStateRef.current?.didMove || undefined}
       lang={deckSettings.language}
       data-theme={theme}
       style={shellStyle}

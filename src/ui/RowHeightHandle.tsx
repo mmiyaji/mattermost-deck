@@ -49,6 +49,7 @@ export function RowHeightHandle({ rowNumber, height, onChange }: {
   const label = i18n.t("deck.resizeIndividualRow", { row: rowNumber });
   const now = preview ?? height ?? measured;
   return <div ref={ref} className="deck-row-resize deck-row-resize--individual" role="separator" tabIndex={0}
+    data-resizing={preview !== null || undefined}
     aria-label={label} aria-description={tooltipHint} aria-orientation="horizontal"
     aria-valuemin={MIN_DECK_ROW_HEIGHT} aria-valuemax={MAX_DECK_ROW_HEIGHT}
     aria-valuenow={now} aria-valuetext={`${now} px`}

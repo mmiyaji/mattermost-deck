@@ -29,6 +29,7 @@ export function RowSplitter({ value, onChange }: {
     return restore;
   }, [value]);
   return <div ref={elementRef} className="deck-row-resize" role="separator" tabIndex={0}
+    data-resizing={preview !== null || undefined}
     aria-label={i18n.t("deck.resizeRows")} aria-description={tooltipHint}
     aria-orientation="horizontal" aria-valuemin={MIN_ROW_SPLIT} aria-valuemax={MAX_ROW_SPLIT}
     aria-valuenow={preview ?? value} aria-valuetext={i18n.t("deck.rowHeightRatio", { top: preview ?? value, bottom: 100 - (preview ?? value) })}

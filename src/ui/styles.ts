@@ -3842,23 +3842,25 @@ export const railCssText = `
     z-index: 9; cursor: col-resize; touch-action: none;
     border-radius: 6px; background: transparent;
   }
-  .deck-column-resize:is(:hover, :focus-visible, [data-resizing])::before {
-    content: ""; position: absolute; inset: 0 auto 0 50%; width: 12px;
-    transform: translateX(-50%); pointer-events: none;
-    background: color-mix(in srgb, var(--deck-accent) 15%, transparent);
+  /* Keep the whole resize target, but emphasize only the small grip until drag. */
+  :is(.deck-resizer, .deck-column-resize)[data-resizing]::before {
+    content: ""; position: absolute; inset: 0 auto 0 50%; width: 2px;
+    pointer-events: none; background: var(--deck-accent);
   }
+  .deck-column-resize[data-resizing]::before { transform: translateX(-50%); }
   .deck-resizer > span, .deck-column-resize > span {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-    width: 3px; height: 40px; border-radius: 3px;
+    width: 2px; height: 28px; border-radius: 2px;
     background: var(--deck-border-strong); pointer-events: none;
   }
-  .deck-resizer:focus-visible, .deck-column-resize:focus-visible { outline: none; }
-  .deck-resizer--active > span,
-  .deck-resizer:not(:disabled):is(:hover, :focus-visible) > span,
-  .deck-column-resize:is(:hover, :focus-visible, [data-resizing]) > span { background: var(--deck-accent); }
-  .deck-resizer:focus-visible > span, .deck-column-resize:focus-visible > span {
-    outline: 1px solid var(--deck-accent); outline-offset: 2px;
+  :is(.deck-resizer, .deck-column-resize, .deck-row-resize):focus-visible { outline: none; }
+  :is(.deck-resizer:not(:disabled), .deck-column-resize, .deck-row-resize):is(:hover, :focus-visible) > span {
+    background: var(--deck-accent);
   }
+  :is(.deck-resizer, .deck-column-resize, .deck-row-resize):focus-visible > span {
+    outline: 2px solid var(--deck-accent); outline-offset: 2px;
+  }
+  :is(.deck-resizer, .deck-column-resize, .deck-row-resize)[data-resizing] > span { visibility: hidden; }
   :is(.deck-layout-mode, .deck-pane-width-modes) { display: flex; gap: 6px; }
   :is(.deck-layout-mode, .deck-pane-width-modes) .deck-add-item {
     flex: 1 1 0;
@@ -3923,15 +3925,19 @@ export const railCssText = `
   }
   .deck-scroll-wrap--multi:has(.deck-columns[data-row-sizing="dragging"]) { overflow-anchor: none; }
   .deck-scroll-wrap--multi .deck-column-row:last-of-type > .deck-row-resize--individual { bottom: 0; }
-  .deck-row-resize--individual span { pointer-events: none; }
   .deck-row-resize {
     position: absolute; left: 0; right: 0; bottom: -12px; height: 12px;
     display: flex; align-items: center; justify-content: center;
     cursor: row-resize; touch-action: none; z-index: 10;
   }
-  .deck-row-resize span { width: 40px; height: 3px; border-radius: 3px; background: var(--deck-border-strong); }
-  .deck-row-resize:hover, .deck-row-resize:focus-visible { background: color-mix(in srgb, var(--deck-accent) 15%, transparent); outline: none; }
-  .deck-row-resize:hover span, .deck-row-resize:focus-visible span { background: var(--deck-accent); }
+  .deck-row-resize > span {
+    width: 28px; height: 2px; border-radius: 2px;
+    background: var(--deck-border-strong); pointer-events: none;
+  }
+  .deck-row-resize[data-resizing]::before {
+    content: ""; position: absolute; inset: 50% 0 auto; height: 2px;
+    transform: translateY(-50%); pointer-events: none; background: var(--deck-accent);
+  }
 
   .deck-row-scroll { display: flex; gap: 12px; flex: none; width: max-content; height: 100%; min-height: 0; }
   .deck-columns--focus .deck-row-scroll { flex: 1 1 auto; width: 100%; min-width: 0; }
