@@ -204,7 +204,7 @@ import { PostPriorityBadge } from "./PostPriorityBadge";
 import { isPostPinned, PostPinnedBadge } from "./PostPinnedBadge";
 import { isJoinLeaveNotice } from "./postSystemStyle";
 import { shouldSuppressPostActivation } from "./postActivation";
-import { createPostDisclosureMemory, invalidatePostDisclosureTypography, pausePostDisclosureForWidthGesture, PostDisclosure } from "./PostDisclosure";
+import { createPostDisclosureMemory, pausePostDisclosureForWidthGesture, PostDisclosure } from "./PostDisclosure";
 import { PostReactions } from "./PostReactions";
 import {
   focusMattermostPost,
@@ -10038,7 +10038,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [threadLayoutAnnouncement, setThreadLayoutAnnouncement] = useState("");
   const previousThreadLayoutModeRef = useRef<ResponsiveRailMode>("normal");
   const [isResizing, setIsResizing] = useState(false);
-  useLayoutEffect(() => { invalidatePostDisclosureTypography(document); }, [deckSettings.fontScalePercent]);
   useLayoutEffect(() => {
     if (!isResizing) return;
     setCompactWidthChange("rail", true);

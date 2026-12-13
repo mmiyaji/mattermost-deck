@@ -84,7 +84,7 @@ for (const [style, width] of [["standard", 220], ["mattermost", 620], ["compact"
             const active = surrounding?.querySelector<HTMLElement>("[data-deck-post-surrounding-selected]") ?? row;
             const body = active.querySelector<HTMLElement>(".deck-post-disclosure-body, .deck-post-compact-body");
             if (!body) return null;
-            const toggle = body.querySelector<HTMLButtonElement>(".deck-post-disclosure-toggle");
+            const toggle = active.querySelector<HTMLButtonElement>(".deck-post-disclosure-toggle");
             const table = body.querySelector<HTMLElement>(".deck-markdown-table-scroll");
             const selectors = {
               menu: row.querySelector<HTMLElement>("[data-deck-post-menu]"),
@@ -105,8 +105,7 @@ for (const [style, width] of [["standard", 220], ["mattermost", 620], ["compact"
             const linkedCell = table?.querySelector("td a");
             return {
               expanded: toggle?.getAttribute("aria-expanded") ?? null, inContext: Boolean(surrounding),
-              underlineOffset: toggle ? getComputedStyle(toggle).textUnderlineOffset : null,
-              toggleOverflow: toggle ? [getComputedStyle(toggle).overflowX, getComputedStyle(toggle).overflowY] : null,
+              previewMasked: !!body.querySelector(".deck-post-disclosure-content[aria-hidden=true]"),
               toggleHeight: toggle?.getBoundingClientRect().height ?? 0,
               focused: !!table && root?.activeElement === table, menuFocused: root?.activeElement === selectors.menu,
               tableFocusVisible: table?.matches(":focus-visible") ?? false,
@@ -137,17 +136,14 @@ for (const [style, width] of [["standard", 220], ["mattermost", 620], ["compact"
         });
         return script.result ?? null;
       }, { origin, id: post.id, action });
-      await expect.poll(read, { timeout: 18_000 }).toMatchObject({ width, headerCells: 0, listWidth: expect.any(Number) });
+      await expect.poll(read, { timeout: 18_000 }).toMatchObject({ width, listWidth: expect.any(Number) });
       if (style === "compact") {
         expect(await read()).toMatchObject({ expanded: null, inContext: false, text: expect.stringContaining("Rollout") });
         await expect.poll(() => read("menu")).not.toBeNull();
         await expect.poll(() => read("context")).not.toBeNull();
       }
-      await expect.poll(read).toMatchObject({ expanded: "false", headerCells: 0, codeCopies: 0, probeTable: 0, heading: "Rollout" });
+      await expect.poll(read).toMatchObject({ expanded: "false", previewMasked: true, tableTabIndex: "-1", codeCopies: 0, probeTable: 0, heading: "Rollout" });
       const before = (await read())!;
-      expect(before.text).not.toContain("Tail after the table");
-      expect(before.underlineOffset).toBe("2px");
-      expect(before.toggleOverflow).toEqual(["clip", "visible"]);
       expect(before.toggleHeight).toBeGreaterThan(0);
       const count = contentReads;
       await expect.poll(() => read("toggle")).not.toBeNull();
@@ -157,8 +153,7 @@ for (const [style, width] of [["standard", 220], ["mattermost", 620], ["compact"
         probeTable: 0, codeCopies: 1, width, dialog: false,
       });
       const open = (await read())!;
-      expect(open.underlineOffset).toBe(before.underlineOffset);
-      expect(open.toggleOverflow).toEqual(before.toggleOverflow);
+      expect(open.previewMasked).toBe(false);
       expect(open.toggleHeight).toBe(before.toggleHeight);
       expect(open.listScrollWidth - open.listWidth).toBeLessThanOrEqual(1);
       expect(Math.abs(open.scrollOffset! - before.scrollOffset!)).toBeLessThanOrEqual(3);
@@ -176,7 +171,7 @@ for (const [style, width] of [["standard", 220], ["mattermost", 620], ["compact"
       }
       await page.screenshot({ path: info.outputPath(style + "-expanded-markdown.png") });
       await expect.poll(() => read("toggle")).not.toBeNull();
-      await expect.poll(read).toMatchObject({ expanded: "false", headerCells: 0, codeCopies: 0, width, dialog: false });
+      await expect.poll(read).toMatchObject({ expanded: "false", previewMasked: true, tableTabIndex: "-1", codeCopies: 0, width, dialog: false });
       expect(contentReads).toBe(count);
       if (style === "compact") {
         await expect.poll(() => read("toggle")).not.toBeNull();

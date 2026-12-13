@@ -186,7 +186,6 @@ for (const style of ["mattermost", "standard", "compact"] as const) {
       }
 
       await expect.poll(() => inspect(scope)).toMatchObject({ toggle: "false", provisional: false, copied: [], probeButtons: 0 });
-      expect((await inspect(scope))?.codes[0]).not.toContain("wrapped code");
       await click(scope, toggleSelector);
       await expect.poll(() => inspect(scope)).toMatchObject({ toggle: "true", codes: [code, second], copied: [false, false],
         width: 220, probeButtons: 0, overlays: Array.from({ length: 2 }, () => ({

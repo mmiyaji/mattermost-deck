@@ -185,37 +185,50 @@ export class VirtualPostList<T extends { key: string }> extends React.Component<
     const { shrink, previousBottomGap, settled } = (event as CustomEvent<PostDisclosureCollapse>).detail;
     const content = this.content;
     const list = content?.closest<HTMLElement>(".deck-virtual-list");
-    // Leave native alignment alone at the newest edge and in short lists.
-    if (!this.props.alignShortHistoryToBottom || !content || !list ||
-        content.style.marginTop !== "var(--deck-post-list-auto-margin, auto)" ||
-        shrink < 1 || previousBottomGap <= 2) return;
+    if (!this.props.alignShortHistoryToBottom || !content || !list || shrink < 1) return;
+    const atBottom = previousBottomGap <= 2;
+    if (!atBottom && content.style.marginTop !== "var(--deck-post-list-auto-margin, auto)") return;
     this.cancelDisclosureCollapse?.();
     const { viewport } = this.props;
-    // Near the end, keep the portion of the shift that the browser's real
-    // bottom clamp will need. Only suppress the excess that would bounce back.
     const margin = Math.max(0, shrink - previousBottomGap);
-    if (margin && parseFloat(getComputedStyle(content).marginTop) <= margin + 1) return;
-    const previousHeight = list.style.height;
-    // The row is already shorter, but Virtuoso publishes the list extent in
-    // its next measurement. Until then flex's auto margin pushes every row
-    // down by the missing height. Remove only that temporary slack.
+    const hold = !atBottom && (!margin || parseFloat(getComputedStyle(content).marginTop) > margin + 1);
+    let measuredHeight = list.style.height;
+    let frame = 0;
     const finish = (adjustScroll: boolean) => {
       observer.disconnect();
+      cancelAnimationFrame(frame);
       clearTimeout(timeout);
       for (const input of ["wheel", "pointerdown", "keydown"]) viewport.removeEventListener(input, cancel);
-      content.style.removeProperty("--deck-post-list-auto-margin");
+      if (hold) content.style.removeProperty("--deck-post-list-auto-margin");
       this.cancelDisclosureCollapse = undefined;
-      if (adjustScroll) settled();
+      if (!adjustScroll) return;
+      if (atBottom) {
+        // Let Chromium clamp during settling rather than repeatedly taking
+        // the user away from the newest edge to follow the moved control.
+        viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight;
+      } else {
+        settled();
+      }
     };
     const cancel = () => finish(false);
     const observer = new MutationObserver(() => {
-      if (previousHeight !== list.style.height) finish(true);
+      if (measuredHeight === list.style.height) return;
+      measuredHeight = list.style.height;
+      cancelAnimationFrame(frame);
+      if (hold && margin) {
+        // Preserve the native clamp when a small remaining gap is consumed.
+        finish(true);
+      } else {
+        // A second estimate can be applied in the frame after the first
+        // published height. Wait for a quiet frame without reading layout.
+        frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => finish(true)); });
+      }
     });
     const timeout = setTimeout(() => finish(true), 250);
     this.cancelDisclosureCollapse = cancel;
     for (const input of ["wheel", "pointerdown", "keydown"]) viewport.addEventListener(input, cancel, { passive: true });
     observer.observe(list, { attributes: true, attributeFilter: ["style"] });
-    content.style.setProperty("--deck-post-list-auto-margin", margin + "px");
+    if (hold) content.style.setProperty("--deck-post-list-auto-margin", margin + "px");
     // The list owns the one final reveal. Scrolling before Virtuoso sees
     // the size change can look like a user scroll and cause a second jump.
     event.preventDefault();

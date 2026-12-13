@@ -3479,15 +3479,18 @@ export const railCssText = `
   .deck-card--post > .deck-post-reply-body > .deck-post-disclosure:first-child > .deck-post-disclosure-body {
     margin-block-start: 0;
   }
-  .deck-post-disclosure-content { display: contents; }
-  /* During live auto-fit, an older preview can wrap to more lines before it
-     is recut. Cap its temporary height so the list does not churn on every move. */
-  .deck-post-disclosure-body[data-deck-preview-provisional]:not([data-deck-preview-expanded]),
-  .deck-shell[data-rail-resizing] [data-auto-pane-widths] .deck-post-disclosure-body:not(.deck-post-disclosure-probe, [data-deck-preview-expanded]),
-  .deck-columns--dragging[data-auto-pane-widths] .deck-post-disclosure-body:not(.deck-post-disclosure-probe, [data-deck-preview-expanded]),
-  .deck-pane-frame:has(> .deck-column-resize[data-resizing]) .deck-post-disclosure-body:not(.deck-post-disclosure-probe, [data-deck-preview-expanded]),
-  :host([data-deck-viewport-resizing]) [data-auto-pane-widths] .deck-post-disclosure-body:not(.deck-post-disclosure-probe, [data-deck-preview-expanded]) {
-    max-block-size: 4.35em; overflow: clip;
+  .deck-post-disclosure-content { display: flow-root; }
+  .deck-post-disclosure-body:not([data-deck-preview-expanded]) {
+    position: relative;
+    max-block-size: 3lh;
+    overflow: clip;
+  }
+  .deck-post-disclosure[data-deck-preview-clipped] .deck-post-disclosure-content {
+    mask-image: linear-gradient(to bottom, #000 calc(3lh - 1.25lh), rgba(0,0,0,.18) 3lh);
+  }
+  /* Ensure the reading cue remains usable without transparency. */
+  @media (forced-colors: active) {
+    .deck-post-disclosure[data-deck-preview-clipped] .deck-post-disclosure-content { mask-image: none; }
   }
   /* Card titles are blocks, but emphasis within posts must stay on the line. */
   .deck-card .deck-post-disclosure-body strong,
@@ -3536,66 +3539,46 @@ export const railCssText = `
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;
   }
-  /* A hidden text probe only affects other probes in its batch, never the
-     row's measured size or any native scroll/layout boundary. Keep measuring
-     the natural inner box with fractions intact. */
-  .deck-post-disclosure-probe-boundary {
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline-start: 0;
-    inline-size: 0;
-    block-size: 0;
-    contain: strict;
-    overflow: clip;
-    visibility: hidden;
-    pointer-events: none;
+  .deck-post-disclosure-controls {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+    align-items: center;
+    inline-size: min(100%, 520px);
+    margin: 4px auto 3px;
+    gap: 8px;
+    overflow-anchor: none;
   }
-  .deck-shell .deck-card--post .deck-post-disclosure-probe {
-    position: absolute;
-    inset: 0 auto auto 0;
-    margin: 0;
-    visibility: hidden;
-    pointer-events: none;
-    contain: layout;
+  .deck-post-disclosure-controls::before,
+  .deck-post-disclosure-controls::after {
+    content: "";
+    block-size: 1px;
+    background: var(--deck-border);
   }
-  /* Join the omission to the preceding text without putting an invisible
-     character into the user's selection. The probe uses the same joiner. */
-  .deck-post-disclosure-joiner::before { content: "\\2060"; user-select: none; }
-  .deck-post-disclosure-tail {
-    display: inline-flex;
-    align-items: baseline;
-    max-inline-size: 100%;
-    vertical-align: baseline;
-    white-space: nowrap;
-  }
-  .deck-post-disclosure-ellipsis { flex: none; color: inherit; user-select: none; }
   .deck-post-disclosure-toggle {
-    display: inline-block;
-    box-sizing: border-box;
-    min-inline-size: 0;
-    margin-inline-start: .2em;
-    padding: 1px .35em;
-    border: 0;
-    border-radius: 4px;
-    background-color: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    max-inline-size: 100%;
+    min-block-size: 23px;
+    padding: 2px 7px;
+    border: 1px solid var(--deck-border);
+    border-radius: 3px;
+    background-color: color-mix(in srgb, var(--deck-text) 3%, transparent);
     color: var(--deck-accent);
     font: inherit;
-    font-size: .85em;
-    line-height: 1;
-    vertical-align: baseline;
-    overflow-anchor: none;
-    white-space: nowrap;
-    /* Keep horizontal ellipsis without clipping a lowered underline on fractional rows. */
-    overflow-x: clip;
-    overflow-y: visible;
-    text-overflow: ellipsis;
+    font-size: calc(12px * var(--deck-font-scale));
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: normal;
+    overflow-wrap: anywhere;
     cursor: pointer;
-    text-decoration: underline;
-    text-underline-offset: 2px;
   }
+  .deck-post-disclosure-toggle .deck-chevron { flex: none; inline-size: 11px; block-size: 11px; transform: rotate(90deg); }
+  .deck-post-disclosure-toggle[aria-expanded="true"] .deck-chevron { transform: rotate(-90deg); }
   @media (hover: hover) and (pointer: fine) {
     .deck-post-disclosure-toggle:hover {
-      background-color: color-mix(in srgb, var(--deck-accent) 18%, transparent);
+      background-color: color-mix(in srgb, var(--deck-accent) 13%, transparent);
     }
     @media (forced-colors: active) {
       .deck-post-disclosure-toggle:hover { outline: 1px solid Highlight; outline-offset: -1px; }

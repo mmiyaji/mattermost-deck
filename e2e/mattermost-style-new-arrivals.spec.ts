@@ -207,8 +207,9 @@ for (const scenario of scenarios) {
             thumbnailNames: thumbs.map(thumb => thumb.alt),
             fileNameShortened: !!fileName && fileName.scrollWidth > fileName.clientWidth,
             excerpt: newest?.querySelector(".deck-post-disclosure-content")?.textContent,
-            disclosure: newest?.querySelector(".deck-post-disclosure-body button[aria-expanded]")?.getAttribute("aria-label"),
-            disclosureExpanded: newest?.querySelector(".deck-post-disclosure-body button[aria-expanded]")?.getAttribute("aria-expanded"),
+            excerptClipped: Boolean(newest?.querySelector("[data-deck-preview-clipped]")),
+            disclosure: newest?.querySelector(".deck-post-disclosure-toggle")?.getAttribute("aria-label"),
+            disclosureExpanded: newest?.querySelector(".deck-post-disclosure-toggle")?.getAttribute("aria-expanded"),
             ids: rows.map(row => row.dataset.deckPostId),
             lastHeight: last?.getBoundingClientRect().height,
             lastClip: last ? Math.max(0, last.getBoundingClientRect().bottom - box.bottom) : null,
@@ -310,10 +311,10 @@ for (const scenario of scenarios) {
       if (narrow) {
         expect(withoutFiles.paneRect?.width).toBeCloseTo(width, 0);
         expect(withoutFiles.horizontalOverflow).toBe(0);
-        expect(withoutFiles.disclosure).toBe("Read more");
+        expect(withoutFiles.disclosure).toBe("Show more");
         expect(withoutFiles.disclosureExpanded).toBe("false");
         expect(withoutFiles.excerpt).toBeTruthy();
-        expect(withoutFiles.excerpt).not.toContain("UNABRIDGED_TAIL");
+        expect(withoutFiles.excerptClipped).toBe(true);
       }
       await expect.poll(() => attachmentRequested).toBe(true);
       releaseFiles();

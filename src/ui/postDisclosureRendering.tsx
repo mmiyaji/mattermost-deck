@@ -74,7 +74,7 @@ function tableLabel(node: Branch): string {
   return typeof row === "object" ? row.children.map(leaves).filter(Boolean).join(" / ").slice(0, 160) : "";
 }
 
-export function renderReadablePostParts(parts: readonly ReadablePostPart[], end: number, inline = false, start = 0, copyCodeBlocks = false, showTables = true): ReactNode[] {
+export function renderReadablePostParts(parts: readonly ReadablePostPart[], end: number, inline = false, start = 0, copyCodeBlocks = false, showTables = true, interactive = true): ReactNode[] {
   function render(node: Branch | string, index: number): ReactNode {
     if (typeof node === "string") return createElement(Fragment, { key: index }, node);
     if (node.tag === "pre" && copyCodeBlocks) {
@@ -96,13 +96,16 @@ export function renderReadablePostParts(parts: readonly ReadablePostPart[], end:
       ...(node.tag === "th" ? { scope: "col" } : {}),
       ...(node.tag === "a" ? {
         href: node.href, target: "_blank", rel: "noopener noreferrer", "data-deck-tooltip": node.href,
+        // Visible links still work with the mouse; clipped links are not Tab stops.
+        tabIndex: interactive ? undefined : -1,
+        onMouseDown: interactive ? undefined : (event: React.MouseEvent<HTMLAnchorElement>) => event.preventDefault(),
         onClick: (event: React.MouseEvent<HTMLAnchorElement>) => event.stopPropagation(),
       } : {}),
     }, ...children);
     if (node.tag !== "table") return element;
     const label = tableLabel(node);
     return createElement("div", {
-      key: index, className: "deck-markdown-table-scroll", tabIndex: 0,
+      key: index, className: "deck-markdown-table-scroll", tabIndex: interactive ? 0 : -1,
       ...(label ? { role: "region", "aria-label": label } : {}),
       onClick: (event: React.MouseEvent<HTMLDivElement>) => event.stopPropagation(),
       onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation(),
@@ -112,24 +115,4 @@ export function renderReadablePostParts(parts: readonly ReadablePostPart[], end:
     }, element);
   }
   return treeFor(parts, end, inline, start, showTables).map(render);
-}
-
-export function createReadablePostProbeParts(doc: Document, parts: readonly ReadablePostPart[], end: number): Node[] {
-  function render(node: Branch | string): Node {
-    if (typeof node === "string") return doc.createTextNode(node);
-    // Match the displayed layout without links, table scrollers, or interactive controls.
-    const element = doc.createElement(node.tag === "a" ? "span" : node.tag);
-    element.className = tagClass(node) ?? "";
-    if (node.tag === "ol" && node.start !== undefined) element.setAttribute("start", String(node.start));
-    if (node.task) {
-      const task = doc.createElement("input");
-      task.type = "checkbox";
-      task.checked = node.task.checked;
-      task.disabled = true;
-      element.append(task);
-    }
-    element.append(...node.children.map(render));
-    return element;
-  }
-  return treeFor(parts, end, false, 0, false).map(render);
 }

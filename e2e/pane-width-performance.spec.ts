@@ -165,39 +165,20 @@ test("automatic pane widths remain bounded under sustained resize and go idle", 
           const host = document.getElementById("mattermost-deck-root");
           const root = host && chrome.dom.openOrClosedShadowRoot(host);
           if (!root) throw new Error("Missing Deck for preview trace");
-          type Trace = { observer: MutationObserver; probes: number; duringDrag: number; provisional: number;
-            lastFrame: number | null; frameCount: number; peakPerFrame: number; peakPer50ms: number; recent: number[] };
+          type Trace = { observer: MutationObserver; changes: number; duringDrag: number };
           const surface = window as Window & { __deckWidthPreviewTrace?: Trace };
           if (reset) {
             surface.__deckWidthPreviewTrace?.observer.disconnect();
-            const counters: Trace = { probes: 0, duringDrag: 0, provisional: 0,
-              lastFrame: null, frameCount: 0, peakPerFrame: 0, peakPer50ms: 0, recent: [], observer: new MutationObserver(records => {
-              const dragging = Boolean(root.querySelector(".deck-resizer--active, .deck-column-resize[data-resizing]"));
-              for (const rec of records) {
-                if (!(rec.target instanceof HTMLElement)) continue;
-                if (rec.target.classList.contains("deck-post-disclosure-probe")) {
-                  counters.probes++;
-                  // Count new probe widths, not each DOM write made by the binary search.
-                  const frame = document.timeline.currentTime as number;
-                  if (counters.lastFrame !== frame) {
-                    counters.lastFrame = frame;
-                    counters.frameCount = 0;
-                  }
-                  counters.peakPerFrame = Math.max(counters.peakPerFrame, ++counters.frameCount);
-                  const now = performance.now();
-                  while (counters.recent.length && counters.recent[0] <= now - 50) counters.recent.shift();
-                  counters.recent.push(now);
-                  counters.peakPer50ms = Math.max(counters.peakPer50ms, counters.recent.length);
-                  if (dragging) counters.duringDrag++;
-                } else if (rec.attributeName === "data-deck-preview-provisional" && rec.target.hasAttribute(rec.attributeName)) counters.provisional++;
-              }
+            const counters: Trace = { changes: 0, duringDrag: 0, observer: new MutationObserver(records => {
+              counters.changes += records.length;
+              if (root.querySelector(".deck-resizer--active, .deck-column-resize[data-resizing]")) counters.duringDrag += records.length;
             }) };
-            counters.observer.observe(root, { subtree: true, attributes: true, attributeFilter: ["style", "data-deck-preview-provisional"] });
+            counters.observer.observe(root, { subtree: true, attributes: true, attributeFilter: ["data-deck-preview-clipped"] });
             surface.__deckWidthPreviewTrace = counters;
           }
           const trace = surface.__deckWidthPreviewTrace;
-          return trace && { probes: trace.probes, duringDrag: trace.duringDrag, provisional: trace.provisional,
-            peakPerFrame: trace.peakPerFrame, peakPer50ms: trace.peakPer50ms };
+          return trace && { changes: trace.changes, duringDrag: trace.duringDrag,
+            probes: root.querySelectorAll(".deck-post-disclosure-probe").length };
         },
       });
       return script.result!;
@@ -214,9 +195,10 @@ test("automatic pane widths remain bounded under sustained resize and go idle", 
         if (!body) return null;
         return {
           textLength: body.querySelector(".deck-post-disclosure-content")?.textContent?.length ?? 0,
-          hasMore: body.querySelector(".deck-post-disclosure-toggle")?.getAttribute("aria-expanded") === "false",
+          hasMore: row?.querySelector(".deck-post-disclosure-toggle")?.getAttribute("aria-expanded") === "false",
+          contentHeight: body.firstElementChild?.getBoundingClientRect().height ?? 0,
           fits: body.getBoundingClientRect().height <= parseFloat(getComputedStyle(body).lineHeight) * 3 + 1,
-          pending: root.querySelectorAll("[data-deck-preview-provisional]").length,
+          probes: root.querySelectorAll(".deck-post-disclosure-probe").length,
           viewportResizing: host.hasAttribute("data-deck-viewport-resizing"),
         };
       } });
@@ -338,16 +320,15 @@ test("automatic pane widths remain bounded under sustained resize and go idle", 
         await expect.poll(async () => (await inspect())?.widths[0]?.[0] ?? Infinity).toBeLessThan(280);
         await expect.poll(async () => {
           const p = await stablePreview();
-          return !!p && p.textLength < wide!.textLength && p.pending === 0 && p.fits && p.hasMore && !p.viewportResizing;
+          return !!p && p.textLength === wide!.textLength && p.contentHeight > wide!.contentHeight && p.probes === 0 && p.fits && p.hasMore && !p.viewportResizing;
         }).toBe(true);
         await page.waitForTimeout(500); // Include later panes, not just the first available cut.
         const freshWidth = await previewTrace();
         console.log("Fresh width", JSON.stringify(freshWidth));
         await testInfo.attach("preview-fresh-width", { contentType: "application/json", body: JSON.stringify(freshWidth) });
-        expect(freshWidth.probes).toBeGreaterThan(0);
-        expect(freshWidth.peakPerFrame).toBeLessThanOrEqual(6);
+        expect(freshWidth.probes).toBe(0);
         await page.setViewportSize(initialViewport);
-        await expect.poll(stablePreview).toMatchObject({ textLength: wide!.textLength, pending: 0, viewportResizing: false });
+        await expect.poll(stablePreview).toMatchObject({ textLength: wide!.textLength, probes: 0, viewportResizing: false });
       }
       if (style === "compact") {
         // Stop at an uncached narrow width. A round trip alone can hide
@@ -393,7 +374,7 @@ test("automatic pane widths remain bounded under sustained resize and go idle", 
     // handler from the Deck boundary and must not save intermediate widths.
     await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "mattermost" }));
     await expect.poll(inspect).toMatchObject({ style: "mattermost", auto: false, renderedPanes: rows * panesPerRow });
-    await expect.poll(stablePreview).toMatchObject({ pending: 0, viewportResizing: false });
+    await expect.poll(stablePreview).toMatchObject({ probes: 0, viewportResizing: false });
     await phase("manual single-pane resize");
     // Use the physical grip in the gutter, not the hit target's overlap with the next pane.
     const handle = await point('[data-pane-id="perf-pane-0"] .deck-column-resize > span');

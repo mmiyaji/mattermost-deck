@@ -9,7 +9,7 @@ for (const { lang, theme, width, zoom } of [
   { lang: "ja", theme: "light", width: 320, zoom: 1 },
   { lang: "en", theme: "dark", width: 200, zoom: 2 },
 ] as const) {
-  test("inline post disclosure in " + lang + " at " + width + "px and " + (zoom * 100) + "%", async ({}, info) => {
+  test("CSS-clipped post disclosure in " + lang + " at " + width + "px and " + (zoom * 100) + "%", async ({}, info) => {
     const user = { id: "u".repeat(26), username: "tester" };
     const author = { id: "a".repeat(26), username: "author" };
     const team = { id: "t".repeat(26), name: "testteam", display_name: "Test Team" };
@@ -102,8 +102,8 @@ for (const { lang, theme, width, zoom } of [
             const list = column?.querySelector<HTMLElement>(".deck-list-viewport");
             const card = list?.querySelector<HTMLElement>('[data-deck-post-id="' + id + '"] .deck-card--post');
             if (!list || !card || !root || !column) return null;
-            const body = card.querySelector<HTMLParagraphElement>(".deck-post-disclosure-body:not(.deck-post-disclosure-probe)");
-            const toggle = body?.querySelector<HTMLButtonElement>(".deck-post-disclosure-toggle");
+            const body = card.querySelector<HTMLDivElement>(".deck-post-disclosure-body");
+            const toggle = card.querySelector<HTMLButtonElement>(".deck-post-disclosure-toggle");
             const opener = card.querySelector<HTMLButtonElement>(".deck-post-keyboard-open");
             const full = body?.firstElementChild;
             const link = full?.querySelector("a");
@@ -114,10 +114,7 @@ for (const { lang, theme, width, zoom } of [
               const style = document.createElement("style");
               const selector = '[data-deck-post-id="' + id + '"] .deck-post-disclosure-body';
               const typography = getComputedStyle(body);
-              // Hold the visible box size fixed; the hidden measurement probe
-              // stays auto-sized. A ResizeObserver alone cannot flag this change.
-              style.textContent = selector + ' { font-family: "DeckFixtureLateFont", ' + typography.fontFamily + '; }' +
-                selector + ':not(.deck-post-disclosure-probe) { height: ' + typography.height + '; }';
+              style.textContent = selector + ' { font-family: "DeckFixtureLateFont", ' + typography.fontFamily + '; }';
               root.append(style);
             }
             if (action === "loadLateFont") {
@@ -135,20 +132,6 @@ for (const { lang, theme, width, zoom } of [
             const rect = pos(list);
             const linkRect = link?.getClientRects()[0];
             const toggleStyle = toggle && getComputedStyle(toggle);
-            const textNodes = full && document.createTreeWalker(full, NodeFilter.SHOW_TEXT);
-            let lastText = textNodes?.nextNode();
-            for (let next = textNodes?.nextNode(); next; next = textNodes?.nextNode()) {
-              if (next.textContent?.trim()) lastText = next;
-            }
-            const marker = body?.querySelector(".deck-post-disclosure-ellipsis");
-            const lastGlyph = document.createRange();
-            if (lastText?.textContent) {
-              const end = lastText.textContent.trimEnd().length;
-              lastGlyph.setStart(lastText, Math.max(0, end - 1));
-              lastGlyph.setEnd(lastText, end);
-            }
-            const lastGlyphBox = lastGlyph.getBoundingClientRect();
-            const toggleBox = toggle?.getBoundingClientRect();
             return {
               toggleReceivesPointer: action === "verifyToggleHit" && toggle ? (() => {
                 const box = toggle.getBoundingClientRect();
@@ -156,11 +139,13 @@ for (const { lang, theme, width, zoom } of [
                 return hit === toggle || (hit !== null && toggle.contains(hit));
               })() : undefined,
               toggle: toggle && pos(toggle), label: toggle?.getAttribute("aria-label"), expanded: toggle?.getAttribute("aria-expanded"),
-              marker: marker?.textContent, markerHidden: marker?.getAttribute("aria-hidden"),
-              onTextLine: !!lastGlyphBox.height && !!toggleBox &&
-                lastGlyphBox.bottom > toggleBox.top && lastGlyphBox.top < toggleBox.bottom,
+              mask: full && getComputedStyle(full).maskImage,
+              contentHeight: full?.getBoundingClientRect().height,
+              contentHidden: full?.getAttribute("aria-hidden"),
+              previewSummary: body?.querySelector(".deck-sr-only")?.textContent,
+              linkTabIndex: link?.getAttribute("tabindex"),
               toggleBackground: toggleStyle?.backgroundColor, toggleCursor: toggleStyle?.cursor,
-              toggleInk: toggleStyle && { color: toggleStyle.color, decoration: toggleStyle.textDecorationLine, offset: toggleStyle.textUnderlineOffset },
+              toggleInk: toggleStyle && { color: toggleStyle.color, border: toggleStyle.borderTopStyle, decoration: toggleStyle.textDecorationLine },
               toggleOutline: toggleStyle?.outlineStyle, toggleHovered: toggle?.matches(":hover"),
               body: body && pos(body), text: full?.textContent, lineHeight: body && parseFloat(getComputedStyle(body).lineHeight),
               font: body && parseFloat(getComputedStyle(body).fontSize), controlFont: toggle && parseFloat(getComputedStyle(toggle).fontSize),
@@ -170,11 +155,11 @@ for (const { lang, theme, width, zoom } of [
               shortEmphasis: short?.querySelector(".deck-post-disclosure-body em")?.textContent,
               shortHasToggle: Boolean(short?.querySelector(".deck-post-disclosure-toggle")),
               shortHeight: short?.querySelector(".deck-post-disclosure-body")?.getBoundingClientRect().height,
-              paragraphLabel: paragraph?.textContent, gap: list.scrollHeight - list.clientHeight - list.scrollTop,
+              paragraphLabel: paragraph?.getAttribute("aria-label"), gap: list.scrollHeight - list.clientHeight - list.scrollTop,
               horizontal: list.scrollWidth - list.clientWidth, list: rect, pane: pos(column), top: full?.getBoundingClientRect().top,
               openDialog: Boolean(root.querySelector(".deck-post-open-dialog[open]")), active: root.activeElement === toggle,
               openerFocused: !!opener && root.activeElement === opener,
-              role: card.getAttribute("role"), hiddenProbeFocusables: card.querySelector(".deck-post-disclosure-probe")?.children.length,
+              role: card.getAttribute("role"), hiddenProbes: card.querySelectorAll(".deck-post-disclosure-probe").length,
             };
           },
         });
@@ -220,19 +205,19 @@ for (const { lang, theme, width, zoom } of [
       // a physical pointer move at this edge must then reveal its hover ink.
       await expect.poll(async () => (await inDeck("verifyToggleHit"))?.toggleReceivesPointer).toBe(true);
       const before = (await inDeck())!;
-      expect(before.label).toBe(lang === "ja" ? "続きを読む" : "Read more");
-      expect(before.text).toBeTruthy();
-      expect(first.startsWith(before.text!)).toBe(true);
-      expect(before.text).not.toContain(tail);
-      expect(before.text).not.toContain(second);
-      expect(before.link).toBeUndefined();
-      expect(before.hiddenProbeFocusables).toBe(0);
+      expect(before.label).toBe(lang === "ja" ? "さらに表示" : "Show more");
+      // Keep rendered Markdown intact where the CSS window ends.
+      expect(before.text).toBe(expected);
+      expect(before.link).toBe(url);
+      expect(before.linkTabIndex).toBe("-1");
+      expect(before.contentHidden).toBe("true");
+      expect(before.previewSummary).toBeTruthy();
+      expect(before.hiddenProbes).toBe(0);
       expect(before.role).toBeNull();
-      expect(before.controlFont).toBeLessThan(before.font!);
-      expect(before.toggle!.right).toBeLessThanOrEqual(before.body!.right + 0.5);
-      expect(before.marker).toBe("\u2026");
-      expect(before.markerHidden).toBe("true");
-      expect(before.onTextLine).toBe(true);
+      expect(before.mask).toContain("linear-gradient");
+      expect(before.contentHeight).toBeGreaterThan(before.body!.height);
+      expect(before.toggle!.y).toBeGreaterThanOrEqual(before.body!.bottom);
+      expect(Math.abs((before.toggle!.x + before.toggle!.width / 2) - (before.body!.x + before.body!.width / 2))).toBeLessThan(1);
       expect(before.body!.height).toBeLessThanOrEqual(before.lineHeight! * 3 + 1);
       expect(before.body!.height).toBeGreaterThan(before.lineHeight! * 2);
       expect(before.horizontal).toBe(0);
@@ -244,8 +229,7 @@ for (const { lang, theme, width, zoom } of [
       expect(before.paragraphLabel).toBe(before.label);
       const target = before.toggle!;
       const edge = { x: target.x + 2, y: target.y + target.height / 2 };
-      expect(before.toggleBackground).toBe("rgba(0, 0, 0, 0)");
-      expect(before.toggleInk).toMatchObject({ decoration: "underline", offset: "2px" });
+      expect(before.toggleInk).toMatchObject({ decoration: "none", border: "solid" });
       await page.mouse.move(edge.x, edge.y);
       await expect.poll(async () => (await inDeck())?.toggleHovered).toBe(true);
       const hovered = (await inDeck())!;
@@ -271,9 +255,12 @@ for (const { lang, theme, width, zoom } of [
       expect(after.openDialog).toBe(false);
       expect(after.text).toBe(expected);
       expect(after.link).toBe(url);
+      expect(after.mask).toBe("none");
+      expect(after.contentHidden).toBeNull();
+      expect(after.linkTabIndex).toBeNull();
       expect(after.hasHighlight).toBe(true);
       expect(after.horizontal).toBe(0);
-      expect(after.label).toBe(lang === "ja" ? "折りたたむ" : "Show less");
+      expect(after.label).toBe(lang === "ja" ? "表示を少なくする" : "Show less");
       expect(after.toggleInk).toEqual(before.toggleInk);
       // Wait out the follow-latest debounce: opening the post must not jump
       // down immediately or after the virtual list settles its new height.
@@ -318,12 +305,13 @@ for (const { lang, theme, width, zoom } of [
         let afterLoad: typeof beforeLoad | undefined;
         await expect.poll(async () => {
           const current = await inDeck();
-          if (!current?.text || current.text === beforeLoad.text) return false;
+          if (!current?.contentHeight || current.contentHeight === beforeLoad.contentHeight) return false;
           afterLoad = current;
           return true;
         }).toBe(true);
         expect(afterLoad).toBeDefined();
         expect(afterLoad!.expanded).toBe("false");
+        expect(afterLoad!.text).toBe(beforeLoad.text);
         expect(afterLoad!.body!.height).toBeCloseTo(beforeLoad.body!.height, 0);
         expect(afterLoad!.body!.height).toBeLessThanOrEqual(afterLoad!.lineHeight! * 3 + 1);
       }
@@ -335,13 +323,12 @@ for (const { lang, theme, width, zoom } of [
           await page.keyboard.press("Shift+Arrow" + direction);
           await expect.poll(async () => (await inDeck())?.pane.width).toBe(expectedWidth);
         };
-        // A revisit may use the remembered preview, but resizing must use the
-        // new geometry. Restoring the original width restores the exact cut.
+        // CSS changes how much is visible without rewriting any text.
         await resizePane("Left", 280);
         await resizePane("Left", 240);
-        await expect.poll(async () => (await inDeck())?.text?.length ?? Infinity).toBeLessThan(before.text!.length);
+        await expect.poll(async () => (await inDeck())?.contentHeight ?? 0).toBeGreaterThan(before.contentHeight!);
         await recycleFeaturedPost("false");
-        expect((await inDeck())!.text!.length).toBeLessThan(before.text!.length);
+        expect((await inDeck())!.text).toBe(before.text);
         await resizePane("Right", 280);
         await resizePane("Right", 320);
         await expect.poll(async () => (await inDeck())?.text).toBe(before.text);
@@ -350,7 +337,7 @@ for (const { lang, theme, width, zoom } of [
         await expect.poll(async () => {
           const post = await inDeck();
           return !!post?.text && post.font! > before.font! && post.pane.width === 320 &&
-            post.text.length < before.text!.length && post.body!.height <= post.lineHeight! * 3 + 1;
+            post.text === before.text && post.contentHeight! > before.contentHeight! && post.body!.height <= post.lineHeight! * 3 + 1;
         }).toBe(true);
         await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.fontScalePercent.v1": "95" }));
         await expect.poll(async () => (await inDeck())?.text).toBe(before.text);

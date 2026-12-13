@@ -80,7 +80,7 @@ for (const style of ["mattermost", "standard"] as const) {
             const row = root?.querySelector('[data-deck-post-id="' + id + '"]');
             const body = row?.querySelector(".deck-post-disclosure-body, .deck-post-compact-body") ?? row?.querySelector(".deck-card--post > p");
             if (!row || !body) return null;
-            const btn = body.querySelector(".deck-post-disclosure-toggle");
+            const btn = row.querySelector(".deck-post-disclosure-toggle");
             const links = [...body.querySelectorAll("a")];
             const coordinate = (el: Element | undefined | null) => {
               if (!el) return null;
@@ -92,7 +92,9 @@ for (const style of ["mattermost", "standard"] as const) {
               toggle: coordinate(btn), link: coordinate(links[0]),
               label: links[0]?.textContent, href: links[0]?.getAttribute("href"),
               strongInLink: links[0]?.querySelector("strong")?.textContent,
-              linkCount: links.length, text: body.textContent, code: body.querySelector("pre code")?.textContent,
+              mask: body.firstElementChild && getComputedStyle(body.firstElementChild).maskImage,
+              clippedItems: [...body.querySelectorAll("li")].filter(item => item.getBoundingClientRect().top >= body.getBoundingClientRect().bottom).length,
+              linkCount: links.length, text: (body.querySelector(".deck-post-disclosure-content") ?? body).textContent, code: body.querySelector("pre code")?.textContent,
               inlineCode: body.querySelector("code")?.textContent,
               boldDisplay: body.querySelector("strong") ? getComputedStyle(body.querySelector("strong")!).display : undefined,
               items: body.querySelectorAll("li").length, nesting: Boolean(body.querySelector("li ul")),
@@ -111,8 +113,9 @@ for (const style of ["mattermost", "standard"] as const) {
       await expect.poll(async () => (await inspect(listId))?.expanded).toBe("false");
       const listPreview = (await inspect(listId))!;
       expect(listPreview.items).toBeGreaterThan(0);
-      expect(listPreview.items).toBeLessThan(6);
-      expect(listPreview.text).not.toContain("Last bullet");
+      expect(listPreview.clippedItems).toBeGreaterThan(0);
+      expect(listPreview.mask).toContain("linear-gradient");
+      expect(listPreview.text).toContain("Last bullet");
       expect(listPreview).toMatchObject({ label: "Release notes", href: url, strongInLink: "Release", linkCount: 1, meaningfulProbeLinks: 0 });
 
       async function clickPostControl(id: string, selector: string) {
@@ -185,7 +188,8 @@ for (const style of ["mattermost", "standard"] as const) {
       await expect.poll(async () => (await inspect(codeId))?.expanded).toBe("false");
       const codePreview = (await inspect(codeId))!;
       expect(codePreview.code?.startsWith("  const version")).toBe(true);
-      expect(codePreview.code).not.toContain("end();");
+      expect(codePreview.code).toContain("end();");
+      expect(codePreview.mask).toContain("linear-gradient");
       await clickToggle(codeId);
       await expect.poll(async () => (await inspect(codeId))?.expanded).toBe("true");
       expect(await inspect(codeId)).toMatchObject({ code, linkCount: 0, items: 0 });
