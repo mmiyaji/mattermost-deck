@@ -2594,9 +2594,21 @@ export const railCssText = `
     cursor: pointer;
   }
 
+  /* File cards use the same right edge as the post text. Keep thumbnails
+     intrinsic, and pack multiple file cards when the pane is wide enough. */
+  .deck-file-attachment:has(> .deck-file-card) { flex: 1 1 min(260px, 100%); }
+
   .deck-attachment-download svg { width: 15px; height: 15px; }
-  .deck-file-attachment:is(:hover, :focus-within) > .deck-attachment-download { opacity: 1; pointer-events: auto; }
+  /* The preview opener regains focus on close. Only hovering the attachment
+     or tabbing to the download button should reveal the overlay. */
+  .deck-file-attachment:hover > .deck-attachment-download,
+  .deck-attachment-download:focus-visible { opacity: 1; pointer-events: auto; }
   .deck-attachment-download:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: 1px; }
+
+  .deck-file-attachment:hover > .deck-file-card:has(+ .deck-attachment-download),
+  .deck-file-card:has(+ .deck-attachment-download:focus-visible) {
+    padding-inline-end: 32px;
+  }
 
   .deck-file-thumb-wrap {
     display: inline-block;
@@ -2786,7 +2798,7 @@ export const railCssText = `
     text-decoration: none;
     color: var(--deck-text);
     min-width: 0;
-    max-width: min(260px, 100%);
+    width: 100%;
     font-size: calc(12px * var(--deck-font-scale));
     font-family: inherit;
     cursor: pointer;

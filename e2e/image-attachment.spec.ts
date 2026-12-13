@@ -348,7 +348,22 @@ test("image and file attachments preserve their controls in a narrow channel pan
               thumb?.click();
             } else if (action === "toggle") dialog?.querySelector<HTMLElement>("[data-deck-preview-toggle]")?.click();
             else if (action === "next") dialog?.querySelectorAll<HTMLButtonElement>(".deck-pdf-nav button")[1]?.click();
-            else if (action === "escape") window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            const pdfCard = pane?.querySelector('[data-preview-file="pdf"]');
+            const imageThumb = pane?.querySelector("button.deck-file-thumb-wrap");
+            const pointOf = (el?: Element | null) => {
+              const bounds = el?.getBoundingClientRect();
+              return bounds ? { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 } : null;
+            };
+            const overlayState = (opener?: Element | null) => {
+              const button = opener?.parentElement?.querySelector(".deck-attachment-download");
+              if (!button) return null;
+              const style = getComputedStyle(button);
+              return style.opacity === "1" && style.pointerEvents === "auto";
+            };
+            const pdfBounds = pdfCard?.getBoundingClientRect();
+            const listBounds = pdfCard?.closest(".deck-post-files")?.getBoundingClientRect();
+            const pdfText = pdfCard?.querySelector(".deck-file-details")?.getBoundingClientRect();
+            const pdfOverlay = pdfCard?.nextElementSibling?.getBoundingClientRect();
             const img = dialog?.querySelector<HTMLImageElement>("img");
             const toggle = dialog?.querySelector("[data-deck-preview-toggle]")?.getBoundingClientRect();
             const togglePoint = toggle ? { x: toggle.x + toggle.width / 2, y: toggle.y + toggle.height / 2 } : null;
@@ -359,6 +374,14 @@ test("image and file attachments preserve their controls in a narrow channel pan
               fullTab: dialog?.getBoundingClientRect().width === innerWidth,
               focusOnPdf: root?.activeElement?.getAttribute("data-preview-file") === "pdf",
               postDialogOpen: !!root?.querySelector(".deck-post-open-dialog[open]"), togglePoint,
+              pdfOverlay: overlayState(pdfCard),
+              imageOverlay: overlayState(imageThumb),
+              pdfPoint: pointOf(pdfCard),
+              closePoint: pointOf(dialog?.querySelector(".deck-lightbox-btn--close")),
+              focusOnImage: !!imageThumb && root?.activeElement === imageThumb,
+              focusOnPdfDownload: !!pdfCard && root?.activeElement === pdfCard.nextElementSibling,
+              pdfRightGutter: pdfBounds && listBounds ? Math.round(listBounds.right - pdfBounds.right) : null,
+              pdfTextClearsOverlay: pdfText && pdfOverlay ? pdfText.right <= pdfOverlay.left : null,
             };
           },
         });
@@ -388,13 +411,30 @@ test("image and file attachments preserve their controls in a narrow channel pan
       if (await dismissOfflinePrompt()) await page.mouse.click(toggle.x, toggle.y);
       await expect.poll(() => viewer()).toMatchObject({ mode: "tab", fullTab: true, postDialogOpen: false });
       await page.keyboard.press("Escape");
-      await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, postDialogOpen: false });
+      await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, pdfOverlay: false, postDialogOpen: false });
+      // Restoring focus to the preview opener must not reveal the download
+      // control. It should still be discoverable via Tab and mouse hover.
+      await page.keyboard.press("Tab");
+      await expect.poll(() => viewer()).toMatchObject({ focusOnPdfDownload: true, pdfOverlay: true });
+      await page.keyboard.press("Shift+Tab");
+      await expect.poll(() => viewer()).toMatchObject({ focusOnPdf: true, pdfOverlay: false });
+      await debugRequest(page, "updateColumn", { id: columnId, patch: { width: 320 } });
+      await expect.poll(() => inspectFileCards()).toMatchObject({ width: 320 });
+      await expect.poll(() => viewer()).toMatchObject({ pdfRightGutter: 0 });
+      const pdfPoint = (await viewer())?.pdfPoint;
+      if (!pdfPoint) throw new Error("Missing PDF card");
+      await page.mouse.move(pdfPoint.x, pdfPoint.y);
+      await expect.poll(() => viewer()).toMatchObject({ pdfOverlay: true, pdfRightGutter: 0, pdfTextClearsOverlay: true });
+      await page.mouse.move(toggle.x, toggle.y);
+      await expect.poll(() => viewer()).toMatchObject({ pdfOverlay: false });
       await viewer("image");
       await expect.poll(() => viewer(), { timeout: 15_000 }).toMatchObject({ open: true, rendered: true, mode: "tab", fullTab: true });
       await viewer("toggle");
       await expect.poll(() => viewer()).toMatchObject({ mode: "deck", fullTab: false });
-      await viewer("escape");
-      await expect.poll(() => viewer()).toMatchObject({ open: false });
+      const close = (await viewer())?.closePoint;
+      if (!close) throw new Error("Missing image preview close button");
+      await page.mouse.click(close.x, close.y);
+      await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnImage: true, imageOverlay: false });
 
       // A file response may download without committing a tab navigation.
       // Observe the real extension call while still letting Chrome open it.
