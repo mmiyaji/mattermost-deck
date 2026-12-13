@@ -1,4 +1,4 @@
-import { AttachmentDownload, AttachmentScopeButton, PdfLightbox, downloadAttachment, useAttachmentViewer } from "./AttachmentPreview";
+import { AttachmentDownload, AttachmentViewerFooter, AttachmentViewerToolbar, PdfLightbox, downloadAttachment, useAttachmentViewer } from "./AttachmentPreview";
 import { NO_POST_HIGHLIGHTS, withSearchHighlights, type PostHighlights } from "./postHighlights";
 import { indexReplySources, replySourcePreview, resolveReplySource } from "./replySource";
 import { indexReplyParticipation, isReplyLineEmphasized, ReplyNotificationContext } from "./replyLine";
@@ -10,7 +10,7 @@ import { getDeckThemePresetStyle, isDeckThemePreset } from "./deckThemePresets";
 import { useDeckLayout, useRecentTargets, isSavedView, useSavedViews, clampRailWidth, useStoredBoolean } from "./deckStateHooks";
 import { useInitialLayout } from "./firstUse";
 import { extractMattermostThemeStyle, type MattermostThemeStyle, toDeckDebugStyleRecord, getMattermostThemeCacheStorageKey, loadCachedMattermostThemeStyle, useMattermostThemeStyle } from "./mattermostTheme";
-import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconExternalLink, IconDownload, IconClose, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
+import { IconFileGeneric, IconFileText, IconFilePdf, IconFileArchive, IconFileSpreadsheet, IconFileVideo, IconFileAudio, IconFileCode, FileTypeIcon, IconZoomOut, IconZoomIn, IconFitScreen, IconMaximize } from "./fileIcons";
 import { MentionPaneEmpty } from "./MentionPaneEmpty";
 import { ChevronIcon, CloseIcon, ArrowIcon, FocusIcon, DrawerToggleIcon, DeckBrandIcon, SettingsIcon, PlusIcon, AddDeckRowIcon, ViewMenuIcon, ViewsIcon, HamburgerIcon, RefreshIcon, JumpToLatestIcon, SearchIcon, PaneReorderGripIcon } from "./icons";
 import { isInitialPostWindow } from "./postListWindow";
@@ -2969,11 +2969,6 @@ function ImageLightbox({ src, name, opener, onClose }: { src: string; name: stri
     }
   };
 
-  const handleDownload = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    downloadAttachment(src, name);
-  };
-
   if (!viewer.root || !viewer.scope) return null;
 
   const currentScale = scale ?? 0.001;
@@ -3016,28 +3011,9 @@ function ImageLightbox({ src, name, opener, onClose }: { src: string; name: stri
         }
       }}
     >
-      {/* Toolbar */}
-      <div className="deck-lightbox-toolbar" onClick={(e) => e.stopPropagation()}>
-        <AttachmentScopeButton scope={viewer.scope} toggle={viewer.toggle} />
-        <button
-          type="button"
-          className="deck-lightbox-btn"
-          data-deck-tooltip={text.openInNewTab}
-          aria-label={text.openInNewTab}
-          onClick={(e) => {
-            e.stopPropagation();
-            void chrome.runtime.sendMessage({ type: "mattermost-deck:open-tab", url: src });
-          }}
-        >
-          <IconExternalLink />
-        </button>
-        <button type="button" className="deck-lightbox-btn" data-deck-tooltip={text.downloadImage} aria-label={text.downloadImage} onClick={handleDownload}>
-          <IconDownload />
-        </button>
-        <button type="button" className="deck-lightbox-btn deck-lightbox-btn--close" data-deck-tooltip={text.close} aria-label={text.close} onClick={onClose}>
-          <IconClose />
-        </button>
-      </div>
+      <AttachmentViewerToolbar scope={viewer.scope} toggle={viewer.toggle} onClose={onClose}
+        onOpenOriginal={() => void chrome.runtime.sendMessage({ type: "mattermost-deck:open-tab", url: src })}
+        onDownload={() => downloadAttachment(src, name)} />
 
       {/* Image stage */}
       <div
@@ -3060,9 +3036,7 @@ function ImageLightbox({ src, name, opener, onClose }: { src: string; name: stri
         />
       </div>
 
-      {/* Bottom controls */}
-      <div className="deck-lightbox-controls" onClick={(e) => e.stopPropagation()}>
-        <span className="deck-lightbox-filename" data-deck-tooltip={name}>{name}</span>
+      <AttachmentViewerFooter name={name}>
         <div className="deck-lightbox-zoom-group">
           <button type="button" className="deck-lightbox-ctrl" data-deck-tooltip={text.zoomOut} aria-label={text.zoomOut} onClick={zoomOut}><IconZoomOut /></button>
           <button type="button" className="deck-lightbox-ctrl deck-lightbox-ctrl--scale" data-deck-tooltip={text.fitToScreen} aria-label={`${text.fitToScreen} (${scaleLabel})`} onClick={fitScreen}>
@@ -3071,7 +3045,7 @@ function ImageLightbox({ src, name, opener, onClose }: { src: string; name: stri
           <button type="button" className="deck-lightbox-ctrl" data-deck-tooltip={text.zoomIn} aria-label={text.zoomIn} onClick={zoomIn}><IconZoomIn /></button>
           <button type="button" className="deck-lightbox-ctrl" data-deck-tooltip={text.fillScreen} aria-label={text.fillScreen} onClick={fillScreen}><IconMaximize /></button>
         </div>
-      </div>
+      </AttachmentViewerFooter>
     </div>,
     viewer.root,
   );

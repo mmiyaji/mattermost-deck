@@ -6,6 +6,7 @@ import { loadStoredJson, saveStoredJson } from "./storage";
 import { IconClose, IconDownload, IconExternalLink, IconFitScreen, IconMaximize } from "./fileIcons";
 import { connectPdfRenderer, readPdfAttachment, PdfAttachmentError } from "../pdf/client";
 import { MAX_PAGE_WIDTH } from "../pdf/protocol";
+import { ArrowIcon } from "./icons";
 
 type PreviewScope = "deck" | "tab";
 const PREVIEW_SCOPE_KEY = "mattermostDeck.attachmentPreviewScope.v1";
@@ -105,7 +106,7 @@ export function useAttachmentViewer(onClose: () => void, opener?: HTMLElement | 
   return { scope, toggle, root, dialogRef };
 }
 
-export function AttachmentScopeButton({ scope, toggle }: { scope: PreviewScope; toggle: () => void }) {
+function AttachmentScopeButton({ scope, toggle }: { scope: PreviewScope; toggle: () => void }) {
   const label = i18n.t(scope === "tab" ? "deck.previewScopeDeck" : "deck.previewScopeTab");
   return <button type="button" className="deck-lightbox-btn" aria-label={label} data-deck-tooltip={label}
     data-deck-preview-toggle="" onClick={toggle}>
@@ -113,9 +114,37 @@ export function AttachmentScopeButton({ scope, toggle }: { scope: PreviewScope; 
   </button>;
 }
 
+export function AttachmentViewerToolbar({ scope, toggle, onOpenOriginal, onDownload, onClose }: {
+  scope: PreviewScope; toggle: () => void; onOpenOriginal: () => void; onDownload: () => void; onClose: () => void;
+}) {
+  const openLabel = i18n.t("deck.openInNewTab");
+  const downloadLabel = i18n.t("deck.downloadAttachment");
+  const closeLabel = i18n.t("deck.close");
+  return <div className="deck-lightbox-toolbar">
+    <AttachmentScopeButton scope={scope} toggle={toggle} />
+    <button type="button" className="deck-lightbox-btn" aria-label={openLabel}
+      data-deck-tooltip={openLabel} onClick={onOpenOriginal}><IconExternalLink /></button>
+    <button type="button" className="deck-lightbox-btn" aria-label={downloadLabel}
+      data-deck-tooltip={downloadLabel} onClick={onDownload}><IconDownload /></button>
+    <button type="button" className="deck-lightbox-btn deck-lightbox-btn--close" aria-label={closeLabel}
+      data-deck-tooltip={closeLabel} onClick={onClose}><IconClose /></button>
+  </div>;
+}
+
+type AttachmentFooterProps = Pick<React.HTMLAttributes<HTMLDivElement>, "onClick" | "onPointerDown" | "onPointerCancel">
+  & { name: string; children?: React.ReactNode };
+
+export function AttachmentViewerFooter({ name, children, ...events }: AttachmentFooterProps) {
+  return <div className="deck-lightbox-controls" {...events}>
+    <span className="deck-lightbox-filename" data-deck-tooltip={name}>{name}</span>
+    {children}
+  </div>;
+}
+
 export function PdfLightbox({ src, name, size, opener, onClose }: { src: string; name: string; size: number; opener: HTMLElement; onClose: () => void }) {
   const viewer = useAttachmentViewer(onClose, opener);
   const stageRef = useRef<HTMLDivElement>(null);
+  const backdropPress = useRef<{ target: HTMLDivElement; x: number; y: number } | null>(null);
   const renderer = useRef<ReturnType<typeof connectPdfRenderer> | null>(null);
   const original = useRef<Blob | null>(null);
   const [width, setWidth] = useState(0);
@@ -123,8 +152,8 @@ export function PdfLightbox({ src, name, size, opener, onClose }: { src: string;
   const [page, setPage] = useState(1);
   const [image, setImage] = useState<{ page: number; url: string } | null>(null);
   const [failure, setFailure] = useState<"large" | "password" | "unavailable" | null>(null);
-  const tabLabel = i18n.t("deck.openInNewTab");
-  const fileLabel = i18n.t("deck.downloadAttachment");
+  const previousPageLabel = i18n.t("deck.pdfPreviousPage");
+  const nextPageLabel = i18n.t("deck.pdfNextPage");
   const ready = viewer.scope !== null;
 
   useEffect(() => {
@@ -198,35 +227,47 @@ export function PdfLightbox({ src, name, size, opener, onClose }: { src: string;
       void chrome.runtime.sendMessage({ type: "mattermost-deck:open-tab", url: src }).catch(() => undefined);
     }
   };
+  const onBackdropPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    backdropPress.current = event.isPrimary && event.button === 0 && event.target === event.currentTarget
+      ? { target: event.currentTarget, x: event.clientX, y: event.clientY }
+      : null;
+  };
+  const onBackdropClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const press = backdropPress.current;
+    backdropPress.current = null;
+    if (press?.target === event.currentTarget && event.target === event.currentTarget &&
+        Math.hypot(press.x - event.clientX, press.y - event.clientY) <= 6) onClose();
+  };
+  const cancelBackdropPress = () => { backdropPress.current = null; };
   if (!viewer.root || !viewer.scope) return null;
   return createPortal(
     <div className="deck-lightbox-backdrop deck-pdf-viewer" data-preview-scope={viewer.scope}
       ref={viewer.dialogRef} role="dialog" tabIndex={-1} aria-modal={viewer.scope === "tab" || undefined} aria-label={name}
       onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
-      <div className="deck-pdf-header">
-        <span className="deck-pdf-title" data-deck-tooltip={name}>{name}</span>
-        <div className="deck-pdf-buttons">
-          <AttachmentScopeButton scope={viewer.scope} toggle={viewer.toggle} />
-          <button type="button" className="deck-lightbox-btn" data-deck-tooltip={tabLabel} aria-label={tabLabel} onClick={openTab}><IconExternalLink /></button>
-          <button type="button" className="deck-lightbox-btn" data-deck-tooltip={fileLabel} aria-label={fileLabel}
-            onClick={() => downloadAttachment(src, name)}><IconDownload /></button>
-          <button type="button" className="deck-lightbox-btn deck-lightbox-btn--close" aria-label={i18n.t("deck.close")} onClick={onClose}><IconClose /></button>
-        </div>
-      </div>
-      <div className="deck-pdf-stage" ref={stageRef} aria-busy={!failure && image?.page !== page}>
+      <AttachmentViewerToolbar scope={viewer.scope} toggle={viewer.toggle} onOpenOriginal={openTab}
+        onDownload={() => downloadAttachment(src, name)} onClose={onClose} />
+      <div className="deck-pdf-stage" ref={stageRef} aria-busy={!failure && image?.page !== page}
+        onPointerDown={onBackdropPointerDown} onPointerCancel={cancelBackdropPress} onClick={onBackdropClick}>
         {failure
           ? <p className="deck-pdf-status" role="status">{i18n.t("deck.pdfPreviewUnavailable")}</p>
           : image?.page === page
-            ? <img className="deck-pdf-page" src={image.url} alt={name + " " + page + " / " + pages}
+            ? <img className="deck-pdf-page" src={image.url} alt={name + " " + page + " / " + pages} draggable={false}
               onError={() => { renderer.current?.close(); setFailure("unavailable"); }} />
             : <p className="deck-pdf-status" role="status">{i18n.t("deck.pdfPreviewLoading")}</p>}
       </div>
-      {pages > 0 && !failure && <div className="deck-pdf-nav">
-        <button type="button" className="deck-lightbox-btn" aria-label={i18n.t("deck.pdfPreviousPage")}
-          disabled={page <= 1} onClick={() => { setPage(value => Math.max(1, value - 1)); stageRef.current?.scrollTo(0, 0); }}>‹</button>
-        <span data-deck-pdf-page-count="" aria-live="polite">{page} / {pages}</span>
-        <button type="button" className="deck-lightbox-btn" aria-label={i18n.t("deck.pdfNextPage")}
-          disabled={page >= pages} onClick={() => { setPage(value => Math.min(pages, value + 1)); stageRef.current?.scrollTo(0, 0); }}>›</button>
-      </div>}
+      <AttachmentViewerFooter name={name} onPointerDown={onBackdropPointerDown}
+        onPointerCancel={cancelBackdropPress} onClick={onBackdropClick}>
+        {pages > 0 && !failure && <div className="deck-lightbox-zoom-group deck-pdf-nav">
+          <button type="button" className="deck-lightbox-ctrl" aria-label={previousPageLabel} data-deck-tooltip={previousPageLabel}
+            disabled={page <= 1} onClick={() => { setPage(value => Math.max(1, value - 1)); stageRef.current?.scrollTo(0, 0); }}>
+            <ArrowIcon direction="left" />
+          </button>
+          <span className="deck-pdf-page-number" data-deck-pdf-page-count="" aria-live="polite">{page} / {pages}</span>
+          <button type="button" className="deck-lightbox-ctrl" aria-label={nextPageLabel} data-deck-tooltip={nextPageLabel}
+            disabled={page >= pages} onClick={() => { setPage(value => Math.min(pages, value + 1)); stageRef.current?.scrollTo(0, 0); }}>
+            <ArrowIcon direction="right" />
+          </button>
+        </div>}
+      </AttachmentViewerFooter>
     </div>, viewer.root);
 }

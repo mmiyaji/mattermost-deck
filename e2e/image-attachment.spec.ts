@@ -22,7 +22,7 @@ function makeTestPdf(): Blob {
     "<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 150] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
     "<< /Length " + stream(lines[0]).length + " >>\nstream\n" + stream(lines[0]) + "\nendstream",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 150] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 600] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
     "<< /Length " + stream(lines[1]).length + " >>\nstream\n" + stream(lines[1]) + "\nendstream",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
@@ -365,6 +365,9 @@ test("image and file attachments preserve their controls in a narrow channel pan
             const pdfText = pdfCard?.querySelector(".deck-file-details")?.getBoundingClientRect();
             const pdfOverlay = pdfCard?.nextElementSibling?.getBoundingClientRect();
             const img = dialog?.querySelector<HTMLImageElement>("img");
+            const stage = dialog?.querySelector(".deck-pdf-stage");
+            const stageBox = stage?.getBoundingClientRect();
+            const pageBox = img?.getBoundingClientRect();
             const background = (element?: Element | null) => element && getComputedStyle(element).backgroundColor;
             const toggle = dialog?.querySelector("[data-deck-preview-toggle]")?.getBoundingClientRect();
             const togglePoint = toggle ? { x: toggle.x + toggle.width / 2, y: toggle.y + toggle.height / 2 } : null;
@@ -374,16 +377,33 @@ test("image and file attachments preserve their controls in a narrow channel pan
               page: dialog?.querySelector("[data-deck-pdf-page-count]")?.textContent,
               fullTab: dialog?.getBoundingClientRect().width === innerWidth,
               backdrop: background(dialog),
-              pdfHeaderBackground: background(dialog?.querySelector(".deck-pdf-header")),
+              previewHeaderBackground: background(dialog?.querySelector(".deck-lightbox-toolbar")),
+              previewToolbar: Array.from(dialog?.querySelectorAll(".deck-lightbox-toolbar button") ?? [], button => ({
+                label: button.getAttribute("aria-label"), width: button.getBoundingClientRect().width,
+                icon: button.querySelector("svg")?.getAttribute("viewBox"),
+              })),
+              footerFilename: dialog?.querySelector(".deck-lightbox-controls .deck-lightbox-filename")?.textContent,
+              imageScale: dialog?.querySelector(".deck-lightbox-ctrl--scale")?.textContent?.trim(),
+              imageBackgroundPoint: (() => {
+                const bounds = dialog?.querySelector(".deck-lightbox-stage")?.getBoundingClientRect();
+                return bounds ? { x: bounds.left + 6, y: bounds.top + 6 } : null;
+              })(),
               pdfNavBackground: background(dialog?.querySelector(".deck-pdf-nav")),
               pdfPageBackground: background(dialog?.querySelector(".deck-pdf-page")),
               pdfPageOpaque: img && getComputedStyle(img).opacity === "1",
+              pageCentered: !!(stageBox && pageBox && pageBox.height < stageBox.height - 24 &&
+                Math.abs((stageBox.top + stageBox.bottom) - (pageBox.top + pageBox.bottom)) <= 2),
+              tallPageStartsAtTop: !!(stageBox && pageBox && pageBox.height > stageBox.height &&
+                Math.abs(pageBox.top - stageBox.top - 12) <= 1),
+              pdfStageScrolled: (stage?.scrollTop ?? 0) > 0,
+              pagePoint: pointOf(img),
+              stagePoint: pointOf(stage),
+              pdfBackgroundPoint: stageBox ? { x: stageBox.left + stageBox.width / 2, y: stageBox.top + 5 } : null,
               focusOnPdf: root?.activeElement?.getAttribute("data-preview-file") === "pdf",
               postDialogOpen: !!root?.querySelector(".deck-post-open-dialog[open]"), togglePoint,
               pdfOverlay: overlayState(pdfCard),
               imageOverlay: overlayState(imageThumb),
               pdfPoint: pointOf(pdfCard),
-              closePoint: pointOf(dialog?.querySelector(".deck-lightbox-btn--close")),
               focusOnImage: !!imageThumb && root?.activeElement === imageThumb,
               focusOnPdfDownload: !!pdfCard && root?.activeElement === pdfCard.nextElementSibling,
               pdfRightGutter: pdfBounds && listBounds ? Math.round(listBounds.right - pdfBounds.right) : null,
@@ -394,16 +414,6 @@ test("image and file attachments preserve their controls in a narrow channel pan
         return frame?.result ?? null;
       }, { url: page.url(), columnId, action });
 
-      await viewer("pdf");
-      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({
-        open: true, rendered: true, mode: "deck", page: "1 / 2", fullTab: false,
-        backdrop: "rgba(0, 0, 0, 0.84)", pdfHeaderBackground: "rgba(0, 0, 0, 0)",
-        pdfNavBackground: "rgba(0, 0, 0, 0)", pdfPageBackground: "rgb(255, 255, 255)", pdfPageOpaque: true,
-      });
-      expect(pdfRequests).toBe(1);
-      await viewer("next");
-      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({ page: "2 / 2", rendered: true, imageAlt: "two-page-preview.pdf 2 / 2" });
-      expect(pdfRequests).toBe(1);
       // The old fixture can prompt to change its existing manual offline
       // status. Keep it unchanged so the native modal cannot swallow a click.
       const offlinePrompt = page.locator("#confirmModal").filter({ hasText: 'Your Status is Set to "Offline"' });
@@ -414,7 +424,39 @@ test("image and file attachments preserve their controls in a narrow channel pan
         await offlinePrompt.waitFor({ state: "hidden" });
         return true;
       };
+      await viewer("pdf");
+      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({
+        open: true, rendered: true, mode: "deck", page: "1 / 2", fullTab: false,
+        backdrop: "rgba(0, 0, 0, 0.84)", previewHeaderBackground: "rgb(23, 29, 39)",
+        pdfNavBackground: "rgba(0, 0, 0, 0)", pdfPageBackground: "rgb(255, 255, 255)", pdfPageOpaque: true,
+        pageCentered: true, footerFilename: "two-page-preview.pdf",
+      });
+      expect(pdfRequests).toBe(1);
       await dismissOfflinePrompt();
+      const firstPdf = await viewer();
+      if (!firstPdf?.pagePoint || !firstPdf.pdfBackgroundPoint) throw new Error("Missing PDF preview or surrounding space");
+      await page.mouse.click(firstPdf.pagePoint.x, firstPdf.pagePoint.y);
+      if (await dismissOfflinePrompt()) await page.mouse.click(firstPdf.pagePoint.x, firstPdf.pagePoint.y);
+      await expect.poll(() => viewer()).toMatchObject({ open: true, pageCentered: true, postDialogOpen: false });
+      await page.mouse.move(firstPdf.pagePoint.x, firstPdf.pagePoint.y);
+      await page.mouse.down();
+      await page.mouse.move(firstPdf.pdfBackgroundPoint.x, firstPdf.pdfBackgroundPoint.y, { steps: 6 });
+      await page.mouse.up();
+      await expect.poll(() => viewer()).toMatchObject({ open: true, postDialogOpen: false });
+      await page.mouse.click(firstPdf.pdfBackgroundPoint.x, firstPdf.pdfBackgroundPoint.y);
+      await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, postDialogOpen: false });
+      await viewer("pdf");
+      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({ open: true, mode: "deck", pageCentered: true });
+      await viewer("next");
+      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({
+        page: "2 / 2", rendered: true, imageAlt: "two-page-preview.pdf 2 / 2", tallPageStartsAtTop: true,
+      });
+      const stage = (await viewer())?.stagePoint;
+      if (!stage) throw new Error("Missing PDF stage");
+      await page.mouse.move(stage.x, stage.y);
+      await page.mouse.wheel(0, 500);
+      await expect.poll(() => viewer()).toMatchObject({ open: true, pdfStageScrolled: true });
+      expect(pdfRequests).toBe(2);
       const toggle = (await viewer())?.togglePoint;
       if (!toggle) throw new Error("Missing preview size toggle");
       await page.mouse.click(toggle.x, toggle.y);
@@ -422,6 +464,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await expect.poll(() => viewer()).toMatchObject({
         mode: "tab", fullTab: true, postDialogOpen: false,
         backdrop: "rgba(0, 0, 0, 0.9)", pdfPageBackground: "rgb(255, 255, 255)", pdfPageOpaque: true,
+        previewHeaderBackground: "rgb(23, 29, 39)",
       });
       await page.keyboard.press("Escape");
       await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, pdfOverlay: false, postDialogOpen: false });
@@ -440,15 +483,32 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await expect.poll(() => viewer()).toMatchObject({ pdfOverlay: true, pdfRightGutter: 0, pdfTextClearsOverlay: true });
       await page.mouse.move(toggle.x, toggle.y);
       await expect.poll(() => viewer()).toMatchObject({ pdfOverlay: false });
+      // A click on the empty stage, unlike a click or drag on the paper,
+      // closes the preview and restores focus without activating the post.
+      await viewer("pdf");
+      await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({
+        open: true, rendered: true, mode: "tab", pageCentered: true,
+      });
+      const pdfTab = await viewer();
+      const outside = pdfTab?.pdfBackgroundPoint;
+      if (!outside || !pdfTab) throw new Error("Missing letterboxed background");
+      expect(pdfTab.previewToolbar.map(button => button.width)).toEqual([36, 36, 36, 36]);
+      await page.mouse.click(outside.x, outside.y);
+      await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, pdfOverlay: false, postDialogOpen: false });
       await viewer("image");
       await expect.poll(() => viewer(), { timeout: 15_000 }).toMatchObject({
         open: true, rendered: true, mode: "tab", fullTab: true, backdrop: "rgba(0, 0, 0, 0.88)",
+        previewHeaderBackground: "rgb(23, 29, 39)", previewToolbar: pdfTab.previewToolbar, footerFilename: "test-image.png",
       });
+      const imagePreview = await viewer();
+      if (!imagePreview?.pagePoint || !imagePreview.imageScale) throw new Error("Missing image zoom");
+      await page.mouse.click(imagePreview.pagePoint.x, imagePreview.pagePoint.y);
+      await expect.poll(async () => (await viewer())?.imageScale).not.toBe(imagePreview.imageScale);
       await viewer("toggle");
       await expect.poll(() => viewer()).toMatchObject({ mode: "deck", fullTab: false });
-      const close = (await viewer())?.closePoint;
-      if (!close) throw new Error("Missing image preview close button");
-      await page.mouse.click(close.x, close.y);
+      const imageOutside = (await viewer())?.imageBackgroundPoint;
+      if (!imageOutside) throw new Error("Missing image backdrop");
+      await page.mouse.click(imageOutside.x, imageOutside.y);
       await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnImage: true, imageOverlay: false });
 
       // A file response may download without committing a tab navigation.
