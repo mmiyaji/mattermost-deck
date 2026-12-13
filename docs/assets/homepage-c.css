@@ -102,12 +102,12 @@ main{padding:0 0 48px;display:grid;gap:0}
 .hero .btn{min-width:210px;justify-content:center}
 .hero p.requirements{font-size:14px}
 .product-preview{margin-top:18px}
-.preview-labels{display:grid;grid-template-columns:48.84fr 51.16fr;margin:0 1px 12px}
+.preview-labels{display:grid;grid-template-columns:45.4fr 54.6fr;margin:0 1px 12px}
 .preview-labels span{position:relative;margin:0 8px;text-align:center;font-size:18px;font-weight:600;padding-bottom:14px;color:var(--soft)}
 .preview-labels span::after{content:"";position:absolute;inset:auto 0 0;height:8px;border:2px solid currentColor;border-bottom:0}
 .preview-labels span+span{color:var(--accent)}
 .hero-shot{border-radius:10px}
-.hero-shot img{width:100%;max-height:408px;object-fit:cover;object-position:top}
+.hero-shot img{width:100%;height:auto}
 .meta{margin:0 0 16px;font-size:14px;color:var(--soft)}
 .quick-setup{padding:16px 0 36px;text-align:center;border-top:1px solid var(--line2)}
 .quick-setup h2{font-size:28px;font-weight:600;margin:0 0 16px;line-height:1.35}

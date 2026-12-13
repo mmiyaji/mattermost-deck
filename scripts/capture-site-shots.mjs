@@ -11,6 +11,7 @@
  *
  * Usage: MM95_STATE_FILE=<isolated synthetic fixture> node scripts/capture-site-shots.mjs
  *        [--langs ja,en] [--out mock/shots] [--store-out ./store-screens] [--no-options]
+ *        [--thread-showcase] to capture the store set and site hero with two open Deck threads.
  *        [--wait-for-playbooks] when the fixture has the native shortcut enabled.
  * Use a disposable fixture: the script replaces showcase messages and changes
  * sample preferences. --release-fixture also assigns sample account names.
@@ -29,7 +30,11 @@ const outDir = path.resolve(argValue("out", "./mock/shots"));
 const storeTarget = argValue("store-out", "");
 const storeDir = storeTarget ? path.resolve(storeTarget) : null;
 const onlyStore = process.argv.includes("--only-store");
+const threadShowcase = process.argv.includes("--thread-showcase");
 if (onlyStore && !storeDir) throw new Error("--only-store requires --store-out <directory>.");
+if (threadShowcase && !process.argv.includes("--release-fixture")) {
+  throw new Error("--thread-showcase requires a disposable --release-fixture.");
+}
 // Presets applied through the actual host Preferences API, from:
 // https://github.com/mattermost/mattermost/blob/v12.1.1/webapp/channels/src/packages/mattermost-redux/src/constants/preferences.ts
 const nativeThemes = JSON.parse(await fs.readFile(new URL("./release-capture-themes.json", import.meta.url), "utf8"));
@@ -41,6 +46,7 @@ const STORE_CAPTURE_RAIL_WIDTH = 625;
 // at the Store's 1280x800 viewport without modifying either application's CSS.
 const STORE_CAPTURE_ZOOM = 0.85;
 const TALL = 948;
+const THREAD_HERO_HEIGHT = 800;
 const SHORT = 620;
 const headless = process.env.README_CAPTURE_HEADLESS !== "0";
 const statePath =
@@ -186,8 +192,8 @@ async function ensureTeamMember(baseUrl, token, teamId, userId) {
   }
 }
 
-async function ensureChannel(baseUrl, token, teamId) {
-  const existing = await mattermostFetch(baseUrl, token, `/teams/${teamId}/channels/name/${SHOWCASE_CHANNEL.name}`);
+async function ensureChannel(baseUrl, token, teamId, definition = SHOWCASE_CHANNEL) {
+  const existing = await mattermostFetch(baseUrl, token, `/teams/${teamId}/channels/name/${definition.name}`);
   if (existing.status === 200) {
     return existing.data;
   }
@@ -196,11 +202,11 @@ async function ensureChannel(baseUrl, token, teamId) {
     method: "POST",
     body: JSON.stringify({
       team_id: teamId,
-      name: SHOWCASE_CHANNEL.name,
-      display_name: SHOWCASE_CHANNEL.displayName,
-      type: SHOWCASE_CHANNEL.type,
-      purpose: SHOWCASE_CHANNEL.purpose,
-      header: SHOWCASE_CHANNEL.header,
+      name: definition.name,
+      display_name: definition.displayName,
+      type: definition.type,
+      purpose: definition.purpose,
+      header: definition.header,
     }),
   });
   return created.data;
@@ -233,10 +239,10 @@ async function listRecentPosts(baseUrl, token, channelId) {
   return data?.order?.map((postId) => data.posts[postId]) ?? [];
 }
 
-async function deleteOwnedPosts(baseUrl, state, channelId) {
+async function deleteOwnedPosts(baseUrl, state, channelId, extraOwners = []) {
   const posts = await listRecentPosts(baseUrl, state.bridgeUser.token, channelId);
   for (const post of posts) {
-    const owner = [state.bridgeUser, state.memberUser].find((user) => user.id === post.user_id);
+    const owner = [state.bridgeUser, state.memberUser, ...extraOwners].find((user) => user.id === post.user_id);
     if (!owner) continue;
     try {
       await mattermostFetch(baseUrl, owner.token, `/posts/${post.id}`, { method: "DELETE" });
@@ -248,10 +254,10 @@ async function deleteOwnedPosts(baseUrl, state, channelId) {
 }
 
 async function createPost(baseUrl, token, channelId, message, fileIds = []) {
-  await mattermostFetch(baseUrl, token, "/posts", {
+  return (await mattermostFetch(baseUrl, token, "/posts", {
     method: "POST",
     body: JSON.stringify({ channel_id: channelId, message, file_ids: fileIds }),
-  });
+  })).data;
 }
 
 async function uploadFile(baseUrl, token, channelId, file) {
@@ -408,6 +414,82 @@ async function setUserLocale(state, locale) {
   }
 }
 
+const SAMPLE_MENTIONS = [
+  ["sora-kim", 3, "Design review", "デザインレビュー", "モバイルの余白案を更新しました。確認お願いします。", "I updated the spacing proposal. Could you check the mobile view?"],
+  ["nao-ito", 3, "Customer FAQ", "FAQ更新", "返品手順を短くしました。公開前に確認お願いします。", "I shortened the returns instructions. Could you read them before we publish?"],
+  ["ren-park", 2, "Search quality", "検索改善", "検索の重複を再現できました。手順を追記しました。", "I found duplicate search results and added the reproduction notes."],
+  ["sora-kim", 2, "Accessibility", "アクセシビリティ", "キーボード確認済み。フォーカス順だけ相談したいです。", "Keyboard checks are done. Can we discuss the focus order?"],
+  ["nao-ito", 1, "Operations", "運用メモ", "当番表を更新しました。交代の時間を確認お願いします。", "I updated tomorrow’s rota. Can you confirm the handoff time?"],
+  ["ren-park", 1, "Test results", "テスト結果", "長文表示を確認しました。気になった2点を共有します。", "I checked long posts and left notes on two details."],
+  ["sora-kim", 0, "Weekly planning", "週次計画", "来週の優先順位をまとめました。15分だけ相談いいですか？", "I listed next week’s priorities. Could we book 15 minutes to review?"],
+];
+
+async function seedShowcaseMentions(state, language) {
+  const { serverUrl: baseUrl, bridgeUser, team } = state;
+  const people = new Map();
+  for (const [username] of SAMPLE_MENTIONS) {
+    if (people.has(username)) continue;
+    const email = `${username}@mm95test.local`;
+    const password = "DemoMention12.1!";
+    const lookup = await mattermostFetch(baseUrl, bridgeUser.token, `/users/username/${username}`);
+    const user = lookup.data ?? (await mattermostFetch(baseUrl, bridgeUser.token, "/users", {
+      method: "POST", body: JSON.stringify({ username, email, password }),
+    })).data;
+    if (user.email !== email) throw new Error("Refusing to change a non-fixture account.");
+    await ensureTeamMember(baseUrl, bridgeUser.token, team.id, user.id);
+    people.set(username, { ...user, password });
+  }
+  // The actual Mattermost API honors create_at only for an administrator.
+  // Backdate newly created fixture authors on this disposable server only.
+  // Restore their regular permissions as soon as the sample posts are saved.
+  for (const [username, person] of people) {
+    const rolesPath = `/users/${person.id}/roles`;
+    const changeRoles = roles => mattermostFetch(baseUrl, bridgeUser.token, rolesPath, {
+      method: "PUT", body: JSON.stringify({ roles }),
+    });
+    const originalRoles = person.roles;
+    await changeRoles("system_user system_admin");
+    try {
+      const login = await fetch(`${baseUrl}/api/v4/users/login`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ login_id: username, password: person.password }),
+      });
+      if (!login.ok || !login.headers.get("token")) throw new Error("Could not log in to a fixture account.");
+      const author = { ...person, token: login.headers.get("token") };
+      for (const [index, [name, daysAgo, en, ja, jaText, enText]] of SAMPLE_MENTIONS.entries()) {
+        if (name !== username) continue;
+        const id = `readme-mention-${index + 1}`;
+        const channel = await ensureChannel(baseUrl, bridgeUser.token, team.id, {
+          ...SHOWCASE_CHANNEL, name: id, displayName: language === "ja" ? ja : en,
+        });
+        await mattermostFetch(baseUrl, bridgeUser.token, `/channels/${channel.id}/patch`, {
+          method: "PUT", body: JSON.stringify({ display_name: language === "ja" ? ja : en }),
+        });
+        await ensureChannelMember(baseUrl, bridgeUser.token, channel.id, person.id);
+        await deleteOwnedPosts(baseUrl, state, channel.id, [author]);
+        const date = new Date();
+        date.setDate(date.getDate() - daysAgo);
+        if (daysAgo) date.setHours(10 + index, 15, 0, 0);
+        else date.setMinutes(date.getMinutes() - 2);
+        const root = (await mattermostFetch(baseUrl, bridgeUser.token, "/posts", {
+          method: "POST", body: JSON.stringify({ channel_id: channel.id,
+            message: language === "ja" ? `${ja}の確認はこちらでお願いします。` : `Let’s coordinate ${en.toLowerCase()} in this thread.`,
+            create_at: date.getTime() - 15 * 60_000 }),
+        })).data;
+        const reply = (await mattermostFetch(baseUrl, author.token, "/posts", {
+          method: "POST", body: JSON.stringify({ channel_id: channel.id, root_id: root.id,
+            message: `@${bridgeUser.username} ${language === "ja" ? jaText : enText}`, create_at: date.getTime() }),
+        })).data;
+        if (reply.create_at !== date.getTime() || reply.user_id !== person.id || reply.root_id !== root.id) {
+          throw new Error("Mattermost did not preserve the sample mention author, date, or thread.");
+        }
+      }
+    } finally {
+      await changeRoles(originalRoles);
+    }
+  }
+}
+
 async function prepareShowcaseData(state, language) {
   posts = POSTS[language];
   const baseUrl = state.serverUrl;
@@ -420,7 +502,18 @@ async function prepareShowcaseData(state, language) {
       method: "PUT", body: JSON.stringify({ display_name: language === "ja" ? "リリース" : SHOWCASE_CHANNEL.displayName, header: "" }),
     });
   }
-  const dmChannel = await ensureDirectChannel(baseUrl, state.bridgeUser.token, state.bridgeUser.id, state.memberUser.id);
+  const directChannel = await ensureDirectChannel(baseUrl, state.bridgeUser.token, state.bridgeUser.id, state.memberUser.id);
+  const dmChannel = threadShowcase ? await ensureChannel(baseUrl, state.bridgeUser.token, team.id, {
+    ...SHOWCASE_CHANNEL, name: "readme-support-handoff", displayName: "Support handoff",
+  }) : directChannel;
+  if (threadShowcase) {
+    await deleteOwnedPosts(baseUrl, state, directChannel.id);
+    await ensureChannelMember(baseUrl, state.bridgeUser.token, dmChannel.id, state.memberUser.id);
+    await mattermostFetch(baseUrl, state.bridgeUser.token, `/channels/${dmChannel.id}/patch`, {
+      method: "PUT", body: JSON.stringify({ display_name: language === "ja" ? "サポート連携" : "Support handoff" }),
+    });
+    await seedShowcaseMentions(state, language);
+  }
   await ensureChannelMember(baseUrl, state.bridgeUser.token, showcaseChannel.id, state.memberUser.id);
 
   await deleteOwnedPosts(baseUrl, state, showcaseChannel.id);
@@ -433,18 +526,41 @@ async function prepareShowcaseData(state, language) {
   const files = await buildAttachments(posts);
   for (const entry of posts.showcase) {
     const fileIds = entry.file ? [await uploadFile(baseUrl, state[entry.actor].token, showcaseChannel.id, files[entry.file])] : [];
-    await createPost(baseUrl, state[entry.actor].token, showcaseChannel.id, mention(entry.text), fileIds);
+    const text = threadShowcase ? entry.text.replace("@mm95admin ", "") : entry.text;
+    await createPost(baseUrl, state[entry.actor].token, showcaseChannel.id, mention(text), fileIds);
   }
-  for (const entry of posts.dm) {
-    await createPost(baseUrl, state[entry.actor].token, dmChannel.id, mention(entry.text));
+  if (!threadShowcase) {
+    for (const entry of posts.dm) {
+      await createPost(baseUrl, state[entry.actor].token, dmChannel.id, mention(entry.text));
+    }
+  }
+  const threadReply = async (channelId, rootId, actor, message) => (
+    await mattermostFetch(baseUrl, state[actor].token, "/posts", {
+      method: "POST", body: JSON.stringify({ channel_id: channelId, root_id: rootId, message }),
+    })
+  ).data;
+  let dmReply;
+  if (threadShowcase) {
+    const dmRoot = await createPost(baseUrl, state.memberUser.token, dmChannel.id, language === "ja"
+      ? "サポートへの引き継ぎ、明日の朝で大丈夫ですか？"
+      : "Can we hand off to Support tomorrow morning?");
+    await threadReply(dmChannel.id, dmRoot.id, "bridgeUser", language === "ja"
+      ? "大丈夫です。FAQと切り戻し手順を先に共有します。"
+      : "Yes. I’ll share the FAQ and rollback steps first.");
+    dmReply = await threadReply(dmChannel.id, dmRoot.id, "memberUser", language === "ja"
+      ? "ありがとう。朝会で担当者に伝えます。"
+      : "Thanks. I’ll let the team know at stand-up.");
   }
   const recent = await listRecentPosts(baseUrl, state.bridgeUser.token, showcaseChannel.id);
   const root = recent.find((post) => post.message.includes(posts.threadKey));
+  let channelReply;
   if (root) {
-    await mattermostFetch(baseUrl, state.memberUser.token, "/posts", {
-      method: "POST",
-      body: JSON.stringify({ channel_id: showcaseChannel.id, root_id: root.id, message: posts.reply }),
-    });
+    channelReply = await threadReply(showcaseChannel.id, root.id, "memberUser", posts.reply);
+    if (threadShowcase) {
+      await threadReply(showcaseChannel.id, root.id, "bridgeUser", language === "ja"
+        ? "チェックリスト確認済みです。このまま進めましょう。"
+        : "The checklist looks good. We’re ready to go.");
+    }
     await mattermostFetch(baseUrl, state.bridgeUser.token, `/posts/${root.id}/pin`, { method: "POST" });
     for (const [user, emoji] of [[state.bridgeUser, "thumbsup"], [state.memberUser, "eyes"]]) {
       await mattermostFetch(baseUrl, user.token, "/reactions", {
@@ -453,7 +569,7 @@ async function prepareShowcaseData(state, language) {
       });
     }
   }
-  return { team, showcaseChannel, dmChannel };
+  return { team, showcaseChannel, dmChannel, channelReply, dmReply };
 }
 
 async function getExtensionId(context) {
@@ -464,12 +580,20 @@ async function getExtensionId(context) {
   return new URL(serviceWorker.url()).host;
 }
 
-async function configureExtension(page, extensionId, baseUrl, team, showcaseChannel, dmChannel, language) {
-  await page.goto(`chrome-extension://${extensionId}/options.html`, {
-    waitUntil: "domcontentloaded",
-    timeout: 60_000,
-  });
+async function waitForCaptureOptions(context, extensionId) {
+  const url = `chrome-extension://${extensionId}/options.html`;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const page = context.pages().find(tab => tab.url() === url);
+    if (page) {
+      await page.locator(".options-app").waitFor({ timeout: 15_000 });
+      return page;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw new Error("The installed extension did not open Options.");
+}
 
+async function configureExtension(page, baseUrl, team, showcaseChannel, dmChannel, language) {
   await page.evaluate(
     async ({ language: deckLanguage, baseUrl: origin, profileId, teamName, teamId, showcaseChannelId, dmChannelId, railWidth }) => {
       const now = Date.now();
@@ -645,10 +769,13 @@ async function setBrowserZoom(serviceWorker, channelUrl, zoom) {
 
 async function captureShowcase(language) {
   const state = await readState();
+  if (threadShowcase && (state.team.name !== "testteam" || !["mm95admin", "aki-sato"].includes(state.bridgeUser.username))) {
+    throw new Error("The threaded showcase only seeds the disposable testteam fixture.");
+  }
   await nameReleaseFixture(state);
   const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mattermost-deck-site-"));
   await setUserLocale(state, "en");
-  const { team, showcaseChannel, dmChannel } = await prepareShowcaseData(state, language);
+  const { team, showcaseChannel, dmChannel, channelReply, dmReply } = await prepareShowcaseData(state, language);
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: "chromium",
     headless,
@@ -660,7 +787,7 @@ async function captureShowcase(language) {
     await fs.mkdir(outDir, { recursive: true });
     await context.grantPermissions(["notifications"], { origin: state.serverUrl });
     const extensionId = await getExtensionId(context);
-    const page = context.pages()[0] ?? (await context.newPage());
+    const page = await waitForCaptureOptions(context, extensionId);
     await page.addInitScript(() => window.localStorage.setItem("mattermostDeck.debugLogs", "1"));
     const channelUrl = `${state.serverUrl}/${team.name}/channels/${showcaseChannel.name}`;
     const worker = () => context.serviceWorkers()[0];
@@ -670,7 +797,7 @@ async function captureShowcase(language) {
       data: { login_id: state.bridgeUser.username, password: state.bridgeUser.password },
     });
     if (!login.ok()) throw new Error(`Synthetic showcase login failed: HTTP ${login.status()}`);
-    await configureExtension(page, extensionId, state.serverUrl, team, showcaseChannel, dmChannel, language);
+    await configureExtension(page, state.serverUrl, team, showcaseChannel, dmChannel, language);
     const originalLayout = await worker().evaluate(async () => (await chrome.storage.local.get("mattermostDeck.layout.v1"))["mattermostDeck.layout.v1"]);
     const setLayout = async (twoRows, store = false) => worker().evaluate(async ({ originalLayout: base, twoRows: enabled, profileId, language, store }) => {
       const layout = enabled ? [
@@ -681,6 +808,82 @@ async function captureShowcase(language) {
       const settings = { "mattermostDeck.layout.v1": layout, "mattermostDeck.layoutMode.v1": enabled ? "twoRows" : "row" };
       await chrome.storage.local.set({ ...settings, ...Object.fromEntries(Object.entries(settings).map(([key, value]) => [key + ".profile." + profileId, value])) });
     }, { originalLayout, twoRows, profileId: captureProfileId, language, store });
+
+    const setThreadLayout = async () => worker().evaluate(async ({ base, profileId }) => {
+      const settings = {
+        "mattermostDeck.layout.v1": base.map((column, index) => ({
+          ...column, row: index === 2 ? 1 : 0,
+          ...(index === 0 ? { fullHeight: true } : {}),
+          ...(index === 2 ? { type: "channelWatch", teamId: base[0].teamId } : {}),
+        })),
+        "mattermostDeck.layoutMode.v1": "twoRows",
+        "mattermostDeck.autoFitPaneWidths.v1": true,
+        "mattermostDeck.paneGap.v1": "6",
+      };
+      await chrome.storage.local.set({ ...settings,
+        ...Object.fromEntries(Object.entries(settings).map(([key, value]) => [key + ".profile." + profileId, value])),
+      });
+    }, { base: originalLayout, profileId: captureProfileId });
+
+    // Open the app's own reply action in each independent Watch pane;
+    // do not overlay or simulate a thread with capture-only markup.
+    const openDeckThreads = async () => {
+      if (!channelReply?.id || !dmReply?.id) throw new Error("Both showcase threads must be seeded.");
+      for (const [paneId, postId] of [["channel-watch", channelReply.id], ["dm-watch", dmReply.id]]) {
+        const found = await worker().evaluate(async ({ origin, paneId, postId }) => {
+          const tab = (await chrome.tabs.query({})).find(item => item.url?.startsWith(origin));
+          if (tab?.id === undefined) return false;
+          const [frame] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id }, args: [paneId, postId],
+            func: (paneId, postId) => {
+              const host = document.getElementById("mattermost-deck-root");
+              const root = host && chrome.dom.openOrClosedShadowRoot(host);
+              const button = root?.querySelector(`[data-pane-id="${paneId}"] button[data-deck-post-reply-open="${postId}"]`);
+              if (!button) return false;
+              button.click();
+              return true;
+            },
+          });
+          return frame?.result === true;
+        }, { origin: state.serverUrl, paneId, postId });
+        if (!found) throw new Error(`The real reply action was not visible for ${paneId}`);
+      }
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const evidence = await worker().evaluate(async (origin) => {
+          const tab = (await chrome.tabs.query({})).find(item => item.url?.startsWith(origin));
+          if (tab?.id === undefined) return null;
+          const [frame] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+            const host = document.getElementById("mattermost-deck-root");
+            const root = host && chrome.dom.openOrClosedShadowRoot(host);
+            const outer = root?.querySelector(".deck-scroll-wrap");
+            const grid = root?.querySelector(".deck-columns");
+            const pane = id => grid?.querySelector(`[data-pane-id="${id}"]`);
+            const rect = node => {
+              const b = node?.getBoundingClientRect();
+              return b && { x: b.x, y: b.y, w: b.width, h: b.height };
+            };
+            const threads = ["channel-watch", "dm-watch"].map(id => {
+              const section = pane(id)?.querySelector("[data-deck-post-thread-preview]");
+              return section?.querySelectorAll(".deck-card--post").length ?? 0;
+            });
+            if (threads.every(count => count >= 2)) root?.activeElement?.blur?.();
+            const mentions = pane("mentions")?.querySelectorAll("button[data-deck-post-reply-open]").length ?? 0;
+            return { mentions, auto: grid?.getAttribute("data-auto-pane-widths"), gap: outer && getComputedStyle(outer).getPropertyValue("--deck-pane-gap").trim(),
+              rows: grid?.getAttribute("data-row-count"), tall: rect(pane("mentions")),
+              top: rect(pane("channel-watch")), bottom: rect(pane("dm-watch")), threads, viewport: { width: innerWidth, height: innerHeight } };
+          } });
+          return frame?.result;
+        }, state.serverUrl);
+        if (evidence?.auto === "true" && evidence.gap === "6px" && evidence.rows === "2" &&
+          evidence.mentions >= 6 && evidence.threads.every(count => count >= 2) && evidence.tall.x < evidence.top.x &&
+          Math.abs(evidence.top.x - evidence.bottom.x) < 2 && evidence.top.y < evidence.bottom.y &&
+          evidence.tall.h > evidence.top.h + evidence.bottom.h &&
+          [evidence.tall, evidence.top, evidence.bottom].every(({ x, y, w, h }) => x >= 0 && y >= 0 &&
+            x + w <= evidence.viewport.width + 1 && y + h <= evidence.viewport.height + 1)) return evidence;
+        if (attempt === 39) throw new Error(`Thread showcase layout did not fit: ${JSON.stringify(evidence)}`);
+        await page.waitForTimeout(200);
+      }
+    };
 
     for (const theme of ["light", "dark"]) {
       await applyMattermostTheme(state, theme);
@@ -695,6 +898,37 @@ async function captureShowcase(language) {
         }
         await page.waitForTimeout(600);
       };
+
+      if (threadShowcase) {
+        await setThreadLayout();
+        if (storeDir) {
+          await page.setViewportSize({ width: 1280, height: 800 });
+          await setDeckRailWidth(context, STORE_CAPTURE_RAIL_WIDTH);
+          await page.goto(channelUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
+          await setBrowserZoom(worker(), channelUrl, STORE_CAPTURE_ZOOM);
+          await load();
+          await page.mouse.move(105, 740);
+          await page.waitForTimeout(250);
+          if (theme === "light") await storeShot(page, language, "02-two-rows.png");
+          const evidence = await openDeckThreads();
+          console.log(`Store ${language}/${theme}: ${JSON.stringify(evidence)}`);
+          await page.mouse.move(105, 740);
+          await page.waitForTimeout(250);
+          await storeShot(page, language, theme === "light" ? "01-overview.png" : "03-dark.png");
+        }
+        if (!onlyStore) {
+          await page.setViewportSize({ width: 1720, height: THREAD_HERO_HEIGHT });
+          await setDeckRailWidth(context, 940);
+          if (storeDir) await setBrowserZoom(worker(), channelUrl, 1);
+          await load();
+          const evidence = await openDeckThreads();
+          console.log(`Hero ${language}/${theme}: ${JSON.stringify(evidence)}`);
+          await page.mouse.move(105, 695);
+          await page.waitForTimeout(250);
+          await shot(page, `hero-threads-${theme}-${language}.png`, THREAD_HERO_HEIGHT);
+        }
+        continue;
+      }
 
       if (storeDir) {
         await page.setViewportSize({ width: 1280, height: 800 });
