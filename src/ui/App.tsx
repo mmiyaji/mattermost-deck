@@ -7798,11 +7798,9 @@ function MergedWatchColumn({
     .sort((a, b) => a.label.localeCompare(b.label, language)), [feed.channels, language, selected]);
   const selectedTitle = t("deck.mergedWatchSelected", { count: feed.selectedChannels.length });
   const labelFor = (channel: MattermostChannel) => channel.display_name || channel.name;
-  const emptyMessage = !enabledTeam || !selected.length
-    ? t("deck.mergedWatchSetup")
-    : activeChannelId ? t("deck.mergedWatchFilterEmpty")
-      : (feed.sourcesFailed || feed.authorised && !feed.selectedChannels.length)
-        ? t("deck.mergedWatchUnavailable") : t("deck.mergedWatchEmpty");
+  const sourcesUnavailable = feed.sourcesFailed || feed.authorised && !feed.selectedChannels.length;
+  const emptyMessage = activeChannelId ? t("deck.mergedWatchFilterEmpty")
+    : sourcesUnavailable ? t("deck.mergedWatchUnavailable") : t("deck.mergedWatchEmpty");
 
   useEffect(() => {
     if (isFocusedPane) paneHeader.setShowControls(false);
@@ -7888,13 +7886,15 @@ function MergedWatchColumn({
               onClick={() => paneHeader.setShowControls(true)}>{t("deck.mergedWatchSetup")}</button>}
           </div>
           : (feed.rosterLoading || feed.sourcesPending && !paused) && !feed.posts.length ? <ColumnLoadingState
-              title={text.loadingChannelPosts} detail={text.loadingChannelPostsDesc} />
+              feed title={text.loadingChannelPosts} detail={text.loadingChannelPostsDesc} />
           : <>
             {feed.sourcesFailed && feed.posts.length > 0 && <span className="deck-merged-watch-status" role="status">
               {t("deck.mergedWatchPartial")}
             </span>}
             <PostList paneSearch={paneSearch} posts={visiblePosts}
-              emptyState={<article className="deck-card"><p>{emptyMessage}</p></article>}
+              emptyState={sourcesUnavailable
+                ? <article className="deck-card"><p>{emptyMessage}</p></article>
+                : <ColumnEmptyState detail={emptyMessage} />}
               userDirectory={userDirectory} compactMode={compactMode} showImagePreviews={showImagePreviews}
               postClickAction={postClickAction} language={language} highlightTerms={highlightTerms}
               currentUserId={currentUserId} disclosureTarget={`merged:${enabledTeam}:${selected.join(",")}`}
@@ -8703,16 +8703,14 @@ function ChannelWatchColumn({
         />
       ) : shouldShowLoadingState ? (
         <ColumnLoadingState
-          title={mode === "dm" ? text.loadingDirectMessages : text.loadingChannelPosts}
+          feed title={mode === "dm" ? text.loadingDirectMessages : text.loadingChannelPosts}
           detail={mode === "dm" ? text.loadingDirectMessagesDesc : text.loadingChannelPostsDesc}
         />
       ) : (
         <PostList paneSearch={paneSearch}
           posts={postState.posts}
-          emptyState={<article className="deck-card">
-            <strong>{text.noPostsYet}</strong>
-            <p>{mode === "dm" ? text.noDirectPosts : text.noChannelPosts}</p>
-          </article>}
+          emptyState={<ColumnEmptyState title={text.noPostsYet}
+            detail={mode === "dm" ? text.noDirectPosts : text.noChannelPosts} />}
           userDirectory={userDirectory}
           compactMode={compactMode}
           hasMore={postState.hasMore}
@@ -8769,22 +8767,35 @@ function InitialLoadingState({ message }: { message: string }): React.JSX.Elemen
   );
 }
 
+function ColumnEmptyState({ title, detail }: { title?: string; detail: string }): React.JSX.Element {
+  return <article className="deck-card" data-deck-feed-state="empty">
+    {title ? <strong>{title}</strong> : null}
+    <p>{detail}</p>
+  </article>;
+}
+
 function ColumnLoadingState({
   title,
   detail,
+  feed = false,
 }: {
   title: string;
   detail: string;
+  feed?: boolean;
 }): React.JSX.Element {
+  const heading = <>
+    <div className="deck-loading-spinner" aria-hidden="true" />
+    <strong>{title}</strong>
+  </>;
   return (
     <article
       className="deck-loading-state deck-loading-state--column"
+      data-deck-feed-state={feed ? "loading" : undefined}
       role="status"
       aria-live="polite"
       aria-atomic="true"
     >
-      <div className="deck-loading-spinner" aria-hidden="true" />
-      <strong>{title}</strong>
+      {feed ? <div className="deck-feed-loading-heading">{heading}</div> : heading}
       <p>{detail}</p>
     </article>
   );
@@ -9361,14 +9372,11 @@ function SearchLikeColumn({
         />
       ) : shouldShowLoadingState ? (
         <ColumnLoadingState
-          title={column.type === "keywordWatch" ? text.loadingKeywordMatches : text.loadingSearchResults}
+          feed title={column.type === "keywordWatch" ? text.loadingKeywordMatches : text.loadingSearchResults}
           detail={text.loadingSearchDesc}
         />
       ) : postState.posts.length === 0 ? (
-        <article className="deck-card">
-          <strong>{text.noResults}</strong>
-          <p>{text.noResultsDesc}</p>
-        </article>
+        <ColumnEmptyState title={text.noResults} detail={text.noResultsDesc} />
       ) : (
         <PostList paneSearch={paneSearch}
           posts={postState.posts}
@@ -9443,7 +9451,7 @@ function FavoritesColumn(props: React.ComponentProps<typeof SavedPostsColumn> & 
           </PaneSettingsGroup>
         </PaneSettingsPopover>
       ) : null}
-    {!favorites.ready ? <p>{text.loading}</p> : favorites.entries.length === 0 ? <article className="deck-card"><p>{i18n.t("deck.favoritesEmpty")}</p></article> : null}
+    {!favorites.ready ? <p>{text.loading}</p> : favorites.entries.length === 0 ? <ColumnEmptyState detail={i18n.t("deck.favoritesEmpty")} /> : null}
     {unavailable.length ? <div className="deck-favorites-unavailable">{unavailable.map(f => <article className="deck-card" key={f.id}>
       <p>{i18n.t("deck.favoritesUnavailable")}</p>
       <button type="button" className="deck-button" onClick={() => void favorites.remove(f.id)}>{i18n.t("deck.favoriteRemove")}</button>
@@ -9709,14 +9717,11 @@ function SavedPostsColumn({
         />
       ) : shouldShowLoadingState ? (
         <ColumnLoadingState
-          title={text.loadingSavedPosts}
+          feed title={text.loadingSavedPosts}
           detail={text.loadingSavedPostsDesc}
         />
       ) : postState.posts.length === 0 ? (
-        <article className="deck-card">
-          <strong>{text.noSavedPosts}</strong>
-          <p>{text.noSavedPostsDesc}</p>
-        </article>
+        <ColumnEmptyState title={text.noSavedPosts} detail={text.noSavedPostsDesc} />
       ) : (
         <PostList paneSearch={paneSearch}
           posts={postState.posts}

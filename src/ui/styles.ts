@@ -3317,6 +3317,54 @@ export const railCssText = `
   .deck-virtual-list [data-item-index] { padding-bottom: 8px; }
   .deck-virtual-list--compact [data-item-index] { padding-bottom: 2px; }
   .deck-virtual-list .deck-card--post { content-visibility: visible; }
+  /* Informational feed states sit on the pane surface, not in a post/error card. */
+  .deck-shell[data-post-style="mattermost"] [data-deck-feed-state] {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 3px;
+    min-inline-size: 0;
+    padding: 20px 8px 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--deck-text-soft);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .deck-shell[data-post-style="mattermost"] [data-deck-feed-state] > strong {
+    margin: 0;
+    font-size: calc(13px * var(--deck-font-scale));
+    line-height: 1.4;
+    font-weight: 600;
+  }
+  .deck-shell[data-post-style="mattermost"] [data-deck-feed-state] > p {
+    max-inline-size: 34ch;
+    text-wrap: balance;
+    color: inherit;
+    font-size: calc(12px * var(--deck-font-scale));
+    line-height: 1.45;
+  }
+  .deck-feed-loading-heading { display: contents; }
+  .deck-shell[data-post-style="mattermost"] .deck-feed-loading-heading {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    gap: 6px;
+    font-size: calc(13px * var(--deck-font-scale));
+    line-height: 1.4;
+  }
+  .deck-shell[data-post-style="mattermost"] .deck-feed-loading-heading > strong {
+    min-inline-size: 0;
+    font-weight: 550;
+  }
+  .deck-shell[data-post-style="mattermost"] .deck-feed-loading-heading > .deck-loading-spinner {
+    flex: none;
+    inline-size: calc(12px * var(--deck-font-scale));
+    block-size: calc(12px * var(--deck-font-scale));
+  }
   /* Mattermost-style conversation rows use the host's adapted surface tokens. */
   .deck-shell[data-post-style="mattermost"] .deck-post-list {
     --deck-native-avatar: clamp(22px, calc(29px * var(--deck-font-scale)), 35px);
