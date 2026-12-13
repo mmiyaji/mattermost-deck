@@ -2,6 +2,7 @@ import { test, expect, chromium } from "@playwright/test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForInstalledOptions } from "./extension-install";
 
 const baseUrl = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 const stateFile =
@@ -52,11 +53,13 @@ async function apiDelete(token: string, pathname: string): Promise<void> {
   });
 }
 
-async function uploadFile(token: string, channelId: string): Promise<string> {
-  const pngBytes = Buffer.from(TINY_PNG_BASE64, "base64");
+async function uploadFile(
+  token: string, channelId: string, name = "test-image.png",
+  file = new Blob([Buffer.from(TINY_PNG_BASE64, "base64")], { type: "image/png" }),
+): Promise<string> {
   const formData = new FormData();
   formData.set("channel_id", channelId);
-  formData.set("files", new Blob([pngBytes], { type: "image/png" }), "test-image.png");
+  formData.set("files", file, name);
 
   const res = await fetch(`${baseUrl}/api/v4/files`, {
     method: "POST",
@@ -95,15 +98,20 @@ async function debugRequest<T>(
   page: import("@playwright/test").Page,
   action: string,
   payload?: Record<string, unknown>,
-): Promise<T> {
+): Promise<T | null> {
   return await page.evaluate(({ action, payload }) => {
-    return new Promise<T>((resolve) => {
+    return new Promise<T | null>((resolve) => {
+      const timer = window.setTimeout(() => {
+        window.removeEventListener("mattermost-deck-debug-response", handleResponse as EventListener);
+        resolve(null);
+      }, 400);
       const id = `deck-debug-${Math.random().toString(36).slice(2)}`;
       const handleResponse = (event: Event) => {
         const customEvent = event as CustomEvent<{ id?: string; result?: T }>;
         if (customEvent.detail?.id !== id) {
           return;
         }
+        window.clearTimeout(timer);
         window.removeEventListener("mattermost-deck-debug-response", handleResponse as EventListener);
         resolve(customEvent.detail?.result as T);
       };
@@ -115,7 +123,7 @@ async function debugRequest<T>(
   }, { action, payload });
 }
 
-test("image attachment posts load in a configured channel watch column", async ({}, testInfo) => {
+test("image and file attachments preserve their controls in a narrow channel pane", async ({}, testInfo) => {
   testInfo.setTimeout(180_000);
   const state = JSON.parse(await fs.readFile(stateFile, "utf8")) as E2EState;
   const { token } = state.memberUser;
@@ -136,10 +144,14 @@ test("image attachment posts load in a configured channel watch column", async (
 
   try {
     const fileId = await uploadFile(token, channel.id);
+    const longName = "リリース前にレビューする案内と運用引き継ぎチェックリストの長いファイル名.txt";
+    const textFileId = await uploadFile(token, channel.id, longName, new Blob(["a".repeat(4096)], { type: "text/plain" }));
+    const readmeFileId = await uploadFile(token, channel.id, "README", new Blob(["hello"], { type: "text/plain" }));
+    expect(readmeFileId).toBeTruthy();
     const post = await apiPost<{ id: string }>(token, "/posts", {
       channel_id: channel.id,
       message: "E2E test: image attachment",
-      file_ids: [fileId],
+      file_ids: [fileId, textFileId, readmeFileId],
     });
     createdPostId = post.id;
 
@@ -157,21 +169,26 @@ test("image attachment posts load in a configured channel watch column", async (
     try {
       const [existingSw] = context.serviceWorkers();
       const sw = existingSw ?? await context.waitForEvent("serviceworker", { timeout: 15_000 });
+      const installed = await waitForInstalledOptions(context, sw);
       const columnId = "attachment-watch";
       // Start with an already configured pane. A debug add followed by a
       // second update can race profile initialization; this case is about
       // fetching and showing the attachment in a real configured channel.
       await sw.evaluate(({ url, id, teamId, channelId }) => chrome.storage.local.set({
         "mattermostDeck.serverUrl.v1": url,
-        "mattermostDeck.layout.v1": [{ id, type: "channelWatch", teamId, channelId }],
+        "mattermostDeck.layout.v1": [{ id, type: "channelWatch", teamId, channelId, width: 200 }],
         "mattermostDeck.preferredRailWidth.v1": 690,
+        "mattermostDeck.postDisplayStyle.v1": "mattermost",
       }), { url: baseUrl, id: columnId, teamId: state.team.id, channelId: channel.id });
 
+      await installed.close();
       const page = await context.newPage();
+      await page.bringToFront();
       await page.addInitScript(() => {
         window.localStorage.setItem("mattermostDeck.debugLogs", "1");
       });
-      await login(page, state.memberUser.username, state.memberUser.password);
+      const activeUser = await apiGet<{ username: string }>(token, "/users/me");
+      await login(page, activeUser.username, state.memberUser.password);
 
       await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
       await expect(page.locator("body")).toHaveClass(/mattermost-deck-body-offset/, { timeout: 10_000 });
@@ -238,6 +255,63 @@ test("image attachment posts load in a configured channel watch column", async (
         name: "test-image.png", sourceMatchesAttachment: true, decoded: true,
         borderWidth: "1px", borderStyle: "solid", visibleBorder: true, outerWidth: 80, outerHeight: 60,
       });
+
+      const inspectFileCards = async (open = false) => sw.evaluate(async ({ url, columnId, name, open }) => {
+        const tab = (await chrome.tabs.query({})).find(({ url: openUrl }) => openUrl === url);
+        if (tab?.id === undefined) return null;
+        const [frame] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id }, args: [{ columnId, name, open }],
+          func: ({ columnId, name, open }) => {
+            const host = document.getElementById("mattermost-deck-root");
+            const root = host && chrome.dom.openOrClosedShadowRoot(host);
+            const pane = root?.querySelector('[data-pane-id="' + columnId + '"]');
+            const cards = [...pane?.querySelectorAll<HTMLButtonElement>("button.deck-file-card") ?? []];
+            const txt = cards.find(card => card.querySelector(".deck-file-name")?.textContent === name);
+            const extensionless = cards.find(card => card.querySelector(".deck-file-name")?.textContent === "README");
+            const title = txt?.querySelector<HTMLElement>(".deck-file-name");
+            const meta = txt?.querySelector<HTMLElement>(".deck-file-meta");
+            const ext = txt?.querySelector<HTMLElement>(".deck-file-extension");
+            const size = txt?.querySelector<HTMLElement>(".deck-file-size");
+            if (!txt || !title || !meta || !ext || !size || !extensionless) return null;
+            if (open) txt.click();
+            const r = (el: HTMLElement) => el.getBoundingClientRect();
+            return {
+              fullNameTooltip: txt.dataset.deckTooltip, filename: title.textContent, extension: ext.textContent, size: size.textContent,
+              filenameTruncates: title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === "ellipsis",
+              sizeIsVisible: size.scrollWidth <= size.clientWidth && r(size).right <= r(meta).right + 0.5,
+              twoLines: r(meta).top >= r(title).bottom - 0.5 && Math.abs(r(ext).top - r(size).top) <= 1,
+              metadataIsSmaller: parseFloat(getComputedStyle(meta).fontSize) < parseFloat(getComputedStyle(title).fontSize),
+              width: Math.round(pane!.getBoundingClientRect().width),
+              noExtension: !extensionless.querySelector(".deck-file-extension"), extensionlessSize: extensionless.querySelector(".deck-file-size")?.textContent,
+            };
+          },
+        });
+        return frame?.result ?? null;
+      }, { url: page.url(), columnId, name: longName, open });
+
+      await expect.poll(() => inspectFileCards()).toEqual({
+        filename: longName, fullNameTooltip: longName, extension: "TXT", size: "4 KB", filenameTruncates: true,
+        sizeIsVisible: true, twoLines: true, metadataIsSmaller: true, width: 200, noExtension: true, extensionlessSize: "5 B",
+      });
+      await debugRequest(page, "updateColumn", { id: columnId, patch: { width: 320 } });
+      await expect.poll(() => inspectFileCards()).toMatchObject({ width: 320, twoLines: false, sizeIsVisible: true });
+      await debugRequest(page, "updateColumn", { id: columnId, patch: { width: 200 } });
+      await expect.poll(() => inspectFileCards()).toMatchObject({ width: 200, twoLines: true, filenameTruncates: true, sizeIsVisible: true });
+
+      // A file response may download without committing a tab navigation.
+      // Observe the real extension call while still letting Chrome open it.
+      await sw.evaluate(() => {
+        const original = chrome.tabs.create;
+        let opened = "";
+        chrome.tabs.create = ((properties: chrome.tabs.CreateProperties) => {
+          opened = properties.url ?? "";
+          return Reflect.apply(original, chrome.tabs, [properties]);
+        }) as typeof chrome.tabs.create;
+        Object.defineProperty(globalThis, "__e2eAttachmentOpened", { get: () => opened, configurable: true });
+      });
+      await inspectFileCards(true);
+      await expect.poll(() => sw.evaluate(() => Reflect.get(globalThis, "__e2eAttachmentOpened")))
+        .toBe(baseUrl + "/api/v4/files/" + textFileId);
     } finally {
       await context.close();
       await fs.rm(userDataDir, { recursive: true, force: true });

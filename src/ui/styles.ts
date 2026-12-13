@@ -2742,7 +2742,7 @@ export const railCssText = `
     text-decoration: none;
     color: var(--deck-text);
     min-width: 0;
-    max-width: min(180px, 100%);
+    max-width: min(260px, 100%);
     font-size: calc(12px * var(--deck-font-scale));
     font-family: inherit;
     cursor: pointer;
@@ -2761,18 +2761,47 @@ export const railCssText = `
     line-height: 0;
   }
 
-  .deck-file-name {
+  .deck-file-details {
+    display: flex;
     flex: 1 1 auto;
+    flex-direction: column;
+    gap: 1px;
     min-width: 0;
+    line-height: 1.2;
+    text-align: start;
+  }
+
+  .deck-file-name, .deck-file-extension {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .deck-file-name { font-weight: 500; }
+  .deck-file-extension { max-inline-size: 6em; }
+
+  .deck-file-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    font-size: calc(10px * var(--deck-font-scale));
+    color: var(--deck-text-soft);
+  }
+
   .deck-file-size {
     flex: none;
-    font-size: calc(10px * var(--deck-font-scale));
-    color: var(--deck-text-faint);
+    white-space: nowrap;
+  }
+
+  /* Wider panes can fit metadata alongside the filename. Use the same
+     pane container as other layout breakpoints, including during resizing. */
+  @container deck-pane (min-width: 280px) {
+    .deck-file-details {
+      flex-direction: row;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .deck-file-meta { flex: none; }
   }
 
   /* Saved searches list */
@@ -3706,7 +3735,7 @@ export const railCssText = `
 
 
   .deck-columns { width: max-content; }
-  .deck-pane-frame { position: relative; container-type: inline-size; }
+  .deck-pane-frame { position: relative; container: deck-pane / inline-size; }
   .deck-columns:not(.deck-columns--two-rows):not(.deck-columns--focus) .deck-column-row:nth-child(2) { display: none; }
   .deck-column-row { display: flex; gap: 12px; flex: none; width: max-content; height: 100%; min-height: 0; }
   .deck-columns--focus .deck-column-row { flex: 1 1 auto; width: 100%; min-width: 0; }

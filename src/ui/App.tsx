@@ -3226,6 +3226,9 @@ function PostFileAttachments({
       <div ref={setNode} className="deck-post-files">
         {fileInfos.map((info) => {
           const isImage = info.mime_type.startsWith("image/");
+          const suffixAt = info.name.lastIndexOf(".");
+          const extension = (info.extension?.trim().replace(/^\.+/, "") ||
+            (suffixAt > 0 ? info.name.slice(suffixAt + 1) : "")).toUpperCase();
           return isImage && showImagePreviews ? (
             <ImageThumb
               key={info.id}
@@ -3241,6 +3244,7 @@ function PostFileAttachments({
               key={info.id}
               type="button"
               className="deck-file-card"
+              data-deck-tooltip={info.name}
               onClick={(e) => {
                 e.stopPropagation();
                 void chrome.runtime.sendMessage({ type: "mattermost-deck:open-tab", url: getMattermostUrl(`/api/v4/files/${info.id}`) });
@@ -3249,8 +3253,16 @@ function PostFileAttachments({
               <span className="deck-file-icon">
                 <FileTypeIcon mimeType={info.mime_type} extension={info.extension ?? ""} />
               </span>
-              <span className="deck-file-name" data-deck-tooltip={info.name}>{info.name}</span>
-              <span className="deck-file-size">{formatFileSize(info.size)}</span>
+              <span className="deck-file-details">
+                <span className="deck-file-name">{info.name}</span>
+                <span className="deck-file-meta">
+                  {extension && <>
+                    <span className="deck-file-extension">{extension}</span>
+                    <span aria-hidden="true">·</span>
+                  </>}
+                  <span className="deck-file-size">{formatFileSize(info.size)}</span>
+                </span>
+              </span>
             </button>
           );
         })}
