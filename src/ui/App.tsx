@@ -167,6 +167,7 @@ import { needsPaneSetup, PaneSettingsContext, paneSettingsDomId, PaneSettingsGro
 import {
   DEFAULT_COLUMN_COLORS,
   DEFAULT_SETTINGS,
+  POST_FOLD_DISABLED,
   loadDeckSettings,
   MAX_PREFERRED_RAIL_WIDTH,
   MIN_PREFERRED_RAIL_WIDTH,
@@ -205,7 +206,7 @@ import { PostPriorityBadge } from "./PostPriorityBadge";
 import { isPostPinned, PostPinnedBadge } from "./PostPinnedBadge";
 import { isJoinLeaveNotice } from "./postSystemStyle";
 import { shouldSuppressPostActivation } from "./postActivation";
-import { createPostDisclosureMemory, pausePostDisclosureForWidthGesture, PostDisclosure } from "./PostDisclosure";
+import { createPostDisclosureMemory, pausePostDisclosureForWidthGesture, PostDisclosure, PostFoldingDisabledContext } from "./PostDisclosure";
 import { PostReactions } from "./PostReactions";
 import {
   focusMattermostPost,
@@ -3202,8 +3203,9 @@ function PostListItem({
   const headerReplyMarker = mattermostPostStyle ? replyMarker : null;
   const replyTimeClass = headerReplyMarker ? "deck-post-time-meta deck-post-time-meta--reply" : "deck-post-time-meta";
   const hasFiles = (post.file_ids?.length ?? 0) > 0;
+  const foldingDisabled = useContext(PostFoldingDisabledContext);
   const readableBody = !compactMode && !renderBody && Boolean(post.message.trim()) &&
-    (mattermostPostStyle || mayHavePostMarkdownBlock(post.message));
+    (foldingDisabled || mattermostPostStyle || mayHavePostMarkdownBlock(post.message));
   const showPostReactions = useContext(ShowPostReactionsContext);
   const hasReactionData = showPostReactions && ((post.metadata?.reactions?.length ?? 0) > 0 ||
     (post.has_reactions === true && post.metadata?.reactions == null));
@@ -12341,6 +12343,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <PaneSettingsContext.Provider value={paneSettingsContext}>
     <PaneReorderEntryContext.Provider value={reorderEntry}>
     <PostStyleContext.Provider value={isMattermostPostStyle}>
+    <PostFoldingDisabledContext.Provider value={deckSettings.postFoldLines === POST_FOLD_DISABLED}>
     <PostLinkLabelsContext.Provider value={text.postLinkMenuLabels}>
     <NativeSavedPostsContext.Provider value={nativeSavedPosts}>
     <PostClockContext.Provider value={postClockValue}>
@@ -13121,6 +13124,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     </PostClockContext.Provider>
     </NativeSavedPostsContext.Provider>
     </PostLinkLabelsContext.Provider>
+    </PostFoldingDisabledContext.Provider>
     </PostStyleContext.Provider>
     </PaneReorderEntryContext.Provider>
     </PaneSettingsContext.Provider>

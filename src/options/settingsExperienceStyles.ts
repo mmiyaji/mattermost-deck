@@ -66,6 +66,9 @@ export const settingsExperienceCss = `
     padding: 2px 6px; border-radius: 4px; background: var(--settings-subtle); color: var(--settings-muted);
     font-size: 11px; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere;
   }
+  .options-default-value { border: 1px solid transparent; text-align: start; }
+  .options-default-value:not(:disabled) { color: var(--settings-accent); border-color: var(--settings-border); cursor: pointer; }
+  .options-default-value:not(:disabled):is(:hover, :focus-visible) { background: var(--settings-selected); text-decoration: underline; }
   .options-preview-state[data-draft="true"] { background: var(--settings-selected); color: var(--settings-text); font-weight: 650; }
   .options-preview-toggle { display: none; }
   .options-preview-content, .options-preview-footer { display: grid; gap: 7px; min-width: 0; }
@@ -84,10 +87,15 @@ export const settingsExperienceCss = `
   }
   .options-appearance-range-number .options-input[type="number"] { width: 66px; height: 32px; padding: 4px 6px; text-align: end; }
   .options-appearance-range-readout { min-inline-size: 54px; justify-content: end; font-weight: 650; color: var(--settings-text); }
+  .options-appearance-range-readout[data-reserve-value] { display: grid; justify-items: end; }
+  .options-appearance-range-readout[data-reserve-value] > span,
+  .options-appearance-range-readout[data-reserve-value]::after { grid-area: 1 / 1; }
+  .options-appearance-range-readout[data-reserve-value]::after { content: attr(data-reserve-value); visibility: hidden; }
   .options-appearance-toggle {
     display: flex; justify-content: space-between; gap: 10px; align-items: center;
-    padding: 9px 11px; border: 1px solid var(--settings-border); border-radius: 6px; cursor: pointer;
+    padding: 9px 11px; border: 1px solid var(--settings-border); border-radius: 6px;
   }
+  .options-appearance-toggle label, .options-appearance-toggle > input { cursor: pointer; }
   .options-appearance-toggle-copy { display: grid; gap: 3px; min-inline-size: 0; }
   .options-appearance-toggle > input { flex: none; inline-size: 17px; block-size: 17px; margin: 0; accent-color: var(--settings-accent); }
   .options-appearance-details { padding: 0; border: 1px solid var(--settings-border); border-radius: 6px; }

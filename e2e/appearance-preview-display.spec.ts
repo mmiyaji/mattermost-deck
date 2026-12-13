@@ -124,6 +124,8 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
           return body && {
             lines: getComputedStyle(body).getPropertyValue("--deck-post-fold-lines").trim(),
             hasToggle: !!post?.querySelector(".deck-post-disclosure-toggle"),
+            unclipped: !body.parentElement?.hasAttribute("data-deck-preview-clipped")
+              && getComputedStyle(body).maxBlockSize === "none",
             content: post?.querySelector(".deck-post-disclosure-content")?.textContent,
           };
         },
@@ -151,6 +153,18 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
     await options.reload();
     await expect(lines).toHaveValue("3");
     await lines.press("End");
+    await expect(lines).toHaveValue("21");
+    await expect(lines).toHaveAttribute("aria-valuetext", "Don’t collapse");
+    await expect(sample).toHaveAttribute("data-expanded", "true");
+    await expect(options.getByTestId("appearance-preview-fold").getByRole("button", { name: /show more|show less/i })).toHaveCount(0);
+    await expect.poll(liveFoldState).toMatchObject({ lines: "21", hasToggle: false, unclipped: true, content: post.message });
+    await expect.poll(() => liveFoldState(densePost.id)).toMatchObject({
+      lines: "21", hasToggle: false, unclipped: true, content: "a ".repeat(56).trim(),
+    });
+    await expect(footer).toHaveAttribute("data-state", "saved");
+    await options.reload();
+    await expect(lines).toHaveValue("21");
+    await lines.press("ArrowLeft");
     await expect(lines).toHaveValue("20");
     await expect(sample).toBeVisible();
     await expect.poll(() => sample.evaluate(node => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight)))

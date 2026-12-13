@@ -28,10 +28,12 @@ export type { DeckLanguage, DeckLanguagePreference } from "./language";
 export type PostDisplayStyle = "standard" | "compact" | "mattermost";
 export const MIN_POST_FOLD_LINES = 3;
 export const MAX_POST_FOLD_LINES = 20;
+export const POST_FOLD_DISABLED = MAX_POST_FOLD_LINES + 1;
 export const DEFAULT_POST_FOLD_LINES = 6;
 
 export function normalisePostFoldLines(value: unknown): number {
   const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  if (parsed === POST_FOLD_DISABLED) return POST_FOLD_DISABLED;
   return Number.isFinite(parsed)
     ? Math.min(MAX_POST_FOLD_LINES, Math.max(MIN_POST_FOLD_LINES, Math.round(parsed)))
     : DEFAULT_POST_FOLD_LINES;

@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-export function DefaultValue({ value, id }: { value: string; id?: string }) {
+export function DefaultValue({ value, id, disabled, keepFocus, onReset }: {
+  value: string; id: string; disabled?: boolean; keepFocus?: boolean; onReset: () => void;
+}) {
   const { t } = useTranslation();
-  return <span id={id} className="options-default-value">{t("options.appearanceDefault", { value })}</span>;
+  const action = t("options.appearanceResetDefault", { value });
+  return <button type="button" className="options-default-value" disabled={disabled}
+    aria-label={action} aria-describedby={id.replace(/-default$/, "-label")} title={disabled ? undefined : action} onClick={onReset}
+    onMouseDown={keepFocus ? event => event.preventDefault() : undefined}>
+    <span id={id}>{t("options.appearanceDefault", { value })}</span>
+  </button>;
 }
 
 const RANGE_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
 
-export function AppearanceRange({ id, label, hint, min, max, value, defaultValue, unit, onChange, onCommit, numeric = true, formatValue }: {
+export function AppearanceRange({ id, label, hint, min, max, value, defaultValue, unit, onChange, onCommit, numeric = true, formatValue, reserveReadout }: {
   id: string;
   label: string;
   hint?: string;
@@ -18,6 +25,7 @@ export function AppearanceRange({ id, label, hint, min, max, value, defaultValue
   defaultValue: number;
   unit: "px" | "%" | "";
   formatValue?: (value: number) => string;
+  reserveReadout?: string;
   onChange: (value: number) => void;
   onCommit: (value: number) => void;
   numeric?: boolean;
@@ -65,7 +73,13 @@ export function AppearanceRange({ id, label, hint, min, max, value, defaultValue
   return <div className="options-field options-appearance-range">
     <div className="options-appearance-field-heading">
       <label id={id + "-label"} className="options-label" htmlFor={id}>{label}</label>
-      <DefaultValue id={id + "-default"} value={display(defaultValue)} />
+      <DefaultValue id={id + "-default"} value={display(defaultValue)} disabled={value === defaultValue}
+        keepFocus={numberDraft !== null} onReset={() => {
+          gesture.current = null;
+          numberStart.current = defaultValue;
+          setNumberDraft(null);
+          onCommit(defaultValue);
+        }} />
     </div>
     <div className="options-appearance-range-row">
       <input id={id} type="range" data-testid={id} min={min} max={max} step={1} value={value}
@@ -81,7 +95,7 @@ export function AppearanceRange({ id, label, hint, min, max, value, defaultValue
             onChange(next);
           } else onCommit(next);
         }} />
-      <datalist id={id + "-ticks"}><option value={defaultValue} /></datalist>
+      <datalist id={id + "-ticks"}><option value={defaultValue} />{reserveReadout && <option value={max} />}</datalist>
       {numeric ? <div className="options-appearance-range-number">
         <input type="number" className="options-input" min={min} max={max} step={1} value={numberDraft ?? value}
           aria-labelledby={id + "-label"} aria-describedby={describedBy}
@@ -103,7 +117,8 @@ export function AppearanceRange({ id, label, hint, min, max, value, defaultValue
             }
           }} />
         <span aria-hidden="true">{unit}</span>
-      </div> : <span className="options-appearance-range-readout" data-testid={id + "-value"}>{display(value)}</span>}
+      </div> : <span className="options-appearance-range-readout" data-testid={id + "-value"}
+        data-reserve-value={reserveReadout}><span>{display(value)}</span></span>}
     </div>
     {hint && <span id={id + "-hint"} className="options-hint">{hint}</span>}
   </div>;
@@ -114,17 +129,18 @@ export function AppearanceToggle({ id, label, hint, enabled, defaultEnabled, onC
   onChange: (value: boolean) => void;
 }) {
   const { t } = useTranslation();
-  return <label className="options-appearance-toggle">
+  return <div className="options-appearance-toggle">
     <span className="options-appearance-toggle-copy">
       <span className="options-appearance-field-heading">
-        <span className="options-label" id={id + "-label"}>{label}</span>
-        <DefaultValue id={id + "-default"} value={t(defaultEnabled ? "options.appearanceOn" : "options.appearanceOff")} />
+        <label className="options-label" id={id + "-label"} htmlFor={id}>{label}</label>
+        <DefaultValue id={id + "-default"} value={t(defaultEnabled ? "options.appearanceOn" : "options.appearanceOff")}
+          disabled={enabled === defaultEnabled} onReset={() => onChange(defaultEnabled)} />
       </span>
-      <span className="options-hint" id={id + "-hint"}>{hint}</span>
+      <label className="options-hint" id={id + "-hint"} htmlFor={id}>{hint}</label>
     </span>
-    <input type="checkbox" data-testid={id} checked={enabled} aria-labelledby={id + "-label"}
+    <input type="checkbox" id={id} data-testid={id} checked={enabled} aria-labelledby={id + "-label"}
       aria-describedby={id + "-default " + id + "-hint"} onChange={(e) => onChange(e.currentTarget.checked)} />
-  </label>;
+  </div>;
 }
 
 // The native change event fires when the picker commits, unlike its live input events.

@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import type { DeckLanguage } from "../ui/language";
 import { createPostClock } from "../ui/postClock";
 import { useLiveAppearancePreview } from "./useLiveAppearancePreview";
-import { MAX_POST_FOLD_LINES, MAX_PREFERRED_RAIL_WIDTH, resolveTheme, type ColumnColorKey, type DeckSettings } from "../ui/settings";
+import { MAX_POST_FOLD_LINES, MAX_PREFERRED_RAIL_WIDTH, POST_FOLD_DISABLED, resolveTheme, type ColumnColorKey, type DeckSettings } from "../ui/settings";
 
 export function WidthDiagram({ settings }: { settings: DeckSettings }) {
   const { t } = useTranslation();
@@ -47,6 +47,8 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
   const [actualSize, setActualSize] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [sampleExpanded, setSampleExpanded] = useState(false);
+  const foldingDisabled = settings.postFoldLines === POST_FOLD_DISABLED;
+  const fullSample = foldingDisabled || sampleExpanded;
   useEffect(() => { setSampleExpanded(false); }, [settings.postFoldLines]);
   const [, refreshTheme] = useState(0);
   useEffect(() => {
@@ -101,19 +103,19 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
             <div className="options-preview-post">
               <div id="appearance-preview-fold-copy" className="options-preview-fold-body" data-testid="appearance-preview-fold-body"
                 style={{ "--options-fold-lines": settings.postFoldLines } as React.CSSProperties}
-                data-expanded={sampleExpanded}>
+                data-expanded={fullSample}>
                 {Array.from({ length: MAX_POST_FOLD_LINES + 2 }, (_, index) =>
-                  <div key={index} aria-hidden={!sampleExpanded && index >= settings.postFoldLines || undefined}>
+                  <div key={index} aria-hidden={!fullSample && index >= settings.postFoldLines || undefined}>
                     {t("options.previewFoldDemoLine", { line: index + 1 })}
                   </div>)}
               </div>
-              <div className="options-preview-fold-controls">
+              {!foldingDisabled && <div className="options-preview-fold-controls">
                 <button type="button" className="options-preview-fold-button" aria-expanded={sampleExpanded}
                   aria-controls="appearance-preview-fold-copy" onClick={() => setSampleExpanded(!sampleExpanded)}>
                   <ChevronIcon expanded={sampleExpanded} />
                   {t(sampleExpanded ? "deck.postShowLess" : "deck.postReadMore")}
                 </button>
-              </div>
+              </div>}
             </div>
           </article>
         ) : types.map((type) => (

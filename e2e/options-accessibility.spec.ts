@@ -164,6 +164,61 @@ test("appearance saves without committing connection drafts and previews sizes a
   } finally { await closeOptions(fixture); }
 });
 
+test("each clickable default resets only its own appearance setting and autosaves it", async () => {
+  const f = await openOptions();
+  const { page } = f;
+  try {
+    await seedProfiles(page);
+    await editTeam(page, "keep-this-draft");
+    await page.getByTestId("options-nav-appearance").click();
+    const footer = page.getByTestId("options-save-footer");
+    const reset = (id: string) => page.locator("button.options-default-value").filter({ has: page.locator("#" + id + "-default") });
+    await expect(reset("theme")).toBeEnabled();
+    await reset("theme").click();
+    await expect(page.locator('button[aria-labelledby="theme-label"]')).toHaveText("Mattermost (auto)");
+    await expect(reset("theme")).toBeDisabled();
+    await expect(page.getByTestId("appearance-font-size")).toHaveValue("100");
+    await expect(footer).toHaveAttribute("data-state", "saved");
+
+    await reset("appearance-font-size").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("spinbutton", { name: /^Font Size/ })).toHaveValue("95");
+    const reactions = page.getByTestId("post-reactions");
+    await reactions.uncheck();
+    await reset("post-reactions").click();
+    await expect(reactions).toBeChecked();
+    await expect(reset("post-reactions")).toBeDisabled();
+
+    const gap = page.getByTestId("pane-gap");
+    await gap.press("Home");
+    await expect(gap).toHaveValue("2");
+    await gap.press("End");
+    await expect(gap).toHaveValue("15");
+    await expect(page.getByTestId("appearance-preview-deck")).toHaveCSS("padding", "15px");
+    await reset("pane-gap").click();
+    await expect(gap).toHaveValue("6");
+    await expect(page.getByTestId("appearance-preview-deck")).toHaveCSS("padding", "6px");
+    await expect(footer).toHaveAttribute("data-state", "saved");
+
+    await page.getByTestId("appearance-post-details").locator("summary").click();
+    const clock = page.locator('button[aria-labelledby="clock-display-label"]');
+    await clock.click();
+    await page.getByRole("option", { name: "24-hour (16:00)", exact: true }).click();
+    await reset("clock-display").click();
+    await expect(clock).toHaveText("Follow Mattermost");
+
+    await page.getByTestId("options-nav-conn").click();
+    await expect(page.getByRole("textbox", { name: "Team (optional)", exact: true })).toHaveValue("keep-this-draft");
+    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
+    await page.reload();
+    await page.getByTestId("options-nav-appearance").click();
+    await expect(page.locator('button[aria-labelledby="theme-label"]')).toHaveText("Mattermost (auto)");
+    await expect(page.getByTestId("appearance-font-size")).toHaveValue("95");
+    await expect(gap).toHaveValue("6");
+    await expect(reactions).toBeChecked();
+  } finally { await closeOptions(f); }
+});
+
 test("appearance autosaves scoped values, previews the slider until release, and supports Undo", async () => {
   const fixture = await openOptions();
   const { page, worker } = fixture;

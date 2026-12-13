@@ -4,6 +4,7 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_KEYS,
   POST_DISPLAY_DEFAULT_STORAGE_KEY,
+  POST_FOLD_DISABLED,
   resolvePostDisplayStyle,
   changeDeckServerUrl,
   loadDeckSettings,
@@ -98,8 +99,8 @@ describe("server URL normalization", () => {
 describe("post folding height preferences", () => {
   it("defaults to six and normalizes the stored line limit", () => {
     expect(DEFAULT_SETTINGS.postFoldLines).toBe(6);
-    expect([undefined, null, "", "broken", "2", "7.4", "100"].map(normalisePostFoldLines))
-      .toEqual([6, 6, 6, 6, 3, 7, 20]);
+    expect([undefined, null, "", "broken", "2", "7.4", "20", "21", "22", "100"].map(normalisePostFoldLines))
+      .toEqual([6, 6, 6, 6, 3, 7, 20, POST_FOLD_DISABLED, 20, 20]);
   });
 });
 

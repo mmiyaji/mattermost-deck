@@ -16,7 +16,7 @@ import {
   MIN_POLLING_INTERVAL_SECONDS,
   MIN_FONT_SCALE_PERCENT,
   MIN_POST_FOLD_LINES,
-  MAX_POST_FOLD_LINES,
+  POST_FOLD_DISABLED,
   MIN_PREFERRED_COLUMN_WIDTH,
   MIN_PREFERRED_RAIL_WIDTH,
   loadDeckSettings,
@@ -3452,7 +3452,8 @@ function OptionsApp(): React.JSX.Element {
                 <div className="options-field options-deck-theme">
                   <div className="options-appearance-field-heading">
                     <span id="theme-label" className="options-label">{text.themeLabel}</span>
-                    <DefaultValue id="theme-default" value={text.themeMattermost} />
+                    <DefaultValue id="theme-default" value={text.themeMattermost}
+                      disabled={settings.theme === DEFAULT_SETTINGS.theme} onReset={() => appearance.commit({ theme: DEFAULT_SETTINGS.theme })} />
                   </div>
                   <CustomSelect
                     options={themeOptions}
@@ -3468,7 +3469,8 @@ function OptionsApp(): React.JSX.Element {
                 <div className="options-field">
                   <div className="options-appearance-field-heading">
                     <span id="language-label" className="options-label">{bilingualLanguageLabel(text.languageLabel, "Language")}</span>
-                    <DefaultValue id="language-default" value={t("options.languageSystem")} />
+                    <DefaultValue id="language-default" value={t("options.languageSystem")}
+                      disabled={settings.language === DEFAULT_SETTINGS.language} onReset={() => appearance.commit({ language: DEFAULT_SETTINGS.language })} />
                   </div>
                   <CustomSelect
                     options={languageOptions}
@@ -3493,7 +3495,9 @@ function OptionsApp(): React.JSX.Element {
                 <div className="options-field">
                   <div className="options-appearance-field-heading">
                     <span id="post-display-style-label" className="options-label">{t("options.postDisplayStyleLabel")}</span>
-                    <DefaultValue id="post-display-style-default" value={t("options.postDisplayStyleMattermost")} />
+                    <DefaultValue id="post-display-style-default" value={t("options.postDisplayStyleMattermost")}
+                      disabled={settings.postDisplayStyle === DEFAULT_SETTINGS.postDisplayStyle}
+                      onReset={() => appearance.commit({ postDisplayStyle: DEFAULT_SETTINGS.postDisplayStyle })} />
                   </div>
                   <CustomSelect
                     options={[
@@ -3511,9 +3515,10 @@ function OptionsApp(): React.JSX.Element {
                   <span id="post-display-style-hint" className="options-hint">{t("options.postDisplayStyleHint")}</span>
                 </div>
                 <AppearanceRange id="appearance-post-fold-lines" label={t("options.postFoldLineCountLabel")}
-                  hint={t("options.postFoldLineCountHint")} min={MIN_POST_FOLD_LINES} max={MAX_POST_FOLD_LINES}
+                  hint={t("options.postFoldLineCountHint")} min={MIN_POST_FOLD_LINES} max={POST_FOLD_DISABLED}
                   value={settings.postFoldLines} defaultValue={DEFAULT_SETTINGS.postFoldLines} unit="" numeric={false}
-                  formatValue={(count) => t("options.postFoldLineCountValue", { count })}
+                  reserveReadout={t("options.postFoldDisabled")}
+                  formatValue={count => count === POST_FOLD_DISABLED ? t("options.postFoldDisabled") : t("options.postFoldLineCountValue", { count })}
                   onChange={(value) => {
                     setPreviewFoldSample(true);
                     previewAppearance({ postFoldLines: normalisePostFoldLines(value) });
@@ -3535,7 +3540,10 @@ function OptionsApp(): React.JSX.Element {
                 <div className="options-field">
                   <div className="options-appearance-field-heading">
                     <span id="reversed-post-order-label" className="options-label">{text.reversedPostOrderLabel}</span>
-                    <DefaultValue id="reversed-post-order-default" value={t(settings.postDisplayStyle === "mattermost" || DEFAULT_SETTINGS.reversedPostOrder ? "options.postOrderNewestBottom" : "options.postOrderNewestTop")} />
+                    <DefaultValue id="reversed-post-order-default"
+                      value={t(settings.postDisplayStyle === "mattermost" || DEFAULT_SETTINGS.reversedPostOrder ? "options.postOrderNewestBottom" : "options.postOrderNewestTop")}
+                      disabled={settings.postDisplayStyle === "mattermost" || settings.reversedPostOrder === DEFAULT_SETTINGS.reversedPostOrder}
+                      onReset={() => appearance.commit({ reversedPostOrder: DEFAULT_SETTINGS.reversedPostOrder })} />
                   </div>
                   <CustomSelect
                     options={[

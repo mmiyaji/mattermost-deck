@@ -42,7 +42,7 @@ export function DisplayPreferenceControls({ settings, onChange }: {
     <div className="options-field">
       <div className="options-appearance-field-heading">
         <span id={id + "-label"} className="options-label">{label}</span>
-        <DefaultValue id={id + "-default"} value={follow.label} />
+        <DefaultValue id={id + "-default"} value={follow.label} disabled={value === follow.value} onReset={() => update(follow.value)} />
       </div>
       <CustomSelect options={[follow, ...options]} value={value} onChange={update} formatOptionLabel={formatOptionLabel}
         ariaLabelledBy={id + "-label"} ariaDescribedBy={id + "-default " + id + "-hint"} allowClear={false} placeholder={follow.label} />

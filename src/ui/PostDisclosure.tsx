@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronIcon } from "./icons";
 import { formatReadablePost } from "./postDisclosureText";
@@ -6,6 +6,8 @@ import type { PostMentionNames } from "./postMentionNames";
 import type { PostHighlightInput } from "./postHighlights";
 import { renderReadablePostParts } from "./postDisclosureRendering";
 import type { PostDisclosureCollapse } from "./VirtualPostList";
+
+export const PostFoldingDisabledContext = createContext(false);
 
 const MAX_REMEMBERED_EXPANSIONS = 64;
 const MAX_REMEMBERED_OVERFLOWS = 192;
@@ -175,13 +177,15 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   memory: ReturnType<typeof createPostDisclosureMemory>;
 }) {
   const { t } = useTranslation();
+  const foldingDisabled = useContext(PostFoldingDisabledContext);
   const more = t("deck.postReadMore");
   const less = t("deck.postShowLess");
   const contentId = useId();
   const relevantMentionNames = message.includes("@") ? mentionNames : null;
   const formatted = useMemo(() => formatReadablePost(message, terms, relevantMentionNames), [message, terms, relevantMentionNames]);
   const [budgetScale, setBudgetScale] = useState(1);
-  const end = useMemo(() => previewLimit(formatted, budgetScale), [formatted, budgetScale]);
+  const end = useMemo(() => foldingDisabled ? formatted.text.length : previewLimit(formatted, budgetScale),
+    [formatted, budgetScale, foldingDisabled]);
   const [expanded, setExpanded] = useState(() => memory.has(postId, message, editedAt));
   // A virtual row restored in its expanded state already had a toggle.
   const [overflow, setOverflow] = useState<boolean | null>(() => expanded ? true : memory.getOverflow(postId, message, editedAt));
@@ -190,15 +194,16 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   const contentRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const scrollAdjustment = useRef<{ bodyOffset: number } | { collapsedFrom: number; previousBottomGap: number } | null>(null);
+  const full = expanded || foldingDisabled;
   const bounded = end < formatted.text.length;
-  const hasMore = bounded || overflow === true;
-  const clipped = !expanded && hasMore;
+  const hasMore = !foldingDisabled && (bounded || overflow === true);
+  const clipped = !full && hasMore;
   // Use non-interactive markup until the initial fit check, so links, code
   // tools and scrollable tables outside the visible area never take Tab focus.
-  const interactive = expanded || (!bounded && overflow === false);
+  const interactive = full || (!bounded && overflow === false);
   const readable = useMemo(() => renderReadablePostParts(formatted.parts,
-    expanded ? formatted.text.length : end, false, 0, interactive, true, interactive),
-  [formatted, end, expanded, interactive]);
+    full ? formatted.text.length : end, false, 0, interactive, true, interactive),
+  [formatted, end, full, interactive]);
   const summary = useMemo(() => clipped
     ? formatted.text.slice(0, boundary(formatted.text, MAX_ACCESSIBLE_PREVIEW_UNITS)).trimEnd()
     : "", [clipped, formatted]);
@@ -206,7 +211,7 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
   useLayoutEffect(() => {
     const body = bodyRef.current;
     const content = contentRef.current;
-    if (expanded || !body || !content) return;
+    if (full || !body || !content) return;
     return previewEnvironment(body.ownerDocument).observe(body, content, overflows => {
       if (!overflows && bounded) {
         // A wide pane or longer setting can fit the entire first sample.
@@ -221,7 +226,7 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
       memory.setOverflow(postId, message, editedAt, overflows);
       setOverflow(overflows);
     });
-  }, [expanded, bounded, budgetScale, end, memory, postId, message, editedAt]);
+  }, [full, bounded, budgetScale, end, memory, postId, message, editedAt]);
 
   useLayoutEffect(() => {
     const adjustment = scrollAdjustment.current;
@@ -269,14 +274,14 @@ export function PostDisclosure({ postId, message, editedAt, terms, viewport, mem
       cancel();
       for (const event of ["wheel", "pointerdown", "keydown"]) viewport.removeEventListener(event, cancel);
     };
-  }, [expanded, viewport]);
+  }, [expanded, foldingDisabled, viewport]);
 
   return <div ref={disclosureRef} className="deck-post-disclosure" data-deck-preview-clipped={clipped || undefined}>
-    <div ref={bodyRef} tabIndex={-1} className="deck-post-disclosure-body" data-deck-preview-expanded={expanded || undefined}>
+    <div ref={bodyRef} tabIndex={-1} className="deck-post-disclosure-body" data-deck-preview-expanded={full || undefined}>
       <div ref={contentRef} className="deck-post-disclosure-content" id={contentId} aria-hidden={clipped || undefined}>{readable}</div>
       {clipped && summary && <div className="deck-sr-only">{summary}</div>}
     </div>
-    {(hasMore || expanded) && <div className="deck-post-disclosure-controls">
+    {!foldingDisabled && (hasMore || expanded) && <div className="deck-post-disclosure-controls">
       <button ref={toggleRef} type="button" className="deck-post-disclosure-toggle"
         aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? less : more}
         onClick={event => {
