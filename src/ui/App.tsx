@@ -1,4 +1,4 @@
-import { AttachmentDownload, AttachmentViewerFooter, AttachmentViewerToolbar, PdfLightbox, downloadAttachment, useAttachmentViewer } from "./AttachmentPreview";
+import { AttachmentDownload, AttachmentViewerFooter, AttachmentViewerToolbar, PdfLightbox, downloadAttachment, useAttachmentViewer, type AttachmentPreviewAuthor } from "./AttachmentPreview";
 import { NO_POST_HIGHLIGHTS, withSearchHighlights, type PostHighlights } from "./postHighlights";
 import { indexReplySources, replySourcePreview, resolveReplySource } from "./replySource";
 import { indexReplyParticipation, isReplyLineEmphasized, ReplyNotificationContext } from "./replyLine";
@@ -2876,7 +2876,9 @@ const ZOOM_STEP = 1.3;
 const MAX_SCALE = 16;
 const MIN_SCALE = 0.02;
 
-function ImageLightbox({ src, name, opener, onClose }: { src: string; name: string; opener: HTMLElement; onClose: () => void }): React.JSX.Element | null {
+function ImageLightbox({ src, name, author, opener, onClose }: {
+  src: string; name: string; author: AttachmentPreviewAuthor; opener: HTMLElement; onClose: () => void;
+}): React.JSX.Element | null {
   const text = useAppText();
   const viewer = useAttachmentViewer(onClose, opener);
   const [scale, setScale] = useState<number | null>(null);
@@ -3011,7 +3013,7 @@ function ImageLightbox({ src, name, opener, onClose }: { src: string; name: stri
         }
       }}
     >
-      <AttachmentViewerToolbar scope={viewer.scope} toggle={viewer.toggle} onClose={onClose}
+      <AttachmentViewerToolbar author={author} scope={viewer.scope} toggle={viewer.toggle} onClose={onClose}
         onOpenOriginal={() => void chrome.runtime.sendMessage({ type: "mattermost-deck:open-tab", url: src })}
         onDownload={() => downloadAttachment(src, name)} />
 
@@ -3108,11 +3110,13 @@ function ImageThumb({
 function PostFileAttachments({
   fileIds,
   postId,
+  author,
   showImagePreviews = true,
   viewport,
 }: {
   fileIds: string[];
   postId: string;
+  author: AttachmentPreviewAuthor;
   showImagePreviews?: boolean;
   viewport: HTMLDivElement | null;
 }): React.JSX.Element | null {
@@ -3215,11 +3219,12 @@ function PostFileAttachments({
         <ImageLightbox
           src={lightboxSrc.src}
           name={lightboxSrc.name}
+          author={author}
           opener={lightboxSrc.opener}
           onClose={() => setLightboxSrc(null)}
         />
       ) : lightboxSrc?.kind === "pdf" ? (
-        <PdfLightbox key={lightboxSrc.src} src={lightboxSrc.src} name={lightboxSrc.name} size={lightboxSrc.size} opener={lightboxSrc.opener}
+        <PdfLightbox key={lightboxSrc.src} src={lightboxSrc.src} name={lightboxSrc.name} size={lightboxSrc.size} author={author} opener={lightboxSrc.opener}
           onClose={() => setLightboxSrc(null)} />
       ) : null}
     </>
@@ -3422,7 +3427,13 @@ function PostListItem({
         )
       ) : null}
       {!deferRemoteContent && post.file_ids && post.file_ids.length > 0 ? (
-        <PostFileAttachments fileIds={post.file_ids} postId={post.id} showImagePreviews={showImagePreviews} viewport={viewport} />
+        <PostFileAttachments fileIds={post.file_ids} postId={post.id} showImagePreviews={showImagePreviews} viewport={viewport}
+          author={{
+            name: systemLabel ?? (userDirectory[post.user_id]
+              ? getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)
+              : i18n.t("deck.postSurroundingUnknownUser")),
+            avatarSrc: !membershipNotice && post.user_id ? getUserAvatarUrl(post.user_id) : undefined,
+          }} />
       ) : null}
       {reactionsInReplyBody && reactions}
   </>;

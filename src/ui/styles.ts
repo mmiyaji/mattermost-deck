@@ -2640,6 +2640,8 @@ export const railCssText = `
   }
 
   .deck-lightbox-backdrop {
+    --deck-preview-bar: #14161b;
+    container: deck-preview / inline-size;
     display: flex;
     flex-direction: column;
     position: fixed;
@@ -2656,19 +2658,33 @@ export const railCssText = `
   .deck-pdf-stage { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px; }
   /* Auto block margins center a short page but become zero on overflow,
      keeping the top of a tall page reachable without negative scroll. */
-  .deck-pdf-page { display: block; flex: none; width: min(100%, 900px); height: auto; margin: auto; background: white; border-radius: 6px; }
+  .deck-pdf-page { display: block; flex: none; height: auto; margin: auto; background: white; border-radius: 6px; }
   .deck-pdf-status { text-align: center; font-size: 13px; line-height: 1.5; margin: auto 8px; }
 
   /* Top-right toolbar */
   .deck-lightbox-toolbar {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: space-between;
     flex: none;
-    gap: 4px;
+    gap: 8px;
     padding: 8px 12px;
-    background: #171d27;
+    background: var(--deck-preview-bar);
   }
+
+  .deck-lightbox-author {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: #f7f8fa;
+    font-size: calc(13px * var(--deck-font-scale));
+    font-weight: 600;
+  }
+
+  .deck-lightbox-author-avatar { width: 28px; height: 28px; object-fit: cover; border-radius: 50%; flex: none; }
+  .deck-lightbox-author-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .deck-lightbox-toolbar-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 
   .deck-lightbox-btn {
     display: flex;
@@ -2728,15 +2744,16 @@ export const railCssText = `
   /* Bottom controls */
   .deck-lightbox-controls {
     flex: none;
-    height: 52px;
+    min-height: 52px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 16px;
+    padding: 6px 16px;
     gap: 8px;
-    background: rgba(0, 0, 0, 0.55);
-    backdrop-filter: blur(8px);
+    background: var(--deck-preview-bar);
   }
+
+  .deck-pdf-footer-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0; gap: 4px 8px; }
 
   .deck-lightbox-filename {
     flex: 1;
@@ -2790,6 +2807,16 @@ export const railCssText = `
     min-width: 56px;
     font-size: calc(12px * var(--deck-font-scale));
     font-variant-numeric: tabular-nums;
+  }
+
+  @container deck-preview (max-width: 350px) {
+    .deck-lightbox-toolbar, .deck-lightbox-controls { padding-inline: 8px; gap: 4px; }
+    .deck-lightbox-toolbar-actions { gap: 2px; }
+    .deck-lightbox-toolbar-actions .deck-lightbox-btn { width: 30px; height: 30px; }
+    .deck-lightbox-author { gap: 4px; }
+    .deck-lightbox-author-avatar { width: 22px; height: 22px; }
+    .deck-pdf-footer-actions .deck-lightbox-ctrl { min-width: 26px; padding-inline: 4px; }
+    .deck-pdf-footer-actions .deck-lightbox-ctrl--scale, .deck-pdf-page-number { min-width: 38px; }
   }
 
   .deck-file-card {

@@ -215,7 +215,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await page.addInitScript(() => {
         window.localStorage.setItem("mattermostDeck.debugLogs", "1");
       });
-      const activeUser = await apiGet<{ username: string }>(token, "/users/me");
+      const activeUser = await apiGet<{ id: string; username: string }>(token, "/users/me");
       await login(page, activeUser.username, state.memberUser.password);
 
       await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
@@ -364,7 +364,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
             const listBounds = pdfCard?.closest(".deck-post-files")?.getBoundingClientRect();
             const pdfText = pdfCard?.querySelector(".deck-file-details")?.getBoundingClientRect();
             const pdfOverlay = pdfCard?.nextElementSibling?.getBoundingClientRect();
-            const img = dialog?.querySelector<HTMLImageElement>("img");
+            const img = dialog?.querySelector<HTMLImageElement>(".deck-pdf-page, .deck-lightbox-img");
             const stage = dialog?.querySelector(".deck-pdf-stage");
             const stageBox = stage?.getBoundingClientRect();
             const pageBox = img?.getBoundingClientRect();
@@ -378,6 +378,18 @@ test("image and file attachments preserve their controls in a narrow channel pan
               fullTab: dialog?.getBoundingClientRect().width === innerWidth,
               backdrop: background(dialog),
               previewHeaderBackground: background(dialog?.querySelector(".deck-lightbox-toolbar")),
+              previewFooterBackground: background(dialog?.querySelector(".deck-lightbox-controls")),
+              previewAuthor: dialog?.querySelector(".deck-lightbox-author-name")?.textContent,
+              previewAvatar: dialog?.querySelector(".deck-lightbox-author-avatar")?.getAttribute("src"),
+              previewAvatarLoaded: !!dialog?.querySelector<HTMLImageElement>(".deck-lightbox-author-avatar")?.naturalWidth,
+              postAuthor: pdfCard?.closest("[data-deck-post-id]")?.querySelector(".deck-card-author-label")?.textContent,
+              pdfZoomLabel: dialog?.querySelector("[data-deck-pdf-zoom]")?.textContent?.trim(),
+              pdfZoomIn: pointOf(dialog?.querySelector(".deck-pdf-zoom button:last-child")),
+              pdfZoomOut: pointOf(dialog?.querySelector(".deck-pdf-zoom button:first-child")),
+              pdfZoomReset: pointOf(dialog?.querySelector("[data-deck-pdf-zoom]")),
+              pdfWidth: pageBox?.width ?? 0,
+              rasterWidth: img?.naturalWidth ?? 0,
+              pdfScrollableX: !!stage && stage.scrollWidth > stage.clientWidth,
               previewToolbar: Array.from(dialog?.querySelectorAll(".deck-lightbox-toolbar button") ?? [], button => ({
                 label: button.getAttribute("aria-label"), width: button.getBoundingClientRect().width,
                 icon: button.querySelector("svg")?.getAttribute("viewBox"),
@@ -427,14 +439,32 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await viewer("pdf");
       await expect.poll(() => viewer(), { timeout: 20_000 }).toMatchObject({
         open: true, rendered: true, mode: "deck", page: "1 / 2", fullTab: false,
-        backdrop: "rgba(0, 0, 0, 0.84)", previewHeaderBackground: "rgb(23, 29, 39)",
+        backdrop: "rgba(0, 0, 0, 0.84)", previewHeaderBackground: "rgb(20, 22, 27)", previewFooterBackground: "rgb(20, 22, 27)",
         pdfNavBackground: "rgba(0, 0, 0, 0)", pdfPageBackground: "rgb(255, 255, 255)", pdfPageOpaque: true,
         pageCentered: true, footerFilename: "two-page-preview.pdf",
       });
       expect(pdfRequests).toBe(1);
       await dismissOfflinePrompt();
       const firstPdf = await viewer();
-      if (!firstPdf?.pagePoint || !firstPdf.pdfBackgroundPoint) throw new Error("Missing PDF preview or surrounding space");
+      if (!firstPdf?.pagePoint || !firstPdf.pdfBackgroundPoint || !firstPdf.pdfZoomIn ||
+          !firstPdf.pdfZoomOut || !firstPdf.pdfZoomReset) throw new Error("Missing PDF preview controls or surrounding space");
+      expect(firstPdf.previewAuthor).toBe(firstPdf.postAuthor);
+      expect(firstPdf.previewAvatar).toContain("/api/v4/users/" + activeUser.id + "/image");
+      await expect.poll(() => viewer()).toMatchObject({ previewAvatarLoaded: true, pdfZoomLabel: "100%" });
+
+      await page.mouse.click(firstPdf.pdfZoomIn.x, firstPdf.pdfZoomIn.y);
+      if (await dismissOfflinePrompt()) await page.mouse.click(firstPdf.pdfZoomIn.x, firstPdf.pdfZoomIn.y);
+      await expect.poll(() => viewer()).toMatchObject({ open: true, pdfZoomLabel: "125%", pdfScrollableX: true });
+      await expect.poll(async () => (await viewer())?.rasterWidth ?? 0).toBeGreaterThan(firstPdf.rasterWidth);
+      await expect.poll(async () => (await viewer())?.pdfWidth ?? 0).toBeGreaterThan(firstPdf.pdfWidth);
+      await page.mouse.click(firstPdf.pdfZoomReset.x, firstPdf.pdfZoomReset.y);
+      await expect.poll(() => viewer()).toMatchObject({ pdfZoomLabel: "100%", pageCentered: true, pdfScrollableX: false });
+      await page.mouse.click(firstPdf.pdfZoomOut.x, firstPdf.pdfZoomOut.y);
+      await expect.poll(() => viewer()).toMatchObject({ pdfZoomLabel: "80%", pageCentered: true });
+      await expect.poll(async () => (await viewer())?.pdfWidth ?? 0).toBeLessThan(firstPdf.pdfWidth);
+      await page.keyboard.press("0");
+      await expect.poll(() => viewer()).toMatchObject({ pdfZoomLabel: "100%", pageCentered: true });
+      expect(pdfRequests).toBe(1);
       await page.mouse.click(firstPdf.pagePoint.x, firstPdf.pagePoint.y);
       if (await dismissOfflinePrompt()) await page.mouse.click(firstPdf.pagePoint.x, firstPdf.pagePoint.y);
       await expect.poll(() => viewer()).toMatchObject({ open: true, pageCentered: true, postDialogOpen: false });
@@ -464,7 +494,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await expect.poll(() => viewer()).toMatchObject({
         mode: "tab", fullTab: true, postDialogOpen: false,
         backdrop: "rgba(0, 0, 0, 0.9)", pdfPageBackground: "rgb(255, 255, 255)", pdfPageOpaque: true,
-        previewHeaderBackground: "rgb(23, 29, 39)",
+        previewHeaderBackground: "rgb(20, 22, 27)", previewFooterBackground: "rgb(20, 22, 27)",
       });
       await page.keyboard.press("Escape");
       await expect.poll(() => viewer()).toMatchObject({ open: false, focusOnPdf: true, pdfOverlay: false, postDialogOpen: false });
@@ -498,7 +528,8 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await viewer("image");
       await expect.poll(() => viewer(), { timeout: 15_000 }).toMatchObject({
         open: true, rendered: true, mode: "tab", fullTab: true, backdrop: "rgba(0, 0, 0, 0.88)",
-        previewHeaderBackground: "rgb(23, 29, 39)", previewToolbar: pdfTab.previewToolbar, footerFilename: "test-image.png",
+        previewHeaderBackground: "rgb(20, 22, 27)", previewFooterBackground: "rgb(20, 22, 27)", previewToolbar: pdfTab.previewToolbar, footerFilename: "test-image.png",
+        previewAuthor: pdfTab.previewAuthor, previewAvatar: pdfTab.previewAvatar, previewAvatarLoaded: true,
       });
       const imagePreview = await viewer();
       if (!imagePreview?.pagePoint || !imagePreview.imageScale) throw new Error("Missing image zoom");
