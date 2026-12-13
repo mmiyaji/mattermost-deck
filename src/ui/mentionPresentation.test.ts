@@ -99,6 +99,13 @@ describe("countMentionPresentationChanges", () => {
     ).toBe(1);
   });
 
+  it("reconciles pin state at the same revision without distinguishing missing from false", () => {
+    const previous = post("pin", { update_at: 300, is_pinned: true });
+    const refreshed = { ...previous, is_pinned: false };
+    expect(reconcileMentionPresentation([previous], [refreshed], new Set())).toEqual([refreshed]);
+    expect(countMentionPresentationChanges([refreshed], [post("pin", { update_at: 300 })])).toBe(0);
+  });
+
   it("ignores list ordering and duplicate occurrences of the same ID", () => {
     const first = post("first");
     const second = post("second");

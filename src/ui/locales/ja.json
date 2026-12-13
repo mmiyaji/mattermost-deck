@@ -217,6 +217,7 @@
     "postSurroundingNoText": "本文なし",
     "postSystemAuthor": "システム",
     "postPriorityImportant": "重要",
+    "postPinned": "ピン留め",
     "postPriorityUrgent": "緊急",
     "postEdited": "編集済み",
     "postEditedAt": "最終編集：{{time}}",

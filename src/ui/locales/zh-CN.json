@@ -217,6 +217,7 @@
     "postSurroundingNoText": "无文本",
     "postSystemAuthor": "系统",
     "postPriorityImportant": "重要",
+    "postPinned": "已置顶",
     "postPriorityUrgent": "紧急",
     "postEdited": "已编辑",
     "postEditedAt": "最后编辑：{{time}}",

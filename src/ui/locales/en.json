@@ -223,6 +223,7 @@
     "postSurroundingNoText": "No text",
     "postSystemAuthor": "System",
     "postPriorityImportant": "IMPORTANT",
+    "postPinned": "Pinned",
     "postPriorityUrgent": "URGENT",
     "postEdited": "Edited",
     "postEditedAt": "Edited: {{time}}",

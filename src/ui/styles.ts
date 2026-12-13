@@ -2509,17 +2509,23 @@ export const railCssText = `
     color: var(--deck-text-soft); white-space: nowrap; font-weight: 400;
   }
   .deck-card--post-compact .deck-post-edited { font-size: calc(10px * var(--deck-font-scale)); }
-  .deck-post-priority {
+  :is(.deck-post-priority, .deck-post-pinned) {
     display: inline-flex; align-items: center; gap: 3px; flex: none; vertical-align: middle;
-    border-radius: 4px; padding: 1px 4px; color: #fff; background: #405fc2;
+    border-radius: 4px; padding: 1px 4px;
     font-size: calc(10px * var(--deck-font-scale)); line-height: 1.2; font-weight: 700; white-space: nowrap;
   }
+  .deck-post-priority { color: #fff; background: #405fc2; }
   .deck-post-priority[data-deck-post-priority="urgent"] { background: #b73136; }
-  .deck-post-priority > svg { width: 1em; height: 1em; flex: none; }
-  .deck-post-time-meta:has(> .deck-post-priority) { align-items: center; gap: 2px 5px; }
-  .deck-card .deck-post-time-meta:has(> .deck-post-priority) > strong { margin: 0; white-space: nowrap; }
+  .deck-post-pinned {
+    color: var(--deck-text-soft);
+    background: color-mix(in srgb, var(--deck-text) 7%, var(--deck-panel));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--deck-text) 14%, transparent);
+  }
+  :is(.deck-post-priority, .deck-post-pinned) > svg { width: 1em; height: 1em; flex: none; }
+  .deck-post-time-meta:has(> :is(.deck-post-priority, .deck-post-pinned)) { align-items: center; gap: 2px 5px; }
+  .deck-card .deck-post-time-meta:has(> :is(.deck-post-priority, .deck-post-pinned)) > strong { margin: 0; white-space: nowrap; }
   @media (forced-colors: active) {
-    .deck-post-priority { border: 1px solid CanvasText; }
+    :is(.deck-post-priority, .deck-post-pinned) { border: 1px solid CanvasText; }
   }
   .deck-post-time-meta--grouped { font-size: calc(11px * var(--deck-font-scale)); line-height: 1.3; }
   .deck-post-compact-author {

@@ -23,6 +23,7 @@ function hasPresentationChanged(
     displayed.update_at !== refreshed.update_at ||
     displayed.edit_at !== refreshed.edit_at ||
     displayed.delete_at !== refreshed.delete_at ||
+    (displayed.is_pinned === true) !== (refreshed.is_pinned === true) ||
     displayed.message !== refreshed.message ||
     displayed.root_id !== refreshed.root_id ||
     displayed.type !== refreshed.type ||

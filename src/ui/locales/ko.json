@@ -217,6 +217,7 @@
     "postSurroundingNoText": "텍스트 없음",
     "postSystemAuthor": "시스템",
     "postPriorityImportant": "중요",
+    "postPinned": "고정",
     "postPriorityUrgent": "긴급",
     "postEdited": "편집됨",
     "postEditedAt": "마지막 편집: {{time}}",

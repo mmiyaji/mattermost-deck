@@ -235,6 +235,7 @@
     "postSurroundingNoText": "Нет текста",
     "postSystemAuthor": "Система",
     "postPriorityImportant": "ВАЖНО",
+    "postPinned": "Закреплено",
     "postPriorityUrgent": "СРОЧНО",
     "postEdited": "Изменено",
     "postEditedAt": "Изменено: {{time}}",

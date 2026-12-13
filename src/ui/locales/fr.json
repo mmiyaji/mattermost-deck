@@ -229,6 +229,7 @@
     "postSurroundingNoText": "Aucun texte",
     "postSystemAuthor": "Système",
     "postPriorityImportant": "IMPORTANT",
+    "postPinned": "Épinglé",
     "postPriorityUrgent": "URGENT",
     "postEdited": "Modifié",
     "postEditedAt": "Modifié : {{time}}",

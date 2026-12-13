@@ -15,6 +15,7 @@ import { isJoinLeaveNotice } from "./postSystemStyle";
 import { usePostClock } from "./postClock";
 import { getPostPriority } from "./postPriority";
 import { PostPriorityBadge } from "./PostPriorityBadge";
+import { isPostPinned, PostPinnedBadge } from "./PostPinnedBadge";
 
 export type OpenPostSurrounding = (button: HTMLButtonElement | null) => void;
 export const PostSurroundingUsersContext = createContext<((ids: string[]) => Promise<void>) | null>(null);
@@ -303,6 +304,7 @@ export function PostSurroundingPanel({ window, loading, reply, close, retry, com
                   <b>{label}</b>
                   {Number.isFinite(stamp.getTime()) && <time dateTime={stamp.toISOString()}>{clock.relative(post.create_at, today)}</time>}
                   {priority && <PostPriorityBadge priority={priority} />}
+                  {isPostPinned(post) && <PostPinnedBadge />}
                   {highlighted && <span className="deck-post-surrounding-target">{t("deck.postSurroundingSelected")}</span>}
                 </div>
                 {post.message?.trim() ? compact && !highlighted

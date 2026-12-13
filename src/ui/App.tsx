@@ -201,6 +201,7 @@ import {
 import { shouldGroupAdjacentPosts } from "./postGrouping";
 import { getPostPriority } from "./postPriority";
 import { PostPriorityBadge } from "./PostPriorityBadge";
+import { isPostPinned, PostPinnedBadge } from "./PostPinnedBadge";
 import { isJoinLeaveNotice } from "./postSystemStyle";
 import { shouldSuppressPostActivation } from "./postActivation";
 import { createPostDisclosureMemory, invalidatePostDisclosureTypography, pausePostDisclosureForWidthGesture, PostDisclosure } from "./PostDisclosure";
@@ -3341,7 +3342,10 @@ function PostListItem({
   const editedLabel = edited ? <time className="deck-post-edited" dateTime={new Date(editAt).toISOString()}
     title={i18n.t("deck.postEditedAt", { time: clock.relative(editAt, today) })}>{i18n.t("deck.postEdited")}</time> : null;
   const priority = renderDetails ? getPostPriority(post) : undefined;
-  const priorityBadge = priority ? <PostPriorityBadge priority={priority} /> : null;
+  const pinned = renderDetails && isPostPinned(post);
+  const postStatusBadges = priority || pinned ? <>
+    {priority ? <PostPriorityBadge priority={priority} /> : null}{pinned ? <PostPinnedBadge /> : null}
+  </> : null;
   const previousEntry = displayEntries[entryIndex - 1];
   const inSamePostRun = (!compactMode || groupAdjacentMeta) && previousEntry?.type === "post" &&
     shouldGroupAdjacentPosts(previousEntry.post, post);
@@ -3424,11 +3428,11 @@ function PostListItem({
     post={post} currentUserId={currentUserId} allowFetch={!deferRemoteContent} /> : null;
   const reactionsInReplyBody = feedReply && mattermostPostStyle;
   const postBody = <>
-      {(!isEmpty || !hasFiles || (compactMode && (edited || priority))) ? (
+      {(!isEmpty || !hasFiles || (compactMode && (edited || postStatusBadges))) ? (
         compactMode ? (
           <p className="deck-post-compact-line">
-            {editedLabel || priorityBadge ? <span className="deck-post-time-meta">
-              <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>{priorityBadge}{editedLabel}
+            {editedLabel || postStatusBadges ? <span className="deck-post-time-meta">
+              <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>{postStatusBadges}{editedLabel}
             </span> : <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>}
             <span className="deck-post-compact-author" style={membershipNotice ? undefined : { color: getCompactAuthorColor(post.user_id, currentUserId) }}>
               {systemLabel ?? getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}:
@@ -3542,8 +3546,8 @@ function PostListItem({
       ) : null}
       {!compactMode && !groupedWithPrevious ? (
         <div className="deck-card-header">
-          {editedLabel || headerReplyMarker || priorityBadge ? <span className={replyTimeClass}>
-            <strong>{clock.relative(post.create_at, today)}</strong>{priorityBadge}{editedLabel}{headerReplyMarker}
+          {editedLabel || headerReplyMarker || postStatusBadges ? <span className={replyTimeClass}>
+            <strong>{clock.relative(post.create_at, today)}</strong>{postStatusBadges}{editedLabel}{headerReplyMarker}
           </span> : <strong>{clock.relative(post.create_at, today)}</strong>}
           <span className="deck-card-author">
             {membershipNotice ? (
@@ -3575,10 +3579,10 @@ function PostListItem({
           </span>
         </div>
       ) : null}
-      {groupedWithPrevious && (priorityBadge || editedLabel) ? (
+      {groupedWithPrevious && (postStatusBadges || editedLabel) ? (
         <div className="deck-post-time-meta deck-post-time-meta--grouped">
           <time dateTime={new Date(post.create_at).toISOString()}>{clock.time(post.create_at).replace(/[\u00a0\u202f]/g, " ")}</time>
-          {priorityBadge}{editedLabel}
+          {postStatusBadges}{editedLabel}
         </div>
       ) : mattermostPostStyle && groupedWithPrevious ? (
         <time className="deck-grouped-post-time" dateTime={new Date(post.create_at).toISOString()}>

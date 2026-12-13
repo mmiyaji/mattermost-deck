@@ -235,6 +235,7 @@
     "postSurroundingNoText": "Немає тексту",
     "postSystemAuthor": "Система",
     "postPriorityImportant": "ВАЖЛИВО",
+    "postPinned": "Закріплено",
     "postPriorityUrgent": "ТЕРМІНОВО",
     "postEdited": "Змінено",
     "postEditedAt": "Змінено: {{time}}",

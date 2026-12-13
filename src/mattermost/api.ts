@@ -107,6 +107,7 @@ export interface MattermostPost {
   message: string;
   root_id?: string;
   reply_count?: number;
+  is_pinned?: boolean;
   type?: string;
   props?: Record<string, unknown>;
   file_ids?: string[];
