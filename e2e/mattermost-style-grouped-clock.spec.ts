@@ -9,8 +9,11 @@ for (const config of [
   { label: "host palette", lang: "ja", theme: "mattermost", width: 330, font: 95, hour12: false, touch: false, text: "12:01" },
   { label: "large 12-hour clock in a narrow dark pane", lang: "en", theme: "dark", width: 200, font: 140, hour12: true, touch: false, text: "12:01 PM" },
   { label: "touch-only input", lang: "ja", theme: "light", width: 240, font: 95, hour12: false, touch: true, text: "12:01" },
+  { label: "Cards keep the same gap within and between author groups", lang: "ja", theme: "light", width: 360,
+    font: 95, hour12: false, touch: false, text: "12:01", style: "standard" },
 ]) {
-  test("grouped-post timestamp: " + config.label, async ({}, info) => {
+  const cardMode = "style" in config;
+  test((cardMode ? "" : "grouped-post timestamp: ") + config.label, async ({}, info) => {
     const withSearch = config.theme === "mattermost";
     const user = { id: "u".repeat(26), username: "mori", timezone: {
       useAutomaticTimezone: "false", manualTimezone: "Asia/Tokyo",
@@ -73,7 +76,7 @@ for (const config of [
         "mattermostDeck.serverUrl.v1": origin,
         "mattermostDeck.language.v1": config.lang,
         "mattermostDeck.theme.v1": config.theme,
-        "mattermostDeck.postDisplayStyle.v1": "mattermost",
+        "mattermostDeck.postDisplayStyle.v1": "style" in config ? config.style : "mattermost",
         "mattermostDeck.fontScalePercent.v1": String(config.font),
         "mattermostDeck.reversedPostOrder.v1": "true",
         "mattermostDeck.pollingIntervalSeconds.v1": "300",
@@ -138,6 +141,7 @@ for (const config of [
               headerGrouped: Boolean(grouped.querySelector(".deck-card-header")),
               headerPeer: Boolean(peer.querySelector(".deck-card-header")),
               time: label?.textContent?.trim(), dateTime: label?.dateTime,
+              cardGaps: { grouped: box(grouped).y - box(first).bottom, newAuthor: box(peer).y - box(grouped).bottom },
               opacity: label && getComputedStyle(label).opacity,
               card: box(grouped), body: body && box(body), peer: box(peer), pane: box(pane), ink,
               horizontal: list.scrollWidth - list.clientWidth, openerFocused: opener === root.activeElement,
@@ -166,6 +170,13 @@ for (const config of [
         });
         return result;
       }, { origin, ids: [first.id, grouped.id, peer.id], action });
+      if (cardMode) {
+        await expect.poll(inspect, { timeout: 20_000 }).toMatchObject({
+          style: "standard", headerFirst: true, headerGrouped: false, headerPeer: true,
+          cardGaps: { grouped: 8, newAuthor: 8 },
+        });
+        return;
+      }
       await expect.poll(inspect, { timeout: 20_000 }).toMatchObject({ amount: 1, headerFirst: true, headerGrouped: false, headerPeer: true,
         time: config.text, dateTime: new Date(grouped.create_at).toISOString(), opacity: "0" });
       const idle = (await inspect())!;

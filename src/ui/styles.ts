@@ -2361,7 +2361,7 @@ export const railCssText = `
   }
 
   .deck-card--post-grouped {
-    margin-top: -4px;
+    /* Grouping changes the header, not the spacing between card borders. */
     padding-top: 10px;
   }
 
