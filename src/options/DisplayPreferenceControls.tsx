@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { normaliseTeammateNamePreference } from "../mattermost/displayNamePreferences";
 import { formatTimeZoneOptionLabel } from "./timeZoneLabels";
+import { DefaultValue } from "./AppearanceSettingControls";
 import { CustomSelect, type CustomSelectOption } from "../ui/CustomSelect";
 import { normalisePostClockPreference, normalisePostTimeZonePreference, type DeckSettings } from "../ui/settings";
 
@@ -39,9 +40,12 @@ export function DisplayPreferenceControls({ settings, onChange }: {
   const field = (id: string, label: string, hint: string, options: CustomSelectOption[], value: string, update: (value: string) => void,
     formatOptionLabel?: (option: CustomSelectOption) => string) => (
     <div className="options-field">
-      <span id={id + "-label"} className="options-label">{label}</span>
+      <div className="options-appearance-field-heading">
+        <span id={id + "-label"} className="options-label">{label}</span>
+        <DefaultValue id={id + "-default"} value={follow.label} />
+      </div>
       <CustomSelect options={[follow, ...options]} value={value} onChange={update} formatOptionLabel={formatOptionLabel}
-        ariaLabelledBy={id + "-label"} ariaDescribedBy={id + "-hint"} allowClear={false} placeholder={follow.label} />
+        ariaLabelledBy={id + "-label"} ariaDescribedBy={id + "-default " + id + "-hint"} allowClear={false} placeholder={follow.label} />
       <span id={id + "-hint"} className="options-hint">{hint}</span>
     </div>
   );

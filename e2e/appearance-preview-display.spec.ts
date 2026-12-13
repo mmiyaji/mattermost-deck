@@ -109,6 +109,7 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
     await expect(hint).toHaveCount(0);
     const afterLive = preferencesReads;
 
+    await options.getByTestId("appearance-post-details").locator("summary").click();
     await select(options, "clock-display", "24-hour (16:00)");
     await expect(times).toHaveText(["13:30", "01:30"]);
     const newYorkTimes = (hour12: boolean) => {

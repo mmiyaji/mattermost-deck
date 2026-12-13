@@ -162,7 +162,18 @@ export const settingsShellCss = `
   body[data-theme] .options-table th, body[data-theme] .options-table td { border-color: var(--settings-border); }
   body[data-theme] .options-save-footer { background: var(--settings-surface); border-top: 1px solid var(--settings-border); padding: 16px 40px; backdrop-filter: none; }
   body[data-theme="dark"] .options-save-footer { background: #202735; }
+  body[data-theme] .options-save-footer[data-state="dirty"] {
+    border-top-color: var(--settings-accent);
+    background: color-mix(in srgb, var(--settings-surface) 95%, var(--settings-accent));
+  }
   .options-save-footer-inner { max-width: none; margin: 0; min-width: 0; }
+  .options-save-message { display: grid; gap: 2px; min-width: 0; }
+  .options-save-footer[data-state="dirty"] .options-status { color: var(--settings-text); font-weight: 700; }
+  .options-save-footer[data-state="dirty"] .options-status::before {
+    content: ""; display: inline-block; inline-size: 7px; block-size: 7px; border-radius: 50%;
+    margin-inline-end: 7px; background: var(--settings-accent); vertical-align: .12em;
+  }
+  .options-save-guidance { color: var(--settings-muted); font-size: 11px; line-height: 1.45; }
   .options-save-actions .options-button { min-width: 86px; }
   body[data-theme] .options-status--error, body[data-theme] .options-required-hint { color: #ffb5af; }
   body[data-theme="light"] .options-status--error, body[data-theme="light"] .options-required-hint { color: #b33a35; }
@@ -284,7 +295,6 @@ export const settingsShellCss = `
   .performance-preset-explanations { margin: 8px 0; padding-left: 20px; color: var(--settings-muted); line-height: 1.6; }
   .options-trace-controls > fieldset { flex-basis: auto; }
   .options-trace-tools { gap: 8px; margin-top: 8px; }
-  .options-appearance-preview-jump { display: none; }
   .options-connection-advanced.options-team-help { margin-top: 2px; }
   .options-connection-advanced.options-team-help > .options-copy { margin: 8px 0 0; }
   .performance-preset-preview h3 { margin: 0 0 8px; font-size: 14px; }
@@ -344,11 +354,41 @@ export const settingsShellCss = `
   }
   @media (min-width: 960px) {
     .options-appearance-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr); gap: 20px; align-items: start; }
-    .options-appearance-body > .options-appearance-preview { position: sticky; top: 16px; }
-    .options-appearance-controls .options-grid { grid-template-columns: minmax(0, 1fr); }
+    .options-appearance-body > .options-appearance-preview { grid-area: 1 / 2; position: sticky; inset-block-start: 16px; }
+    .options-appearance-controls { grid-area: 1 / 1; }
+  }
+  @media (min-width: 1200px) {
+    .options-appearance-controls .options-appearance-theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .options-appearance-theme-grid > .options-appearance-range { grid-column: 1 / -1; }
   }
   @media (max-width: 959px) {
-    .options-appearance-preview-jump { display: inline-block; margin-top: 8px; color: var(--settings-accent); text-underline-offset: 3px; }
+    .options-preview-toggle {
+      display: inline-block; margin-inline-start: auto; min-block-size: 26px; padding: 2px 7px;
+      background: var(--settings-surface); color: var(--settings-text);
+      border: 1px solid var(--settings-border); border-radius: 5px; font: inherit; font-size: 11px; cursor: pointer;
+    }
+    .options-appearance-preview[data-collapsed="true"] .options-preview-content { display: none; }
+    .options-appearance-preview { padding: 8px; }
+    .options-preview-scroll { max-block-size: min(27svh, 210px); overscroll-behavior-block: contain; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-pane { padding: 6px; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-pane h4 { margin-bottom: 4px; line-height: 1.3; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-post { padding: 5px; margin-top: 5px; line-height: 1.3; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-post--mattermost { padding: 3px 2px 3px 20px; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-avatar { width: 16px; height: 16px; inset: 3px auto auto 0; font-size: 9px; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-post p {
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-block-start: 2px;
+    }
+    .options-preview-scroll[data-actual-size="false"] [data-preview-media="false"] p { -webkit-line-clamp: 1; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-post img { inline-size: auto; max-block-size: 34px; margin-block-start: 4px; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-file { margin-block-start: 4px; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-file > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+  @media (max-width: 959px) and (min-height: 620px) {
+    .options-appearance-body > .options-appearance-preview { position: sticky; inset-block-start: 0; z-index: 2; }
+    .options-panel-scroll:has(.options-appearance-preview[data-collapsed="false"]) {
+      scroll-padding-block-start: min(calc(27svh + 72px), 285px);
+    }
+    .options-panel-scroll:has(.options-appearance-preview[data-collapsed="true"]) { scroll-padding-block-start: 48px; }
   }
   @media (max-width: 720px) {
     body[data-theme] .options-topbar { padding: 12px 16px; min-height: 58px; gap: 8px; }
@@ -363,8 +403,9 @@ export const settingsShellCss = `
     .options-panel-header h2 { font-size: 21px; }
     .options-grid { grid-template-columns: minmax(0, 1fr); }
     body[data-theme] .options-save-footer { padding: 12px 16px; }
-    .options-save-footer-inner > .options-status { flex-basis: 100%; }
-    .options-save-actions { width: 100%; }
+    .options-save-footer-inner { gap: 5px 10px; }
+    .options-save-message { flex: 1 1 100%; }
+    .options-save-guidance { display: none; }
     .options-setting-list .options-field--toggle { padding-right: 60px; }
   }
   @media (forced-colors: active) {

@@ -21,6 +21,7 @@ test("post display and order share one screen, retain choices, and preserve exis
     await page.reload();
     await expect(page.locator(".options-app")).toHaveAttribute("data-loaded", "true");
     await page.getByTestId("options-nav-appearance").click();
+    await page.getByTestId("appearance-post-details").locator("summary").click();
     const styles = page.locator('button[aria-labelledby="post-display-style-label"]');
     const orders = page.locator('button[aria-labelledby="reversed-post-order-label"]');
     await expect(styles).toContainText("Mattermost-style");
@@ -45,6 +46,7 @@ test("post display and order share one screen, retain choices, and preserve exis
       .some(([key, value]) => key.startsWith("mattermostDeck.postDisplayStyle.v1") && value === "standard"))).toBe(true);
     await page.reload();
     await page.getByTestId("options-nav-appearance").click();
+    await page.getByTestId("appearance-post-details").locator("summary").click();
     await expect(styles).toContainText("Standard (cards)");
     await expect(orders).toContainText("Newest at the bottom");
     await page.getByTestId("options-nav-appearance").click();
@@ -64,6 +66,7 @@ test("post display and order share one screen, retain choices, and preserve exis
     });
     await page.reload();
     await page.getByTestId("options-nav-appearance").click();
+    await page.getByTestId("appearance-post-details").locator("summary").click();
     await expect(styles).toContainText("Compact");
     await expect(orders).toBeEnabled();
 
@@ -78,6 +81,7 @@ test("post display and order share one screen, retain choices, and preserve exis
     });
     await page.reload();
     await page.getByTestId("options-nav-appearance").click();
+    await page.getByTestId("appearance-post-details").locator("summary").click();
     await expect(styles).toContainText("Mattermost\u98a8");
     await expect(orders).toBeDisabled();
     await styles.click();

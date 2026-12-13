@@ -52,6 +52,7 @@ import { hasSettingsChanges } from "./settingsDraft";
 import { clearBodyCaches } from "../bodyCachePrivacyClient";
 import { MENTION_CACHE_STORAGE_MESSAGE } from "../mentionCacheProtocol";
 import { AppearancePreview, WidthDiagram } from "./AppearancePreview";
+import { AppearanceRange, AppearanceToggle, DefaultValue } from "./AppearanceSettingControls";
 import { PerformanceOverview } from "./PerformanceOverview";
 import { settingsExperienceCss } from "./settingsExperienceStyles";
 import { settingsShellCss } from "./settingsShellStyles";
@@ -3652,63 +3653,61 @@ function OptionsApp(): React.JSX.Element {
               <div className="options-panel-header">
                 <h2>{text.appearanceTitle}</h2>
                 <p>{text.appearanceDesc}</p>
-                <a className="options-appearance-preview-jump" href="#appearance-preview-title">{t("options.appearancePreviewJump")}</a>
               </div>
 
               <div className="options-appearance-body">
+              <AppearancePreview settings={settings} columnType={previewColumnType}
+                activeProfileId={activeProfileId} savedServerUrl={savedSettings.serverUrl} language={activeLanguage}
+                draft={hasUnsavedChanges} />
               <div className="options-appearance-controls">
               <section className="options-appearance-group" aria-labelledby="appearance-theme-group">
                 <h3 id="appearance-theme-group">{t("options.appearanceThemeGroup")}</h3>
-              <div className="options-grid">
+              <div className="options-grid options-appearance-theme-grid">
                 <div className="options-field options-deck-theme">
-                  <span id="theme-label" className="options-label">{text.themeLabel}</span>
+                  <div className="options-appearance-field-heading">
+                    <span id="theme-label" className="options-label">{text.themeLabel}</span>
+                    <DefaultValue id="theme-default" value={text.themeMattermost} />
+                  </div>
                   <CustomSelect
                     options={themeOptions}
                     value={settings.theme}
                     placeholder={text.themeMattermost}
                     allowClear={false}
                     ariaLabelledBy="theme-label"
-                    ariaDescribedBy="deck-theme-hint"
+                    ariaDescribedBy="theme-default deck-theme-hint"
                     onChange={(v) => setSettings((s) => ({ ...s, theme: v as DeckTheme }))}
                   />
                   <p className="options-hint" id="deck-theme-hint">{t("options.deckThemeHint")}</p>
                 </div>
                 <div className="options-field">
-                  <span id="language-label" className="options-label">{bilingualLanguageLabel(text.languageLabel, "Language")}</span>
+                  <div className="options-appearance-field-heading">
+                    <span id="language-label" className="options-label">{bilingualLanguageLabel(text.languageLabel, "Language")}</span>
+                    <DefaultValue id="language-default" value={t("options.languageSystem")} />
+                  </div>
                   <CustomSelect
                     options={languageOptions}
                     value={settings.language}
                     placeholder={text.languageLabel}
                     allowClear={false}
                     ariaLabelledBy="language-label"
+                    ariaDescribedBy="language-default"
                     onChange={(v) => setSettings((s) => ({ ...s, language: normaliseDeckLanguagePreference(v) }))}
                   />
                 </div>
-                <label className="options-field">
-                  <span className="options-label">{text.fontScaleLabel}</span>
-                  <input
-                    className="options-input"
-                    type="number"
-                    min={MIN_FONT_SCALE_PERCENT}
-                    max={MAX_FONT_SCALE_PERCENT}
-                    step={1}
-                    value={settings.fontScalePercent}
-                    onChange={(e) =>
-                      setSettings((s) => ({
-                        ...s,
-                        fontScalePercent: normaliseFontScalePercent(e.target.value),
-                      }))
-                    }
-                  />
-                  <span className="options-hint">{text.fontScaleHint}</span>
-                </label>
+                <AppearanceRange id="appearance-font-size" label={text.fontScaleLabel}
+                  min={MIN_FONT_SCALE_PERCENT} max={MAX_FONT_SCALE_PERCENT} unit="%"
+                  value={settings.fontScalePercent} defaultValue={DEFAULT_SETTINGS.fontScalePercent}
+                  onChange={(value) => setSettings(s => ({ ...s, fontScalePercent: normaliseFontScalePercent(value) }))} />
               </div>
               </section>
               <section className="options-appearance-group" aria-labelledby="appearance-posts-group">
                 <h3 id="appearance-posts-group">{t("options.appearancePostsGroup")}</h3>
               <div className="options-grid">
                 <div className="options-field">
-                  <span id="post-display-style-label" className="options-label">{t("options.postDisplayStyleLabel")}</span>
+                  <div className="options-appearance-field-heading">
+                    <span id="post-display-style-label" className="options-label">{t("options.postDisplayStyleLabel")}</span>
+                    <DefaultValue id="post-display-style-default" value={t("options.postDisplayStyleMattermost")} />
+                  </div>
                   <CustomSelect
                     options={[
                       { value: "standard", label: t("options.postDisplayStyleDeck") },
@@ -3717,15 +3716,28 @@ function OptionsApp(): React.JSX.Element {
                     ]}
                     value={settings.postDisplayStyle}
                     ariaLabelledBy="post-display-style-label"
-                    ariaDescribedBy="post-display-style-hint"
+                    ariaDescribedBy="post-display-style-default post-display-style-hint"
                     allowClear={false}
                     placeholder={t("options.postDisplayStyleDeck")}
                     onChange={value => setSettings(s => ({ ...s, postDisplayStyle: resolvePostDisplayStyle(value, null, null, null) }))}
                   />
                   <span id="post-display-style-hint" className="options-hint">{t("options.postDisplayStyleHint")}</span>
                 </div>
+                <AppearanceToggle id="post-reactions" label={t("options.showPostReactionsLabel")} hint={t("options.showPostReactionsHint")}
+                  enabled={settings.showPostReactions} defaultEnabled={DEFAULT_SETTINGS.showPostReactions}
+                  onChange={(value) => setSettings(s => ({ ...s, showPostReactions: value }))} />
+                <AppearanceToggle id="image-previews" label={text.showImagePreviewsLabel} hint={text.showImagePreviewsHint}
+                  enabled={settings.showImagePreviews} defaultEnabled={DEFAULT_SETTINGS.showImagePreviews}
+                  onChange={(value) => setSettings(s => ({ ...s, showImagePreviews: value }))} />
+              </div>
+              <details className="options-appearance-details" data-testid="appearance-post-details">
+                <summary>{t("options.appearancePostDetails")}</summary>
+                <div className="options-grid">
                 <div className="options-field">
-                  <span id="reversed-post-order-label" className="options-label">{text.reversedPostOrderLabel}</span>
+                  <div className="options-appearance-field-heading">
+                    <span id="reversed-post-order-label" className="options-label">{text.reversedPostOrderLabel}</span>
+                    <DefaultValue id="reversed-post-order-default" value={t(settings.postDisplayStyle === "mattermost" || DEFAULT_SETTINGS.reversedPostOrder ? "options.postOrderNewestBottom" : "options.postOrderNewestTop")} />
+                  </div>
                   <CustomSelect
                     options={[
                       { value: "top", label: t("options.postOrderNewestTop") },
@@ -3734,7 +3746,7 @@ function OptionsApp(): React.JSX.Element {
                     value={settings.postDisplayStyle === "mattermost" || settings.reversedPostOrder ? "bottom" : "top"}
                     disabled={settings.postDisplayStyle === "mattermost"}
                     ariaLabelledBy="reversed-post-order-label"
-                    ariaDescribedBy="reversed-post-order-hint"
+                    ariaDescribedBy="reversed-post-order-default reversed-post-order-hint"
                     allowClear={false}
                     placeholder={t("options.postOrderNewestTop")}
                     onChange={value => setSettings(s => ({ ...s, reversedPostOrder: value === "bottom" }))}
@@ -3743,123 +3755,43 @@ function OptionsApp(): React.JSX.Element {
                 </div>
 
                 <DisplayPreferenceControls settings={settings} onChange={update => setSettings(s => ({ ...s, ...update }))} />
-
-                <div className="options-field">
-                  <span id="post-reactions-label" className="options-label">{t("options.showPostReactionsLabel")}</span>
-                  <label className="options-choice">
-                    <input
-                      type="checkbox"
-                      checked={settings.showPostReactions}
-                      aria-labelledby="post-reactions-label"
-                      aria-describedby="post-reactions-hint"
-                      onChange={(e) => setSettings((s) => ({ ...s, showPostReactions: e.target.checked }))}
-                    />
-                    <span id="post-reactions-hint">{t("options.showPostReactionsHint")}</span>
-                  </label>
                 </div>
-                <div className="options-field">
-                  <span id="image-previews-label" className="options-label">{text.showImagePreviewsLabel}</span>
-                  <label className="options-choice">
-                    <input
-                      type="checkbox"
-                      checked={settings.showImagePreviews}
-                      aria-labelledby="image-previews-label"
-                      aria-describedby="image-previews-hint"
-                      onChange={(e) => setSettings((s) => ({ ...s, showImagePreviews: e.target.checked }))}
-                    />
-                    <span id="image-previews-hint">{text.showImagePreviewsHint}</span>
-                  </label>
-                </div>
-              </div>
-
+              </details>
               </section>
               <section className="options-appearance-group" aria-labelledby="appearance-layout-group">
                 <h3 id="appearance-layout-group">{t("options.appearanceLayoutGroup")}</h3>
-                <details className="options-connection-advanced options-width-diagram-details">
-                  <summary>{t("options.widthDiagramSummary")}</summary>
-                  <WidthDiagram settings={settings} />
+                <AppearanceRange id="pane-gap" label={t("options.paneGapLabel")} unit="px" numeric={false}
+                  min={DECK_PANE_GAPS[0]} max={DECK_PANE_GAPS[DECK_PANE_GAPS.length - 1]}
+                  value={settings.paneGap} defaultValue={DEFAULT_SETTINGS.paneGap} hint={t("options.appearanceGapHint")}
+                  onChange={(value) => setSettings(s => ({ ...s, paneGap: normaliseDeckPaneGap(value) }))} />
+                <p className="options-hint options-appearance-width-intro">{t("options.appearanceWidthGuidance")}</p>
+                <details className="options-appearance-details" data-testid="appearance-width-details">
+                  <summary>{t("options.appearanceWidthDetails")}</summary>
+                  <div className="options-grid">
+                    <AppearanceRange id="appearance-rail-width" label={text.paneWidthLabel} unit="px"
+                      min={MIN_PREFERRED_RAIL_WIDTH} max={MAX_PREFERRED_RAIL_WIDTH}
+                      value={settings.preferredRailWidth} defaultValue={DEFAULT_SETTINGS.preferredRailWidth}
+                      hint={t("options.appearanceRailFallback")}
+                      onChange={(value) => setSettings(s => ({ ...s, preferredRailWidth: normalisePreferredRailWidth(value) }))} />
+                    <AppearanceRange id="appearance-column-width" label={text.columnWidthLabel} unit="px"
+                      min={MIN_PREFERRED_COLUMN_WIDTH} max={MAX_PREFERRED_COLUMN_WIDTH}
+                      value={settings.preferredColumnWidth} defaultValue={DEFAULT_SETTINGS.preferredColumnWidth}
+                      hint={t("options.appearanceColumnFallback")}
+                      onChange={(value) => setSettings(s => ({ ...s, preferredColumnWidth: normalisePreferredColumnWidth(value) }))} />
+                    <WidthDiagram settings={settings} />
+                    <AppearanceToggle id="auto-adjust-thread-layout" label={text.autoAdjustThreadLayoutLabel}
+                      hint={t("options.appearanceNativeRightPaneHint")}
+                      enabled={settings.autoAdjustThreadLayout} defaultEnabled={DEFAULT_SETTINGS.autoAdjustThreadLayout}
+                      onChange={(value) => setSettings(s => ({ ...s, autoAdjustThreadLayout: value }))} />
+                  </div>
                 </details>
-              <div className="options-grid">
-                <label className="options-field">
-                  <span className="options-label">{text.paneWidthLabel}</span>
-                  <input
-                    className="options-input"
-                    type="number"
-                    min={MIN_PREFERRED_RAIL_WIDTH}
-                    max={MAX_PREFERRED_RAIL_WIDTH}
-                    step={10}
-                    value={settings.preferredRailWidth}
-                    onChange={(e) =>
-                      setSettings((s) => ({
-                        ...s,
-                        preferredRailWidth: normalisePreferredRailWidth(e.target.value),
-                      }))
-                    }
-                  />
-                  <span className="options-hint">{text.paneWidthHint}</span>
-                </label>
-                <label className="options-field">
-                  <span className="options-label">{text.columnWidthLabel}</span>
-                  <input
-                    className="options-input"
-                    type="number"
-                    min={MIN_PREFERRED_COLUMN_WIDTH}
-                    max={MAX_PREFERRED_COLUMN_WIDTH}
-                    step={10}
-                    value={settings.preferredColumnWidth}
-                    onChange={(e) =>
-                      setSettings((s) => ({
-                        ...s,
-                        preferredColumnWidth: normalisePreferredColumnWidth(e.target.value),
-                      }))
-                    }
-                  />
-                  <span className="options-hint">{text.columnWidthHint}</span>
-                </label>
-                <label className="options-field">
-                  <span id="pane-gap-label" className="options-label">{t("options.paneGapLabel")}</span>
-                  <select className="options-input" data-testid="pane-gap" value={settings.paneGap}
-                    aria-labelledby="pane-gap-label" aria-describedby="pane-gap-hint"
-                    onChange={(e) => setSettings((s) => ({ ...s, paneGap: normaliseDeckPaneGap(e.target.value) }))}>
-                    {DECK_PANE_GAPS.map(gap => <option key={gap} value={gap}>{gap}px</option>)}
-                  </select>
-                  <span id="pane-gap-hint" className="options-hint">{t("options.paneGapHint")}</span>
-                </label>
-                <div className="options-field">
-                  <span id="auto-adjust-thread-layout-label" className="options-label">
-                    {text.autoAdjustThreadLayoutLabel}
-                  </span>
-                  <label className="options-choice">
-                    <input
-                      type="checkbox"
-                      data-testid="auto-adjust-thread-layout"
-                      checked={settings.autoAdjustThreadLayout}
-                      aria-labelledby="auto-adjust-thread-layout-label"
-                      aria-describedby="auto-adjust-thread-layout-hint"
-                      onChange={(e) => setSettings((s) => ({
-                        ...s,
-                        autoAdjustThreadLayout: e.target.checked,
-                      }))}
-                    />
-                    <span id="auto-adjust-thread-layout-hint">
-                      {text.autoAdjustThreadLayoutHint}
-                    </span>
-                  </label>
-                </div>
-              </div>
               </section>
               <section className="options-appearance-group" aria-labelledby="appearance-pane-identity-group">
                 <h3 id="appearance-pane-identity-group">{text.paneIdentityLabel}</h3>
               <div className="options-subsection">
-                <p className="options-hint">{text.paneIdentityHint}</p>
-                <label className="options-choice">
-                  <input
-                    type="checkbox"
-                    checked={settings.columnColorEnabled}
-                    onChange={(e) => setSettings((s) => ({ ...s, columnColorEnabled: e.target.checked }))}
-                  />
-                  <span>{text.colorAccentsLabel}</span>
-                </label>
+                <AppearanceToggle id="appearance-pane-color" label={text.colorAccentsLabel} hint={text.paneIdentityHint}
+                  enabled={settings.columnColorEnabled} defaultEnabled={DEFAULT_SETTINGS.columnColorEnabled}
+                  onChange={(value) => setSettings(s => ({ ...s, columnColorEnabled: value }))} />
                 <div className="options-color-grid">
                   {(Object.keys(DEFAULT_COLUMN_COLORS) as ColumnColorKey[]).map((key) => (
                     <label key={key} className="options-color-item">
@@ -3882,8 +3814,6 @@ function OptionsApp(): React.JSX.Element {
               </div>
               </section>
               </div>
-              <AppearancePreview settings={settings} columnType={previewColumnType}
-                activeProfileId={activeProfileId} savedServerUrl={savedSettings.serverUrl} language={activeLanguage} />
               </div>
             </div>
           )}
@@ -4435,8 +4365,10 @@ function OptionsApp(): React.JSX.Element {
               kept whenever a draft is pending so edits made elsewhere can
               still be saved or discarded from here. */}
           {showSaveFooter && (
-          <footer className="options-save-footer">
+          <footer className="options-save-footer" data-testid="options-save-footer"
+            data-state={saveError ? "error" : saving ? "saving" : hasUnsavedChanges ? "dirty" : savedNotice ? "saved" : "clean"}>
             <div className="options-save-footer-inner">
+              <div className="options-save-message">
               <span
                 id="options-save-status"
                 className={`options-status${saveError ? " options-status--error" : ""}`}
@@ -4450,13 +4382,16 @@ function OptionsApp(): React.JSX.Element {
                       ? "invalid-server-url"
                       : saveError
                         ? "save-failed"
-                        : savedNotice
+                        : savedNotice && !hasUnsavedChanges
                           ? "saved"
                           : undefined
                 }
               >
-                {loaded ? saveError ?? (hasUnsavedChanges ? t("options.unsavedChanges") : savedNotice ? text.saved : t("options.noUnsavedChanges")) : loadError ? "" : text.saving}
+                {loaded ? saveError ?? (saving ? text.saving : hasUnsavedChanges ? t("options.unsavedChanges") : savedNotice ? text.saved : t("options.noUnsavedChanges")) : loadError ? "" : text.saving}
               </span>
+              {activePanel === "appearance" && hasUnsavedChanges && !saving && !saveError &&
+                <span className="options-save-guidance">{t("options.appearanceSaveGuidance")}</span>}
+              </div>
               <div className="options-save-actions">
               <button type="button" className="options-button options-button--ghost"
                 disabled={!hasUnsavedChanges || saving} onClick={resetDraft}>

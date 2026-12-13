@@ -158,6 +158,7 @@ for (const { reversed, mode } of [
       await expect(setting).toContainText("Always go to the latest");
       if (!reversed) {
         await options.getByTestId("options-nav-appearance").click();
+        await options.getByTestId("appearance-post-details").locator("summary").click();
         const presentation = options.locator('button[aria-labelledby="post-display-style-label"]');
         await expect(presentation).toContainText("Standard (cards)");
         const ordering = options.locator('button[aria-labelledby="reversed-post-order-label"]');

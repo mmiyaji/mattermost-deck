@@ -148,7 +148,10 @@ test("settings use the selected navy and white shell and keep the appearance pre
     const appearanceLeft = (await page.locator(".options-panel-header").boundingBox())!.x;
     expect(Math.abs(behaviorLeft - appearanceLeft)).toBeLessThanOrEqual(1);
     const fields = page.locator('input[type="number"]');
-    // The three labeled fields keep actual configured dimensions in the sample.
+    // The fit view shows both panes; configured pixels are opt-in for fine sizing.
+    await expect(page.getByTestId("appearance-preview-viewport")).toHaveAttribute("data-actual-size", "false");
+    await page.getByTestId("appearance-width-details").locator("summary").click();
+    await page.getByTestId("appearance-preview-actual-size").check();
     await page.getByRole("spinbutton", { name: /フォントサイズ|Font Size/ }).fill("140");
     await page.getByRole("spinbutton", { name: /デッキ全体の幅|Whole Deck width/ }).fill("1400");
     await page.getByRole("spinbutton", { name: /個別ペインの幅|Individual pane width/ }).fill("800");
@@ -156,6 +159,7 @@ test("settings use the selected navy and white shell and keep the appearance pre
     await expect(page.getByTestId("appearance-preview-deck")).toHaveCSS("font-size", "19.6px");
     await expect(page.getByTestId("appearance-preview-pane").first()).toHaveCSS("width", "800px");
     expect(await fields.count()).toBeGreaterThanOrEqual(3);
+    await page.getByTestId("appearance-preview-actual-size").uncheck();
     const imageToggle = page.locator('input[aria-labelledby="image-previews-label"]');
     await expect(page.locator(".options-preview-post img")).toHaveCount(2);
     await imageToggle.uncheck();
@@ -190,7 +194,8 @@ test("settings use the selected navy and white shell and keep the appearance pre
           preview: { left: preview.left, right: preview.right, top: preview.top, bottom: preview.bottom } };
       });
       const horizontal = geometry.preview.left >= geometry.controls.right - 1;
-      const vertical = geometry.preview.top >= geometry.controls.bottom - 1;
+      const vertical = geometry.preview.bottom <= geometry.controls.top + 1 ||
+        (width < 960 && geometry.preview.top <= geometry.controls.top);
       expect(horizontal || vertical).toBe(true);
       if (width >= 1280) await page.locator(".options-panel-scroll").evaluate(element => { element.scrollTop = 0; });
       else await page.getByTestId("appearance-preview-viewport").scrollIntoViewIfNeeded();

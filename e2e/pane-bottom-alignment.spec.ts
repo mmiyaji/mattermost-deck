@@ -166,9 +166,11 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
     const picker = options.getByTestId("pane-gap");
     await openAppearance();
     await expect(picker).toHaveValue("6");
-    await expect(picker.locator("option")).toHaveText(["4px", "5px", "6px", "7px", "8px", "9px", "10px", "11px", "12px"]);
+    await expect(picker).toHaveAttribute("min", "4");
+    await expect(picker).toHaveAttribute("max", "12");
+    await expect(picker).toHaveAttribute("step", "1");
     for (const gap of [4, 7, 6, 8, 12]) {
-      await picker.selectOption(String(gap));
+      await picker.fill(String(gap));
       await expect(options.getByTestId("appearance-preview-deck")).toHaveCSS("gap", `${gap}px`);
       await options.getByTestId("options-save").click();
       await expect(options.getByTestId("options-save")).toBeDisabled();

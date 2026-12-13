@@ -1,5 +1,6 @@
 import { getDeckThemePresetStyle, isDeckThemePreset } from "../ui/deckThemePresets";
 import { ColumnTypeIcon } from "../ui/ColumnTypeIcon";
+import { FileTypeIcon } from "../ui/fileIcons";
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DeckLanguage } from "../ui/language";
@@ -25,14 +26,23 @@ export function WidthDiagram({ settings }: { settings: DeckSettings }) {
   </figure>;
 }
 
-export function AppearancePreview({ settings, columnType, activeProfileId, savedServerUrl, language }: {
+const SAMPLE_ATTACHMENT = "review-summary.png";
+// Deterministic preview: no account data or network fetch.
+const SAMPLE_THUMBNAIL = "data:image/svg+xml," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 72"><rect width="160" height="72" fill="#e8eef7"/><rect x="9" y="8" width="142" height="56" rx="4" fill="white"/><path d="M17 18h36m-36 6h22" stroke="#8093af" stroke-width="2" stroke-linecap="round"/><path d="M21 55h119m-119-12h119m-119-12h119" stroke="#e6ebf4"/><path d="M25 49l23-7 25 3 22-14 20 6 19-12" stroke="#386fe5" stroke-width="3" stroke-linejoin="round" fill="none"/><circle cx="134" cy="25" r="3" fill="#386fe5"/></svg>',
+);
+
+export function AppearancePreview({ settings, columnType, activeProfileId, savedServerUrl, language, draft }: {
   settings: DeckSettings;
   columnType: ColumnColorKey;
   activeProfileId: string;
   savedServerUrl: string;
   language: DeckLanguage;
+  draft: boolean;
 }) {
   const { t } = useTranslation();
+  const [actualSize, setActualSize] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [, refreshTheme] = useState(0);
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: light)");
@@ -61,29 +71,41 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
   const native = settings.postDisplayStyle === "mattermost";
   const newestAtBottom = native || settings.reversedPostOrder;
   const types: ColumnColorKey[] = [columnType, columnType === "channelWatch" ? "mentions" : "channelWatch"];
-  return <section className="options-appearance-preview" aria-labelledby="appearance-preview-title">
-    <h3 id="appearance-preview-title">{t("options.appearancePreviewTitle")}</h3>
-    <p className="options-hint">{t("options.appearancePreviewHint")}</p>
-    {settings.theme === "mattermost" && !live?.theme && <p className="options-hint">{t("options.previewThemeHint")}</p>}
+  const sampleName = settings.teammateNamePreference === "full_name" ? "Aki Sato"
+    : settings.teammateNamePreference === "nickname_full_name" ? "Aki" : "@sample";
+  return <section className="options-appearance-preview" aria-labelledby="appearance-preview-title" data-collapsed={collapsed}>
+    <div className="options-preview-heading">
+      <h3 id="appearance-preview-title">{t("options.appearancePreviewTitle")}</h3>
+      <span className="options-preview-state" data-draft={draft}>{t(draft ? "options.appearanceDraftPreview" : "options.appearanceSavedPreview")}</span>
+      <button type="button" className="options-preview-toggle" aria-expanded={!collapsed}
+        aria-controls="appearance-preview-content" onClick={() => setCollapsed(value => !value)}>
+        {t(collapsed ? "options.appearanceShowPreview" : "options.appearanceHidePreview")}
+      </button>
+    </div>
+    <div id="appearance-preview-content" className="options-preview-content">
     <div className="options-preview-scroll" data-testid="appearance-preview-viewport" data-theme={theme} style={palette}
-      tabIndex={0} role="region" aria-label={t("options.appearancePreviewTitle")}>
+      data-actual-size={actualSize} tabIndex={0} role="region" aria-label={t("options.appearancePreviewTitle")}>
       <div className="options-preview-deck" data-theme={theme}
         data-testid="appearance-preview-deck"
         data-configured-rail-width={settings.preferredRailWidth}
-        style={{ width: settings.preferredRailWidth, gap: settings.paneGap, fontSize: 14 * settings.fontScalePercent / 100 }}>
+        style={{ width: actualSize ? settings.preferredRailWidth : undefined, gap: settings.paneGap, fontSize: 14 * settings.fontScalePercent / 100 }}>
         {types.map((type) => (
           <article key={type} className="options-preview-pane" data-testid="appearance-preview-pane"
             data-configured-column-width={settings.preferredColumnWidth}
-            style={{ width: settings.preferredColumnWidth }}>
+            style={{ width: actualSize ? settings.preferredColumnWidth : undefined }}>
             <h4><span className="options-preview-type-icon" data-testid="appearance-preview-type-icon"
               style={{ color: settings.columnColorEnabled ? settings.columnColors[type] : "inherit" }}><ColumnTypeIcon type={type} /></span><span className="options-preview-pane-title">{t(typeLabels[type])}</span></h4>
-            {(newestAtBottom ? [1, 0] : [0, 1]).map((post) => <div key={post} className={`options-preview-post${compact ? " options-preview-post--compact" : native ? " options-preview-post--mattermost" : ""}`}>
+            {(newestAtBottom ? [1, 0] : [0, 1]).map((post) => <div key={post} data-preview-media={post === 0}
+              className={`options-preview-post${compact ? " options-preview-post--compact" : native ? " options-preview-post--mattermost" : ""}`}>
               {native && <span className="options-preview-avatar" aria-hidden="true">S</span>}
-              <div className="options-preview-post-meta"><strong>{clock.time(sampleTimes[post]).replace(/[\u00a0\u202f]/g, " ")}</strong><span>@sample</span></div>
+              <div className="options-preview-post-meta"><strong>{clock.time(sampleTimes[post]).replace(/[\u00a0\u202f]/g, " ")}</strong><span>{sampleName}</span></div>
               <p>{t(post === 0 ? "options.previewMessage" : "options.previewReply")}</p>
-              {!compact && post === 0 && (settings.showImagePreviews
-                ? <img src="assets/icons/icon-48.png" width="48" height="48" alt="Mattermost Deck" />
-                : <span className="options-preview-file">icon-48.png</span>)}
+              {post === 0 && (settings.showImagePreviews
+                ? <img src={SAMPLE_THUMBNAIL} width="116" height="52" alt={SAMPLE_ATTACHMENT} data-testid="appearance-preview-thumbnail" />
+                : <span className="options-preview-file" data-testid="appearance-preview-file">
+                  <FileTypeIcon mimeType="image/png" extension="png" />
+                  <span>{SAMPLE_ATTACHMENT}<small>PNG · 18 KB</small></span>
+                </span>)}
               {post === 0 && settings.showPostReactions && (
                 <div className="options-preview-reactions" aria-hidden="true" data-testid="appearance-preview-reactions">
                   <span>👍 2</span><span>🎉 1</span>
@@ -93,6 +115,12 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
           </article>
         ))}
       </div>
+    </div>
+    <div className="options-preview-footer">
+      <label className="options-choice"><input type="checkbox" checked={actualSize} data-testid="appearance-preview-actual-size"
+        onChange={(event) => setActualSize(event.currentTarget.checked)} />{t("options.appearanceActualSize")}</label>
+      {settings.theme === "mattermost" && !live?.theme && <p className="options-hint">{t("options.previewThemeHint")}</p>}
+    </div>
     </div>
   </section>;
 }

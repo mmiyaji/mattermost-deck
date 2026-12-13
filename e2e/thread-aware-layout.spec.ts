@@ -1070,6 +1070,7 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     const appearanceNav = optionsPage.getByTestId("options-nav-appearance");
     await expect(appearanceNav).toBeVisible({ timeout: 10_000 });
     await appearanceNav.click();
+    await optionsPage.getByTestId("appearance-width-details").locator("summary").click();
     const autoAdjustToggle = optionsPage.getByTestId("auto-adjust-thread-layout");
     await expect(autoAdjustToggle).toBeVisible({ timeout: 10_000 });
     await expect(autoAdjustToggle).toBeChecked();
@@ -1110,6 +1111,7 @@ test("thread layout compacts, collapses, opts out, and restores without remounti
     await optionsPage.reload({ waitUntil: "domcontentloaded" });
     await expect(optionsPage.locator(".options-app")).toHaveAttribute("data-loaded", "true", { timeout: 15_000 });
     await optionsPage.getByTestId("options-nav-appearance").click();
+    await optionsPage.getByTestId("appearance-width-details").locator("summary").click();
     const reloadedAutoAdjustToggle = optionsPage.getByTestId("auto-adjust-thread-layout");
     await expect(reloadedAutoAdjustToggle).not.toBeChecked();
     await startDeckTargetWidthTrace(page);
