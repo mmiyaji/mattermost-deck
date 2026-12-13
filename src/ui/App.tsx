@@ -10107,6 +10107,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 }
                 changeAutoFitPaneWidths(enableAuto);
               }}>
+              <ViewMenuIcon kind={mode === "auto" ? "width" : "manualWidth"} />
               <span>{i18n.t(mode === "auto" ? "deck.autoFitPaneWidths" : "deck.paneWidthManual")}</span>
             </button>;
           })}

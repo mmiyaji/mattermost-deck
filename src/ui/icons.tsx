@@ -212,11 +212,12 @@ export function PaneFullHeightIcon(): React.JSX.Element {
 }
 
 /** Consistent, text-adjacent icons for the Deck view menu. */
-export function ViewMenuIcon({ kind }: { kind: "row" | "stack" | "width" | "height" | "reset" | "save" | "info" | "delete" | "recent" | "export" | "import" }): React.JSX.Element {
+export function ViewMenuIcon({ kind }: { kind: "row" | "stack" | "width" | "manualWidth" | "height" | "reset" | "save" | "info" | "delete" | "recent" | "export" | "import" }): React.JSX.Element {
   const paths = {
     row: "M3 4h10v8H3z M8 4v8",
     stack: "M3 3h10v10H3z M3 8h10",
     width: "M2.5 3.5v9 M13.5 3.5v9 M4.5 8h7 M6 6.5 4.5 8 6 9.5 M10 6.5 11.5 8 10 9.5",
+    manualWidth: "M2.5 8H7 M10 8h3.5 M7 5h3v6H7z",
     height: "M3.5 2.5h9 M3.5 13.5h9 M8 4.5v7 M6.5 6 8 4.5 9.5 6 M6.5 10 8 11.5 9.5 10",
     reset: "M3 7a5 5 0 1 1 1.5 4.5 M3 3.5V7h3.5",
     save: "M4 2.5h8v11l-4-2.75L4 13.5z",

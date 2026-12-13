@@ -121,10 +121,20 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
           const widths = [...root.querySelectorAll(".deck-row-scroll")].map(row =>
             [...row.querySelectorAll(":scope > .deck-pane-frame")].map(frame => frame.getBoundingClientRect().width));
           const scroll = root.querySelector(".deck-scroll-wrap");
+          const widthModeIcon = element?.matches("[data-pane-width-mode]") ? (() => {
+            const icon = element.querySelector(":scope > .deck-view-menu-icon");
+            const label = element.querySelector(":scope > span");
+            return icon && label ? {
+              path: icon.querySelector("path")?.getAttribute("d"),
+              decorative: icon.getAttribute("aria-hidden") === "true",
+              gap: label.getBoundingClientRect().left - icon.getBoundingClientRect().right,
+            } : null;
+          })() : null;
           return { rows, widths, navButtons, layoutAction, gripCount: root.querySelectorAll("[data-pane-order-grip]").length,
             autoWidth: root.querySelector(".deck-columns")?.hasAttribute("data-auto-pane-widths"),
             resizeHandles: root.querySelectorAll(".deck-column-resize").length,
             viewsAutoIndicator: !!root.querySelector(".deck-views-wrap [data-views-auto-width] > .deck-view-menu-icon"),
+            widthModeIcon,
             locks: [...root.querySelectorAll<HTMLElement>("[data-pane-width-locked]")].map(pane => pane.dataset.paneId).sort(),
             previews: [...root.querySelectorAll<HTMLElement>("[data-pane-width-preview]")].map(pane => pane.dataset.paneId),
             overflowX: scroll ? scroll.scrollWidth - scroll.clientWidth : 0,
@@ -356,8 +366,10 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     const manual = '[data-pane-width-mode="manual"]';
     const widthActions = [".deck-fit-pane-widths", ".deck-reset-pane-widths"];
     const checkWidthMode = async (autoEnabled: boolean) => {
-      await expect.poll(() => inspect(auto)).toMatchObject({ pressed: String(autoEnabled), target: { disabled: false } });
-      await expect.poll(() => inspect(manual)).toMatchObject({ pressed: String(!autoEnabled), target: { disabled: false } });
+      const icon = { decorative: true, gap: 6, path: expect.any(String) };
+      await expect.poll(() => inspect(auto)).toMatchObject({ pressed: String(autoEnabled), target: { disabled: false }, widthModeIcon: icon });
+      await expect.poll(() => inspect(manual)).toMatchObject({ pressed: String(!autoEnabled), target: { disabled: false }, widthModeIcon: icon });
+      expect((await inspect(auto))?.widthModeIcon?.path).not.toBe((await inspect(manual))?.widthModeIcon?.path);
       await expect.poll(() => inspect(".deck-pane-width-hint")).toMatchObject({
         text: expect.stringContaining(autoEnabled ? "restore previous widths" : "Drag a pane edge"),
       });

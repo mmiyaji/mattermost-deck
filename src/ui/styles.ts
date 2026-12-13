@@ -4040,6 +4040,8 @@ export const railCssText = `
     border-color: color-mix(in srgb, var(--deck-accent) 30%, var(--deck-border));
     font-weight: 600;
   }
+  .deck-pane-width-modes .deck-add-item { gap: 6px; padding-inline: 8px; }
+  .deck-pane-width-modes .deck-add-item > span { min-inline-size: 0; }
   .deck-pane-width-modes .deck-add-item:not(:disabled):hover {
     background: color-mix(in srgb, var(--deck-accent) 10%, var(--deck-card));
     border-color: var(--deck-border-strong);
