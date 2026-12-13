@@ -28,10 +28,21 @@ export interface DeckColumn {
   unreadOnly?: boolean;
   mentionReview?: boolean;
   width?: number;
+  /** A per-pane width override in Auto-fit, separate from the manual width. */
+  autoWidthLock?: number;
   row?: DeckRow;
   /** An optional full-height pane in stacked views; its row and width stay restorable. */
   fullHeight?: true;
   customTitle?: string;
+}
+
+export function clearAutoWidthLocks(columns: DeckColumn[]): DeckColumn[] {
+  if (!columns.some(column => column.autoWidthLock !== undefined)) return columns;
+  return columns.map(column => {
+    if (column.autoWidthLock === undefined) return column;
+    const { autoWidthLock: _lock, ...remaining } = column;
+    return remaining;
+  });
 }
 
 export const STORAGE_KEY = "mattermostDeck.layout.v1";

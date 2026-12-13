@@ -45,6 +45,18 @@ describe("normaliseColumns", () => {
     expect(result.map(column => column.width)).toEqual([360, 200, 800, undefined, undefined, undefined]);
   });
 
+  it("preserves Auto-fit locks separately from manual widths", () => {
+    const columns = normaliseColumns([
+      { id: "channel", type: "channelWatch", width: 220, autoWidthLock: 351.7 },
+      { id: "mentions", type: "mentions", width: 250, autoWidthLock: 900 },
+      { id: "favorites", type: "favorites", width: 260, autoWidthLock: "400" },
+      { id: "search", type: "search", autoWidthLock: -10 },
+    ]);
+    expect(columns.map(column => column.autoWidthLock)).toEqual([352, 800, undefined, undefined]);
+    expect(columns.map(column => column.width)).toEqual([220, 250, 260, undefined]);
+    expect(normaliseColumns(JSON.parse(JSON.stringify(columns)))).toEqual(columns);
+  });
+
   it("round-trips only one valid full-height pane while preserving its prior row", () => {
     const input = { columns: [
       { id: "legacy", type: "mentions", row: 0 },

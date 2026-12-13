@@ -42,7 +42,7 @@ import { ColumnTypeIcon } from "./ColumnTypeIcon";
 import { preservePaneScroll } from "./paneScroll";
 import { usePaneReorder } from "./usePaneReorder";
 import { useAddedPaneCue } from "./useAddedPaneCue";
-import { MIN_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
+import { DECK_PANE_GAP, MIN_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
 import { shouldScrollFullHeightWorkspace } from "./columnWidth";
 import { movePaneRelative, movePaneByKey, paneRow, initialisePaneRows, balancePaneRows, occupiedPaneRows, compactExtraPaneRows, dropFullHeightPane, orderWithoutFullHeightPane, toggleFullHeightPane, swapPaneIntoFullHeight } from "./paneOrder";
 import { RowSplitter } from "./RowSplitter";
@@ -128,6 +128,7 @@ import {
   type WebSocketStatus,
 } from "../mattermost/websocket";
 import {
+  clearAutoWidthLocks,
   createColumn,
   createDefaultLayout,
   STORAGE_KEY,
@@ -10097,7 +10098,15 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             const selected = autoFitPaneWidths === (mode === "auto");
             return <button key={mode} type="button" className="deck-add-item" data-pane-width-mode={mode}
               disabled={!canChangePaneWidthMode} aria-pressed={selected}
-              onClick={() => { if (!selected) changeAutoFitPaneWidths(mode === "auto"); }}>
+              onClick={() => {
+                if (selected) return;
+                const enableAuto = mode === "auto";
+                if (enableAuto && columns) {
+                  const cleared = clearAutoWidthLocks(columns);
+                  if (cleared !== columns) replaceColumns(cleared);
+                }
+                changeAutoFitPaneWidths(enableAuto);
+              }}>
               <span>{i18n.t(mode === "auto" ? "deck.autoFitPaneWidths" : "deck.paneWidthManual")}</span>
             </button>;
           })}
@@ -10272,6 +10281,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const allowFullHeight = layoutModeReady && layoutMode === "twoRows" && !focusedColumnId && displayedColumns.length > 1;
   // The outer scroller now keeps both sides reachable at every open rail width.
   const fullHeightPaneId = allowFullHeight ? configuredFullHeightPaneId : null;
+  const lastOrdinaryPaneByRow = useMemo(() => {
+    const last = new Map<number, string>();
+    displayedColumns.forEach((column, index) => {
+      if (column.id !== fullHeightPaneId)
+        last.set(layoutMode === "twoRows" ? paneRow(column, index, displayedColumns.length) : 0, column.id);
+    });
+    return last;
+  }, [displayedColumns, fullHeightPaneId, layoutMode]);
   const fullHeightPane = fullHeightPaneId ? displayedColumns.find(column => column.id === fullHeightPaneId) : undefined;
   const fullHeightWorkspaceScroll = Boolean(fullHeightPane && shouldScrollFullHeightWorkspace(railWidth,
     normalisePreferredColumnWidth(fullHeightPane.width ?? deckSettings.preferredColumnWidth)));
@@ -12681,8 +12698,10 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   aria-expanded={showViewsMenu}
                   aria-controls={VIEWS_MENU_ID}
                   aria-label={displayedArrivals.length ? i18n.t("deck.paneArrivalsViewsLabel", { count: displayedArrivals.length }) : undefined}
+                  aria-description={layoutModeReady && autoFitPaneWidths ? i18n.t("deck.autoFitPaneWidths") : undefined}
+                  data-views-auto-width={layoutModeReady && autoFitPaneWidths || undefined}
                 >
-                  <ViewsIcon />
+                  {layoutModeReady && autoFitPaneWidths ? <ViewMenuIcon kind="width" /> : <ViewsIcon />}
                   <span className="deck-button-label">{text.viewsLabel}</span>
                   {arrivalMenuBadge}
                 </button>
@@ -12814,7 +12833,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               data-auto-pane-widths={layoutModeReady && autoFitPaneWidths && !focusedColumnId ? "true" : undefined}
               data-row-count={rowCount}
               data-row-sizing={scrollableRows && rowHeights.length ? "fixed" : undefined}
-              style={{ minWidth: "100%", "--deck-top-row-grow": rowSplit, "--deck-bottom-row-grow": 100 - rowSplit, "--deck-multi-min-height": `${rowCount * MIN_DECK_ROW_HEIGHT + (rowCount - 1) * 12}px` } as React.CSSProperties}
+              style={{ minWidth: "100%", "--deck-top-row-grow": rowSplit, "--deck-bottom-row-grow": 100 - rowSplit, "--deck-multi-min-height": `${rowCount * MIN_DECK_ROW_HEIGHT + (rowCount - 1) * DECK_PANE_GAP}px` } as React.CSSProperties}
             >
               {isInitialLoading ? (
                 <div className="deck-column-motion">
@@ -12935,17 +12954,21 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 const isFocusedPane = focusedColumnId === column.id;
                 const isHiddenByFocus = Boolean(focusedColumnId) && !isFocusedPane;
                 const motionClassName = `deck-column-motion${isFocusedPane ? " deck-column-motion--focused" : ""}${isHiddenByFocus ? " deck-column-motion--hidden" : ""}`;
+                const autoWidth = layoutModeReady && autoFitPaneWidths && !focusedColumnId && column.id !== fullHeightPaneId;
+                const row = layoutMode === "twoRows" ? paneRow(column, index, allColumns.length) : 0;
                 const frameProps = {
                   paneId: column.id,
                   customTitle: column.customTitle,
                   onRename: (customTitle: string | undefined) => updateColumn(column.id, { customTitle }),
                   getContainer: () => column.id === fullHeightPaneId ? fullHeightSlotRef.current
-                    : paneRows.current[layoutMode === "twoRows" ? paneRow(column, index, allColumns.length) : 0],
+                    : paneRows.current[row],
                   frameRef: setColumnRef,
                   className: motionClassName,
                   width: normalisePreferredColumnWidth(column.width ?? deckSettings.preferredColumnWidth),
                   focused: isFocusedPane,
-                  autoWidth: layoutModeReady && autoFitPaneWidths && !focusedColumnId && column.id !== fullHeightPaneId,
+                  autoWidth,
+                  autoResizeBoundary: lastOrdinaryPaneByRow.get(row) !== column.id,
+                  autoWidthLock: column.autoWidthLock,
                   fullHeight: column.id === fullHeightPaneId,
                   fullHeightOption: allowFullHeight ? {
                     selected: column.id === configuredFullHeightPaneId,
@@ -12965,7 +12988,11 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                     });
                   } : undefined,
                   onConfirmReorder: activeReorder ? () => finishReorder(true) : undefined,
-                  onResize: (width: number | undefined) => updateColumn(column.id, { width }),
+                  onResize: (width: number | undefined) => {
+                    if (autoWidth) {
+                      if (width !== column.autoWidthLock) updateColumn(column.id, { autoWidthLock: width });
+                    } else updateColumn(column.id, { width });
+                  },
                 };
                 switch (column.type) {
                   case "mentions":
@@ -12977,7 +13004,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           feedHasReview={(columns ?? []).some(candidate => candidate.type === "mentions" && candidate.teamId === column.teamId && candidate.mentionReview)}
           feedRequiresReadMentions={(columns ?? []).some(candidate => candidate.type === "mentions" && candidate.teamId === column.teamId && (!candidate.unreadOnly || candidate.mentionReview))}
           onCreateReview={() => {
-            const { id: _sourceId, type: _sourceType, ...defaults } = column;
+            const { id: _sourceId, type: _sourceType, autoWidthLock: _lock, ...defaults } = column;
             const next = createColumn("mentions", { ...defaults, customTitle: undefined, mentionReview: true });
             const updated = [...(columns ?? [])];
             updated.splice(updated.findIndex(candidate => candidate.id === column.id) + 1, 0, next);

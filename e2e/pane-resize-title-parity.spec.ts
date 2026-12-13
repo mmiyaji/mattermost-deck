@@ -159,6 +159,9 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
             marker: tall.dataset.testResizeRetained, body: !!tall.querySelector("[data-deck-post-id]"),
           },
           rightFullyVisible: right && right.right <= inner.right + 1,
+          fullHeightColumnGap: right && tallBox ? Math.round(right.left - tallBox.right) : null,
+          fullHeightRowGap: right && rows[0] && rows[1]
+            ? Math.round(rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().bottom) : null,
           rows: rows.map(row => ({
             scroll: row.scrollLeft, max: row.scrollWidth - row.clientWidth,
             widths: [...row.querySelectorAll(":scope > .deck-pane-frame")].map(frame => Math.round(frame.getBoundingClientRect().width)),
@@ -191,7 +194,7 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
       const setWidthMode = async (mode: "manual" | "auto") => {
         await click(VIEWS);
         await click(WIDTH_MODE.replace("%s", mode));
-        await expect.poll(() => inspect()).toMatchObject({ auto: mode === "auto", handles: mode === "auto" ? 0 : 2 });
+        await expect.poll(() => inspect()).toMatchObject({ auto: mode === "auto", handles: mode === "auto" ? 1 : 2 });
         await page.keyboard.press("Escape");
       };
       await expect.poll(() => inspect(watch), { timeout: 15_000 }).toMatchObject({
@@ -258,7 +261,7 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
 
       await page.setViewportSize({ width: 1160, height: 810 });
       await expect.poll(() => inspect(watch), { timeout: 10_000 }).toMatchObject({
-        collapsed: false, auto: true, handles: 0,
+        collapsed: false, auto: true, handles: 1,
         target: { marker: "yes" }, paneIds: ["side", "watch"],
       });
       await expect.poll(async () => (await inspect())?.railWidth ?? Infinity).toBeLessThan(550);
@@ -326,6 +329,7 @@ test("auto width keeps a full-height pane and independently scrollable rows thro
       outer: { enabled: false, x: 0, max: 0 }, rightFullyVisible: true,
     });
     const original = (await inspect())!;
+    expect(original).toMatchObject({ fullHeightColumnGap: 8, fullHeightRowGap: 8 });
     await inspect(pane("tall"), "flag");
     await page.setViewportSize({ width: 1160, height: 810 });
     await expect.poll(() => inspect(), { timeout: 10_000 }).toMatchObject({
@@ -334,6 +338,7 @@ test("auto width keeps a full-height pane and independently scrollable rows thro
       outer: { enabled: true, x: 0 },
     });
     const narrow = (await inspect())!;
+    expect(narrow).toMatchObject({ fullHeightColumnGap: 8, fullHeightRowGap: 8 });
     expect(narrow.railWidth).toBeLessThan(550);
     expect(narrow.outer.max).toBeGreaterThan(200);
     expect(narrow.rows[0].max).toBeGreaterThan(100);

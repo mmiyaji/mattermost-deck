@@ -3,7 +3,7 @@ import { postCodeBlockCss } from "./postCodeBlockStyles";
 import { postMarkdownStyles } from "./postMarkdownStyles";
 import { mentionPaneEmptyCss } from "./mentionPaneEmptyStyles";
 import { tooltipCss } from "./tooltipCss";
-import { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
+import { DECK_PANE_GAP, DECK_WORKSPACE_GUTTER, MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH } from "./columnWidth";
 import { deckBaseDarkTokens, deckBaseLightTokens } from "./deckBaseThemeCss";
 import { MAX_DECK_ROWS } from "./layout";
 
@@ -217,6 +217,8 @@ export const railCssText = `
   .deck-topbar-button {
     min-width: 0;
   }
+
+  .deck-views-wrap .deck-topbar-button[data-views-auto-width] > svg { color: var(--deck-accent); }
 
   .deck-topbar-button .deck-button-label {
     overflow: hidden;
@@ -1031,7 +1033,7 @@ export const railCssText = `
     min-height: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 6px;
+    padding: ${DECK_WORKSPACE_GUTTER}px;
     scrollbar-color: rgba(143, 164, 193, 0.45) transparent;
   }
 
@@ -1143,10 +1145,11 @@ export const railCssText = `
   }
 
   .deck-columns {
+    --deck-pane-gap: ${DECK_PANE_GAP}px;
     display: flex;
     align-items: stretch;
     flex: 1 1 auto;
-    gap: 12px;
+    gap: var(--deck-pane-gap);
     height: 100%;
     min-height: 0;
   }
@@ -3840,7 +3843,7 @@ export const railCssText = `
   .deck-columns { width: max-content; }
   .deck-pane-frame { position: relative; container: deck-pane / inline-size; }
   .deck-columns:not(.deck-columns--two-rows):not(.deck-columns--focus) .deck-column-row:nth-child(2) { display: none; }
-  .deck-column-row { display: flex; gap: 12px; flex: none; width: max-content; height: 100%; min-height: 0; }
+  .deck-column-row { display: flex; gap: var(--deck-pane-gap); flex: none; width: max-content; height: 100%; min-height: 0; }
   .deck-columns--focus .deck-column-row { flex: 1 1 auto; width: 100%; min-width: 0; }
   .deck-columns--focus .deck-column-row:not(:has(.deck-column-motion--focused)) { display: none; }
   .deck-columns--two-rows {
@@ -3849,11 +3852,14 @@ export const railCssText = `
     padding-right: 0;
   }
   .deck-columns--two-rows .deck-column-row {
-    display: flex; gap: 12px; flex: 1 1 0; min-height: 0; width: max-content;
+    display: flex; flex: 1 1 0; min-height: 0; width: max-content;
   }
 
   .deck-column-resize {
-    position: absolute; top: 0; left: calc(100% - 4px); width: 20px; height: 100%;
+    /* Keep the existing overlap on the scrollable side; only move the cue. */
+    --deck-column-resize-reach: 4px;
+    --deck-column-resize-cue: calc(var(--deck-column-resize-reach) + var(--deck-pane-gap) / 2);
+    position: absolute; top: 0; left: calc(100% - var(--deck-column-resize-reach)); width: 20px; height: 100%;
     z-index: 9; cursor: col-resize; touch-action: none;
     border-radius: 6px; background: transparent;
   }
@@ -3862,12 +3868,13 @@ export const railCssText = `
     content: ""; position: absolute; inset: 0 auto 0 50%; width: 2px;
     pointer-events: none; background: var(--deck-accent);
   }
-  .deck-column-resize[data-resizing]::before { transform: translateX(-50%); }
+  .deck-column-resize[data-resizing]::before { left: var(--deck-column-resize-cue); transform: translateX(-50%); }
   .deck-resizer > span, .deck-column-resize > span {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
     width: 2px; height: 28px; border-radius: 2px;
     background: var(--deck-border-strong); pointer-events: none;
   }
+  .deck-column-resize > span { left: var(--deck-column-resize-cue); }
   :is(.deck-resizer, .deck-column-resize, .deck-row-resize):focus-visible { outline: none; }
   :is(.deck-resizer:not(:disabled), .deck-column-resize, .deck-row-resize):is(:hover, :focus-visible) > span {
     background: var(--deck-accent);
@@ -3939,27 +3946,31 @@ export const railCssText = `
     height: var(--deck-row-height, 248px);
   }
   .deck-scroll-wrap--multi:has(.deck-columns[data-row-sizing="dragging"]) { overflow-anchor: none; }
-  .deck-scroll-wrap--multi .deck-column-row:last-of-type > .deck-row-resize--individual { bottom: 0; }
+  .deck-scroll-wrap--multi .deck-column-row:last-of-type > .deck-row-resize--individual {
+    bottom: 0; --deck-row-resize-cue: 50%;
+  }
   .deck-row-resize {
+    /* Do not move the hit area up onto this row's horizontal scrollbar. */
+    --deck-row-resize-cue: calc(var(--deck-pane-gap) / 2);
     position: absolute; left: 0; right: 0; bottom: -12px; height: 12px;
-    display: flex; align-items: center; justify-content: center;
     cursor: row-resize; touch-action: none; z-index: 10;
   }
   .deck-row-resize > span {
+    position: absolute; top: var(--deck-row-resize-cue); left: 50%; transform: translate(-50%, -50%);
     width: 28px; height: 2px; border-radius: 2px;
     background: var(--deck-border-strong); pointer-events: none;
   }
   .deck-row-resize[data-resizing]::before {
-    content: ""; position: absolute; inset: 50% 0 auto; height: 2px;
+    content: ""; position: absolute; inset: var(--deck-row-resize-cue) 0 auto; height: 2px;
     transform: translateY(-50%); pointer-events: none; background: var(--deck-accent);
   }
 
-  .deck-row-scroll { display: flex; gap: 12px; flex: none; width: max-content; height: 100%; min-height: 0; }
+  .deck-row-scroll { display: flex; gap: var(--deck-pane-gap); flex: none; width: max-content; height: 100%; min-height: 0; }
   .deck-columns--focus .deck-row-scroll { flex: 1 1 auto; width: 100%; min-width: 0; }
   .deck-columns--two-rows { width: 100%; max-width: 100%; }
   .deck-columns--two-rows .deck-column-row { width: 100%; min-width: 0; }
   .deck-columns--two-rows .deck-row-scroll {
-    display: flex; gap: 12px; flex: 1 1 auto; min-width: 0; height: 100%;
+    display: flex; flex: 1 1 auto; min-width: 0; height: 100%;
     overflow-x: auto; overflow-y: hidden; padding-right: 8px;
     overscroll-behavior-x: contain;
     scrollbar-color: rgba(143, 164, 193, 0.45) transparent;
@@ -3976,6 +3987,9 @@ export const railCssText = `
     min-width: ${MIN_PREFERRED_COLUMN_WIDTH}px;
     max-width: ${MAX_PREFERRED_COLUMN_WIDTH}px;
   }
+  .deck-columns[data-auto-pane-widths="true"] .deck-pane-frame:not([data-pane-full-height]):is([data-pane-width-locked], [data-pane-width-preview]) {
+    flex: 0 0 var(--deck-column-width);
+  }
   .deck-columns[data-auto-pane-widths="true"] .deck-pane-frame:not([data-pane-full-height]) > .deck-column {
     width: 100%; min-width: 0; max-width: 100%;
   }
@@ -3984,12 +3998,12 @@ export const railCssText = `
   .deck-columns--full-height { flex-direction: row; }
   .deck-columns--full-height .deck-full-height-slot {
     display: flex; align-self: stretch; flex: 0 1 auto; min-width: ${MIN_PREFERRED_COLUMN_WIDTH}px;
-    max-width: calc(100% - ${MIN_PREFERRED_COLUMN_WIDTH + 12}px); min-height: 0;
+    max-width: calc(100% - ${MIN_PREFERRED_COLUMN_WIDTH}px - var(--deck-pane-gap)); min-height: 0;
   }
   .deck-columns--full-height .deck-full-height-slot > .deck-pane-frame { height: auto; min-height: 0; max-width: 100%; }
   .deck-full-height-slot > .deck-pane-frame > .deck-column { width: 100%; min-width: 0; max-width: 100%; }
   .deck-columns--full-height .deck-spanning-rows {
-    display: flex; flex: 1 1 0; min-width: 0; min-height: 0; flex-direction: column; gap: 12px;
+    display: flex; flex: 1 1 0; min-width: 0; min-height: 0; flex-direction: column; gap: var(--deck-pane-gap);
   }
   /* Native outer scrolling just reveals a fixed-width workspace. Keep the row
      scrollers separate, so the post and pane widths do not change per scroll tick. */

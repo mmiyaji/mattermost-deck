@@ -74,6 +74,8 @@ function normaliseColumnsOrNull(value: unknown): DeckColumn[] | null {
     ...(index === fullHeightIndex ? { fullHeight: true as const } : {}),
     ...(typeof column.width === "number" && Number.isFinite(column.width)
       ? { width: normalisePreferredColumnWidth(column.width) } : {}),
+    ...(typeof column.autoWidthLock === "number" && Number.isFinite(column.autoWidthLock) && column.autoWidthLock > 0
+      ? { autoWidthLock: normalisePreferredColumnWidth(column.autoWidthLock) } : {}),
   }));
 
   return columns.length > 0 ? columns : null;

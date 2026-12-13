@@ -8,7 +8,7 @@ import { pausePostDisclosureForWidthGesture } from "./PostDisclosure";
 import { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH, normalisePreferredColumnWidth } from "./columnWidth";
 
 /** Resize only this frame during a gesture; persist once when the pointer is released. */
-export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, autoWidth, reorder, onConfirmReorder, fullHeight, fullHeightOption, onResize }: {
+export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, autoWidth, autoResizeBoundary, autoWidthLock, reorder, onConfirmReorder, fullHeight, fullHeightOption, onResize }: {
   paneId: string;
   customTitle?: string;
   onRename: (title: string | undefined) => void;
@@ -19,6 +19,8 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   width: number;
   focused: boolean;
   autoWidth?: boolean;
+  autoResizeBoundary?: boolean;
+  autoWidthLock?: number;
   reorder?: (arrow: string) => void;
   onConfirmReorder?: () => void;
   fullHeight?: boolean;
@@ -27,7 +29,8 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
 }): React.JSX.Element | null {
   const [preview, setPreview] = useState<number | null>(null);
   const tooltip = usePointerTooltip({ placement: "side" });
-  const resizeHint = i18n.t("deck.resizeColumnHint");
+  const resizeHint = i18n.t(autoWidth ? "deck.resizeAutoColumnHint" : "deck.resizeColumnHint");
+  const desiredWidth = autoWidth ? (autoWidthLock ?? width) : width;
   const gesture = useRef<{ pointer: number; x: number; width: number; max: number; next: number; frame: number | null; resumePreviews: () => void } | null>(null);
   const clearGesture = () => {
     const old = gesture.current;
@@ -36,18 +39,21 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
     if (old.frame !== null) window.cancelAnimationFrame(old.frame);
     old.resumePreviews();
   };
-  useEffect(() => { clearGesture(); setPreview(null); }, [width, focused, autoWidth]);
+  useEffect(() => { clearGesture(); setPreview(null); }, [desiredWidth, focused, autoWidth]);
   useEffect(() => clearGesture, []);
   const cancel = () => { clearGesture(); setPreview(null); };
   const [host] = useState(() => document.createElement("div"));
   const [mounted, setMounted] = useState(false);
   const reordering = reorder !== undefined;
+  // In Auto-fit, only seams between panes resize. An end handle would
+  // jut outside the row and create overflow even when all the panes fit.
+  const showResize = !focused && !reordering && (!autoWidth || !!autoResizeBoundary);
   const resizeHandle = useRef<HTMLDivElement>(null);
   // The tall slot can be CSS-clamped below the saved width. Measure only at
   // gesture start; pushing against that edge must not overwrite the preference.
   const resizeRange = () => {
-    const visible = fullHeight ? host.offsetWidth || width : width;
-    return { width: visible, max: visible < width ? visible : MAX_PREFERRED_COLUMN_WIDTH };
+    const visible = fullHeight || autoWidth ? host.offsetWidth || desiredWidth : desiredWidth;
+    return { width: visible, max: fullHeight && visible < desiredWidth ? visible : MAX_PREFERRED_COLUMN_WIDTH };
   };
   const fitTallWidth = (requested: number) => {
     if (!fullHeight) return requested;
@@ -62,7 +68,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   };
   useLayoutEffect(() => {
     const handle = resizeHandle.current;
-    if (!fullHeight || !handle) return;
+    if ((!fullHeight && !autoWidth) || !handle) return;
     // Expose actual geometry without a React render or a layout read on each move.
     const observer = new ResizeObserver(([entry]) => {
       const size = Math.round(entry.contentRect.width);
@@ -70,7 +76,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
     });
     observer.observe(host);
     return () => observer.disconnect();
-  }, [host, mounted, fullHeight, focused, reordering, autoWidth]);
+  }, [host, mounted, fullHeight, showResize, autoWidth]);
   const fullHeightTooltip = reordering && fullHeightOption ? i18n.t(fullHeightOption.selected ? "deck.paneFullHeightClearHint" :
     fullHeightOption.replacing ? "deck.paneFullHeightReplaceHint" : "deck.paneFullHeightHint") : undefined;
   const fullHeightLabel = reordering && fullHeightOption ? i18n.t(fullHeightOption.selected ? "deck.paneFullHeightClear" :
@@ -84,9 +90,11 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
     host.dataset.paneId = paneId;
     host.className = `${className} deck-pane-frame`;
     host.toggleAttribute("data-pane-full-height", !!fullHeight);
-    host.style.setProperty("--deck-column-width", `${preview ?? width}px`);
-    host.style.width = focused ? "" : `${preview ?? width}px`;
-  }, [host, paneId, className, preview, width, focused, fullHeight]);
+    host.toggleAttribute("data-pane-width-locked", !!autoWidth && autoWidthLock !== undefined);
+    host.toggleAttribute("data-pane-width-preview", !!autoWidth && preview !== null);
+    host.style.setProperty("--deck-column-width", `${preview ?? desiredWidth}px`);
+    host.style.width = focused ? "" : `${preview ?? desiredWidth}px`;
+  }, [host, paneId, className, preview, desiredWidth, focused, fullHeight, autoWidth, autoWidthLock]);
   useLayoutEffect(() => {
     const container = getContainer();
     if (container) container.insertBefore(host, container.querySelector(".deck-column-tail"));
@@ -136,10 +144,10 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
       </svg>}
       <span>{fullHeightLabel}</span>
     </button>}
-    {!focused && !reordering && !autoWidth && <div ref={resizeHandle} className="deck-column-resize" data-resizing={preview !== null || undefined} role="separator" tabIndex={0}
+    {showResize && <div ref={resizeHandle} className="deck-column-resize" data-resizing={preview !== null || undefined} role="separator" tabIndex={0}
       aria-label={i18n.t("deck.resizeColumn")}
       aria-orientation="vertical" aria-valuemin={MIN_PREFERRED_COLUMN_WIDTH}
-      aria-valuemax={MAX_PREFERRED_COLUMN_WIDTH} aria-valuenow={fullHeight ? undefined : preview ?? width}
+      aria-valuemax={MAX_PREFERRED_COLUMN_WIDTH} aria-valuenow={fullHeight || autoWidth ? undefined : preview ?? desiredWidth}
       aria-description={resizeHint}
       onPointerEnter={event => tooltip.show(event, event.currentTarget, resizeHint)}
       onPointerLeave={tooltip.dismiss}
@@ -160,7 +168,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
         if (current.frame === null) {
           current.frame = window.requestAnimationFrame(() => {
             current.frame = null;
-            if (gesture.current === current) setPreview(current.next);
+            if (gesture.current === current) setPreview(autoWidth && current.next === current.width ? null : current.next);
           });
         }
       }}
@@ -197,6 +205,6 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
         }
       }} onKeyUp={event => event.stopPropagation()} onKeyPress={event => event.stopPropagation()}
     ><span aria-hidden="true" /></div>}
-    {!focused && !reordering && !autoWidth && tooltip.node}
+    {showResize && tooltip.node}
   </>, host) : null;
 }

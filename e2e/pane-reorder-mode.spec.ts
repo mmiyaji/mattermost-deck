@@ -124,6 +124,9 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
           return { rows, widths, navButtons, layoutAction, gripCount: root.querySelectorAll("[data-pane-order-grip]").length,
             autoWidth: root.querySelector(".deck-columns")?.hasAttribute("data-auto-pane-widths"),
             resizeHandles: root.querySelectorAll(".deck-column-resize").length,
+            viewsAutoIndicator: !!root.querySelector(".deck-views-wrap [data-views-auto-width] > .deck-view-menu-icon"),
+            locks: [...root.querySelectorAll<HTMLElement>("[data-pane-width-locked]")].map(pane => pane.dataset.paneId).sort(),
+            previews: [...root.querySelectorAll<HTMLElement>("[data-pane-width-preview]")].map(pane => pane.dataset.paneId),
             overflowX: scroll ? scroll.scrollWidth - scroll.clientWidth : 0,
             scrollLeft: scroll?.scrollLeft ?? 0,
             mode: root.querySelector(".deck-columns")?.hasAttribute("data-pane-reordering"),
@@ -369,7 +372,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await checkWidthMode(false);
     await click(auto);
     await checkWidthMode(true);
-    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 0 });
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 3 });
     await page.keyboard.press("Tab");
     await expect.poll(() => inspect(manual)).toMatchObject({ focused: true });
     await page.keyboard.press("Space");
@@ -378,7 +381,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     // Auto-fit keeps manual widths in storage, while each row fills its share.
     await worker.evaluate(() => chrome.storage.local.set({ "mattermostDeck.railWidth.v1": 1180 }));
     await page.reload();
-    await expect.poll(() => inspect()).toMatchObject({ rows: original, autoWidth: false, resizeHandles: 5 });
+    await expect.poll(() => inspect()).toMatchObject({ rows: original, autoWidth: false, resizeHandles: 5, viewsAutoIndicator: false });
     await click(views);
     await checkWidthMode(false);
     await click(auto);
@@ -386,7 +389,8 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await expect.poll(async () => {
       const state = await inspect();
       return { auto: state?.autoWidth, handles: state?.resizeHandles, widths: state?.widths };
-    }).toMatchObject({ auto: true, handles: 0 });
+    }).toMatchObject({ auto: true, handles: 3 });
+    await expect.poll(() => inspect()).toMatchObject({ viewsAutoIndicator: true });
     const measure = async () => (await inspect())!.widths;
     const wide = await measure();
     expect(wide[0][0]).toBeGreaterThan(220);
@@ -394,6 +398,35 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     expect(Math.max(...wide[0]) - Math.min(...wide[0])).toBeLessThan(1);
     expect(Math.max(...wide[1]) - Math.min(...wide[1])).toBeLessThan(1);
 
+    await page.keyboard.press("Escape");
+    const widthHandle = (id: string) => '[data-pane-id="' + id + '"] .deck-column-resize';
+    const dragLock = async (id: string, dx: number) => {
+      const b = await pos(widthHandle(id));
+      await page.mouse.move(b.x + b.w / 2, b.y + b.h / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.w / 2 + dx, b.y + b.h / 2, { steps: 7 });
+      await expect.poll(async () => (await inspect())?.previews).toContain(id);
+      await page.mouse.up();
+      await expect.poll(async () => (await inspect())?.locks).toContain(id);
+    };
+    await dragLock("mentions", 42);
+    const locked = await measure();
+    expect(locked[0][0]).toBeGreaterThan(wide[0][0] + 39);
+    expect(locked[0][1]).toBeLessThan(wide[0][1]);
+    expect(Math.abs(locked[0][1] - locked[0][2])).toBeLessThan(1);
+    expect(locked[1]).toEqual(wide[1]);
+    await page.reload();
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, locks: ["mentions"] });
+    await expect.poll(measure).toEqual(locked);
+    const lockedHandle = await pos(widthHandle("mentions"));
+    await page.mouse.dblclick(lockedHandle.x + lockedHandle.w / 2, lockedHandle.y + lockedHandle.h / 2);
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, locks: [] });
+    await expect.poll(measure).toEqual(wide);
+
+    await dragLock("mentions", 42);
+    await dragLock("channel", 22);
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, locks: ["channel", "mentions"] });
+    await click(views);
     await click(".deck-save-current-set");
     await click("#deck-save-view-name");
     await page.keyboard.type("Auto-fit test");
@@ -408,19 +441,27 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await click(manual);
     await checkWidthMode(false);
     await expect.poll(measure).toEqual([[200, 200, 200], [200, 200]]);
+    await click(auto);
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, locks: [] });
+    await expect.poll(measure).toEqual(wide);
     await click(".deck-saved-set-load");
-    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 0 });
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 3, locks: ["channel", "mentions"] });
     await page.reload();
-    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 0 });
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 3, locks: ["channel", "mentions"] });
+    await click(views);
+    await click(manual);
+    await click(auto);
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, locks: [] });
+    await page.keyboard.press("Escape");
 
     await click(views);
     await click(".deck-views-wrap .deck-layout-mode > button:first-child");
-    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 0 });
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 4 });
     await expect.poll(() => inspect(".deck-balance-rows")).toMatchObject({ exists: false });
     await expect.poll(() => inspect(".deck-reset-row-heights")).toMatchObject({ exists: false });
     await expect.poll(async () => (await measure())[0].length).toBe(5);
     await page.setViewportSize({ width: 1200, height: 980 });
-    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 0 });
+    await expect.poll(() => inspect()).toMatchObject({ autoWidth: true, resizeHandles: 4 });
     await expect.poll(async () => Math.min(...(await measure())[0])).toBe(200);
     await expect.poll(async () => (await inspect())?.overflowX ?? 0).toBeGreaterThan(0);
     // Stationary pointers should still drive real autoscroll at a free edge.

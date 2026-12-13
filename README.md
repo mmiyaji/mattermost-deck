@@ -99,7 +99,7 @@ Open **Views** to switch between **Single row** and **Stacked rows**. The first 
 
 | Views action | What it does |
 | --- | --- |
-| **Pane width: Auto-fit / Manual** | Auto-fit keeps panes equally wide within each row. Manual restores the previous widths and lets you drag each pane’s right edge. |
+| **Pane width: Auto-fit / Manual** | Auto-fit shares a row’s available width among the unlocked panes. Drag a pane’s right edge to fix its width. Manual restores the previous manual widths. |
 | **Equalize pane widths** (Manual) | Fits panes to the available width of each row once, without moving them. |
 | **Restore default pane widths** (Manual) | Clears individual widths and uses the preferred pane width in Settings → Appearance. |
 | **Balance panes across rows** | Redistributes panes across rows while keeping their order. |
@@ -108,7 +108,7 @@ Open **Views** to switch between **Single row** and **Stacked rows**. The first 
 Select **Views → Save current set** and give the set a name to keep the current panes, their order, sizes, and width mode. Select the saved name to restore the arrangement. Hover over the save button or focus it with the keyboard to read its ⓘ help. The trash icon asks for confirmation and removes only the saved set, not the panes currently on screen. Use layout export and import for a separate JSON copy.
 
 - Each row scrolls horizontally on its own. Drag the divider to adjust the split in two rows. With three or four rows, drag a row’s bottom edge to adjust only that row. Double-click a height handle or press Home to reset; up/down keys adjust the height. Saved sets and layout exports retain the heights.
-- In Manual mode, resize each pane by dragging its right edge (200–800 px). Double-click or press Home on the resize handle to restore the default width; arrow keys adjust it. Saved sets and layout exports retain the widths and arrangement.
+- Drag a pane’s right edge or use the arrow keys on its handle to adjust the width (200–800 px). Double-click or press Home to return to Auto-fit or to the default manual width. Switching from Manual to Auto-fit clears all locks. Saved sets and layout exports retain the widths, locks, and arrangement.
 - When a thread or search opens in Mattermost, Deck narrows to preserve the conversation width. If less than 280 px remains, it folds into a 52 px bar. Close the thread or search to restore the previous width and reading position. Manual resizing leaves at least 320 px for Mattermost; automatic sizing reserves 720 px.
 
 ## v1.6.1 release candidate

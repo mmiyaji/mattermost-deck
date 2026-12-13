@@ -64,7 +64,13 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
         const nativeBottom = native.getBoundingClientRect().bottom;
         const deckBottom = Math.max(...panes.map(pane => pane.getBoundingClientRect().bottom));
         const deckRight = Math.max(...panes.map(pane => pane.getBoundingClientRect().right));
+        const rowsBounds = rows.map(row => row.getBoundingClientRect());
+        const columnGaps = rows.flatMap(row => {
+          const bounds = [...row.querySelectorAll(":scope > .deck-pane-frame")].map(frame => frame.getBoundingClientRect());
+          return bounds.slice(1).map((box, index) => Math.round(box.left - bounds[index].right));
+        });
         return {
+          columnGaps, rowGap: Math.round(rowsBounds[1].top - rowsBounds[0].bottom),
           topGap: Math.round(Math.min(...panes.map(pane => pane.getBoundingClientRect().top)) - menu.getBoundingClientRect().bottom),
           rightGap: Math.round(viewport.getBoundingClientRect().right - deckRight),
           leftGap: Math.round(Math.min(...panes.map(pane => pane.getBoundingClientRect().left)) - viewport.getBoundingClientRect().left),
@@ -77,7 +83,9 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
       return result ?? null;
     }, origin);
 
-    await expect.poll(read, { timeout: 15_000 }).toEqual({ delta: -1, padding: 6, rightPadding: 6, rightGap: 6, leftGap: 6, topGap: 7, scroll: false });
+    const aligned = { padding: 6, rightPadding: 6, rightGap: 6, leftGap: 6, topGap: 7, scroll: false,
+      columnGaps: [8, 8, 8, 8], rowGap: 8 };
+    await expect.poll(read, { timeout: 15_000 }).toEqual({ ...aligned, delta: -1 });
     // Constrain just one row so the fixture exercises nested overflow even
     // when it does not model Mattermost's host-width breakpoints.
     const setRowWidth = (narrow: boolean) => worker.evaluate(async ({ origin, narrow }) => {
@@ -94,9 +102,9 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
     await setRowWidth(true);
     await expect.poll(read).toMatchObject({ padding: 6, rightPadding: 6, scroll: true });
     await setRowWidth(false);
-    await expect.poll(read).toEqual({ delta: -1, padding: 6, rightPadding: 6, rightGap: 6, leftGap: 6, topGap: 7, scroll: false });
+    await expect.poll(read).toEqual({ ...aligned, delta: -1 });
     await page.locator("#app-content").evaluate(node => { node.style.height = "calc(100vh - 9px)"; });
-    await expect.poll(read).toEqual({ delta: 3, padding: 6, rightPadding: 6, rightGap: 6, leftGap: 6, topGap: 7, scroll: false });
+    await expect.poll(read).toEqual({ ...aligned, delta: 3 });
   } finally {
     await context?.close();
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
