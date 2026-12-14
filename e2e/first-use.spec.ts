@@ -998,7 +998,7 @@ test("a skipped-release feature banner respects the installed version, settings,
     await expect.poll(qa.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"], featureNotice: null });
     await qa.remove([installMarker]);
     await expect.poll(async () => (await qa.inspect())?.featureNotice).toContain("Try it");
-    await expect.poll(async () => (await qa.inspect())?.featureNoticeSpacing).toEqual({ headerGap: 0, paneGap: 6 });
+    await expect.poll(async () => (await qa.inspect())?.featureNoticeSpacing).toEqual({ headerGap: 8, paneGap: 14 });
     await qa.click(".deck-feature-update .deck-layout-tip-try");
     await expect.poll(async () => (await qa.inspect())?.featureNotice).toContain("Undo");
     await qa.page.reload();
@@ -1095,11 +1095,11 @@ test("the auto width notice only offers the trial to existing manual layouts wit
     await qa.set({ [layoutKey]: panes });
     await qa.page.reload();
     await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions", "watch"], featureNotice: expect.stringContaining("Try auto width"),
-      featureNoticeSpacing: { headerGap: 0, paneGap: 12 } });
+      featureNoticeSpacing: { headerGap: 8, paneGap: 20 } });
 
     await qa.click(trialPrimary);
     await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, featureNotice: expect.stringContaining("Keep auto width"),
-      featureNoticeSpacing: { headerGap: 0, paneGap: 12 } });
+      featureNoticeSpacing: { headerGap: 8, paneGap: 20 } });
     await qa.click(trialBar + " .deck-layout-tip-dismiss");
     await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: false, featureNotice: null });
     expect((await qa.read())[trialDismissalKey]).toBe(true);
