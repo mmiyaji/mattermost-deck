@@ -194,6 +194,9 @@ async function inspect(worker: Worker, page: Page) {
         const pane = root.querySelector(".deck-column")?.getBoundingClientRect();
         const drawer = root.querySelector(".deck-drawer-toggle");
         const drawerRect = drawer?.getBoundingClientRect();
+        const reopening = drawer?.querySelector(".deck-drawer-reopen");
+        const reopenRect = reopening?.getBoundingClientRect();
+        const drawerIcon = drawer?.querySelector(".deck-drawer-icon");
         const menu = root.querySelector(".deck-add-menu");
         const menuRect = menu?.getBoundingClientRect();
         const overlappingPane = menuRect && Array.from(root.querySelectorAll(".deck-column")).map(el => el.getBoundingClientRect()).find(
@@ -237,6 +240,21 @@ async function inspect(worker: Worker, page: Page) {
         })() : null;
         return {
           railHandle,
+          drawerControl: drawer && drawerRect && drawerIcon ? {
+            expanded: drawer.getAttribute("aria-expanded") === "true",
+            focused: root.activeElement === drawer,
+            width: drawerRect.width,
+            height: drawerRect.height,
+            x: drawerRect.left + drawerRect.width / 2,
+            bottomY: drawerRect.bottom - 16,
+            bottomHit: drawer.contains(root.elementFromPoint(drawerRect.left + drawerRect.width / 2, drawerRect.bottom - 16)),
+            arrow: getComputedStyle(drawerIcon).transform,
+            cap: reopening && reopenRect ? {
+              topInset: Math.round(reopenRect.top - drawerRect.top), width: reopenRect.width, height: reopenRect.height,
+              centerOffset: Math.round(reopenRect.left + reopenRect.width / 2 - drawerRect.left - drawerRect.width / 2),
+              label: reopening.textContent?.trim(),
+            } : null,
+          } : null,
           setMenu: menu ? {
             icons: menu.querySelectorAll(".deck-layout-mode .deck-view-menu-icon, .deck-fit-pane-widths .deck-view-menu-icon, .deck-save-current-set .deck-view-menu-icon").length,
             centered: savedViewRows.length > 0 && savedViewRows.every(row => Math.abs(centerY(row.children[0]) - centerY(row.children[1])) < 1),
@@ -375,6 +393,36 @@ test("new install starts with normal mentions and the open channel in one row, w
     await fixture.set({ [serverKey]: fixture.alternateOrigin });
     await fixture.open(fixture.alternateOrigin);
     await expect.poll(async () => (await fixture.read())[scopedLayout(fixture.alternateOrigin, other.id)]).toBeDefined();
+  } finally { await fixture.dispose(); }
+});
+
+test("the collapsed Deck shows a top arrow and the whole rail remains one control", async () => {
+  const fixture = await firstUseFixture();
+  const drawer = ".deck-drawer-toggle";
+  const control = async () => (await fixture.inspect())?.drawerControl;
+  try {
+    await fixture.open();
+    await expect.poll(control).toMatchObject({ expanded: true, width: 28, height: 28, arrow: "none", cap: null });
+    await fixture.click(drawer);
+    await expect.poll(control).toMatchObject({
+      expanded: false, focused: true, bottomHit: true, arrow: "matrix(-1, 0, 0, -1, 0, 0)",
+      cap: { topInset: 12, centerOffset: 0, width: 28, height: 28, label: "" },
+    });
+
+    const rail = (await control())!;
+    expect(rail.height).toBeGreaterThan(500);
+    await fixture.page.mouse.click(rail.x, rail.bottomY);
+    await expect.poll(control).toMatchObject({ expanded: true, cap: null });
+
+    await fixture.click(drawer);
+    await expect.poll(control).toMatchObject({ expanded: false, focused: true });
+    await fixture.page.keyboard.press("Enter");
+    await expect.poll(control).toMatchObject({ expanded: true });
+
+    await fixture.click(drawer);
+    await expect.poll(control).toMatchObject({ expanded: false });
+    await fixture.click(drawer + " .deck-drawer-reopen");
+    await expect.poll(control).toMatchObject({ expanded: true });
   } finally { await fixture.dispose(); }
 });
 

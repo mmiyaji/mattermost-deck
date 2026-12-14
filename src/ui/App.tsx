@@ -12532,9 +12532,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         data-deck-tooltip={effectiveDrawerOpen ? text.hideDeck : text.showDeck}
       >
         {effectiveDrawerOpen ? <DrawerToggleIcon open /> : <>
+          <span className="deck-drawer-reopen" aria-hidden="true"><DrawerToggleIcon open={false} /></span>
           <DeckBrandIcon />
           <span className="deck-collapsed-banner" aria-hidden="true">{text.title}</span>
-          <DrawerToggleIcon open={false} />
         </>}
       </button>
       {contentMounted && (

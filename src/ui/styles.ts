@@ -3047,23 +3047,25 @@ export const railCssText = `
 
   .deck-resizer:disabled { pointer-events: none; }
 
-  .deck-drawer-toggle {
-    position: absolute;
-    top: 12px;
-    left: 12px;
-    z-index: 3;
+  .deck-drawer-toggle,
+  .deck-drawer-reopen {
     display: flex;
     align-items: center;
     justify-content: center;
     width: 28px;
     height: 28px;
-    border: 0;
     border-radius: 999px;
     background: var(--deck-panel);
     color: var(--deck-text-soft);
     line-height: 1;
-    cursor: pointer;
     border: 1px solid var(--deck-border);
+  }
+  .deck-drawer-toggle {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 3;
+    cursor: pointer;
   }
 
   .deck-shell--collapsed .deck-drawer-toggle {
@@ -3072,13 +3074,29 @@ export const railCssText = `
     border: 0; border-radius: 0;
     background: transparent; color: var(--deck-topbar-text-soft);
   }
+  /* The cap is only an affordance; the full rail remains a single button. */
+  .deck-drawer-reopen {
+    position: absolute;
+    inset-block-start: 12px;
+    inset-inline: 0;
+    margin-inline: auto;
+    pointer-events: none;
+  }
   .deck-shell--collapsed .deck-drawer-toggle:hover {
     background: color-mix(in srgb, currentColor 8%, transparent);
+  }
+  .deck-shell--collapsed .deck-drawer-toggle:is(:hover, :focus-visible) .deck-drawer-reopen {
+    background: var(--deck-selection-fill);
+    border-color: var(--deck-selection-border);
+    color: var(--deck-selection-ink);
   }
   .deck-shell--collapsed .deck-drawer-toggle:focus-visible {
     outline: 2px solid var(--deck-accent); outline-offset: -3px;
   }
   .deck-drawer-brand { display: block; flex: none; width: 28px; height: 28px; image-rendering: auto; }
+  @media (max-height: 280px) {
+    .deck-shell--collapsed .deck-collapsed-banner { display: none; }
+  }
 
   .deck-topbar--collapsed .deck-topbar-actions > .deck-add-wrap:not(.deck-actions-wrap, [data-auto-pane-add]),
   .deck-topbar--collapsed .deck-eyebrow {
