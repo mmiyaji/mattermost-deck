@@ -74,7 +74,7 @@ Mattermost 12.1.1 での Deck 1.6.1 開発版の表示例です。画面内の�
 
 - 長文は「続きを読む」でその場で開けます。Mattermost風の連投は、ホバーするかキーボードで操作にフォーカスすると左に時刻が出ます。投稿本文では太字・斜体・インラインコード・コードブロック・箇条書き（番号付きも含む）・名前付きリンク（HTTP/HTTPS）を表示できます。カードでも長い箇条書きやコードブロックは「続きを読む」で開けます。コンパクトは短いプレビューを表示します。
 - 投稿のリアクションを押すと、カスタム絵文字を含めて誰が押したかを確認できます。既に付いている絵文字に自分のリアクションを追加したり、取り消したりできます。表示は外観でオフにできます。
-- **保存済み** ペインには、Mattermost で自分が保存した投稿が並びます。v1.6.0 では Mattermost 本体で保存・解除します。v1.6.1 のリリース候補では Deck の **⋯** からも操作できます。
+- **保存済み** ペインには、Mattermost で自分が保存した投稿が並びます。v1.6.0 では Mattermost 本体で保存・解除します。v1.6.1 以降では Deck の **⋯** からも操作できます。
 - 投稿の☆で **お気に入り** への追加・解除ができます。Mattermost の保存済み投稿やチャンネルのピン留めとは別に、サーバーとアカウントごとに最大100件をこのブラウザーに保存します。ペインを開くとキャッシュを先に表示し、5分ごとに更新します。手動更新や一時停止もできます。本文キャッシュは最終確認から7日で期限が切れますが、★の登録は残ります。
 - チャンネルペインでは、人数を押して参加者一覧を開き、相手を選んで Mattermost の DM を開けます。ペイン設定からチャンネル情報、ピン留め、元のチャンネルへのリンクを利用できます。ピン留めをペイン内で見たあとに「チャンネルに戻る」を押すと、元の読み位置に戻ります。
 
@@ -110,9 +110,18 @@ Mattermost 12.1.1 での Deck 1.6.1 開発版の表示例です。画面内の�
 - **設定 → 外観 → レイアウトと余白** の「ペインの余白」で、ペイン間と Deck 外周の上下左右をまとめて **2〜15 px** に調整できます（既定は **6 px**）。「サイズ変更ガイドを表示」がオンのときは、ドラッグ中だけ幅と固定・自動の違いが表示されます。
 - Mattermost でスレッドや検索結果を開くと、本文の幅を保つために Deck が狭くなります。残りが 280 px 未満なら幅 52 px のバーに折りたたみ、閉じると元の幅と読み位置に戻ります。Deck の幅を手動で広げる場合は Mattermost に最低 320 px、自動調整の場合は 720 px を残します。
 
-## v1.6.1 の変更点（公開準備中）
+## v1.6.2 の変更点（公開準備中）
 
-以下はリリース候補の内容です。公開済みの v1.6.0 とは操作が異なります。
+- 複数のペインを手動幅で使っている場合は、更新後に「自動幅を試す」が表示されます。並びを変えずに試せて、「このまま使う」で確定、「元に戻す」で試す前の幅に戻せます。
+- 折りたたんだ Deck は上部の矢印から開き直せます。ペイン内の検索・拡大ボタンの間隔も揃えました。
+- 他のユーザー宛てのメンションは、Mattermost のテーマに合わせた控えめなリンク色で表示します。自分宛ての強調はそのままです。
+- スキャン PDF のプレビュー時に使うメモリを抑え、メンションレビューが使われていないときはメモリ上のレビュー用データを解放します。
+
+v1.6.2 は準備中で、まだダウンロードできません。Chrome ウェブストアと GitHub の ZIP は別々に公開します。
+
+## v1.6.1 で追加・変更した機能
+
+以下は v1.6.1 以降の操作です。以前の GitHub 版 v1.6.0 の ZIP には含まれていません。
 
 ### 読みやすい表示に調整する
 
@@ -334,7 +343,7 @@ PowerShellでローカルのリリースパッケージを作成する場合:
 
 ```powershell
 npm ci
-npm run check:release -- v1.6.1
+npm run check:release -- v1.6.2
 npm run check:site
 npm run test:site-navigation
 npm run check
@@ -343,12 +352,12 @@ npm run build
 npm run mm95:start
 try { npm run test:e2e } finally { npm run mm95:stop }
 $env:STORE_BUILD = "true"
-$env:EXT_VERSION = "v1.6.1"
+$env:EXT_VERSION = "v1.6.2"
 npm run build
 npm run check:store
-Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.6.1.zip -Force
-$releaseHash = (Get-FileHash mattermost-deck-v1.6.1.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-"$releaseHash  mattermost-deck-v1.6.1.zip" | Set-Content mattermost-deck-v1.6.1.zip.sha256 -Encoding ascii
+Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.6.2.zip -Force
+$releaseHash = (Get-FileHash mattermost-deck-v1.6.2.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+"$releaseHash  mattermost-deck-v1.6.2.zip" | Set-Content mattermost-deck-v1.6.2.zip.sha256 -Encoding ascii
 ```
 
 ZIP直下に `manifest.json` が配置されていることを確認してください。Web Store用ビルドではlocalhost専用の静的content scriptを意図的に除外し、E2Eテスト用の通常ビルドでは残します。

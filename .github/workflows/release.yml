@@ -77,7 +77,7 @@ jobs:
   build-and-release:
     needs: compatibility
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     permissions:
       contents: write
 

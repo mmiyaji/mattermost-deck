@@ -8,6 +8,15 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 - Privacy policy URL: https://mattermost-deck.ruhenheim.org/privacy/
 - Store screenshots (1280 × 800): [English](assets/webstore/screenshots/en) and [Japanese](assets/webstore/screenshots/ja). Upload in this order: Mentions with two stacked channel feeds (light), the Views menu with Auto-fit selected, then the stacked layout in dark mode.
 
+## v1.6.2 release notes
+
+<!-- Draft for the next submission; current listing assets are unchanged. -->
+
+- Try Auto-fit after upgrading if you have multiple manually sized panes. Preview it without rearranging the panes, then keep the new widths or undo.
+- The arrow to reopen Deck stays at the top of the collapsed bar. Pane search and expand buttons use consistent spacing.
+- Other users’ @mentions use a muted link color from the Mattermost theme. Mentions directed at you stay prominent.
+- Reduce memory used to preview scanned PDFs and release in-memory review data when no pane needs it.
+
 ## v1.6.1 release notes
 
 - Preview Appearance changes as you adjust them. Changes save automatically when applied. Undo the last change or reset one setting to its default. For connection edits, use Save or Discard changes at the bottom left.

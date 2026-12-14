@@ -74,7 +74,7 @@ Select a channel chip to filter the display or select **All** to clear it. This 
 
 - Expand long posts with **Read more**. In Mattermost-style, hover over a consecutive post or focus an action to see its time in the avatar column. Posts can display bold, italics, inline code, fenced code blocks, lists, and named HTTP(S) links. Cards can expand long lists and fenced code blocks; Compact keeps a short inline preview.
 - Select a reaction summary to see who reacted, including custom Mattermost emoji. You can add your own reaction to an existing emoji or remove it in the details. Reaction display is optional in Appearance.
-- The **Saved** pane lists your private bookmarks from Mattermost. In v1.6.0, save or unsave posts in Mattermost itself. In the v1.6.1 candidate you can also use the **⋯** menu in Deck.
+- The **Saved** pane lists your private bookmarks from Mattermost. In v1.6.0, save or unsave posts in Mattermost itself. In v1.6.1 and later you can also use the **⋯** menu in Deck.
 - Select the star to add or remove a post from **Favorites**. Deck keeps up to 100 favorites per server and account in this browser, separate from Mattermost saved posts and channel pins. The open pane shows cached posts first and refreshes every five minutes. You can pause or refresh manually. Cached post content expires seven days after its last check. Expiry doesn't remove the star.
 - In a channel pane, select the member count to see the roster or open a person's DM in Mattermost. Pane settings include channel information, pinned posts, and a shortcut to the original channel. Pinned posts open in the pane; **Back to channel** restores the reading position.
 
@@ -110,9 +110,18 @@ Select **Views → Save current set** and give the set a name to keep the curren
 - In **Settings → Appearance → Layout and spacing**, set **Pane spacing** to **2–15 px** (default **6 px**). This sets the gaps between panes and all four outer margins. **Show resize guides** displays widths and identifies fixed and automatic panes only while dragging.
 - When a thread or search opens in Mattermost, Deck narrows to preserve the conversation width. If less than 280 px remains, it folds into a 52 px bar. Close the thread or search to restore the previous width and reading position. Manual resizing leaves at least 320 px for Mattermost; automatic sizing reserves 720 px.
 
-## v1.6.1 release candidate
+## What’s new in v1.6.2 (release candidate)
 
-These notes describe the release candidate, not the published v1.6.0 build.
+- Try Auto-fit after upgrading if you have multiple manually sized panes. Preview it without rearranging the panes, then keep the new widths or undo.
+- The arrow to reopen Deck stays at the top of the collapsed bar. Pane search and expand buttons use consistent spacing.
+- Other users’ @mentions use a muted link color from the Mattermost theme. Mentions directed at you stay prominent.
+- Reduce memory used to preview scanned PDFs and release in-memory review data when no pane needs it.
+
+v1.6.2 is in preparation and is not yet available. The Chrome Web Store and GitHub ZIP are released separately.
+
+## Changes introduced in v1.6.1
+
+These instructions describe v1.6.1 and later. The earlier v1.6.0 GitHub ZIP does not include these changes.
 
 ### Adjust the reading view
 
@@ -324,7 +333,7 @@ For a local release build on PowerShell:
 
 ```powershell
 npm ci
-npm run check:release -- v1.6.1
+npm run check:release -- v1.6.2
 npm run check:site
 npm run test:site-navigation
 npm run check
@@ -333,12 +342,12 @@ npm run build
 npm run mm95:start
 try { npm run test:e2e } finally { npm run mm95:stop }
 $env:STORE_BUILD = "true"
-$env:EXT_VERSION = "v1.6.1"
+$env:EXT_VERSION = "v1.6.2"
 npm run build
 npm run check:store
-Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.6.1.zip -Force
-$releaseHash = (Get-FileHash mattermost-deck-v1.6.1.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-"$releaseHash  mattermost-deck-v1.6.1.zip" | Set-Content mattermost-deck-v1.6.1.zip.sha256 -Encoding ascii
+Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.6.2.zip -Force
+$releaseHash = (Get-FileHash mattermost-deck-v1.6.2.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+"$releaseHash  mattermost-deck-v1.6.2.zip" | Set-Content mattermost-deck-v1.6.2.zip.sha256 -Encoding ascii
 ```
 
 The archive must contain `manifest.json` at its root. Store builds intentionally omit the localhost-only static content script; local development builds retain it for E2E testing.
