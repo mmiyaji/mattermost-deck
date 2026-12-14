@@ -880,7 +880,9 @@ test("maximum PDF zoom retains fine detail inside a narrow CropBox", async ({}, 
     await installed.close();
     let requests = 0;
     page.on("request", request => { if (new URL(request.url()).pathname === "/api/v4/files/" + id) requests++; });
-    await page.goto(new URL(`${team.name}/channels/${name}`, baseUrl + "/").href, { waitUntil: "domcontentloaded" });
+    await page.goto(new URL(`${team.name}/channels/${name}`, baseUrl + "/").href);
+    const offline = page.locator("#confirmModal").filter({ hasText: 'Your Status is Set to "Offline"' });
+    if (await offline.isVisible()) await offline.getByRole("button", { name: /keep it as/i }).click();
     const read = () => sw.evaluate(async ({ url, id }) => {
       const tab = (await chrome.tabs.query({})).find(item => item.url === url);
       if (tab?.id === undefined) return null;
@@ -904,7 +906,7 @@ test("maximum PDF zoom retains fine detail inside a narrow CropBox", async ({}, 
           }
           return { width: img?.naturalWidth, height: img?.naturalHeight, stripeCenters,
             zoom: pdf?.querySelector("[data-deck-pdf-zoom]")?.textContent,
-            point: box && { x: box.left + box.width / 2, y: box.top + box.height / 2 },
+            point: box && box.width > 0 && box.height > 0 ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : undefined,
           };
         },
       });
