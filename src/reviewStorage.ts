@@ -61,7 +61,7 @@ function notifyChanges(prefix: string, changes: Record<string, unknown>): void {
 
 export async function handleReviewStorageRequest(message: {
   prefix: string; operation: "get" | "write" | "tombstone"; sets?: Record<string, unknown>; removes?: string[]; ids?: string[];
-}): Promise<{ values?: Record<string, unknown> }> {
+}): Promise<{ values?: Record<string, unknown>; blockedKeys?: string[] }> {
   const { prefix, operation, sets = {}, removes = [], ids = [] } = message;
   if (typeof prefix !== "string" || !/^mattermostDeck\.mentionReview\.v1:[^:]*:[^:]*:$/.test(prefix)) throw new Error("Invalid review storage scope");
   if (operation !== "get" && operation !== "write" && operation !== "tombstone") throw new Error("Invalid review storage operation");
@@ -77,10 +77,9 @@ export async function handleReviewStorageRequest(message: {
       if (Object.keys(changes).length) notifyChanges(prefix, changes);
       return {};
     }
-    await writeReviewRecords(sets, removes);
-    const changes = { ...sets, ...Object.fromEntries(removes.map(key => [key, null])) };
+    const { changes, blockedKeys } = await writeReviewRecords(prefix, sets, removes);
     if (Object.keys(changes).length) notifyChanges(prefix, changes);
-    return {};
+    return blockedKeys.length ? { blockedKeys } : {};
   });
   queues.set(prefix, task);
   const cleanup = () => { if (queues.get(prefix) === task) queues.delete(prefix); };

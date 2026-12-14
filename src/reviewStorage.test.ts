@@ -26,9 +26,14 @@ async function setup(failImport = false) {
   });
   const readCleanup = vi.fn(async (scope: string) => ({ ...states.get(scope)?.cleanup }));
   const completeCleanup = vi.fn(async (scope: string) => { states.set(scope, { cleanup: {} }); });
-  const write = vi.fn(async (sets: Record<string, unknown>, removes: string[]) => {
+  const write = vi.fn(async (_scope: string, sets: Record<string, unknown>, removes: string[]) => {
+    const changes = { ...sets };
     Object.assign(records, sets);
-    for (const key of removes) delete records[key];
+    for (const key of removes) {
+      if (Object.hasOwn(records, key)) changes[key] = null;
+      delete records[key];
+    }
+    return { changes, blockedKeys: [] as string[] };
   });
   const read = vi.fn(async (scope: string) => Object.fromEntries(Object.entries(records).filter(([key]) => key.startsWith(scope))));
   const tombstone = vi.fn(async (_scope: string, _ids: string[]): Promise<Record<string, unknown>> => ({}));
@@ -131,7 +136,7 @@ describe("review database migration and per-scope ordering", () => {
     const s = await setup();
     s.states.set(prefix, { cleanup: {} });
     let rejectFirst!: (error: Error) => void;
-    s.write.mockImplementationOnce(async () => { await new Promise<void>((_resolve, reject) => { rejectFirst = reject; }); });
+    s.write.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFirst = reject; }));
     const first = s.handleReviewStorageRequest({ prefix, operation: "write", sets: { [`${prefix}confirmed:a`]: 1 } });
     const firstExpectation = expect(first).rejects.toThrow("first write failed");
     const second = s.handleReviewStorageRequest({ prefix, operation: "write", sets: { [`${prefix}confirmed:b`]: 2 } });
@@ -175,6 +180,24 @@ describe("review database migration and per-scope ordering", () => {
     expect(s.write).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(s.sendMessage).toHaveBeenCalledWith(1, expect.objectContaining({ changes })));
     expect(s.sendMessage).not.toHaveBeenCalledWith(2, expect.anything());
+  });
+
+  it("acknowledges rejected captures privately and sends peers only committed changes", async () => {
+    const s = await setup();
+    s.states.set(prefix, { cleanup: {} });
+    const body = prefix + "body:deleted", membership = prefix + "post:*:deleted";
+    const writes = { [body]: { id: "deleted", message: "stale" }, [membership]: true };
+    s.write.mockResolvedValueOnce({ changes: {}, blockedKeys: [body, membership] });
+    await expect(s.handleReviewStorageRequest({ prefix, operation: "write", sets: writes }))
+      .resolves.toEqual({ blockedKeys: [body, membership] });
+    expect(s.query).not.toHaveBeenCalled();
+
+    const confirmation = { [prefix + "confirmed:deleted"]: 123 };
+    s.write.mockResolvedValueOnce({ changes: confirmation, blockedKeys: [body, membership] });
+    await expect(s.handleReviewStorageRequest({ prefix, operation: "write", sets: { ...writes, ...confirmation } }))
+      .resolves.toEqual({ blockedKeys: [body, membership] });
+    await vi.waitFor(() => expect(s.sendMessage).toHaveBeenCalledTimes(1));
+    expect(s.sendMessage).toHaveBeenCalledWith(1, expect.objectContaining({ changes: confirmation }));
   });
 
   it("rejects unbounded or malformed deletion batches", async () => {

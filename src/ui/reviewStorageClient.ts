@@ -20,7 +20,7 @@ export function reviewStorageClient(prefix: string) {
   };
   return {
     get: async (_keys: null): Promise<Record<string, unknown>> => (await request("get")).values ?? {},
-    set: async (sets: Record<string, unknown>) => { await request("write", { sets }); },
+    set: async (sets: Record<string, unknown>): Promise<string[]> => (await request("write", { sets })).blockedKeys ?? [],
     remove: async (removes: string[]) => { await request("write", { removes }); },
     tombstone: async (ids: string[]) => { await request("tombstone", { ids }); },
   };

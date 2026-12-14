@@ -89,24 +89,57 @@ export async function readReviewRecords(prefix: string): Promise<Record<string, 
   });
 }
 
-/** Record a proved server deletion without loading the review post bodies.
- * Scan membership keys only so legacy copies and pruned confirmed bodies are
- * still recognized. Keep the user's independent confirmation decision. */
+const PENDING_DELETE_TTL_MS = 5 * 60_000;
+const PENDING_DELETE_CAP = 512;
+
+// Sidecar metadata, separate from migrated state and never returned to tabs.
+// A delete can arrive before another tab's first capture makes the post known.
+function pendingDeleteKey(prefix: string): IDBValidKey {
+  return ["pending-delete", prefix];
+}
+
+function livePendingDeletes(value: unknown, now: number): Map<string, number> {
+  if (!Array.isArray(value)) return new Map();
+  return new Map(value.slice(-PENDING_DELETE_CAP).filter(entry =>
+    Array.isArray(entry) && typeof entry[0] === "string" &&
+    typeof entry[1] === "number" && Number.isFinite(entry[1]) && entry[1] > now));
+}
+
+function savePendingDeletes(store: IDBObjectStore, prefix: string, pending: Map<string, number>): void {
+  while (pending.size > PENDING_DELETE_CAP) pending.delete(pending.keys().next().value!);
+  if (pending.size) store.put([...pending], pendingDeleteKey(prefix));
+  else store.delete(pendingDeleteKey(prefix));
+}
+
+function capturedPostId(prefix: string, key: string): string | null {
+  const relative = key.slice(prefix.length);
+  if (relative.startsWith("body:")) return relative.slice("body:".length) || null;
+  if (relative.startsWith("post:")) {
+    const delimiter = relative.lastIndexOf(":");
+    if (delimiter > "post".length) return relative.slice(delimiter + 1) || null;
+  }
+  return null;
+}
+
+/** Record a proved server deletion without loading review bodies. Keep the
+ * user's independent confirmation decision. A post not yet seen in Review
+ * gets only a short-lived guard, not an unbounded permanent marker. */
 export async function tombstoneReviewRecords(prefix: string, ids: string[]): Promise<Record<string, unknown>> {
   const wanted = new Set(ids);
   if (!wanted.size) return {};
-  return transact([RECORDS], "readwrite", transaction => {
+  return transact([RECORDS, METADATA], "readwrite", transaction => {
     const records = transaction.objectStore(RECORDS);
+    const metadata = transaction.objectStore(METADATA);
+    const pendingRequest = metadata.get(pendingDeleteKey(prefix));
     const memberships = new Map<string, string[]>();
     const changes: Record<string, unknown> = {};
-    const now = Date.now();
     const scan = records.openKeyCursor(prefixRange(prefix + "post:"));
     scan.onsuccess = () => {
       const cursor = scan.result;
       if (cursor) {
         const key = cursor.primaryKey as string;
-        const postId = key.slice(key.lastIndexOf(":") + 1);
-        if (wanted.has(postId)) {
+        const postId = capturedPostId(prefix, key);
+        if (postId && wanted.has(postId)) {
           const keys = memberships.get(postId);
           if (keys) keys.push(key);
           else memberships.set(postId, [key]);
@@ -114,19 +147,36 @@ export async function tombstoneReviewRecords(prefix: string, ids: string[]): Pro
         cursor.continue();
         return;
       }
-      for (const [id, keys] of memberships) {
+      const now = Date.now();
+      const pending = livePendingDeletes(pendingRequest.result, now);
+      let dirty = Array.isArray(pendingRequest.result) && pending.size !== pendingRequest.result.length;
+      let remaining = wanted.size;
+      for (const id of wanted) {
         const marker = prefix + "deleted:" + id;
+        const bodyKey = prefix + "body:" + id;
+        const membershipsForId = memberships.get(id) ?? [];
+        const body = records.getKey(bodyKey);
         const previous = records.getKey(marker);
         previous.onsuccess = () => {
-          if (previous.result === undefined) {
-            records.put(now, marker);
-            changes[marker] = now;
+          const known = previous.result !== undefined || body.result !== undefined || membershipsForId.length > 0;
+          if (known) {
+            if (previous.result === undefined) {
+              records.put(now, marker);
+              changes[marker] = now;
+            }
+            if (pending.delete(id)) dirty = true;
+            const keys = body.result === undefined ? membershipsForId : [bodyKey, ...membershipsForId];
+            for (const key of keys) {
+              records.delete(key);
+              changes[key] = null;
+            }
+          } else {
+            // Refresh a repeated proven deletion and retain the newest IDs.
+            pending.delete(id);
+            pending.set(id, now + PENDING_DELETE_TTL_MS);
+            dirty = true;
           }
-          // Also clean a stale membership reintroduced after an earlier delete.
-          for (const key of [prefix + "body:" + id, ...keys]) {
-            records.delete(key);
-            changes[key] = null;
-          }
+          if (--remaining === 0 && dirty) savePendingDeletes(metadata, prefix, pending);
         };
       }
     };
@@ -134,13 +184,72 @@ export async function tombstoneReviewRecords(prefix: string, ids: string[]): Pro
   });
 }
 
-export async function writeReviewRecords(sets: Record<string, unknown>, removes: string[]): Promise<void> {
-  if (!Object.keys(sets).length && !removes.length) return;
-  return transact([RECORDS], "readwrite", transaction => {
+interface ReviewWriteResult {
+  changes: Record<string, unknown>;
+  blockedKeys: string[];
+}
+
+export async function writeReviewRecords(prefix: string, sets: Record<string, unknown>, removes: string[]): Promise<ReviewWriteResult> {
+  const changes: Record<string, unknown> = {};
+  const blockedKeys: string[] = [];
+  const removing = new Set(removes);
+  const entries = Object.entries(sets).filter(([key]) => !removing.has(key));
+  if (!entries.length && !removing.size) return { changes, blockedKeys };
+  const captures = new Map<string, Array<[string, unknown]>>();
+  const otherSets: Array<[string, unknown]> = [];
+  for (const entry of entries) {
+    const id = capturedPostId(prefix, entry[0]);
+    if (!id) otherSets.push(entry);
+    else {
+      const captured = captures.get(id);
+      if (captured) captured.push(entry);
+      else captures.set(id, [entry]);
+    }
+  }
+  const stores = captures.size ? [RECORDS, METADATA] : [RECORDS];
+  return transact(stores, "readwrite", transaction => {
     const records = transaction.objectStore(RECORDS);
-    for (const [key, value] of Object.entries(sets)) records.put(value, key);
-    for (const key of removes) records.delete(key);
-    return () => undefined;
+    const put = ([key, value]: [string, unknown]) => {
+      records.put(value, key);
+      changes[key] = value;
+    };
+    for (const entry of otherSets) put(entry);
+    for (const key of removing) {
+      const existing = records.getKey(key);
+      existing.onsuccess = () => {
+        if (existing.result === undefined) return;
+        records.delete(key);
+        changes[key] = null;
+      };
+    }
+    if (captures.size) {
+      const metadata = transaction.objectStore(METADATA);
+      const pendingRequest = metadata.get(pendingDeleteKey(prefix));
+      pendingRequest.onsuccess = () => {
+        const now = Date.now();
+        const pending = livePendingDeletes(pendingRequest.result, now);
+        let dirty = Array.isArray(pendingRequest.result) && pending.size !== pendingRequest.result.length;
+        let remaining = captures.size;
+        for (const [id, attempted] of captures) {
+          const marker = prefix + "deleted:" + id;
+          const previous = records.getKey(marker);
+          previous.onsuccess = () => {
+            const wasPending = pending.delete(id);
+            if (wasPending) dirty = true;
+            if (previous.result !== undefined || wasPending) {
+              // A capture behind an earlier proof makes this a known Review
+              // post. Promote the guard so it cannot reappear after its TTL.
+              if (previous.result === undefined) put([marker, now]);
+              for (const [key] of attempted) blockedKeys.push(key);
+            } else {
+              for (const entry of attempted) put(entry);
+            }
+            if (--remaining === 0 && dirty) savePendingDeletes(metadata, prefix, pending);
+          };
+        }
+      };
+    }
+    return () => ({ changes, blockedKeys });
   });
 }
 

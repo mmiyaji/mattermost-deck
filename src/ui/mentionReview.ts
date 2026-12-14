@@ -228,8 +228,12 @@ async function persistReview(prefix: string, store: Store, sets: Record<string, 
   store.activeWrite = write;
   try {
     const area = storage(prefix);
+    let blocked: Set<string> | undefined;
     if (area) {
-      if (Object.keys(sets).length) await area.set(sets);
+      if (Object.keys(sets).length) {
+        const result = await area.set(sets);
+        if (Array.isArray(result) && result.length) blocked = new Set(result);
+      }
       if (removes.length) await area.remove(removes);
     } else {
       for (const [key, value] of Object.entries(sets)) localStorage.setItem(key, JSON.stringify(value));
@@ -238,8 +242,9 @@ async function persistReview(prefix: string, store: Store, sets: Record<string, 
     const values = { ...store.snapshot.values };
     for (const key of keys) {
       if (write.changed.has(key)) continue;
-      if (key in sets) values[key] = sets[key]; else delete values[key];
-      indexPostKey(store, prefix, key, key in sets);
+      const present = key in sets && !blocked?.has(key);
+      if (present) values[key] = sets[key]; else delete values[key];
+      indexPostKey(store, prefix, key, present);
     }
     publish(store, { ...store.snapshot, values });
   } finally {

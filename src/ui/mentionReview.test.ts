@@ -131,6 +131,25 @@ describe("durable mention review", () => {
     expect(selectReview(values, prefix, "*")).toEqual([]);
   });
 
+  it("does not show a blocked stale capture even when the deletion notification is delayed", async () => {
+    const prefix = reviewPrefix("https://chat.example", "blocked-capture");
+    const blockedKeys = [prefix + "body:deleted", prefix + "post:*:deleted"];
+    let writes = 0;
+    vi.stubGlobal("chrome", { runtime: {
+      onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
+      sendMessage: async ({ operation }: { operation: string }) => {
+        if (operation === "get") return { success: true, values: {} };
+        writes++;
+        return { success: true, blockedKeys };
+      },
+    } });
+    await ingestReview(prefix, "*", [post("deleted"), post("valid")]);
+    expect(writes).toBe(1);
+    expect(selectReview(reviewSnapshot(prefix).values, prefix, "*").map(entry => entry.post.id)).toEqual(["valid"]);
+    expect(reviewScopeIndex(prefix, "*")).toEqual(new Set([prefix + "post:*:valid"]));
+    for (const key of blockedKeys) expect(reviewSnapshot(prefix).values).not.toHaveProperty([key]);
+  });
+
   it("uses the background database and receives decisions from another tab even when local storage is full", async () => {
     const prefix = reviewPrefix("https://chat.example", "database-client");
     const values: Record<string, unknown> = {};
