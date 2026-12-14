@@ -4928,15 +4928,37 @@ ${tooltipCss}
     border-color: transparent;
     border-radius: var(--deck-overlay-action-radius);
   }
+  /* The hit box adapts to the pane; the visible button surface stays the same size. */
+  .deck-column .deck-column-actions > .deck-icon-button {
+    position: relative;
+    isolation: isolate;
+    box-shadow: none;
+  }
+  .deck-column .deck-column-actions > .deck-icon-button::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: inherit;
+    background: var(--deck-pane-tool-surface, transparent);
+    pointer-events: none;
+    z-index: -1;
+  }
   .deck-column .deck-column-actions > [data-pane-control="focus"][aria-pressed="true"] {
-    background: var(--deck-selection-fill); color: var(--deck-selection-ink);
+    --deck-pane-tool-surface: var(--deck-selection-fill);
+    color: var(--deck-selection-ink);
   }
   .deck-column .deck-post-item .deck-favorite-button[aria-pressed="true"] { color: var(--deck-selection-ink); }
-  .deck-column .deck-column-actions > .deck-icon-button:is(:hover, :focus-visible, :active):not(:disabled),
+  .deck-column .deck-column-actions > .deck-icon-button:is(:hover, :focus-visible, :active):not(:disabled) {
+    --deck-pane-tool-surface: var(--deck-overlay-action-hover);
+  }
   .deck-column .deck-post-item .deck-favorite-button:is(:hover, :focus-visible, :active):not(:disabled) {
     background: var(--deck-overlay-action-hover);
   }
-  .deck-column .deck-column-actions > .deck-icon-button:focus-visible,
+  .deck-column .deck-column-actions > .deck-icon-button:focus-visible { outline: none; }
+  .deck-column .deck-column-actions > .deck-icon-button:focus-visible::before,
   .deck-column .deck-post-item :is(.deck-favorite-button, .deck-post-thread-overlay):focus-visible {
     outline: 2px solid var(--deck-accent);
     outline-offset: -2px;

@@ -145,6 +145,7 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
         const box = target?.getBoundingClientRect();
         const toolPane = target?.closest(".deck-column-actions")?.closest(".deck-column");
         const titleBox = toolPane?.querySelector(".deck-column-heading h2")?.getBoundingClientRect();
+        const toolSurface = toolPane && target ? getComputedStyle(target, "::before") : null;
         // Own the visible seam, not the center of an intentionally wider hitbox.
         const cue = target?.matches(".deck-column-resize") ? target.querySelector("span")?.getBoundingClientRect() : null;
         const clickBox = cue ?? box;
@@ -168,6 +169,13 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
           paneHeaderTool: toolPane && titleBox && box?.width ? {
             topInset: Math.round(box.top - toolPane.getBoundingClientRect().top),
             titleCenterDelta: Math.round(box.top + box.height / 2 - titleBox.top - titleBox.height / 2),
+            hover: target!.matches(":hover"),
+            focusVisible: target!.matches(":focus-visible"),
+            surface: toolSurface && {
+              width: toolSurface.width, height: toolSurface.height,
+              background: toolSurface.backgroundColor, pointerEvents: toolSurface.pointerEvents,
+              outline: toolSurface.outlineStyle,
+            },
           } : null,
           verticalWorkspaceOverflow: scroll.scrollHeight - scroll.clientHeight,
           handles: shadow.querySelectorAll(".deck-column-resize").length,
@@ -363,6 +371,45 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
       expect(await widthState()).toEqual({ watch: 270, side: 255 });
       expect(errors).toEqual([]);
     });
+});
+
+test("pane header tools keep one visual hover and focus size across pane widths", async () => {
+  await withFixture([
+    { id: "wide", type: "channelWatch", width: 360 },
+    { id: "narrow", type: "channelWatch", width: 320 },
+  ], "row", false, async ({ page, inspect }) => {
+    let hoverColor: string | undefined;
+    for (const [id, hitHeight] of [["wide", 36], ["narrow", 28]] as const) {
+      await expect.poll(() => inspect(pane(id)), { timeout: 15_000 }).toMatchObject({
+        target: { width: id === "wide" ? 360 : 320 },
+      });
+      const frame = (await inspect(pane(id)))!.target!;
+      // Enter the pane first: the hidden controls do not receive pointer events until it is hovered.
+      await page.mouse.move(frame.x, frame.y);
+      for (const action of [INLINE_SEARCH, INLINE_FOCUS]) {
+        const selector = pane(id) + action;
+        await expect.poll(() => inspect(selector)).toMatchObject({ target: { height: hitHeight, hit: true } });
+        const target = (await inspect(selector))!.target!;
+        await page.mouse.move(target.x, target.y);
+        await expect.poll(() => inspect(selector)).toMatchObject({
+          target: { hit: true, height: hitHeight },
+          paneHeaderTool: { hover: true, titleCenterDelta: 0,
+            surface: { width: "28px", height: "28px", pointerEvents: "none" } },
+        });
+        const color = (await inspect(selector))!.paneHeaderTool!.surface!.background;
+        expect(color).not.toBe("rgba(0, 0, 0, 0)");
+        hoverColor ??= color;
+        expect(color).toBe(hoverColor);
+      }
+    }
+    await page.mouse.move(5, 5);
+    await page.keyboard.press("Tab");
+    const focus = pane("wide") + INLINE_FOCUS;
+    await inspect(focus, "focus");
+    await expect.poll(() => inspect(focus)).toMatchObject({
+      paneHeaderTool: { focusVisible: true, surface: { width: "28px", height: "28px", outline: "solid" } },
+    });
+  });
 });
 
 for (const gap of [2, 4, 12, 15]) {
