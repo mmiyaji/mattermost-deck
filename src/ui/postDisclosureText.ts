@@ -2,7 +2,7 @@ import { replaceEmojiShortcodes } from "./emoji";
 import { findPostMentionNames, findPostMentionTokens, type PostMentionNames } from "./postMentionNames";
 import { tokenizePostText } from "./postText";
 import { compilePostHighlights, type PostHighlightInput } from "./postHighlights";
-import { parsePostMarkdown, type PostMarkdownRun } from "./postMarkdown";
+import { mayHavePostMarkdown, parsePostMarkdown, type PostMarkdownRun } from "./postMarkdown";
 
 export interface ReadablePostPart {
   start: number;
@@ -19,6 +19,20 @@ export interface ReadablePostPart {
   tags?: PostMarkdownRun["tags"];
   code?: PostMarkdownRun["code"];
   codeLanguage?: PostMarkdownRun["codeLanguage"];
+}
+
+function mentionParts(parts: ReadablePostPart[], from: number, start: number, end: number) {
+  let first = from;
+  while (first < parts.length && parts[first].start + parts[first].value.length <= start) first++;
+  let after = first;
+  while (after < parts.length && parts[after].start < end) {
+    const part = parts[after];
+    // Keep links and code verbatim and don't change mentions split by markup.
+    if (part.code || part.href || part.tableMeta || part.listMeta || part.tags !== parts[first].tags ||
+        part.blocks?.at(-1)?.id !== parts[first].blocks?.at(-1)?.id) break;
+    after++;
+  }
+  return { first, after, valid: first < after && (after === parts.length || parts[after].start >= end) };
 }
 
 function useDisplayLabels(text: string, parts: ReadablePostPart[], names?: PostMentionNames | null) {
@@ -43,32 +57,23 @@ function useDisplayLabels(text: string, parts: ReadablePostPart[], names?: PostM
     }
   };
   for (const match of findPostMentionNames(text, names)) {
-    let containingIndex = partIndex;
-    while (containingIndex < parts.length && parts[containingIndex].start + parts[containingIndex].value.length <= match.start) containingIndex++;
-    const first = parts[containingIndex];
-    if (!first || first.code || first.href) continue;
-    let last = containingIndex;
-    let highlighted = false;
-    let normalMentionHighlight = false;
-    while (last < parts.length && parts[last].start < match.end) {
-      const part = parts[last];
-      // Keep links and code verbatim and don't change mentions split by markup.
-      if (part.code || part.href || part.tableMeta || part.listMeta || part.tags !== first.tags ||
-          part.blocks?.at(-1)?.id !== first.blocks?.at(-1)?.id) break;
-      highlighted ||= Boolean(part.highlighted);
-      normalMentionHighlight ||= Boolean(part.normalMentionHighlight);
-      last++;
-    }
-    if (last < parts.length && parts[last].start < match.end) continue;
+    const { first, after, valid } = mentionParts(parts, partIndex, match.start, match.end);
+    if (!valid) continue;
     copyRawThrough(match.start);
     if (match.label === text.slice(match.start, match.end)) {
       // With no display-name substitution, don't widen a partial search/keyword match.
       copyRawThrough(match.end, match.otherUser);
       continue;
     }
-    append({ ...first, highlighted, normalMentionHighlight, otherUserMention: match.otherUser }, match.label);
+    let highlighted = false;
+    let normalMentionHighlight = false;
+    for (let index = first; index < after; index++) {
+      highlighted ||= Boolean(parts[index].highlighted);
+      normalMentionHighlight ||= Boolean(parts[index].normalMentionHighlight);
+    }
+    append({ ...parts[first], highlighted, normalMentionHighlight, otherUserMention: match.otherUser }, match.label);
     cursor = match.end;
-    partIndex = parts[last - 1].start + parts[last - 1].value.length === cursor ? last : last - 1;
+    partIndex = parts[after - 1].start + parts[after - 1].value.length === cursor ? after : after - 1;
   }
   if (cursor === 0) return { text, parts };
   copyRawThrough(text.length);
@@ -162,30 +167,31 @@ export function formatReadablePost(message: string, terms: PostHighlightInput, m
 
 /** Find only unresolved candidates that really appear as mentions in rendered prose. */
 export function unresolvedPostMentionUsernames(message: string, shouldLookup: (username: string) => boolean, limit: number): string[] {
-  if (!message.includes("@")) return [];
-  const candidates = new Map<string, {otherUser: boolean}>();
-  // A cheap first pass skips Markdown parsing when all visible handles are cached.
-  for (const { username, withoutPunctuation } of findPostMentionTokens(message)) {
-    if (withoutPunctuation.length > 64 || !shouldLookup(withoutPunctuation)) continue;
-    candidates.set(withoutPunctuation, {otherUser: true});
-    if (username !== withoutPunctuation && username.length <= 64 && shouldLookup(username)) {
-      candidates.set(username, {otherUser: true});
+  if (limit < 1 || !message.includes("@")) return [];
+  const unresolved = (username: string) => username.length <= 64 && shouldLookup(username);
+  // Preserve the cached/plain fast path. Markdown can change token boundaries,
+  // so raw tokens must not exclude mentions such as _@user_ or __@user__.
+  if (!mayHavePostMarkdown(message)) {
+    let hasUnknown = false;
+    for (const { withoutPunctuation } of findPostMentionTokens(message)) {
+      if (unresolved(withoutPunctuation)) { hasUnknown = true; break; }
     }
-    if (candidates.size >= limit * 2) break;
+    if (!hasUnknown) return [];
   }
-  if (!candidates.size) return [];
-  const { parts } = formatReadablePost(message, [], candidates);
+  const { text, parts } = formatReadablePost(message, []);
   const names = new Set<string>();
-  for (const part of parts) {
-    if (!part.otherUserMention) continue;
-    const name = part.value.slice(1).toLowerCase();
-    if (candidates.has(name)) names.add(name);
-    // Also check the undotted form when the final period is punctuation.
-    const alternative = name.replace(/\.+$/, "");
-    if (candidates.has(alternative)) names.add(alternative);
+  let partIndex = 0;
+  for (const { start, username, withoutPunctuation } of findPostMentionTokens(text)) {
+    if (!unresolved(withoutPunctuation)) continue;
+    const bare = mentionParts(parts, partIndex, start, start + 1 + withoutPunctuation.length);
+    partIndex = bare.first;
+    if (!bare.valid) continue;
+    if (username !== withoutPunctuation && names.size + 1 < limit && unresolved(username) &&
+        mentionParts(parts, partIndex, start, start + 1 + username.length).valid) names.add(username);
+    names.add(withoutPunctuation);
     if (names.size >= limit) break;
   }
-  return [...names].slice(0, limit);
+  return [...names];
 }
 
 export function getCollapsedTableEnd({ text, parts }: ReturnType<typeof formatReadablePost>): number | null {

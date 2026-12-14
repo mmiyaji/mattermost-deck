@@ -1,4 +1,5 @@
 import type { MattermostUser } from "../mattermost/api";
+import { isTransientMattermostFailure } from "../mattermost/errors";
 import { unresolvedPostMentionUsernames } from "./postDisclosureText";
 
 const LOOKUP_BATCH = 32;
@@ -23,22 +24,25 @@ export function createPostMentionLookup({
   let timer: ReturnType<typeof setTimeout> | undefined;
   let epoch = 0;
   let backoffUntil = 0;
+  let retry: Set<string> | undefined;
 
-  const shouldLookup = (name: string) => !known(name) && !queue.has(name) && !pending.has(name) &&
-    (misses.get(name) ?? 0) <= Date.now();
+  const eligible = (name: string) => !known(name) && (misses.get(name) ?? 0) <= Date.now();
+  const shouldLookup = (name: string) => !queue.has(name) && !pending.has(name) && !retry?.has(name) && eligible(name);
   function schedule() {
-    if (!current() || timer !== undefined || pending.size || !queue.size) return;
+    if (!current() || timer !== undefined || pending.size || (!queue.size && !retry?.size)) return;
     timer = setTimeout(() => void flush(), Math.max(LOOKUP_DELAY_MS, backoffUntil - Date.now()));
   }
   async function flush() {
     timer = undefined;
     if (!current()) return;
     const run = epoch;
-    const batch: string[] = [];
+    const retrying = retry;
+    retry = undefined;
+    const batch = retrying ? [...retrying].filter(eligible) : [];
     for (const name of queue) {
-      queue.delete(name);
-      if (shouldLookup(name)) batch.push(name);
       if (batch.length === LOOKUP_BATCH) break;
+      queue.delete(name);
+      if (eligible(name)) batch.push(name);
     }
     if (!batch.length) return;
     batch.forEach(name => pending.add(name));
@@ -55,10 +59,11 @@ export function createPostMentionLookup({
       }
       while (misses.size > LOOKUP_CACHE_LIMIT) misses.delete(misses.keys().next().value!);
       if (users.length) publish(users);
-    } catch {
-      // Avoid request bursts during an outage. Revisit failed names only if they
-      // become visible again; they are not treated as nonexistent.
-      if (run === epoch) backoffUntil = Date.now() + RETRY_DELAY_MS;
+    } catch (error) {
+      if (run !== epoch || !current()) return;
+      backoffUntil = Date.now() + RETRY_DELAY_MS;
+      if (!retrying && isTransientMattermostFailure(error)) retry = new Set(batch);
+      else queue.clear(); // Stop during an outage or permanent failure; never poll.
     } finally {
       if (run === epoch) {
         pending.clear();
@@ -68,7 +73,9 @@ export function createPostMentionLookup({
   }
   return {
     resolve(message: string) {
-      if (!current() || queue.size >= LOOKUP_QUEUE || Date.now() < backoffUntil) return;
+      // Fail open at capacity. A subsequent visibility change can offer these
+      // handles again without retaining post bodies or growing the queue.
+      if (!current() || queue.size >= LOOKUP_QUEUE || (!retry && Date.now() < backoffUntil)) return;
       const capacity = Math.min(LOOKUP_BATCH, LOOKUP_QUEUE - queue.size);
       for (const name of unresolvedPostMentionUsernames(message, shouldLookup, capacity)) queue.add(name);
       schedule();
@@ -79,6 +86,7 @@ export function createPostMentionLookup({
       timer = undefined;
       queue.clear();
       pending.clear();
+      retry = undefined;
       misses.clear();
       backoffUntil = 0;
     },

@@ -73,4 +73,19 @@ describe("native-style mention accents", () => {
     expect(unresolvedPostMentionUsernames(raw, shouldLookup, 20)).toEqual(["resolve-me", "next.", "next"]);
     expect(unresolvedPostMentionUsernames(raw, shouldLookup, 1)).toEqual(["resolve-me"]);
   });
+
+  it("uses rendered Markdown boundaries for unknown users", () => {
+    const raw = [
+      "_@italic_ and __@strong__.",
+      "A prefix stays whole: x_@not-a-token_.",
+      "Markup splitting a handle is not a mention: @split**handle**.",
+      "[@link-label](https://example.test/) and `@code-name`.",
+    ].join("\n\n");
+    expect(unresolvedPostMentionUsernames(raw, () => true, 32)).toEqual(["italic", "strong"]);
+  });
+
+  it("does not let a code block exhaust the search budget before visible mentions", () => {
+    const code = "```text\n" + Array.from({length: 70}, (_, index) => "@code" + index).join(" ") + "\n```";
+    expect(unresolvedPostMentionUsernames(code + "\n\n__@actual__", () => true, 1)).toEqual(["actual"]);
+  });
 });
