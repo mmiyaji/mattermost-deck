@@ -1290,8 +1290,8 @@ export const railCssText = `
   }
 
   .deck-column-header, .deck-pane-order-grip {
-    /* Keep the 36px toolbar buttons inside the title row, at any pane width. */
-    --deck-pane-title-height: max(36px, calc(20px * var(--deck-font-scale) + 6px));
+    --deck-pane-tool-target: 36px;
+    --deck-pane-title-height: max(var(--deck-pane-tool-target), calc(20px * var(--deck-font-scale) + 6px));
     --deck-pane-meta-height: max(18px, calc(18px * var(--deck-font-scale) + 1px));
   }
   .deck-column-header {
@@ -1345,14 +1345,17 @@ export const railCssText = `
     align-items: center;
     flex: none;
     gap: 8px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .deck-column-header > .deck-column-actions {
     block-size: var(--deck-pane-title-height);
+    /* Use the same top and end inset for the visible surface, rather than the body padding. */
+    margin-inline-end: calc(var(--deck-pane-top-inset, 6px) - var(--deck-pane-pad-inline)
+      + (var(--deck-pane-title-height) - var(--deck-pane-tool-target)) / 2);
   }
   @media (pointer: coarse) {
     .deck-column-header, .deck-pane-order-grip {
-      --deck-pane-title-height: max(36px, calc(20px * var(--deck-font-scale) + 8px));
+      --deck-pane-title-height: max(var(--deck-pane-tool-target), calc(20px * var(--deck-font-scale) + 8px));
       --deck-pane-meta-height: max(24px, calc(18px * var(--deck-font-scale) + 3px));
     }
   }
@@ -4035,7 +4038,6 @@ export const railCssText = `
     .deck-column-header { gap: 6px; flex-wrap: nowrap; }
     .deck-column-heading { flex: 1 1 0; min-width: 0; }
     .deck-column-actions { width: auto; flex: none; flex-wrap: nowrap; gap: 4px; }
-    .deck-column-actions .deck-icon-button { width: 28px; min-width: 28px; height: 28px; padding: 0; }
     .deck-column-heading .deck-title-with-icon { max-width: 100%; }
     .deck-column-heading .deck-title-with-icon > span:last-child:not(:first-child) {
       min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -4496,10 +4498,6 @@ ${tooltipCss}
       margin-inline: calc(0px - var(--deck-pane-header-narrow-offset));
       column-gap: 3px;
     }
-    .deck-column-header > .deck-column-actions { gap: 2px; }
-    .deck-column-header > .deck-column-actions .deck-icon-button {
-      width: 24px; min-width: 24px;
-    }
     .deck-channel-heading-line { gap: 1px; }
     .deck-column-heading h2 { font-size: calc(14px * var(--deck-font-scale)); }
     .deck-pane-title-trigger { padding-inline: 2px; margin-inline-start: -2px; gap: 2px; }
@@ -4928,8 +4926,12 @@ ${tooltipCss}
     border-color: transparent;
     border-radius: var(--deck-overlay-action-radius);
   }
-  /* The hit box adapts to the pane; the visible button surface stays the same size. */
-  .deck-column .deck-column-actions > .deck-icon-button {
+  /* A stable hit box keeps the painted surface aligned on both axes. */
+  .deck-column .deck-column-header > .deck-column-actions > .deck-icon-button {
+    inline-size: var(--deck-pane-tool-target);
+    min-inline-size: var(--deck-pane-tool-target);
+    block-size: var(--deck-pane-tool-target);
+    padding: 0;
     position: relative;
     isolation: isolate;
     box-shadow: none;
