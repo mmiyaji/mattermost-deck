@@ -410,6 +410,41 @@ test("new install starts with normal mentions and the open channel in one row, w
   } finally { await fixture.dispose(); }
 });
 
+test("auto width saves to the first-use layout without changing other accounts", async () => {
+  const fixture = await firstUseFixture();
+  try {
+    await fixture.page.setViewportSize({ width: 1680, height: 960 });
+    await fixture.set({ "mattermostDeck.preferredRailWidth.v1": "850" });
+    const views = 'button[aria-controls="mattermost-deck-views-menu"]';
+    const firstMode = scopedLayout(fixture.origin) + ":autoFitPaneWidths";
+    const otherMode = scopedLayout(fixture.origin, other.id) + ":autoFitPaneWidths";
+    const legacyMode = "mattermostDeck.autoFitPaneWidths.v1";
+
+    await fixture.open();
+    await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+    await fixture.click(views);
+    await fixture.click('[data-pane-width-mode="auto"]');
+    await expect.poll(fixture.inspect).toMatchObject({ paneWidthMode: "auto", autoPaneWidths: true });
+    await expect.poll(async () => (await fixture.read())[firstMode]).toBe(true);
+    expect((await fixture.read())[legacyMode]).toBeUndefined();
+
+    fixture.identity(other);
+    await fixture.page.reload();
+    await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+    await fixture.click(views);
+    await fixture.click('[data-pane-width-mode="auto"]');
+    await expect.poll(async () => (await fixture.read())[otherMode]).toBe(true);
+    await fixture.click('[data-pane-width-mode="manual"]');
+    await expect.poll(async () => (await fixture.read())[otherMode]).toBe(false);
+    expect((await fixture.read())[firstMode]).toBe(true);
+    expect((await fixture.read())[legacyMode]).toBeUndefined();
+
+    fixture.identity(user);
+    await fixture.page.reload();
+    await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"], autoPaneWidths: true });
+  } finally { await fixture.dispose(); }
+});
+
 test("the collapsed Deck shows a top arrow and the whole rail remains one control", async () => {
   const fixture = await firstUseFixture();
   const drawer = ".deck-drawer-toggle";
