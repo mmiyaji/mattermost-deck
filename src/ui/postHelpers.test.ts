@@ -26,7 +26,7 @@ describe("post highlight weight", () => {
   it("preserves authored Markdown bold, display names and split formatting in readable posts", () => {
     const base = resolvePostHighlights("handoff", "alice");
     const message = "**@alice** @a**lice** handoff";
-    const part = formatReadablePost(message, base, new Map([["alice", "@Alice Example"]]));
+    const part = formatReadablePost(message, base, new Map([["alice", {label: "@Alice Example", otherUser: false}]]));
     const rendered = toHtml(renderReadablePostParts(part.parts, part.text.length));
     expect(rendered).toContain('<strong><mark ' + mark + '>@Alice Example</mark></strong>');
     expect(rendered).toContain('<mark ' + mark + '>@a</mark><strong><mark ' + mark + '>lice</mark></strong>');

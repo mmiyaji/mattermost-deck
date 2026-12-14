@@ -9,6 +9,7 @@ interface Palette {
   panel: string;
   text: string;
   accent: string;
+  mentionLink: string;
   button: string;
   badge: string;
   highlight: string;
@@ -23,21 +24,21 @@ interface Preset {
 }
 
 function palette(header: string, headerText: string, panel: string, text: string, accent: string,
-  button: string, badge: string, highlight: string, highlightText: string): Palette {
-  return { header, headerText, panel, text, accent, button, badge, highlight, highlightText };
+  button: string, badge: string, highlight: string, highlightText: string, mentionLink = accent): Palette {
+  return { header, headerText, panel, text, accent, mentionLink, button, badge, highlight, highlightText };
 }
 
 export const DECK_THEME_PRESETS = {
   "mm-denim": { label: "Denim", group: "official", scheme: "light",
-    palette: palette("#162545", "#ffffff", "#ffffff", "#3f4350", "#1c58d9", "#1c58d9", "#ffffff", "#ffd470", "#1b1d22") },
+    palette: palette("#162545", "#ffffff", "#ffffff", "#3f4350", "#1c58d9", "#1c58d9", "#ffffff", "#ffd470", "#1b1d22", "#386fe5") },
   "mm-sapphire": { label: "Sapphire", group: "official", scheme: "light",
     palette: palette("#123582", "#ffffff", "#ffffff", "#3f4350", "#1c58d9", "#1c58d9", "#ffffff", "#7ff0f0", "#0d6e6e") },
   "mm-quartz": { label: "Quartz", group: "official", scheme: "light",
     palette: palette("#e5e7eb", "#1f2228", "#ffffff", "#3f4350", "#1c58d9", "#1c58d9", "#1c58d9", "#7ff0f0", "#0d6e6e") },
   "mm-indigo": { label: "Indigo", group: "official", scheme: "dark",
-    palette: palette("#1c2740", "#ffffff", "#111827", "#dddfe4", "#81a3ef", "#4a7ce8", "#4a7ce8", "#133a91", "#a4f4f4") },
+    palette: palette("#1c2740", "#ffffff", "#111827", "#dddfe4", "#81a3ef", "#4a7ce8", "#4a7ce8", "#133a91", "#a4f4f4", "#5d89ea") },
   "mm-onyx": { label: "Onyx", group: "official", scheme: "dark",
-    palette: palette("#292c33", "#ffffff", "#191b1f", "#e3e4e8", "#81a3ef", "#4a7ce8", "#4b7ce7", "#0d6e6e", "#a4f4f4") },
+    palette: palette("#292c33", "#ffffff", "#191b1f", "#e3e4e8", "#81a3ef", "#4a7ce8", "#4b7ce7", "#0d6e6e", "#a4f4f4", "#5d89ea") },
   // Deck adaptations inspired by the original palettes, not third-party themes or runtime downloads.
   "community-dracula": { label: "Dracula", group: "community", scheme: "dark",
     palette: palette("#21222c", "#f8f8f2", "#282a36", "#f8f8f2", "#bd93f9", "#bd93f9", "#ff79c6", "#44475a", "#f1fa8c") },
@@ -107,6 +108,7 @@ export function getDeckThemePresetStyle(theme: string): MattermostThemeStyle | u
     "--deck-button-text": readable(p.button, "#ffffff"),
     "--deck-badge-bg": p.badge,
     "--deck-badge-text": readable(p.badge, scheme === "light" ? p.header : p.panel),
+    "--deck-mention-link": p.mentionLink,
     "--deck-highlight-bg": p.highlight,
     "--deck-highlight-text": readable(p.highlight, p.highlightText),
     "--deck-success": scheme === "dark" ? "#66d5a6" : "#14754d",

@@ -29,6 +29,7 @@ export type MattermostThemeStyle = React.CSSProperties & {
   ["--deck-badge-text"]?: string;
   ["--deck-highlight-bg"]?: string;
   ["--deck-highlight-text"]?: string;
+  ["--deck-mention-link"]?: string;
   ["--deck-success"]?: string;
   ["--deck-warn"]?: string;
   ["--deck-danger"]?: string;
@@ -435,6 +436,7 @@ export function extractMattermostThemeStyle(): MattermostThemeStyle {
     "--deck-badge-text": badgeText,
     "--deck-highlight-bg": highlightBg,
     "--deck-highlight-text": highlightText,
+    "--deck-mention-link": readMattermostThemeValue(rootStyle, ["--link-color"], accent),
     "--deck-success": success,
     "--deck-warn": warn,
     "--deck-danger": danger,

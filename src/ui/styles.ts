@@ -2254,6 +2254,8 @@ export const railCssText = `
 
   .search-highlight--mention { font-weight: inherit; }
 
+  .deck-inline-mention { color: var(--deck-mention-link, var(--deck-accent)); }
+
   .deck-card--post p {
     margin-top: 8px;
     overflow-wrap: anywhere;

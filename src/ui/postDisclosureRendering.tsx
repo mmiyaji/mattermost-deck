@@ -3,7 +3,7 @@ import type { PostMarkdownBlock } from "./postMarkdown";
 import type { ReadablePostPart } from "./postDisclosureText";
 import { PostCodeBlock } from "./PostCodeBlock";
 
-type Tag = "a" | "code" | "em" | "mark" | "pre" | "s" | "strong" | PostMarkdownBlock["tag"];
+type Tag = "a" | "code" | "em" | "mark" | "pre" | "s" | "span" | "strong" | PostMarkdownBlock["tag"];
 interface Branch {
   tag: Tag;
   key: string;
@@ -29,6 +29,7 @@ function partPath(part: ReadablePostPart, inline: boolean, showTables: boolean):
   if (part.code === "block" && !inline) path.push({ tag: "pre", key: "pre:" + part.start, codeLanguage: part.codeLanguage });
   if (part.code) path.push({ tag: "code", key: "code" });
   else if (part.highlighted && !part.href) path.push({ tag: "mark", key: part.normalMentionHighlight ? "mention-mark" : "mark" });
+  else if (part.otherUserMention && !part.href) path.push({ tag: "span", key: "user-mention:" + part.start });
   return path;
 }
 
@@ -58,6 +59,7 @@ function treeFor(parts: readonly ReadablePostPart[], end: number, inline: boolea
 function tagClass(node: Branch): string | undefined {
   const { tag } = node;
   return tag === "a" ? "deck-inline-link" : tag === "mark" ? (node.key === "mention-mark" ? "search-highlight search-highlight--mention" : "search-highlight")
+    : tag === "span" ? "deck-inline-mention"
     : tag === "code" ? "deck-markdown-code" : tag === "pre" ? "deck-markdown-pre"
     : tag === "ul" || tag === "ol" ? "deck-markdown-list"
     : tag === "li" && node.task ? "deck-markdown-task"

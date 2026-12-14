@@ -1,5 +1,5 @@
 import { replaceEmojiShortcodes } from "./emoji";
-import { findPostMentionNames, type PostMentionNames } from "./postMentionNames";
+import { findPostMentionNames, findPostMentionTokens, type PostMentionNames } from "./postMentionNames";
 import { tokenizePostText } from "./postText";
 import { compilePostHighlights, type PostHighlightInput } from "./postHighlights";
 import { parsePostMarkdown, type PostMarkdownRun } from "./postMarkdown";
@@ -15,6 +15,7 @@ export interface ReadablePostPart {
   tableMeta?: PostMarkdownRun["tableMeta"];
   highlighted?: boolean;
   normalMentionHighlight?: boolean;
+  otherUserMention?: boolean;
   tags?: PostMarkdownRun["tags"];
   code?: PostMarkdownRun["code"];
   codeLanguage?: PostMarkdownRun["codeLanguage"];
@@ -31,11 +32,12 @@ function useDisplayLabels(text: string, parts: ReadablePostPart[], names?: PostM
     displayParts.push({ ...part, start: displayText.length, value });
     displayText += value;
   };
-  const copyRawThrough = (end: number) => {
+  const copyRawThrough = (end: number, otherUserMention = false) => {
     while (cursor < end) {
       const part = parts[partIndex];
       const partEnd = part.start + part.value.length;
-      append(part, part.value.slice(cursor - part.start, Math.min(end, partEnd) - part.start));
+      append(otherUserMention ? { ...part, otherUserMention } : part,
+        part.value.slice(cursor - part.start, Math.min(end, partEnd) - part.start));
       cursor = Math.min(end, partEnd);
       if (cursor === partEnd) partIndex++;
     }
@@ -59,7 +61,12 @@ function useDisplayLabels(text: string, parts: ReadablePostPart[], names?: PostM
     }
     if (last < parts.length && parts[last].start < match.end) continue;
     copyRawThrough(match.start);
-    append({ ...first, highlighted, normalMentionHighlight }, match.label);
+    if (match.label === text.slice(match.start, match.end)) {
+      // With no display-name substitution, don't widen a partial search/keyword match.
+      copyRawThrough(match.end, match.otherUser);
+      continue;
+    }
+    append({ ...first, highlighted, normalMentionHighlight, otherUserMention: match.otherUser }, match.label);
     cursor = match.end;
     partIndex = parts[last - 1].start + parts[last - 1].value.length === cursor ? last : last - 1;
   }
@@ -151,6 +158,34 @@ export function formatReadablePost(message: string, terms: PostHighlightInput, m
     return slices;
   });
   return useDisplayLabels(text, highlightedParts, mentionNames);
+}
+
+/** Find only unresolved candidates that really appear as mentions in rendered prose. */
+export function unresolvedPostMentionUsernames(message: string, shouldLookup: (username: string) => boolean, limit: number): string[] {
+  if (!message.includes("@")) return [];
+  const candidates = new Map<string, {otherUser: boolean}>();
+  // A cheap first pass skips Markdown parsing when all visible handles are cached.
+  for (const { username, withoutPunctuation } of findPostMentionTokens(message)) {
+    if (withoutPunctuation.length > 64 || !shouldLookup(withoutPunctuation)) continue;
+    candidates.set(withoutPunctuation, {otherUser: true});
+    if (username !== withoutPunctuation && username.length <= 64 && shouldLookup(username)) {
+      candidates.set(username, {otherUser: true});
+    }
+    if (candidates.size >= limit * 2) break;
+  }
+  if (!candidates.size) return [];
+  const { parts } = formatReadablePost(message, [], candidates);
+  const names = new Set<string>();
+  for (const part of parts) {
+    if (!part.otherUserMention) continue;
+    const name = part.value.slice(1).toLowerCase();
+    if (candidates.has(name)) names.add(name);
+    // Also check the undotted form when the final period is punctuation.
+    const alternative = name.replace(/\.+$/, "");
+    if (candidates.has(alternative)) names.add(alternative);
+    if (names.size >= limit) break;
+  }
+  return [...names].slice(0, limit);
 }
 
 export function getCollapsedTableEnd({ text, parts }: ReturnType<typeof formatReadablePost>): number | null {

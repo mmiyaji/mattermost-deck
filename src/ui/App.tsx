@@ -81,6 +81,7 @@ import {
   isExactMentionUsernameAbsent,
   getMattermostClientConfig,
   getMentionGroupsForUser,
+  getUsersByUsernames,
   getPostsByIds,
   getPostThreadSince,
   getMentionThreadPosts,
@@ -115,7 +116,8 @@ import {
 import { readMattermostHour12, readMattermostTimeZone } from "../mattermost/clockPreferences";
 import { readMattermostNameSettings, resolveTeammateNameFormat, type TeammateNameFormat } from "../mattermost/displayNamePreferences";
 import { getUserLabel, PostNameContext } from "./postName";
-import { buildPostMentionNames, PostMentionNamesContext } from "./postMentionNames";
+import { buildPostMentionNames, PostMentionNamesContext, ResolvePostMentionsContext } from "./postMentionNames";
+import { createPostMentionLookup } from "./postMentionLookup";
 import { PostClockContext, usePostClock, usePostClockValue } from "./postClock";
 import { listenForAppearancePreview } from "./appearancePreviewBridge";
 import {
@@ -3161,6 +3163,10 @@ function PostListItem({
   const membershipNotice = isJoinLeaveNotice(post);
   const nameFormat = useContext(PostNameContext);
   const mentionNames = useContext(PostMentionNamesContext);
+  const resolvePostMentions = useContext(ResolvePostMentionsContext);
+  useEffect(() => {
+    if (isVisible && !membershipNotice) resolvePostMentions?.(post.message);
+  }, [isVisible, membershipNotice, resolvePostMentions, post.message]);
   const { clock, today } = usePostClock();
   // update_at also changes for reactions and metadata; only edit_at means the post was edited.
   const editAt = post.edit_at ?? 0;
@@ -9773,6 +9779,15 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const cacheServerScope = getMattermostUrl("/");
   const savedUserId = state.sessionExpired ? null : state.userId;
   const savedConnectionGeneration = getMattermostConnectionGeneration();
+  const mentionNamesRef = useRef(mentionNames);
+  useLayoutEffect(() => { mentionNamesRef.current = mentionNames; }, [mentionNames]);
+  const mentionLookup = useMemo(() => savedUserId ? createPostMentionLookup({
+    known: name => mentionNamesRef.current?.has(name) ?? false,
+    fetchUsers: getUsersByUsernames,
+    publish: updateUsers,
+    current: () => savedConnectionGeneration === getMattermostConnectionGeneration(),
+  }) : null, [savedUserId, savedConnectionGeneration, updateUsers]);
+  useLayoutEffect(() => () => mentionLookup?.reset(), [mentionLookup]);
   const nativeSavedPosts = useMemo(() => savedUserId ? createNativeSavedPosts({
     current: () => savedConnectionGeneration === getMattermostConnectionGeneration(),
     read: () => getOwnSavedPostIds(savedUserId, savedConnectionGeneration),
@@ -12437,6 +12452,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <PostClockContext.Provider value={postClockValue}>
     <PostNameContext.Provider value={nameFormat}>
     <PostMentionNamesContext.Provider value={mentionNames}>
+    <ResolvePostMentionsContext.Provider value={mentionLookup?.resolve ?? null}>
     <ReplyNotificationContext.Provider value={state.currentUser?.notify_props?.comments}>
     <PostSurroundingUsersContext.Provider value={state.userId ? ensureUsers : null}>
     <ShowPostReactionsContext.Provider value={deckSettings.loaded && deckSettings.showPostReactions}>
@@ -13216,6 +13232,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     </ShowPostReactionsContext.Provider>
     </PostSurroundingUsersContext.Provider>
     </ReplyNotificationContext.Provider>
+    </ResolvePostMentionsContext.Provider>
     </PostMentionNamesContext.Provider>
     </PostNameContext.Provider>
     </PostClockContext.Provider>

@@ -1249,6 +1249,15 @@ export async function isExactMentionUsernameAbsent(username: string): Promise<bo
   }
 }
 
+/** Resolve existing user handles in a single request using the current session. */
+export async function getUsersByUsernames(usernames: string[]): Promise<MattermostUser[]> {
+  if (!usernames.length) return [];
+  const users = await apiPost<MattermostUser[]>("/users/usernames", usernames, {
+    priority: "background", reason: "post-inline-mentions",
+  });
+  return Array.isArray(users) ? users.filter(user => typeof user?.username === "string" && typeof user.id === "string") : [];
+}
+
 export async function getUsersByIds(userIds: string[]): Promise<MattermostUser[]> {
   const now = Date.now();
   pruneUserLookupCache(now);
