@@ -47,6 +47,33 @@ export function mixedPreviewPdf(overLimit = true): Blob {
     page(draw, largeScan),
   ];
   objects[1] = "<< /Type /Pages /Kids [" + pages.join(" ") + "] /Count " + pages.length + " >>";
+  return previewPdf(objects);
+}
+
+/** Zoom on one small corner of a 9.4 MP scan. Each original stripe is
+ * exactly 6 output pixels at the 1560px render cap (CropBox width 260). */
+export function croppedFineScanPdf(): Blob {
+  const dimension = 3072;
+  const rows = Buffer.alloc(dimension * dimension);
+  const stripeRow = Buffer.alloc(dimension);
+  for (let x = 1; x < dimension; x += 2) stripeRow[x] = 255;
+  rows.fill(stripeRow);
+  const raster = deflateSync(rows).toString("latin1");
+  const content = "q 3072 0 0 3072 0 0 cm /FineScan Do Q";
+  const stream = (data: string, dictionary = "") =>
+    "<< " + dictionary + " /Length " + data.length + " >>\nstream\n" + data + "\nendstream";
+  return previewPdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 3072 3072] /CropBox [1024 1024 1284 1284] " +
+      "/Resources << /XObject << /FineScan 5 0 R >> >> /Contents 4 0 R >>",
+    stream(content),
+    stream(raster, "/Type /XObject /Subtype /Image /Width 3072 /Height 3072 /ColorSpace /DeviceGray " +
+      "/BitsPerComponent 8 /Interpolate false /Filter /FlateDecode"),
+  ]);
+}
+
+function previewPdf(objects: string[]): Blob {
   let body = "%PDF-1.5\n";
   const offsets = objects.map((value, index) => {
     const offset = body.length;

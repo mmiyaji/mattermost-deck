@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
-import { mixedPreviewPdf, MIXED_PREVIEW_PAGE_COUNT } from "./pdf-preview-fixture";
+import { croppedFineScanPdf, mixedPreviewPdf, MIXED_PREVIEW_PAGE_COUNT } from "./pdf-preview-fixture";
 
 const baseUrl = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 const stateFile =
@@ -837,6 +837,97 @@ test("mixed PDF scans render or explicitly fall back without hiding valid pages"
     await expect.poll(() => sw.evaluate(async () => (await chrome.runtime.getContexts({
       contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
     })).length)).toBe(0);
+  } finally {
+    await context?.close();
+    if (postId) await apiDelete(token, "/posts/" + postId);
+    await apiDelete(token, "/channels/" + channel.id);
+  }
+});
+
+test("maximum PDF zoom retains fine detail inside a narrow CropBox", async ({}, testInfo) => {
+  const { team, memberUser } = JSON.parse(await fs.readFile(stateFile, "utf8")) as E2EState;
+  const { token } = memberUser;
+  const name = "e2e-fine-scan-" + RUN_ID;
+  const channel = await apiPost<{ id: string }>(token, "/channels", {
+    team_id: team.id, name, display_name: "E2E Cropped Scan " + RUN_ID, type: "O",
+  });
+  let postId: string | undefined;
+  let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
+  try {
+    const id = await uploadFile(token, channel.id, "fine-cropped-scan.pdf", croppedFineScanPdf());
+    postId = (await apiPost<{ id: string }>(token, "/posts", {
+      channel_id: channel.id, message: "E2E Cropped Scan", file_ids: [id],
+    })).id;
+    const extension = path.resolve(process.env.DECK_PDF_TEST_BUILD ?? "dist");
+    context = await chromium.launchPersistentContext("", {
+      channel: "chromium", headless: true, executablePath: process.env.MM_DECK_CHROME_EXECUTABLE,
+      viewport: { width: 1600, height: 900 },
+      args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension],
+    });
+    await context.grantPermissions(["notifications"], { origin: baseUrl });
+    const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const installed = await waitForInstalledOptions(context, sw);
+    await context.addCookies([
+      { name: "MMAUTHTOKEN", value: token, url: baseUrl, httpOnly: true },
+      { name: "MMUSERID", value: memberUser.id, url: baseUrl },
+    ]);
+    await sw.evaluate(({ baseUrl, teamId, channelId }) => chrome.storage.local.set({
+      "mattermostDeck.serverUrl.v1": baseUrl, "mattermostDeck.language.v1": "en",
+      "mattermostDeck.layout.v1": [{ id: "crop", type: "channelWatch", teamId, channelId, width: 350 }],
+      "mattermostDeck.preferredRailWidth.v1": 560, "mattermostDeck.drawerOpen.v1": 1,
+    }), { baseUrl, teamId: team.id, channelId: channel.id });
+    const page = await context.newPage();
+    await installed.close();
+    let requests = 0;
+    page.on("request", request => { if (new URL(request.url()).pathname === "/api/v4/files/" + id) requests++; });
+    await page.goto(new URL(`${team.name}/channels/${name}`, baseUrl + "/").href, { waitUntil: "domcontentloaded" });
+    const read = () => sw.evaluate(async ({ url, id }) => {
+      const tab = (await chrome.tabs.query({})).find(item => item.url === url);
+      if (tab?.id === undefined) return null;
+      const [frame] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [id], func: id => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host);
+          const pdf = root?.querySelector(".deck-pdf-viewer");
+          const img = pdf?.querySelector<HTMLImageElement>(".deck-pdf-page");
+          const card = root?.querySelector(`[data-deck-attachment-id="${id}"]`);
+          const box = card?.getBoundingClientRect();
+          let stripeCenters: number[] | undefined;
+          if (img?.naturalWidth === 1560 && img.naturalHeight === 1560) {
+            const canvas = document.createElement("canvas");
+            canvas.width = 1560;
+            canvas.height = 1;
+            const ctx = canvas.getContext("2d")!;
+            ctx.drawImage(img, 0, 780, 1560, 1, 0, 0, 1560, 1);
+            const rgba = ctx.getImageData(0, 0, 1560, 1).data;
+            stripeCenters = Array.from({ length: 64 }, (_, line) => rgba[((line + 32) * 6 + 3) * 4]);
+          }
+          return { width: img?.naturalWidth, height: img?.naturalHeight, stripeCenters,
+            zoom: pdf?.querySelector("[data-deck-pdf-zoom]")?.textContent,
+            point: box && { x: box.left + box.width / 2, y: box.top + box.height / 2 },
+          };
+        },
+      });
+      return frame?.result;
+    }, { url: page.url(), id });
+    await expect.poll(async () => (await read())?.point, { timeout: 20_000 }).toBeTruthy();
+    const point = (await read())!.point!;
+    expect(requests).toBe(0);
+    await page.mouse.click(point.x, point.y);
+    await expect.poll(async () => (await read())?.width, { timeout: 20_000 }).toBeGreaterThan(0);
+    for (let i = 0; i < 5; i++) await page.keyboard.press("Equal");
+    await expect.poll(read, { timeout: 20_000 }).toMatchObject({ zoom: "300%", width: 1560, height: 1560 });
+    const { stripeCenters } = (await read())!;
+    expect(stripeCenters).toHaveLength(64);
+    const correctLines = stripeCenters!.filter((value, line) => line % 2 === 0 ? value < 48 : value > 207).length;
+    await testInfo.attach("crop-detail", {
+      body: JSON.stringify({ version: await sw.evaluate(() => chrome.runtime.getManifest().version), correctLines, stripeCenters }),
+      contentType: "application/json",
+    });
+    // Permit a bit of raster variability but reject low-contrast or aliased
+    // lines that would hide thin engineering marks/small text in the crop.
+    expect(correctLines, "dark and light source lines at 300%").toBeGreaterThanOrEqual(60);
+    expect(requests).toBe(1);
   } finally {
     await context?.close();
     if (postId) await apiDelete(token, "/posts/" + postId);

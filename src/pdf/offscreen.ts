@@ -1,6 +1,7 @@
 import { isPdfCommand, MAX_PAGE_PIXELS, PDF_TARGET, type PdfResult } from "./protocol";
 
 type PdfJs = typeof import("pdfjs-dist");
+const MAX_SOURCE_IMAGE_PIXELS = 12_000_000;
 type LoadingTask = ReturnType<PdfJs["getDocument"]>;
 type PreviewDocument = {
   worker: InstanceType<PdfJs["PDFWorker"]>;
@@ -67,10 +68,11 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
           worker, wasmUrl: asset("decoders/"),
           data, enableXfa: false, useWasm: false, cMapUrl: asset("cmaps/"),
           cMapPacked: true, standardFontDataUrl: asset("standard_fonts/"),
-          maxImageSize: 12_000_000, useWorkerFetch: true,
-          // A preview cannot use more pixels than its bounded output canvas.
-          // Let the worker downsample oversized source images before transfer.
-          canvasMaxAreaInBytes: 4 * MAX_PAGE_PIXELS,
+          maxImageSize: MAX_SOURCE_IMAGE_PIXELS, useWorkerFetch: true,
+          // Bound the worker's RGBA raster area without PDF.js probing it
+          // with trial canvases. Match the input pixel limit, not the output
+          // limit: a CropBox can use only a small part of a source image.
+          canvasMaxAreaInBytes: 4 * MAX_SOURCE_IMAGE_PIXELS,
         });
         preview.task = task;
         const document = await task.promise;
