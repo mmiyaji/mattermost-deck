@@ -22,15 +22,17 @@ export interface SavedDeckView {
   columns: DeckColumn[];
 }
 
+type ColumnPatch = Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "autoWidthLock" | "autoWidthLockGeneration" | "row" | "customTitle">>;
+
 export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked = false, waitingForChannel = false): [
   DeckColumn[] | null,
   (type: DeckColumnType, defaults?: Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "row" | "customTitle">>, groupRows?: boolean) => string,
   (id: string) => void,
-  (id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "autoWidthLock" | "row" | "customTitle">>) => void,
+  (id: string, patch: ColumnPatch) => void,
   (id: string, direction: "left" | "right") => void,
   (nextColumns: DeckColumn[]) => void,
   (source: string, target: string | null, after: boolean, row?: DeckRow) => void,
-  (preferences: Record<string, unknown>, transform: (columns: DeckColumn[]) => DeckColumn[]) => Promise<void>,
+  () => Promise<void>,
 ] {
   const [columns, setColumns] = useState<DeckColumn[] | null>(null);
   const layoutLoadedRef = useRef(false);
@@ -99,7 +101,7 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
     });
   }, [persistFromCurrent]);
 
-  const updateColumn = useCallback((id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "autoWidthLock" | "row" | "customTitle">>): void => {
+  const updateColumn = useCallback((id: string, patch: ColumnPatch): void => {
     persistFromCurrent((current) =>
       current.map((column) =>
         column.id === id
@@ -134,17 +136,15 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
   const reorderColumn = useCallback((source: string, target: string | null, after: boolean, row?: DeckRow) => {
     persistFromCurrent(current => movePaneRelative(current, source, target, after, row));
   }, [persistFromCurrent]);
-  // A confirmed trial changes the mode and its layout together. If the
-  // storage write fails, leave both the persisted layout and React state alone.
-  const commitLayoutPreferences = useCallback(async (preferences: Record<string, unknown>, transform: (columns: DeckColumn[]) => DeckColumn[]) => {
-    if (!storageKey || !columns || !layoutLoadedRef.current || loadedKeyRef.current !== storageKey) throw new Error("Layout is not loaded");
-    const next = transform(columns);
-    await chrome.storage.local.set(next === columns ? preferences : { ...preferences, [storageKey]: next });
-    if (next !== columns && loadedKeyRef.current === storageKey) {
-      setColumns(current => current === columns ? next : current);
+  // Catch this tab up after keeping a trial. Never save its stale pane list.
+  const refreshLayout = useCallback(async () => {
+    if (!storageKey || !columns || !layoutLoadedRef.current || loadedKeyRef.current !== storageKey) return;
+    const latest = await loadDeckLayout(storageKey);
+    if (loadedKeyRef.current === storageKey && JSON.stringify(latest) !== JSON.stringify(columns)) {
+      setColumns(current => current === columns ? latest : current);
     }
   }, [storageKey, columns]);
-  return [loadedKeyRef.current === storageKey ? columns : null, addColumn, removeColumn, updateColumn, moveColumn, persist, reorderColumn, commitLayoutPreferences];
+  return [loadedKeyRef.current === storageKey ? columns : null, addColumn, removeColumn, updateColumn, moveColumn, persist, reorderColumn, refreshLayout];
 }
 
 export function useRecentTargets(): [RecentChannelTarget[], (target: RecentChannelTarget) => void] {

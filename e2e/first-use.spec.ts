@@ -125,6 +125,13 @@ async function firstUseFixture(legacyBuild?: string) {
 
     return {
       get page() { return page; }, origin, alternateOrigin, set, read, dispose,
+      openSecondTab: async () => {
+        const tab = await context!.newPage();
+        await tab.setViewportSize(page.viewportSize()!);
+        await tab.goto(origin + fixturePage + "?deck-second-tab");
+        return { inspect: () => inspect(worker, tab), click: (selector: string) => click(worker, tab, selector),
+          reload: () => tab.reload() };
+      },
       remove: (keys: string[]) => worker.evaluate(keys => chrome.storage.local.remove(keys), keys),
       version: () => worker.evaluate(() => chrome.runtime.getManifest().version),
       activeUrl: () => worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.url),
@@ -305,6 +312,7 @@ async function inspect(worker: Worker, page: Page) {
           featureNotice: root.querySelector(".deck-feature-update")?.textContent ?? null,
           widthHandles: root.querySelectorAll(".deck-column-resize").length,
           widthLocks: [...root.querySelectorAll<HTMLElement>("[data-pane-width-locked]")].map(frame => frame.dataset.paneId),
+          storageAlert: root.querySelector('.deck-favorites-error[role="alert"]')?.textContent ?? null,
           fullHeightPane: root.querySelector<HTMLElement>("[data-pane-full-height]")?.dataset.paneId,
           paneWidthMode: root.querySelector("[data-pane-width-mode][aria-pressed=true]")?.getAttribute("data-pane-width-mode"),
           split: root.querySelector(".deck-row-resize")?.getAttribute("aria-valuenow"),
@@ -1008,6 +1016,7 @@ test("a skipped-release feature banner respects the installed version, settings,
 
 const trialOriginKey = "mattermostDeck.featureUpdateOrigin.v1";
 const trialModeKey = "mattermostDeck.autoFitPaneWidths.v1";
+const trialLockGenerationKey = trialModeKey + ":lockGeneration";
 const trialDismissalKey = "mattermostDeck.featureUpdateDismissed.v1:auto-pane-width";
 const trialReleaseKey = "mattermostDeck.releaseNotice.v1";
 const trialBar = ".deck-feature-update";
@@ -1016,6 +1025,7 @@ const trialSecondary = trialBar + " .deck-feature-update-secondary";
 
 async function withAutoWidthUpgrade(
   run: (fixture: Awaited<ReturnType<typeof firstUseFixture>>) => Promise<void>,
+  { rejectKeepOnce = false } = {},
 ) {
   const futureBuild = await fs.mkdtemp(path.join(os.tmpdir(), "deck-auto-width-notice-"));
   let fixture: Awaited<ReturnType<typeof firstUseFixture>> | undefined;
@@ -1023,6 +1033,23 @@ async function withAutoWidthUpgrade(
     await replaceUnpackedFiles(path.resolve("dist"), futureBuild);
     const manifestFile = path.join(futureBuild, "manifest.json");
     const manifest = JSON.parse(await fs.readFile(manifestFile, "utf8"));
+    if (rejectKeepOnce) {
+      manifest.content_scripts.unshift({ matches: ["http://127.0.0.1/*"], js: ["reject-keep-once.js"], run_at: "document_start" });
+      await fs.writeFile(path.join(futureBuild, "reject-keep-once.js"), `
+        (() => {
+          let rejected = false;
+          const set = chrome.storage.local.set.bind(chrome.storage.local);
+          chrome.storage.local.set = async values => {
+            if (!rejected && values[${JSON.stringify(trialModeKey)}] === true &&
+                values[${JSON.stringify(trialDismissalKey)}] === true) {
+              rejected = true;
+              throw new Error("Injected keep failure");
+            }
+            return set(values);
+          };
+        })();
+      `);
+    }
     await fs.writeFile(manifestFile, JSON.stringify({ ...manifest, version: "1.6.2" }));
     fixture = await firstUseFixture(futureBuild);
     await fixture.page.setViewportSize({ width: 1680, height: 960 });
@@ -1093,6 +1120,7 @@ test("the auto width trial preserves manual widths and locks until explicitly ke
       const saved = await qa.read();
       for (const [key, value] of Object.entries(keys)) expect(saved[key], key).toEqual(value);
       expect(saved[trialDismissalKey]).toBeUndefined();
+      expect(saved[trialLockGenerationKey]).toBeUndefined();
     };
     await expectOffer();
     const original = await layoutState();
@@ -1140,8 +1168,8 @@ test("the auto width trial preserves manual widths and locks until explicitly ke
     expect(await layoutState()).toEqual(fitted);
     await expect.poll(async () => {
       const saved = await qa.read();
-      return { mode: saved[trialModeKey], dismissed: saved[trialDismissalKey], layout: saved[layoutKey] };
-    }).toEqual({ mode: true, dismissed: true, layout: panes.map(({autoWidthLock: _lock, ...pane}) => pane) });
+      return { mode: saved[trialModeKey], dismissed: saved[trialDismissalKey], layout: saved[layoutKey], generation: saved[trialLockGenerationKey] };
+    }).toEqual({ mode: true, dismissed: true, layout: panes, generation: expect.any(String) });
     await qa.page.reload();
     await expect.poll(qa.inspect).toMatchObject({ paneIds: panes.map(pane => pane.id), fullHeightPane: "tall",
       split: "61", autoPaneWidths: true, widthLocks: [], featureNotice: null });
@@ -1150,4 +1178,87 @@ test("the auto width trial preserves manual widths and locks until explicitly ke
     await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: false, featureNotice: null });
     expect(await layoutState()).toEqual(original);
   });
+});
+
+test("keeping the auto width trial retains pane edits from another tab", async () => {
+  await withAutoWidthUpgrade(async qa => {
+    const panes = [{ id: "mentions", type: "mentions", width: 290, autoWidthLock: 430 },
+      { id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 300 }];
+    await qa.set({ ...autoWidthUpgrade, [layoutKey]: panes, [trialModeKey]: false, "mattermostDeck.railWidth.v1": 850 });
+    await qa.open();
+    await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions", "watch"], featureNotice: expect.stringContaining("Try auto width") });
+    await qa.click(trialPrimary);
+    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, widthLocks: [], featureNotice: expect.stringContaining("Keep auto width") });
+
+    const otherTab = await qa.openSecondTab();
+    const add = 'button[aria-controls="mattermost-deck-add-menu"]';
+    const addMentions = '#mattermost-deck-add-menu [data-pane-add-kind="mentions"]';
+    await expect.poll(otherTab.inspect).toMatchObject({ paneIds: ["mentions", "watch"] });
+    await otherTab.click(add);
+    await otherTab.click(addMentions);
+    const storedPanes = async () => (await qa.read())[layoutKey] as { id: string }[];
+    await expect.poll(async () => (await storedPanes()).map(pane => pane.id)).toEqual(["mentions", "watch", expect.any(String)]);
+    const edited = await storedPanes();
+    const editedIds = edited.map(pane => pane.id);
+
+    await qa.page.bringToFront();
+    await qa.click(trialPrimary);
+    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, featureNotice: null, widthLocks: [], paneIds: editedIds });
+    await expect.poll(otherTab.inspect).toMatchObject({ autoPaneWidths: true, featureNotice: null, widthLocks: [], paneIds: editedIds });
+    expect(await storedPanes()).toEqual(edited);
+    await otherTab.reload();
+    await expect.poll(otherTab.inspect).toMatchObject({ autoPaneWidths: true, paneIds: editedIds });
+
+    // A's next edit must also start from the refreshed list, not the old trial's two panes.
+    await qa.page.bringToFront();
+    await qa.click(add);
+    await qa.click(addMentions);
+    await expect.poll(async () => (await storedPanes()).map(pane => pane.id)).toEqual([...editedIds, expect.any(String)]);
+
+    // A new per-pane lock is in the new generation and survives reload.
+    await qa.click('[data-pane-id="mentions"] .deck-column-resize');
+    await qa.page.keyboard.press("ArrowRight");
+    await expect.poll(qa.inspect).toMatchObject({ widthLocks: ["mentions"] });
+    await expect.poll(async () => (await storedPanes())[0]).toMatchObject({
+      width: 290, autoWidthLock: expect.any(Number), autoWidthLockGeneration: (await qa.read())[trialLockGenerationKey],
+    });
+    await qa.page.reload();
+    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, widthLocks: ["mentions"] });
+
+    // The normal View command shares the same width-only reset.
+    const allPanes = await storedPanes();
+    await qa.click('button[aria-controls="mattermost-deck-views-menu"]');
+    await qa.click('[data-pane-width-mode="manual"]');
+    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: false, paneWidthMode: "manual" });
+    await qa.click('[data-pane-width-mode="auto"]');
+    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, paneWidthMode: "auto", widthLocks: [] });
+    expect(await storedPanes()).toEqual(allPanes);
+  });
+});
+
+test("a failed auto width keep leaves the original mode and the trial can be retried", async () => {
+  await withAutoWidthUpgrade(async qa => {
+    const panes = [{ id: "mentions", type: "mentions", width: 280, autoWidthLock: 430 },
+      { id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id }];
+    await qa.set({ ...autoWidthUpgrade, [layoutKey]: panes, [trialModeKey]: false });
+    await qa.open();
+    await expect.poll(qa.inspect).toMatchObject({ featureNotice: expect.stringContaining("Try auto width"), autoPaneWidths: false });
+    await qa.click(trialPrimary);
+    await expect.poll(qa.inspect).toMatchObject({ featureNotice: expect.stringContaining("Keep auto width"), autoPaneWidths: true });
+    await qa.click(trialPrimary);
+    await expect.poll(qa.inspect).toMatchObject({
+      featureNotice: expect.stringContaining("Keep auto width"), autoPaneWidths: true,
+      storageAlert: expect.stringContaining("Settings could not be loaded or saved"),
+    });
+    const afterFailure = await qa.read();
+    expect(afterFailure[layoutKey]).toEqual(panes);
+    expect(afterFailure[trialModeKey]).toBe(false);
+    expect(afterFailure[trialDismissalKey]).toBeUndefined();
+    expect(afterFailure[trialLockGenerationKey]).toBeUndefined();
+    await qa.click('.deck-favorites-error[role="alert"] button:last-child');
+    await qa.click(trialPrimary);
+    await expect.poll(qa.inspect).toMatchObject({ featureNotice: null, autoPaneWidths: true, widthLocks: [] });
+    await expect.poll(async () => (await qa.read())[trialModeKey]).toBe(true);
+    expect((await qa.read())[layoutKey]).toEqual(panes);
+  }, { rejectKeepOnce: true });
 });

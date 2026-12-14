@@ -30,19 +30,37 @@ export interface DeckColumn {
   width?: number;
   /** A per-pane width override in Auto-fit, separate from the manual width. */
   autoWidthLock?: number;
+  /** Untagged locks belong to the legacy generation. */
+  autoWidthLockGeneration?: string;
   row?: DeckRow;
   /** An optional full-height pane in stacked views; its row and width stay restorable. */
   fullHeight?: true;
   customTitle?: string;
 }
 
-export function clearAutoWidthLocks(columns: DeckColumn[]): DeckColumn[] {
-  if (!columns.some(column => column.autoWidthLock !== undefined)) return columns;
+export function normaliseAutoWidthGeneration(value: unknown): string | undefined {
+  return typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value) ? value : undefined;
+}
+
+export function effectiveAutoWidthLock(column: DeckColumn | undefined, generation: string | undefined): number | undefined {
+  return column?.autoWidthLockGeneration === generation ? column?.autoWidthLock : undefined;
+}
+
+/** Saved sets and exported JSON carry only effective locks, not their live storage generation. */
+export function snapshotPaneWidths(columns: DeckColumn[], generation: string | undefined): DeckColumn[] {
   return columns.map(column => {
-    if (column.autoWidthLock === undefined) return column;
-    const { autoWidthLock: _lock, ...remaining } = column;
-    return remaining;
+    if (column.autoWidthLockGeneration === undefined && generation === undefined) return column;
+    if (column.autoWidthLockGeneration === undefined && column.autoWidthLock === undefined) return column;
+    const width = effectiveAutoWidthLock(column, generation);
+    const { autoWidthLock: _lock, autoWidthLockGeneration: _generation, ...remaining } = column;
+    return width === undefined ? remaining : { ...remaining, autoWidthLock: width };
   });
+}
+
+/** Put the saved snapshot's locks in the live layout's current generation. */
+export function restorePaneWidths(columns: DeckColumn[], generation: string | undefined): DeckColumn[] {
+  return columns.map(column => column.autoWidthLock !== undefined && column.autoWidthLockGeneration !== generation
+    ? { ...column, autoWidthLockGeneration: generation } : column);
 }
 
 export const STORAGE_KEY = "mattermostDeck.layout.v1";
