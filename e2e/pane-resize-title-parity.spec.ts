@@ -143,6 +143,8 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
           target.scrollIntoView({ block: "nearest", inline: "nearest" });
         }
         const box = target?.getBoundingClientRect();
+        const toolPane = target?.closest(".deck-column-actions")?.closest(".deck-column");
+        const titleBox = toolPane?.querySelector(".deck-column-heading h2")?.getBoundingClientRect();
         // Own the visible seam, not the center of an intentionally wider hitbox.
         const cue = target?.matches(".deck-column-resize") ? target.querySelector("span")?.getBoundingClientRect() : null;
         const clickBox = cue ?? box;
@@ -162,6 +164,11 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
           collapsed: shell.classList.contains("deck-shell--collapsed"),
           railWidth: Math.round(shell.getBoundingClientRect().width),
           topbarHeight: shadow.querySelector(".deck-topbar")?.getBoundingClientRect().height,
+          topbarBottomPadding: getComputedStyle(shadow.querySelector(".deck-topbar")!).paddingBottom,
+          paneHeaderTool: toolPane && titleBox && box?.width ? {
+            topInset: Math.round(box.top - toolPane.getBoundingClientRect().top),
+            titleCenterDelta: Math.round(box.top + box.height / 2 - titleBox.top - titleBox.height / 2),
+          } : null,
           verticalWorkspaceOverflow: scroll.scrollHeight - scroll.clientHeight,
           handles: shadow.querySelectorAll(".deck-column-resize").length,
           widthGuides: [...shadow.querySelectorAll<HTMLElement>(".deck-width-guide:not([hidden])")].map(guide => ({
@@ -233,8 +240,11 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
         await page.keyboard.press("Escape");
       };
       await expect.poll(() => inspect(watch), { timeout: 15_000 }).toMatchObject({
-        auto: false, handles: 2, collapsed: false, railWidth: 940, target: { width: 320 },
+        auto: false, handles: 2, collapsed: false, railWidth: 940, topbarHeight: 52, topbarBottomPadding: "6px", target: { width: 320 },
       });
+      for (const action of [INLINE_SEARCH, INLINE_FOCUS]) {
+        await expect.poll(() => inspect(watch + action)).toMatchObject({ paneHeaderTool: { topInset: 11, titleCenterDelta: 0 } });
+      }
       await expect.poll(() => inspect(watch + INLINE_MEMBER)).toMatchObject({ target: { text: "3" } });
       const initialLabelWidth = await geometry(" .deck-title-with-icon > span:last-child");
       expect(initialLabelWidth).toBeGreaterThan(40);
@@ -289,6 +299,9 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
 
       await setWidthMode("auto");
       await expect.poll(async () => (await width()) ?? 0).toBeGreaterThan(350);
+      for (const action of [INLINE_SEARCH, INLINE_FOCUS]) {
+        await expect.poll(() => inspect(watch + action)).toMatchObject({ paneHeaderTool: { topInset: 7, titleCenterDelta: 0 } });
+      }
       await click(watch + INLINE_SEARCH, watch);
       await expect.poll(() => inspect(watch + SEARCH_INPUT)).toMatchObject({ target: { focused: true } });
       await page.keyboard.type(sampleText);
@@ -465,7 +478,8 @@ test("Deck header keeps its height when a taller workspace loads into a short wi
   await withFixture(layout, "twoRows", true, async ({ page, inspect, errors }) => {
     await expect.poll(() => inspect()).toMatchObject({ tall: { body: true }, rows: [{ widths: [expect.any(Number)] }, { widths: [expect.any(Number)] }, { widths: [expect.any(Number)] }] });
     const header = (await inspect())!.topbarHeight!;
-    expect(header).toBeGreaterThanOrEqual(36);
+    expect(header).toBe(52);
+    expect((await inspect())?.topbarBottomPadding).toBe("6px");
     await page.setViewportSize({ width: 1780, height: 460 });
     await expect.poll(async () => (await inspect())?.verticalWorkspaceOverflow).toBeGreaterThan(100);
     expect(Math.abs((await inspect())!.topbarHeight! - header)).toBeLessThan(1);

@@ -131,9 +131,6 @@ export const railCssText = `
   .deck-topbar--compact {
     gap: 10px;
     padding-right: 12px;
-    /* Let the workspace provide the gutter below the bar in either width mode. */
-    min-height: 0;
-    padding-block-end: 0;
   }
 
   .deck-topbar--collapsed {
@@ -1248,7 +1245,7 @@ export const railCssText = `
     width: var(--deck-column-width);
     min-width: var(--deck-column-width);
     max-width: var(--deck-column-width);
-    padding: 6px var(--deck-pane-pad-inline) var(--deck-pane-pad-end);
+    padding: var(--deck-pane-top-inset, 6px) var(--deck-pane-pad-inline) var(--deck-pane-pad-end);
     border-radius: 10px;
     background: var(--deck-panel);
     border: 1px solid var(--deck-border);
@@ -1290,12 +1287,11 @@ export const railCssText = `
 
   .deck-column:has(> .deck-column-header) {
     --deck-pane-content-gap: 6px;
-    padding-block-start: 4px;
   }
 
   .deck-column-header, .deck-pane-order-grip {
-    /* Common tight rhythm; text scaling and touch still get room to grow. */
-    --deck-pane-title-height: max(28px, calc(20px * var(--deck-font-scale) + 6px));
+    /* Keep the 36px toolbar buttons inside the title row, at any pane width. */
+    --deck-pane-title-height: max(36px, calc(20px * var(--deck-font-scale) + 6px));
     --deck-pane-meta-height: max(18px, calc(18px * var(--deck-font-scale) + 1px));
   }
   .deck-column-header {
@@ -3926,7 +3922,7 @@ export const railCssText = `
 
 
   .deck-columns { width: max-content; }
-  .deck-pane-frame { position: relative; container: deck-pane / inline-size; }
+  .deck-pane-frame { --deck-pane-top-inset: 6px; position: relative; container: deck-pane / inline-size; }
   .deck-columns:not(.deck-columns--two-rows):not(.deck-columns--focus) .deck-column-row:nth-child(2) { display: none; }
   .deck-column-row { display: flex; gap: var(--deck-pane-gap); flex: none; width: max-content; height: 100%; min-height: 0; }
   .deck-columns--focus .deck-column-row { flex: 1 1 auto; width: 100%; min-width: 0; }
@@ -4826,9 +4822,8 @@ ${tooltipCss}
     font: inherit; cursor: grab; touch-action: none; user-select: none;
   }
   .deck-column:has(> .deck-column-header) ~ .deck-pane-order-grip {
-    /* Keep header ink and the full grip hit area. The separator sits 5px
-       past the two text rows (4px top padding + 3px gap - 2px grip inset). */
-    background: linear-gradient(transparent calc(var(--deck-pane-title-height) + var(--deck-pane-meta-height) + 5px),
+    /* Align the grip tint with the header divider (top inset + 3px gap - 2px grip inset). */
+    background: linear-gradient(transparent calc(var(--deck-pane-title-height) + var(--deck-pane-meta-height) + var(--deck-pane-top-inset) + 1px),
       var(--deck-order-shade) 0);
   }
   .deck-pane-order-grip:hover {
