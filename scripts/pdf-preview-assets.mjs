@@ -23,6 +23,17 @@ export async function buildPreviewWorker(source) {
   insertBefore('const msg = `Unable to decode inline image: "${reason}".`;');
   insertBefore("const transfers = imgData ? [imgData.bitmap || imgData.data.buffer] : null;",
     "if (!imgData) " + notify);
+  // A Deck page is read back to PNG, not presented on these worker canvases.
+  // Keep the pixel upload/readback stages in software but retain PDF.js's
+  // transferable bitmap and native image decoder paths.
+  function preferSoftwareCanvas(anchor) {
+    if (source.split(anchor).length !== 2) throw new Error("Unexpected PDF.js scan canvas: " + anchor);
+    source = source.replace(anchor, anchor.replace('getContext("2d")', 'getContext("2d", { willReadFrequently: true })'));
+  }
+  preferSoftwareCanvas('const ctx = canvas.getContext("2d");\n      const imgData = ctx.createImageData(width, height);');
+  preferSoftwareCanvas('ctx = canvas.getContext("2d");\n      canvasImgData = ctx.createImageData(drawWidth, drawHeight);');
+  preferSoftwareCanvas('const ctx = canvas.getContext("2d");\n    let imgData;');
+  preferSoftwareCanvas('const ctx = canvas.getContext("2d");\n      ctx.drawImage(bitmap, 0, 0, prevWidth, prevHeight, 0, 0, newWidth, newHeight);');
   const { code } = await transform(source, { format: "esm", target: "chrome120", minify: true, legalComments: "inline" });
   // esbuild does not treat Mozilla's @licstart notice as a legal comment.
   const notice = source.slice(0, source.indexOf("*/") + 2);

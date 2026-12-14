@@ -68,6 +68,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
           data, enableXfa: false, useWasm: false, cMapUrl: asset("cmaps/"),
           cMapPacked: true, standardFontDataUrl: asset("standard_fonts/"),
           maxImageSize: 12_000_000, useWorkerFetch: true,
+          // A preview cannot use more pixels than its bounded output canvas.
+          // Let the worker downsample oversized source images before transfer.
+          canvasMaxAreaInBytes: 4 * MAX_PAGE_PIXELS,
         });
         preview.task = task;
         const document = await task.promise;

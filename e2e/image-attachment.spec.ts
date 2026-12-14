@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
-import { mixedPreviewPdf } from "./pdf-preview-fixture";
+import { mixedPreviewPdf, MIXED_PREVIEW_PAGE_COUNT } from "./pdf-preview-fixture";
 
 const baseUrl = process.env.MATTERMOST_BASE_URL ?? "http://127.0.0.1:8066";
 const stateFile =
@@ -809,7 +809,7 @@ test("mixed PDF scans render or explicitly fall back without hiding valid pages"
       await page.mouse.click(target.x, target.y);
     };
     const check = (number: number, sample?: number[]) => expect.poll(read, { timeout: 15_000 }).toMatchObject({
-      open: true, count: number + " / 7", originalControls: 4,
+      open: true, count: number + " / " + MIXED_PREVIEW_PAGE_COUNT, originalControls: 4,
       ...(sample ? { image: true, sample } : { image: false, status: /[Oo]pen.*download/ }),
     });
     await expect.poll(async () => (await read())?.card, { timeout: 20_000 }).toBeTruthy();
@@ -823,12 +823,14 @@ test("mixed PDF scans render or explicitly fall back without hiding valid pages"
     await click("next"); await check(5, [255, 255, 255, 255, 255, 255]); // Intentionally blank.
     await click("next"); await check(6); // Omitted image alone.
     await click("next"); await check(7, [255, 0, 0, 255, 0, 0]);
+    await click("next"); await check(8, scan); // Baseline JPEG with black/white halves.
+    await click("next"); await check(9, scan); // 7.1 MP still renders, not the size-limit fallback.
     await page.keyboard.press("Home");
     await check(1, [0, 0, 255, 0, 0, 255]);
     for (let n = 0; n < 3; n++) await page.keyboard.press("PageDown");
     await check(4);
     await page.keyboard.press("End");
-    await check(7, [255, 0, 0, 255, 0, 0]);
+    await check(9, scan);
     expect(requests).toBe(1);
     await page.keyboard.press("Escape");
     await expect.poll(read).toMatchObject({ open: false, focused: true });
