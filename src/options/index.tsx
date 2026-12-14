@@ -2641,6 +2641,14 @@ function OptionsApp(): React.JSX.Element {
   };
   const currentReleaseNotes = useMemo(() => {
     if (!releaseNotice) return null;
+    if (releaseNotice.version === "1.6.2") {
+      return {
+        title: "v1.6.2",
+        added: [t("options.releaseNote162AutoWidth")],
+        changed: [t("options.releaseNote162PaneTools"), t("options.releaseNote162Mentions")],
+        fixed: [t("options.releaseNote162PdfMemory"), t("options.releaseNote162ReviewMemory")],
+      } satisfies ReleaseNotes;
+    }
     if (releaseNotice.version === "1.6.1") {
       return {
         title: "v1.6.1",
