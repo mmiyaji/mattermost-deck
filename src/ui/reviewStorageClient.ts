@@ -9,8 +9,9 @@ export function isReviewContextInvalidated(error: string | null): boolean {
   return typeof error === "string" && /extension context invalidated/i.test(error) || error === UNKNOWN_MESSAGE_TYPE_ERROR;
 }
 export function reviewStorageClient(prefix: string) {
-  const request = async (operation: "get" | "write", sets?: Record<string, unknown>, removes?: string[]) => {
-    const response = await chrome.runtime.sendMessage({ type: REQUEST, prefix, operation, sets, removes });
+  const request = async (operation: "get" | "write" | "tombstone",
+    data?: { sets?: Record<string, unknown>; removes?: string[]; ids?: string[] }) => {
+    const response = await chrome.runtime.sendMessage({ type: REQUEST, prefix, operation, ...data });
     if (!response?.success) throw new Error(response?.error ?? "Review storage is unavailable");
     if (operation === "get" && (!response.values || typeof response.values !== "object" || Array.isArray(response.values))) {
       throw new Error("Invalid review storage response");
@@ -19,7 +20,8 @@ export function reviewStorageClient(prefix: string) {
   };
   return {
     get: async (_keys: null): Promise<Record<string, unknown>> => (await request("get")).values ?? {},
-    set: async (sets: Record<string, unknown>) => { await request("write", sets); },
-    remove: async (removes: string[]) => { await request("write", {}, removes); },
+    set: async (sets: Record<string, unknown>) => { await request("write", { sets }); },
+    remove: async (removes: string[]) => { await request("write", { removes }); },
+    tombstone: async (ids: string[]) => { await request("tombstone", { ids }); },
   };
 }

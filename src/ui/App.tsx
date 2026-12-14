@@ -33,7 +33,7 @@ import { PostThreadPreview } from "./PostThreadPreview";
 import { jumpToNativePost } from "./NativePostJump";
 import { PostSurroundingPanel, PostSurroundingUsersContext, usePostDetail, type OpenPostSurrounding } from "./PostSurrounding";
 import { SearchFilterControls, type SearchFilterOption } from "./SearchFilterControls";
-import { useMentionReview } from "./mentionReview";
+import { ingestReview, recordKnownReviewDeletions, reviewPrefix, reviewScope, useMentionReview } from "./mentionReview";
 import { shouldReuseMentionTeamScan, mentionTeamUnreadSignature, canSkipEmptyMentionTeamSearch } from "./mentionScanPlan";
 import { mentionScanSignature, rememberMentionScan } from "./mentionScanCache";
 import { startVisiblePolling } from "./visiblePolling";
@@ -4177,7 +4177,20 @@ function MentionsColumn({
 }): React.JSX.Element {
   const collapsedReplyThreads = currentUser?.collapsed_reply_threads === true;
   const feedContext = JSON.stringify([getMattermostUrl("/"), currentUserId, username, column.teamId, teams.map(team => team.id).sort(), currentUser?.notify_props, currentUser?.mention_group_names]);
-  const review = useMentionReview(getMattermostUrl("/"), currentUserId ?? "", column.teamId);
+  const accountReviewPrefix = currentUserId ? reviewPrefix(getMattermostUrl("/"), currentUserId) : null;
+  const review = useMentionReview(feedHasReview ? accountReviewPrefix : null, column.teamId);
+  const reviewMode = Boolean(column.mentionReview);
+  const previousReviewMode = useRef({ reviewMode, feedHasReview });
+  const [retiredReviewViews, retireReviewView] = useState(0);
+  useLayoutEffect(() => {
+    const previous = previousReviewMode.current;
+    previousReviewMode.current = { reviewMode, feedHasReview };
+    // Retire DOM handlers only when the view stops showing or sharing Review
+    // history. Opening/duplicating Review should not reset live pane controls.
+    if ((previous.reviewMode && !reviewMode) || (previous.feedHasReview && !feedHasReview)) {
+      retireReviewView(current => current + 1);
+    }
+  }, [reviewMode, feedHasReview]);
   const exclusionContext = JSON.stringify([getMattermostUrl("/"), currentUserId]);
   const exclusions = useMentionExclusions(getMattermostUrl("/"), currentUserId);
   const [showExcluded, setShowExcluded] = useState(false);
@@ -4217,7 +4230,7 @@ function MentionsColumn({
   // so apply the same filter here and never store channel noise. Being added
   // to a channel stays a mention; every other system message is not.
   const isReviewablePost = (post: MattermostPost) => {
-    if (post.user_id === currentUserId) return false;
+    if (post.user_id === currentUserId || deletedPostIdsRef.current?.has(post.id)) return false;
     if (post.type?.startsWith("system_")) {
       return post.type === "system_add_to_channel" && post.props?.addedUserId === currentUserId;
     }
@@ -4230,9 +4243,12 @@ function MentionsColumn({
     return activeChannelIds === null || activeChannelIds[post.channel_id] === true;
   };
   const captureReview = (posts: MattermostPost[]) => {
-    if (!currentUserId || !reviewEnabledRef.current) return;
+    if (!accountReviewPrefix || !reviewEnabledRef.current) return;
     const storable = posts.filter(isReviewablePost);
-    if (storable.length) void review.ingest(storable).catch(() => undefined);
+    if (storable.length) {
+      void ingestReview(accountReviewPrefix, reviewScope(column.teamId), storable,
+        id => !deletedPostIdsRef.current?.has(id)).catch(() => undefined);
+    }
   };
   const availableTeamIdsSignature = teams.map((team) => team.id).join(",");
   const teamIds = useMemo(
@@ -6314,7 +6330,9 @@ function MentionsColumn({
             // missing/inaccessible ID, it can safely hide the durable review
             // entry without erasing the user's confirmation judgment.
             const deletedReviewIds = checkedPosts.filter(post => (post.delete_at ?? 0) > 0).map(post => post.id);
-            if (deletedReviewIds.length) void review.remove(deletedReviewIds).catch(() => undefined);
+            if (accountReviewPrefix && deletedReviewIds.length) {
+              void recordKnownReviewDeletions(accountReviewPrefix, deletedReviewIds).catch(() => undefined);
+            }
             const reconciledPosts = await validateEditedPosts(
               checkedPosts.filter(
                 (post) => (post.delete_at ?? 0) === 0,
@@ -6899,27 +6917,26 @@ function MentionsColumn({
   }, [channelDirectory, ensureUsers, postState.posts, mentionCacheActiveForContext, mentionCacheState.posts, feedOwner, feedHasReview, review.entries]);
 
   const nameFormat = useContext(PostNameContext);
-  const renderPostMeta = useCallback(
-    (post: MattermostPost) => {
-      const channel = channelDirectory[post.channel_id];
-      if (!channel) {
-        // Keep the metadata line box stable while channel details are loading.
-        // Otherwise the late label changes every card's height and moves the
-        // scroll anchor during mention-cache revalidation.
-        return <PendingPostMeta />;
-      }
+  // Used only by the current render, not as a stable list prop. Memoizing
+  // this closure can hold the creating render's Review posts after exit.
+  const renderPostMeta = (post: MattermostPost) => {
+    const channel = channelDirectory[post.channel_id];
+    if (!channel) {
+      // Keep the metadata line box stable while channel details are loading.
+      // Otherwise the late label changes every card's height and moves the
+      // scroll anchor during mention-cache revalidation.
+      return <PendingPostMeta />;
+    }
 
-      const channelLabel = getChannelLabel(channel, userDirectory, memberDirectory, null, nameFormat);
-      if (channel.type === "D" || channel.type === "G") {
-        const kindLabel = getChannelKindLabel(channel);
-        return channel.type === "G" ? `${text.groupDirectMessage} / ${channelLabel}` : `${text.directMessage} / ${channelLabel}`;
-      }
+    const channelLabel = getChannelLabel(channel, userDirectory, memberDirectory, null, nameFormat);
+    if (channel.type === "D" || channel.type === "G") {
+      const kindLabel = getChannelKindLabel(channel);
+      return channel.type === "G" ? `${text.groupDirectMessage} / ${channelLabel}` : `${text.directMessage} / ${channelLabel}`;
+    }
 
-      const teamLabel = channel.team_id ? teamDirectory[channel.team_id]?.display_name || teamDirectory[channel.team_id]?.name : null;
-      return teamLabel ? `${channelLabel} / ${teamLabel}` : channelLabel;
-    },
-    [channelDirectory, memberDirectory, teamDirectory, userDirectory, nameFormat],
-  );
+    const teamLabel = channel.team_id ? teamDirectory[channel.team_id]?.display_name || teamDirectory[channel.team_id]?.name : null;
+    return teamLabel ? `${channelLabel} / ${teamLabel}` : channelLabel;
+  };
 
   const handleLoadMore = async () => {
     if (teamIds.length === 0 || !currentUser || !mentionSearchTerms || postState.loadingMore || !postState.hasMore) {
@@ -7091,16 +7108,27 @@ function MentionsColumn({
     visiblePosts,
   ]);
 
-  // deletedPostIds is a global rolling buffer: only tombstone ids this review store holds, once each.
-  const tombstonedRef = useRef(new Set<string>());
-  useEffect(() => { tombstonedRef.current = new Set(); }, [currentUserId]);
+  const pendingReviewRechecks = useMemo(() => new Set<string>(), [accountReviewPrefix]);
   useEffect(() => {
-    if (!currentUserId || !deletedPostIds.length || !feedOwner) return;
-    const ids = review.untombstoned(deletedPostIds).filter(id => !tombstonedRef.current.has(id));
-    if (!ids.length) return;
-    ids.forEach(id => tombstonedRef.current.add(id));
-    void review.remove(ids).catch(() => ids.forEach(id => tombstonedRef.current.delete(id)));
-  }, [currentUserId, deletedPostIds, feedOwner, review.values]);
+    if (!feedOwner || !feedHasReview || !accountReviewPrefix || !deletedPostIds.length || !review.ready) return;
+    // If another tab was still capturing a post when its deletion first
+    // arrived, the membership can appear after the initial keys-only check.
+    // Reconcile it while the delete is in the rolling buffer, as Review did
+    // before lazy hydration. Keep no lifetime set of past deletions.
+    const awaiting = new Set(deletedPostIds.filter(id => !pendingReviewRechecks.has(id) && !review.values[accountReviewPrefix + "deleted:" + id]));
+    if (!awaiting.size) return;
+    const start = accountReviewPrefix + "post:";
+    const known = new Set<string>();
+    for (const key of Object.keys(review.values)) {
+      if (!key.startsWith(start)) continue;
+      const id = key.slice(key.lastIndexOf(":") + 1);
+      if (awaiting.has(id)) known.add(id);
+    }
+    if (!known.size) return;
+    for (const id of known) pendingReviewRechecks.add(id);
+    void recordKnownReviewDeletions(accountReviewPrefix, [...known]).catch(() => undefined)
+      .finally(() => { for (const id of known) pendingReviewRechecks.delete(id); });
+  }, [feedOwner, feedHasReview, accountReviewPrefix, deletedPostIds, pendingReviewRechecks, review.ready, review.values]);
   useEffect(() => { if (column.mentionReview && currentUserId) void ensureUsers(reviewPosts.map(post => post.user_id)); }, [column.mentionReview, currentUserId, reviewPosts, ensureUsers]);
   const paneSearch = usePaneSearch(visiblePosts, userDirectory);
   const mentionPaneQuery = paneSearch.query.trim();
@@ -7176,8 +7204,11 @@ function MentionsColumn({
     if (!mentionLoadProgress.active && isRefreshing) finishRefresh();
   }, [mentionLoadProgress.active, isRefreshing, finishRefresh]);
 
+  // Search controls and the virtual viewport can otherwise retain props
+  // from retired Review renders. The collector and search query stay mounted.
   return (
     <section
+      key={retiredReviewViews}
       ref={setSectionNode}
       data-deck-mention-review={column.mentionReview ? "true" : undefined}
       className={`deck-column deck-column--mentions${isFocusedPane ? " deck-column--pane-focused" : ""}`}
@@ -9788,6 +9819,22 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const postStyleNotice = usePostStyleNotice();
   const initialLayout = useInitialLayout(cacheServerScope, state.userId, state.status === "ready", state.currentTeamId, state.currentChannelId);
   const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn, refreshLayout] = useDeckLayout(initialLayout.layoutKey, initialLayout.failed, initialLayout.waitingForChannel);
+  const hasMentions = Boolean(columns?.some(column => column.type === "mentions"));
+  const deletionReviewPrefix = state.userId && !state.sessionExpired ? reviewPrefix(cacheServerScope, state.userId) : null;
+  const handledReviewDeletions = useMemo(() => new Set<string>(), [deletionReviewPrefix]);
+  useEffect(() => {
+    if (!hasMentions || !deletionReviewPrefix) return;
+    // The global delete events are already bounded. Submit an ID only once
+    // per buffer, not once per pane and not once per content render.
+    const activeIds = new Set(deletedPostIds);
+    for (const id of handledReviewDeletions) if (!activeIds.has(id)) handledReviewDeletions.delete(id);
+    const unseen = deletedPostIds.filter(id => !handledReviewDeletions.has(id));
+    if (!unseen.length) return;
+    for (const id of unseen) handledReviewDeletions.add(id);
+    void recordKnownReviewDeletions(deletionReviewPrefix, unseen).catch(() => {
+      for (const id of unseen) handledReviewDeletions.delete(id);
+    });
+  }, [hasMentions, deletionReviewPrefix, handledReviewDeletions, deletedPostIds]);
   const mergedWatchChannelIds = useMemo(() => new Set((columns ?? []).flatMap(column =>
     column.type === "mergedWatch" ? normaliseMergedWatchChannels(column.channelIds) : [])), [columns]);
   // A temporary preference belongs to the signed-in account and active layout profile in this tab.

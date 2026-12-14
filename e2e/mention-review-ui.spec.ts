@@ -51,6 +51,17 @@ test("review mentions share collection, persist confirmation and survive source 
   try {
     const sw = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     await waitForInstalledOptions(context, sw);
+    await sw.evaluate(() => {
+      const probe = globalThis as typeof globalThis & { reviewFixtureReads?: number };
+      probe.reviewFixtureReads = 0;
+      chrome.runtime.onMessage.addListener(message => {
+        if (message?.type === "mattermost-deck:review-storage" && message.operation === "get") {
+          probe.reviewFixtureReads = (probe.reviewFixtureReads ?? 0) + 1;
+        }
+      });
+    });
+    const readCount = () => sw.evaluate(() =>
+      (globalThis as typeof globalThis & { reviewFixtureReads?: number }).reviewFixtureReads);
     await sw.evaluate(({ origin }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en", "mattermostDeck.theme.v1": "light",
       "mattermostDeck.pollingIntervalSeconds.v1": 3600,
@@ -109,6 +120,7 @@ test("review mentions share collection, persist confirmation and survive source 
       console.log("Review fixture diagnostic", await inspect(".deck-shell"), await inspect(source), searchRequests, requests);
       throw error;
     });
+    expect(await readCount()).toBe(0);
     await openControls(source);
     const baseline = searchRequests;
     await inspect(`${source} [data-deck-review-info="duplicate"]`, true);
@@ -131,6 +143,7 @@ test("review mentions share collection, persist confirmation and survive source 
     await inspect(`${source} [data-deck-convert-review]`, true);
     await expect.poll(() => inspect(`${source}[data-deck-mention-review="true"]`)).not.toBeNull();
     expect((await inspect(review))?.count).toBe(1);
+    await expect.poll(readCount).toBe(1);
     expect(searchRequests).toBe(baseline);
     await expect.poll(async () => (await inspect(`${source} .deck-card--post`))?.text).toContain("Review fixture");
     if ((await inspect(toggle))?.expanded === "true") await inspect(toggle, true);

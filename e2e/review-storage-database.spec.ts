@@ -75,6 +75,23 @@ test("review migration survives local quota and stores more than 10MB across res
     ]);
     expect(notified).toHaveLength(2);
     for (const changes of notified) expect(changes).toEqual([{ [`${prefix}confirmed:pending`]: 88 }, { [`${prefix}confirmed:pending`]: null }]);
+    const deletionEvidence = await page.evaluate(async prefix => {
+      const body = { id: "removed", user_id: "author", channel_id: "channel", create_at: 3, message: "proof fixture" };
+      const keys = {
+        all: prefix + "post:*:removed", legacy: prefix + "post:team:removed",
+        body: prefix + "body:removed", confirmed: prefix + "confirmed:removed",
+      };
+      const seed = await chrome.runtime.sendMessage({ type: "mattermost-deck:review-storage", prefix, operation: "write",
+        sets: { [keys.all]: true, [keys.legacy]: body, [keys.body]: body, [keys.confirmed]: 701 } });
+      const change = await chrome.runtime.sendMessage({ type: "mattermost-deck:review-storage", prefix, operation: "tombstone", ids: ["removed", "never-stored"] });
+      const result = await chrome.runtime.sendMessage({ type: "mattermost-deck:review-storage", prefix, operation: "get" });
+      return { success: seed.success && change.success && result.success,
+        retainedBodyOrMembership: [keys.body, keys.all, keys.legacy].some(key => Object.hasOwn(result.values, key)),
+        confirmation: result.values[keys.confirmed], knownTombstone: result.values[prefix + "deleted:removed"],
+        unknownTombstone: Object.hasOwn(result.values, prefix + "deleted:never-stored") };
+    }, prefix);
+    expect(deletionEvidence).toEqual({ success: true, retainedBodyOrMembership: false, confirmation: 701,
+      knownTombstone: expect.any(Number), unknownTombstone: false });
     await context.close();
     context = await launch();
     worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");

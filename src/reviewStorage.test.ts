@@ -30,10 +30,12 @@ async function setup(failImport = false) {
     Object.assign(records, sets);
     for (const key of removes) delete records[key];
   });
+  const read = vi.fn(async (scope: string) => Object.fromEntries(Object.entries(records).filter(([key]) => key.startsWith(scope))));
+  const tombstone = vi.fn(async (_scope: string, _ids: string[]): Promise<Record<string, unknown>> => ({}));
   vi.doMock("./reviewDatabase", () => ({
     isReviewMigrated: isMigrated, importLegacyReviewRecords: imported,
     readReviewMigrationCleanup: readCleanup, completeReviewMigrationCleanup: completeCleanup, fingerprintReviewValue: fingerprint,
-    readReviewRecords: async (scope: string) => Object.fromEntries(Object.entries(records).filter(([key]) => key.startsWith(scope))),
+    readReviewRecords: read, tombstoneReviewRecords: tombstone,
     writeReviewRecords: write,
   }));
   const get = vi.fn(async (keys: string[] | null): Promise<Record<string, unknown>> => keys === null ? { ...legacy }
@@ -43,7 +45,7 @@ async function setup(failImport = false) {
   const query = vi.fn(async () => [{ id: 1, url: "https://chat.example/team" }, { id: 2, url: "https://elsewhere.example/" }]);
   vi.stubGlobal("chrome", { storage: { local: { get, remove, set: vi.fn(() => { throw new Error("QUOTA_BYTES exceeded"); }) } }, tabs: { query, sendMessage } });
   const restart = async () => { vi.resetModules(); return await import("./reviewStorage"); };
-  return { ...await restart(), restart, legacy, records, states, imported, isMigrated, readCleanup, completeCleanup, write, get, remove, query, sendMessage };
+  return { ...await restart(), restart, legacy, records, states, imported, isMigrated, readCleanup, completeCleanup, write, read, tombstone, get, remove, query, sendMessage };
 }
 
 describe("review database migration and per-scope ordering", () => {
@@ -160,6 +162,27 @@ describe("review database migration and per-scope ordering", () => {
     expect(ordered).toEqual([`${prefix}confirmed:first`, `${prefix}confirmed:second`]);
     s.sendMessage.mockRejectedValueOnce(new Error("tab disappeared"));
     await expect(s.handleReviewStorageRequest({ prefix, operation: "write", sets: { [`${prefix}confirmed:still-saved`]: 4 } })).resolves.toEqual({});
+  });
+
+  it("records an explicit deletion without a full history read and notifies open Review tabs", async () => {
+    const s = await setup();
+    s.states.set(prefix, { cleanup: {} });
+    const changes = { [prefix + "deleted:known"]: 123, [prefix + "body:known"]: null, [prefix + "post:*:known"]: null };
+    s.tombstone.mockResolvedValueOnce(changes);
+    await expect(s.handleReviewStorageRequest({ prefix, operation: "tombstone", ids: ["known", "unknown"] })).resolves.toEqual({});
+    expect(s.tombstone).toHaveBeenCalledWith(prefix, ["known", "unknown"]);
+    expect(s.read).not.toHaveBeenCalled();
+    expect(s.write).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(s.sendMessage).toHaveBeenCalledWith(1, expect.objectContaining({ changes })));
+    expect(s.sendMessage).not.toHaveBeenCalledWith(2, expect.anything());
+  });
+
+  it("rejects unbounded or malformed deletion batches", async () => {
+    const s = await setup();
+    await expect(s.handleReviewStorageRequest({ prefix, operation: "tombstone", ids: ["other:scope"] })).rejects.toThrow("Invalid review deletion IDs");
+    await expect(s.handleReviewStorageRequest({ prefix, operation: "tombstone", ids: Array.from({ length: 101 }, (_, i) => String(i)) })).rejects.toThrow("Invalid review deletion IDs");
+    expect(s.tombstone).not.toHaveBeenCalled();
+    expect(s.imported).not.toHaveBeenCalled();
   });
 
   it("rejects writes outside the requested review scope", async () => {

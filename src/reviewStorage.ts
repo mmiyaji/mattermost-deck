@@ -1,6 +1,6 @@
 import {
   completeReviewMigrationCleanup, fingerprintReviewValue, importLegacyReviewRecords, isReviewMigrated,
-  readReviewMigrationCleanup, readReviewRecords, writeReviewRecords,
+  readReviewMigrationCleanup, readReviewRecords, tombstoneReviewRecords, writeReviewRecords,
 } from "./reviewDatabase";
 
 export const REVIEW_STORAGE_MESSAGE = "mattermost-deck:review-storage";
@@ -60,16 +60,23 @@ function notifyChanges(prefix: string, changes: Record<string, unknown>): void {
 }
 
 export async function handleReviewStorageRequest(message: {
-  prefix: string; operation: "get" | "write"; sets?: Record<string, unknown>; removes?: string[];
+  prefix: string; operation: "get" | "write" | "tombstone"; sets?: Record<string, unknown>; removes?: string[]; ids?: string[];
 }): Promise<{ values?: Record<string, unknown> }> {
-  const { prefix, operation, sets = {}, removes = [] } = message;
+  const { prefix, operation, sets = {}, removes = [], ids = [] } = message;
   if (typeof prefix !== "string" || !/^mattermostDeck\.mentionReview\.v1:[^:]*:[^:]*:$/.test(prefix)) throw new Error("Invalid review storage scope");
-  if (operation !== "get" && operation !== "write") throw new Error("Invalid review storage operation");
+  if (operation !== "get" && operation !== "write" && operation !== "tombstone") throw new Error("Invalid review storage operation");
   if (!sets || typeof sets !== "object" || Array.isArray(sets) || !Array.isArray(removes) ||
     [...Object.keys(sets), ...removes].some(key => typeof key !== "string" || !key.startsWith(prefix))) throw new Error("Invalid review storage keys");
+  if (operation === "tombstone" && (!Array.isArray(ids) || ids.length > 100 ||
+    ids.some(id => typeof id !== "string" || !/^[a-z0-9_-]{1,64}$/i.test(id)))) throw new Error("Invalid review deletion IDs");
   const task = (queues.get(prefix) ?? Promise.resolve()).catch(() => undefined).then(async () => {
     await migrate(prefix);
     if (operation === "get") return { values: await readReviewRecords(prefix) };
+    if (operation === "tombstone") {
+      const changes = await tombstoneReviewRecords(prefix, ids);
+      if (Object.keys(changes).length) notifyChanges(prefix, changes);
+      return {};
+    }
     await writeReviewRecords(sets, removes);
     const changes = { ...sets, ...Object.fromEntries(removes.map(key => [key, null])) };
     if (Object.keys(changes).length) notifyChanges(prefix, changes);

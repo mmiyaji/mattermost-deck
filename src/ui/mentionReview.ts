@@ -1,11 +1,13 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { MattermostPost } from "../mattermost/api";
 import { reviewStorageClient, usesReviewDatabase, REVIEW_CHANGED_MESSAGE } from "./reviewStorageClient";
 
 export interface ReviewEntry { post: MattermostPost; confirmedAt: number | null }
 interface Snapshot { values: Record<string, unknown>; ready: boolean; error: string | null }
-interface Store { snapshot: Snapshot; listeners: Set<() => void>; loaded: Promise<void>; queue: Promise<void>; pending: Record<string, unknown> | null; revisions: Map<string, number>; postKeys: Map<string, Set<string>>; legacyCompactionChecked: boolean; hydrating: boolean; unlisten: () => void; cleanup?: ReturnType<typeof setTimeout> }
+interface Store { snapshot: Snapshot; listeners: Set<() => void>; loaded: Promise<void>; queue: Promise<void>; pending: Record<string, unknown> | null; activeWrite?: { keys: Set<string>; changed: Set<string> }; postKeys: Map<string, Set<string>>; legacyCompactionChecked: boolean; hydrating: boolean; unlisten: () => void; cleanup?: ReturnType<typeof setTimeout> }
 const stores = new Map<string, Store>();
+const EMPTY_REVIEW_SNAPSHOT: Snapshot = { values: {}, ready: false, error: null };
+const EMPTY_REVIEW_ENTRIES: ReviewEntry[] = [];
 const CONFIRMED_BODY_CAP = 200;
 export const reviewPrefix = (server: string, user: string) => `mattermostDeck.mentionReview.v1:${encodeURIComponent(server)}:${encodeURIComponent(user)}:`;
 // Mattermost counts being added to a channel as a mention. Joins, leaves and
@@ -54,13 +56,13 @@ export function reviewScopeIndex(prefix: string, scope: string): ReadonlySet<str
 function getStore(prefix: string): Store {
   const existing = stores.get(prefix);
   if (existing) return existing;
-  const store: Store = { snapshot: { values: {}, ready: false, error: null }, listeners: new Set(), loaded: Promise.resolve(), queue: Promise.resolve(), pending: {}, revisions: new Map(), postKeys: new Map(), legacyCompactionChecked: false, hydrating: false, unlisten: () => {} };
+  const store: Store = { snapshot: { values: {}, ready: false, error: null }, listeners: new Set(), loaded: Promise.resolve(), queue: Promise.resolve(), pending: {}, postKeys: new Map(), legacyCompactionChecked: false, hydrating: false, unlisten: () => {} };
   stores.set(prefix, store);
   const accept = (changes: Record<string, unknown>) => {
     const relevant = Object.entries(changes).filter(([key]) => key.startsWith(prefix));
     if (!relevant.length) return;
     const values = { ...store.snapshot.values };
-    for (const [key, value] of relevant) { store.revisions.set(key, (store.revisions.get(key) ?? 0) + 1); if (store.pending) store.pending[key] = value; if (value == null) delete values[key]; else values[key] = value; indexPostKey(store, prefix, key, value != null); if (key.startsWith(`${prefix}post:`) && value !== null && typeof value === "object") store.legacyCompactionChecked = false; }
+    for (const [key, value] of relevant) { if (store.activeWrite?.keys.has(key)) store.activeWrite.changed.add(key); if (store.pending) store.pending[key] = value; if (value == null) delete values[key]; else values[key] = value; indexPostKey(store, prefix, key, value != null); if (key.startsWith(`${prefix}post:`) && value !== null && typeof value === "object") store.legacyCompactionChecked = false; }
     publish(store, { ...store.snapshot, values });
   };
   const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => { if (area === "local") accept(Object.fromEntries(Object.entries(changes).map(([key, change]) => [key, change.newValue]))); };
@@ -73,13 +75,47 @@ function getStore(prefix: string): Store {
     const remoteChanged = (event: { type?: string; prefix?: string; changes?: Record<string, unknown> }) => {
       if (event?.type === REVIEW_CHANGED_MESSAGE && event.prefix === prefix && event.changes) accept(event.changes);
     };
-    chrome.runtime.onMessage.addListener(remoteChanged);
-    store.unlisten = () => chrome.runtime.onMessage.removeListener(remoteChanged);
+    const event = chrome.runtime.onMessage;
+    event.addListener(remoteChanged);
+    store.unlisten = () => event.removeListener(remoteChanged);
   }
-  else if (storage(prefix)) { chrome.storage.onChanged?.addListener(changed); store.unlisten = () => chrome.storage.onChanged?.removeListener(changed); }
+  else if (storage(prefix)) {
+    const event = chrome.storage.onChanged;
+    event?.addListener(changed);
+    store.unlisten = () => event?.removeListener(changed);
+  }
   else if (typeof window !== "undefined") { window.addEventListener("storage", localChanged); store.unlisten = () => window.removeEventListener("storage", localChanged); }
   hydrateReview(prefix, store);
+  scheduleReviewCleanup(prefix, store);
   return store;
+}
+
+function scheduleReviewCleanup(prefix: string, store: Store): void {
+  clearTimeout(store.cleanup);
+  if (store.listeners.size) return;
+  store.cleanup = setTimeout(() => {
+    const { loaded, queue } = store;
+    void Promise.allSettled([loaded, queue]).then(() => {
+      if (store.listeners.size || stores.get(prefix) !== store) return;
+      if (loaded !== store.loaded || queue !== store.queue) {
+        scheduleReviewCleanup(prefix, store);
+        return;
+      }
+      stores.delete(prefix);
+      try { store.unlisten(); } catch { /* The extension world may already have been torn down. */ }
+    });
+  }, 1000);
+}
+
+export function subscribeToMentionReview(prefix: string | null, listener: () => void): () => void {
+  if (!prefix) return () => {};
+  const store = getStore(prefix);
+  clearTimeout(store.cleanup);
+  store.listeners.add(listener);
+  return () => {
+    store.listeners.delete(listener);
+    scheduleReviewCleanup(prefix, store);
+  };
 }
 
 function hydrateReview(prefix: string, store: Store): Promise<void> {
@@ -186,22 +222,29 @@ function compactLegacyDuplicates(prefix: string, values: Record<string, unknown>
 async function persistReview(prefix: string, store: Store, sets: Record<string, unknown>, removes: string[]): Promise<void> {
   const keys = [...Object.keys(sets), ...removes];
   if (!keys.length) return;
-  const revisions = new Map(keys.map(key => [key, store.revisions.get(key) ?? 0]));
-  const area = storage(prefix);
-  if (area) {
-    if (Object.keys(sets).length) await area.set(sets);
-    if (removes.length) await area.remove(removes);
-  } else {
-    for (const [key, value] of Object.entries(sets)) localStorage.setItem(key, JSON.stringify(value));
-    for (const key of removes) localStorage.removeItem(key);
+  // Per-store writes are serialized. Only notifications during this write
+  // can supersede its local result; do not retain historical per-key revisions.
+  const write = { keys: new Set(keys), changed: new Set<string>() };
+  store.activeWrite = write;
+  try {
+    const area = storage(prefix);
+    if (area) {
+      if (Object.keys(sets).length) await area.set(sets);
+      if (removes.length) await area.remove(removes);
+    } else {
+      for (const [key, value] of Object.entries(sets)) localStorage.setItem(key, JSON.stringify(value));
+      for (const key of removes) localStorage.removeItem(key);
+    }
+    const values = { ...store.snapshot.values };
+    for (const key of keys) {
+      if (write.changed.has(key)) continue;
+      if (key in sets) values[key] = sets[key]; else delete values[key];
+      indexPostKey(store, prefix, key, key in sets);
+    }
+    publish(store, { ...store.snapshot, values });
+  } finally {
+    store.activeWrite = undefined;
   }
-  const values = { ...store.snapshot.values };
-  for (const key of keys) {
-    if ((store.revisions.get(key) ?? 0) !== revisions.get(key)) continue;
-    if (key in sets) values[key] = sets[key]; else delete values[key];
-    indexPostKey(store, prefix, key, key in sets);
-  }
-  publish(store, { ...store.snapshot, values });
 }
 async function cleanHistoryBodies(prefix: string, store: Store, limit: number, reopening = new Set<string>()): Promise<number> {
   const keys = historyBodyRemovals(prefix, store.snapshot.values, limit)
@@ -264,12 +307,28 @@ export async function removeKnownReviewPosts(prefix: string, ids: string[]): Pro
   });
 }
 
-export async function ingestReview(prefix: string, scope: string, posts: MattermostPost[]): Promise<void> {
+/** Preserve proved deletions even when no Review pane is keeping a snapshot. */
+export async function recordKnownReviewDeletions(prefix: string, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  if (!usesReviewDatabase()) return removeKnownReviewPosts(prefix, ids);
+  const unique = [...new Set(ids)];
+  const client = reviewStorageClient(prefix);
+  // A capture queued before the delete may still be hydrating or writing.
+  // Drain it without opening a store for an inactive Review.
+  await stores.get(prefix)?.queue.catch(() => undefined);
+  for (let index = 0; index < unique.length; index += 100) {
+    await client.tombstone(unique.slice(index, index + 100));
+  }
+}
+
+export async function ingestReview(
+  prefix: string, scope: string, posts: MattermostPost[], stillPresent: (id: string) => boolean = () => true,
+): Promise<void> {
   await writeReview(prefix, current => {
     const values: Record<string, unknown> = {};
     const retained = retainedConfirmedIds(prefix, current, CONFIRMED_BODY_CAP);
     for (const post of posts) {
-      if (!post.id || post.delete_at || !isReviewableMentionPost(post) || current[`${prefix}deleted:${post.id}`]) continue;
+      if (!post.id || !stillPresent(post.id) || post.delete_at || !isReviewableMentionPost(post) || current[`${prefix}deleted:${post.id}`]) continue;
       if (typeof current[`${prefix}confirmed:${post.id}`] === "number" && !retained.has(post.id)) continue;
       const key = `${prefix}post:${scope}:${post.id}`;
       const bodyKey = canonicalBodyKey(prefix, post.id);
@@ -308,34 +367,21 @@ export function selectReview(values: Record<string, unknown>, prefix: string, sc
     return [{ post, confirmedAt: typeof confirmedAt === "number" ? confirmedAt : null }];
   }).sort((a, b) => b.post.create_at - a.post.create_at);
 }
-export function useMentionReview(server: string, user: string, team?: string) {
-  const prefix = reviewPrefix(server, user);
+export function useMentionReview(prefix: string | null, team?: string) {
   const scope = reviewScope(team);
-  const store = useMemo(() => getStore(prefix), [prefix]);
-  const snapshot = useSyncExternalStore(listener => {
-    clearTimeout(store.cleanup);
-    store.listeners.add(listener);
-    return () => {
-      store.listeners.delete(listener);
-      store.cleanup = setTimeout(() => {
-        void store.queue.catch(() => undefined).then(() => {
-          if (!store.listeners.size && stores.get(prefix) === store) { stores.delete(prefix); store.unlisten(); }
-        });
-      }, 1000);
-    };
-  }, () => store.snapshot);
+  const subscribe = useCallback((listener: () => void) => subscribeToMentionReview(prefix, listener), [prefix]);
+  // Rendering ordinary Mentions never opens the Review store. Enabled panes
+  // acquire it on subscription, rather than during a potentially abandoned render.
+  const read = useCallback(() => prefix ? stores.get(prefix)?.snapshot ?? EMPTY_REVIEW_SNAPSHOT : EMPTY_REVIEW_SNAPSHOT, [prefix]);
+  const snapshot = useSyncExternalStore(subscribe, read);
   return {
     ...snapshot,
-    retry: () => retryReview(prefix),
-    entries: useMemo(() => selectReview(snapshot.values, prefix, scope, reviewScopeIndex(prefix, scope)), [snapshot.values, prefix, scope]),
-    ingest: (posts: MattermostPost[]) => ingestReview(prefix, scope, posts),
-    confirm: (id: string, confirmed: boolean) => writeReview(prefix, { [`${prefix}confirmed:${id}`]: confirmed ? Date.now() : undefined }),
-    remove: (ids: string[]) => removeKnownReviewPosts(prefix, ids),
-    // Ids stored in this review (any scope) that have no tombstone yet.
-    untombstoned: (ids: string[]) => {
-      const stored = new Set<string>();
-      for (const key of Object.keys(snapshot.values)) if (key.startsWith(`${prefix}post:`)) stored.add(key.slice(key.lastIndexOf(":") + 1));
-      return ids.filter(id => stored.has(id) && !snapshot.values[`${prefix}deleted:${id}`]);
-    },
+    retry: () => prefix ? retryReview(prefix) : Promise.resolve(),
+    entries: useMemo(() => prefix && snapshot.ready
+      ? selectReview(snapshot.values, prefix, scope, reviewScopeIndex(prefix, scope))
+      : EMPTY_REVIEW_ENTRIES, [snapshot.values, snapshot.ready, prefix, scope]),
+    confirm: (id: string, confirmed: boolean) => prefix
+      ? writeReview(prefix, { [prefix + "confirmed:" + id]: confirmed ? Date.now() : undefined })
+      : Promise.resolve(),
   };
 }

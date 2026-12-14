@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MattermostPost } from "../mattermost/api";
-import { removeKnownReviewPosts, ingestReview, retryReview, reviewSnapshot, reviewPrefix, reviewScopeIndex, reviewScope, selectReview, writeReview } from "./mentionReview";
+import { removeKnownReviewPosts, recordKnownReviewDeletions, ingestReview, retryReview, reviewSnapshot, reviewPrefix, reviewScopeIndex, reviewScope, selectReview, subscribeToMentionReview, writeReview } from "./mentionReview";
 
 const post = (id: string, update_at = 1): MattermostPost => ({ id, channel_id: "channel", user_id: "author", message: `mention ${update_at}`, create_at: 1, update_at });
 function mockStorage(initial: Record<string, unknown> = {}) {
@@ -10,8 +10,114 @@ function mockStorage(initial: Record<string, unknown> = {}) {
   vi.stubGlobal("chrome", { storage: { local: { get: vi.fn(async () => ({ ...values })), set, remove } } });
   return { values, set, remove };
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe("durable mention review", () => {
+  it("hydrates only when a Review subscriber exists, shares one store and releases it after the last subscriber", async () => {
+    vi.useFakeTimers();
+    const prefix = reviewPrefix("server", "review-lifecycle");
+    const get = vi.fn(async () => ({ [prefix + "post:*:historic"]: post("historic") }));
+    const addListener = vi.fn();
+    const removeListener = vi.fn();
+    vi.stubGlobal("chrome", { storage: { local: { get }, onChanged: { addListener, removeListener } } });
+
+    const inactive = subscribeToMentionReview(null, vi.fn());
+    expect(get).not.toHaveBeenCalled();
+    expect(addListener).not.toHaveBeenCalled();
+
+    const left = subscribeToMentionReview(prefix, vi.fn());
+    const right = subscribeToMentionReview(prefix, vi.fn());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(reviewScopeIndex(prefix, "*").size).toBe(1);
+
+    left();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(removeListener).not.toHaveBeenCalled();
+
+    right();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(removeListener).toHaveBeenCalledWith(addListener.mock.calls[0][0]);
+    expect(reviewScopeIndex(prefix, "*").size).toBe(0);
+    expect(get).toHaveBeenCalledTimes(1);
+
+    const reopen = subscribeToMentionReview(prefix, vi.fn());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(reviewScopeIndex(prefix, "*").size).toBe(1);
+    reopen();
+    inactive();
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+
+  it("lets queued writes finish after a Review pane closes and does not cancel a replacement subscriber", async () => {
+    vi.useFakeTimers();
+    const prefix = reviewPrefix("server", "review-lifecycle-write");
+    const key = prefix + "confirmed:one";
+    const removeListener = vi.fn();
+    let release!: () => void;
+    const set = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
+    const get = vi.fn(async () => ({}));
+    vi.stubGlobal("chrome", { storage: { local: { get, set }, onChanged: { addListener: vi.fn(), removeListener } } });
+    const close = subscribeToMentionReview(prefix, vi.fn());
+    const saving = writeReview(prefix, { [key]: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(set).toHaveBeenCalledWith({ [key]: 1 });
+    close();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(removeListener).not.toHaveBeenCalled();
+    const reopen = subscribeToMentionReview(prefix, vi.fn());
+    release();
+    await saving;
+    expect(reviewSnapshot(prefix).values[key]).toBe(1);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(removeListener).not.toHaveBeenCalled();
+    reopen();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(removeListener).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not hydrate an inactive review while recording a proved deletion", async () => {
+    const prefix = reviewPrefix("server", "lazy-delete");
+    const sendMessage = vi.fn(async () => ({ success: true }));
+    const addListener = vi.fn();
+    vi.stubGlobal("chrome", { runtime: { sendMessage, onMessage: { addListener } } });
+    await recordKnownReviewDeletions(prefix, ["known", "known"]);
+    expect(sendMessage.mock.calls).toEqual([[{ type: "mattermost-deck:review-storage", prefix, operation: "tombstone", ids: ["known"] }]]);
+    expect(addListener).not.toHaveBeenCalled();
+  });
+
+  it("queues the keys-only deletion behind an already-started capture", async () => {
+    const prefix = reviewPrefix("server", "queued-key-deletion");
+    let finish!: () => void;
+    const sendMessage = vi.fn(async (request: { operation: string }) => {
+      if (request.operation === "get") return { success: true, values: {} };
+      if (request.operation === "write") await new Promise<void>(resolve => { finish = resolve; });
+      return { success: true };
+    });
+    vi.stubGlobal("chrome", { runtime: { sendMessage, onMessage: { addListener: vi.fn(), removeListener: vi.fn() } } });
+    const ingest = ingestReview(prefix, "*", [post("known")]);
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    const deletion = recordKnownReviewDeletions(prefix, ["known"]);
+    expect(sendMessage.mock.calls.map(([message]) => message.operation)).toEqual(["get", "write"]);
+    finish();
+    await Promise.all([ingest, deletion]);
+    expect(sendMessage.mock.calls.map(([message]) => message.operation)).toEqual(["get", "write", "tombstone"]);
+  });
+
+  it("checks a captured post is still present after queued hydration completes", async () => {
+    const prefix = reviewPrefix("server", "deleted-while-hydrating");
+    let finish!: (values: Record<string, unknown>) => void;
+    const set = vi.fn();
+    const get = vi.fn(() => new Promise<Record<string, unknown>>(resolve => { finish = resolve; }));
+    vi.stubGlobal("chrome", { storage: { local: { get, set, remove: vi.fn() } } });
+    let present = true;
+    const capture = ingestReview(prefix, "*", [post("known")], () => present);
+    present = false;
+    finish({});
+    await capture;
+    expect(set).not.toHaveBeenCalled();
+  });
+
   it("queues deletion behind pending ingestion without dropping confirmation or tombstoning unrelated posts", async () => {
     const prefix = reviewPrefix("server", "queued-delete");
     const { values } = mockStorage();

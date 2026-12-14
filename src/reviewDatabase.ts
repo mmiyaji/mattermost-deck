@@ -89,6 +89,51 @@ export async function readReviewRecords(prefix: string): Promise<Record<string, 
   });
 }
 
+/** Record a proved server deletion without loading the review post bodies.
+ * Scan membership keys only so legacy copies and pruned confirmed bodies are
+ * still recognized. Keep the user's independent confirmation decision. */
+export async function tombstoneReviewRecords(prefix: string, ids: string[]): Promise<Record<string, unknown>> {
+  const wanted = new Set(ids);
+  if (!wanted.size) return {};
+  return transact([RECORDS], "readwrite", transaction => {
+    const records = transaction.objectStore(RECORDS);
+    const memberships = new Map<string, string[]>();
+    const changes: Record<string, unknown> = {};
+    const now = Date.now();
+    const scan = records.openKeyCursor(prefixRange(prefix + "post:"));
+    scan.onsuccess = () => {
+      const cursor = scan.result;
+      if (cursor) {
+        const key = cursor.primaryKey as string;
+        const postId = key.slice(key.lastIndexOf(":") + 1);
+        if (wanted.has(postId)) {
+          const keys = memberships.get(postId);
+          if (keys) keys.push(key);
+          else memberships.set(postId, [key]);
+        }
+        cursor.continue();
+        return;
+      }
+      for (const [id, keys] of memberships) {
+        const marker = prefix + "deleted:" + id;
+        const previous = records.getKey(marker);
+        previous.onsuccess = () => {
+          if (previous.result === undefined) {
+            records.put(now, marker);
+            changes[marker] = now;
+          }
+          // Also clean a stale membership reintroduced after an earlier delete.
+          for (const key of [prefix + "body:" + id, ...keys]) {
+            records.delete(key);
+            changes[key] = null;
+          }
+        };
+      }
+    };
+    return () => changes;
+  });
+}
+
 export async function writeReviewRecords(sets: Record<string, unknown>, removes: string[]): Promise<void> {
   if (!Object.keys(sets).length && !removes.length) return;
   return transact([RECORDS], "readwrite", transaction => {
