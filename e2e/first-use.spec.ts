@@ -310,6 +310,13 @@ async function inspect(worker: Worker, page: Page) {
           }),
           firstUseBanner: !!root.querySelector(".deck-first-use"),
           featureNotice: root.querySelector(".deck-feature-update")?.textContent ?? null,
+          featureNoticeSpacing: (() => {
+            const notice = root.querySelector(".deck-feature-update")?.getBoundingClientRect();
+            const firstPane = root.querySelector(".deck-pane-frame")?.getBoundingClientRect();
+            return notice && topbar && firstPane
+              ? { headerGap: Math.round(notice.top - topbar.bottom), paneGap: Math.round(firstPane.top - notice.bottom) }
+              : null;
+          })(),
           widthHandles: root.querySelectorAll(".deck-column-resize").length,
           widthLocks: [...root.querySelectorAll<HTMLElement>("[data-pane-width-locked]")].map(frame => frame.dataset.paneId),
           storageAlert: root.querySelector('.deck-favorites-error[role="alert"]')?.textContent ?? null,
@@ -976,7 +983,7 @@ test("a skipped-release feature banner respects the installed version, settings,
     const installMarker = "mattermostDeck.postDisplayDefault.v1";
     expect(await qa.version()).toBe("1.5.2");
     expect((await qa.read())[originKey]).toBe("1.5.2");
-    await qa.set({ [postStyleKey]: "compact" });
+    await qa.set({ [postStyleKey]: "compact", "mattermostDeck.theme.v1": "light" });
     await qa.open();
     await expect.poll(qa.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"], featureNotice: null });
 
@@ -991,6 +998,7 @@ test("a skipped-release feature banner respects the installed version, settings,
     await expect.poll(qa.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"], featureNotice: null });
     await qa.remove([installMarker]);
     await expect.poll(async () => (await qa.inspect())?.featureNotice).toContain("Try it");
+    await expect.poll(async () => (await qa.inspect())?.featureNoticeSpacing).toEqual({ headerGap: 0, paneGap: 6 });
     await qa.click(".deck-feature-update .deck-layout-tip-try");
     await expect.poll(async () => (await qa.inspect())?.featureNotice).toContain("Undo");
     await qa.page.reload();
@@ -1074,7 +1082,7 @@ test("the auto width notice only offers the trial to existing manual layouts wit
       { id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id }];
     expect(await qa.version()).toBe("1.6.2");
     expect((await qa.read())[trialOriginKey]).toBe("1.6.2");
-    await qa.set({ [layoutKey]: panes, [trialModeKey]: false });
+    await qa.set({ [layoutKey]: panes, [trialModeKey]: false, "mattermostDeck.theme.v1": "dark", "mattermostDeck.paneGap.v1": "12" });
     await qa.open();
     await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions", "watch"], featureNotice: null, autoPaneWidths: false });
     await qa.set({ ...autoWidthUpgrade, [trialModeKey]: true });
@@ -1086,10 +1094,12 @@ test("the auto width notice only offers the trial to existing manual layouts wit
     expect((await qa.read())[trialDismissalKey]).toBeUndefined();
     await qa.set({ [layoutKey]: panes });
     await qa.page.reload();
-    await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions", "watch"], featureNotice: expect.stringContaining("Try auto width") });
+    await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions", "watch"], featureNotice: expect.stringContaining("Try auto width"),
+      featureNoticeSpacing: { headerGap: 0, paneGap: 12 } });
 
     await qa.click(trialPrimary);
-    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, featureNotice: expect.stringContaining("Keep auto width") });
+    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, featureNotice: expect.stringContaining("Keep auto width"),
+      featureNoticeSpacing: { headerGap: 0, paneGap: 12 } });
     await qa.click(trialBar + " .deck-layout-tip-dismiss");
     await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: false, featureNotice: null });
     expect((await qa.read())[trialDismissalKey]).toBe(true);
