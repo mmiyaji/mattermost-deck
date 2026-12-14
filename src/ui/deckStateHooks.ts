@@ -30,6 +30,7 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
   (id: string, direction: "left" | "right") => void,
   (nextColumns: DeckColumn[]) => void,
   (source: string, target: string | null, after: boolean, row?: DeckRow) => void,
+  (preferences: Record<string, unknown>, transform: (columns: DeckColumn[]) => DeckColumn[]) => Promise<void>,
 ] {
   const [columns, setColumns] = useState<DeckColumn[] | null>(null);
   const layoutLoadedRef = useRef(false);
@@ -133,7 +134,17 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
   const reorderColumn = useCallback((source: string, target: string | null, after: boolean, row?: DeckRow) => {
     persistFromCurrent(current => movePaneRelative(current, source, target, after, row));
   }, [persistFromCurrent]);
-  return [loadedKeyRef.current === storageKey ? columns : null, addColumn, removeColumn, updateColumn, moveColumn, persist, reorderColumn];
+  // A confirmed trial changes the mode and its layout together. If the
+  // storage write fails, leave both the persisted layout and React state alone.
+  const commitLayoutPreferences = useCallback(async (preferences: Record<string, unknown>, transform: (columns: DeckColumn[]) => DeckColumn[]) => {
+    if (!storageKey || !columns || !layoutLoadedRef.current || loadedKeyRef.current !== storageKey) throw new Error("Layout is not loaded");
+    const next = transform(columns);
+    await chrome.storage.local.set(next === columns ? preferences : { ...preferences, [storageKey]: next });
+    if (next !== columns && loadedKeyRef.current === storageKey) {
+      setColumns(current => current === columns ? next : current);
+    }
+  }, [storageKey, columns]);
+  return [loadedKeyRef.current === storageKey ? columns : null, addColumn, removeColumn, updateColumn, moveColumn, persist, reorderColumn, commitLayoutPreferences];
 }
 
 export function useRecentTargets(): [RecentChannelTarget[], (target: RecentChannelTarget) => void] {

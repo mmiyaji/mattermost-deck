@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  FEATURE_UPDATE_NOTICES, FEATURE_UPDATE_ORIGIN_KEY, POST_DISPLAY_DEFAULT_STORAGE_KEY, POST_STYLE_FEATURE_NOTICE, RELEASE_NOTICE_STORAGE_KEY,
+  AUTO_WIDTH_FEATURE_NOTICE, FEATURE_UPDATE_NOTICES, FEATURE_UPDATE_ORIGIN_KEY, POST_DISPLAY_DEFAULT_STORAGE_KEY, POST_STYLE_FEATURE_NOTICE, RELEASE_NOTICE_STORAGE_KEY,
   featureNoticeDismissalKey, featureNoticeDismissalWrites, featureUpdateOrigin, pickFeatureUpdateNotice,
 } from "./featureUpdateNotices";
 
@@ -17,7 +17,7 @@ describe("feature update notices", () => {
     ["1.4.4", "1.5.0"],
     ["1.4.3", "1.5.2"],
     ["1.4.4", "1.5.2"],
-    ["1.4.4.3", "2.0.0.4"],
+    ["1.4.4.3", "1.6.1"],
   ])("offers the notice when updating from %s to %s, independent of release notes", (from, to) => {
     expect(choose(to, values(from, to))).toEqual(POST_STYLE_FEATURE_NOTICE);
   });
@@ -66,6 +66,23 @@ describe("feature update notices", () => {
       [featureNoticeDismissalKey(POST_STYLE_FEATURE_NOTICE.id)]: true,
     }))).toBeUndefined();
     expect(choose("1.4.4", featureNoticeDismissalWrites(POST_STYLE_FEATURE_NOTICE))).toBeUndefined();
+  });
+
+  it("offers auto width from the next update without falling through the release gate", () => {
+    const preRelease = values("1.6.0", "1.6.1");
+    const upgrade = values("1.6.1", "1.6.2");
+    expect(choose("1.6.1", preRelease)).toBeUndefined();
+    expect(choose("1.6.2", upgrade)).toEqual(AUTO_WIDTH_FEATURE_NOTICE);
+    expect(choose("1.6.2", { [FEATURE_UPDATE_ORIGIN_KEY]: "1.6.2" })).toBeUndefined();
+    expect(choose("1.7.0", { [FEATURE_UPDATE_ORIGIN_KEY]: "1.6.2" })).toBeUndefined();
+    expect(choose("1.7.0", { ...upgrade, ...featureNoticeDismissalWrites(AUTO_WIDTH_FEATURE_NOTICE) })).toBeUndefined();
+  });
+
+  it("can defer the auto-width notice without consuming it or preventing an older eligible notice", () => {
+    const upgrade = values("1.4.4", "1.6.2");
+    expect(pickFeatureUpdateNotice("1.6.2", upgrade, FEATURE_UPDATE_NOTICES,
+      notice => notice.id !== AUTO_WIDTH_FEATURE_NOTICE.id)).toEqual(POST_STYLE_FEATURE_NOTICE);
+    expect(choose("1.6.2", upgrade)).toEqual(AUTO_WIDTH_FEATURE_NOTICE);
   });
 
   it("shows only the newest relevant eligible notice, then the next when dismissed", () => {

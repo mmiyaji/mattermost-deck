@@ -9,7 +9,7 @@ import { showPaneWidthGuides } from "./paneWidthGuides";
 import { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH, normaliseAutoColumnWidth, normalisePreferredColumnWidth } from "./columnWidth";
 
 /** Resize only this frame during a gesture; persist once when the pointer is released. */
-export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, autoWidth, autoResizeBoundary, autoWorkspaceWidth, autoWidthLock, showPaneResizeGuide, reorder, onConfirmReorder, fullHeight, fullHeightOption, onResize }: {
+export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, widthPreviewOnly, autoWidth, autoResizeBoundary, autoWorkspaceWidth, autoWidthLock, showPaneResizeGuide, reorder, onConfirmReorder, fullHeight, fullHeightOption, onResize }: {
   paneId: string;
   customTitle?: string;
   onRename: (title: string | undefined) => void;
@@ -19,6 +19,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   className: string;
   width: number;
   focused: boolean;
+  widthPreviewOnly?: boolean;
   autoWidth?: boolean;
   autoResizeBoundary?: boolean;
   autoWorkspaceWidth?: number;
@@ -48,11 +49,11 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   const [mounted, setMounted] = useState(false);
   const reordering = reorder !== undefined;
   useEffect(() => { clearGesture(); setPreview(null); },
-    [desiredWidth, focused, autoWidth, fullHeight, showPaneResizeGuide, reordering]);
+    [desiredWidth, focused, widthPreviewOnly, autoWidth, fullHeight, showPaneResizeGuide, reordering]);
   useEffect(() => clearGesture, []);
   // In Auto-fit, only seams between panes resize. An end handle would
   // jut outside the row and create overflow even when all the panes fit.
-  const showResize = !focused && !reordering && (!autoWidth || !!autoResizeBoundary);
+  const showResize = !focused && !reordering && !widthPreviewOnly && (!autoWidth || !!autoResizeBoundary);
   const resizeHandle = useRef<HTMLDivElement>(null);
   // The tall slot can be CSS-clamped below the saved width. Measure only at
   // gesture start; pushing against that edge must not overwrite the preference.
@@ -124,7 +125,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
     <PaneTitleContext.Provider value={{
       paneId, customTitle, onRename, fullHeight, fullHeightOption,
       // A locked pane can become the last or only pane and lose its resize handle.
-      unlockAutoWidth: autoWidth && autoWidthLock !== undefined ? () => onResize(undefined) : undefined,
+      unlockAutoWidth: !widthPreviewOnly && autoWidth && autoWidthLock !== undefined ? () => onResize(undefined) : undefined,
     }}>{children}</PaneTitleContext.Provider>
     {reorder && <button type="button" className="deck-pane-order-grip" data-pane-order-grip=""
       aria-label={i18n.t("deck.paneReorderGrip", { name: customTitle ?? host.querySelector("h2")?.textContent?.trim() ?? "" })}

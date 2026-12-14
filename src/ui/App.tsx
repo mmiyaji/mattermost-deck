@@ -149,7 +149,9 @@ import { getProfileStorageKey, loadCurrentDeckProfile, PROFILES_STORAGE_KEY } fr
 import { APP_VERSION } from "../version";
 import { usePostStyleNotice } from "./postStyleNotice";
 import { useFeatureUpdateNotice } from "./useFeatureUpdateNotice";
-import { POST_STYLE_FEATURE_NOTICE } from "../featureUpdateNotices";
+import { AUTO_WIDTH_FEATURE_NOTICE, POST_STYLE_FEATURE_NOTICE } from "../featureUpdateNotices";
+import { AutoWidthUpdateBar } from "./AutoWidthUpdateBar";
+import { autoWidthNoticeDismissal, useAutoWidthTrial } from "./autoWidthNotice";
 import { useResolvedLanguage } from "./useResolvedLanguage";
 import { usePointerTooltip } from "./usePointerTooltip";
 import { DeckTooltipLayer } from "./DeckTooltipLayer";
@@ -9783,16 +9785,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   }, [state.userId, state.currentUser?.collapsed_reply_threads]);
   const [mentionsLastReadAt, setMentionsLastReadAt] = useMentionsLastReadAt();
   const postStyleNotice = usePostStyleNotice();
-  const featureUpdateNotice = useFeatureUpdateNotice(notice => {
-    // Readiness is shared; active trials stay eligible so their undo is available.
-    if (!deckSettings.loaded || state.status !== "ready") return false;
-    switch (notice.id) {
-      case POST_STYLE_FEATURE_NOTICE.id:
-        return !isMattermostPostStyle || postStyleNotice.trial !== null;
-    }
-  });
   const initialLayout = useInitialLayout(cacheServerScope, state.userId, state.status === "ready", state.currentTeamId, state.currentChannelId);
-  const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn] = useDeckLayout(initialLayout.layoutKey, initialLayout.failed, initialLayout.waitingForChannel);
+  const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn, commitLayoutPreferences] = useDeckLayout(initialLayout.layoutKey, initialLayout.failed, initialLayout.waitingForChannel);
   const mergedWatchChannelIds = useMemo(() => new Set((columns ?? []).flatMap(column =>
     column.type === "mergedWatch" ? normaliseMergedWatchChannels(column.channelIds) : [])), [columns]);
   // A temporary preference belongs to the signed-in account and active layout profile in this tab.
@@ -9824,12 +9818,13 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [layoutMode, setLayoutMode] = useState<"row" | "twoRows">("row");
   const [layoutModeReady, setLayoutModeReady] = useState(false);
   const [rowSplit, setRowSplit] = useState(50);
-  const [autoFitPaneWidths, setAutoFitPaneWidths] = useState(false);
+  const [savedPaneWidthMode, setSavedPaneWidthMode] = useState<{ key: string; auto: boolean } | null>(null);
   const [rowHeights, setRowHeights] = useState<Array<number | null>>([]);
   const layoutModeKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:mode` : "mattermostDeck.layoutMode.v1";
   const rowSplitKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:rowSplit` : "mattermostDeck.rowSplit.v1";
   const rowHeightKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:rowHeights` : "mattermostDeck.rowHeights.v1";
   const autoFitPaneWidthsKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:autoFitPaneWidths` : "mattermostDeck.autoFitPaneWidths.v1";
+  const autoFitPaneWidths = savedPaneWidthMode?.key === autoFitPaneWidthsKey && savedPaneWidthMode.auto;
   useEffect(() => {
     let cancelled = false;
     setLayoutModeReady(false);
@@ -9839,7 +9834,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         setLayoutMode(mode === "twoRows" ? "twoRows" : "row");
         setRowSplit(normaliseRowSplit(split));
         setRowHeights(normaliseDeckRowHeights(heights));
-        setAutoFitPaneWidths(fitWidths === true);
+        setSavedPaneWidthMode({ key: autoFitPaneWidthsKey, auto: fitWidths === true });
         setLayoutModeReady(true);
       }
     }));
@@ -9867,7 +9862,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     void persistUiSetting(saveStoredJson(layoutModeKey, mode));
   };
   const changeAutoFitPaneWidths = (enabled: boolean) => {
-    setAutoFitPaneWidths(enabled);
+    autoWidthTrial.stop(false);
+    setSavedPaneWidthMode({ key: autoFitPaneWidthsKey, auto: enabled });
     void persistUiSetting(saveStoredJson(autoFitPaneWidthsKey, enabled));
   };
   const changeRowSplit = (value: number) => {
@@ -9933,12 +9929,13 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         <div className="deck-view-section-title">{i18n.t("deck.paneWidth")}</div>
         <div className="deck-pane-width-modes" role="group" aria-label={i18n.t("deck.paneWidth")} aria-describedby={widthHintId}>
           {(["auto", "manual"] as const).map(mode => {
-            const selected = autoFitPaneWidths === (mode === "auto");
+            const selected = paneWidthsAreAutomatic === (mode === "auto");
             return <button key={mode} type="button" className="deck-add-item" data-pane-width-mode={mode}
               disabled={!canChangePaneWidthMode} aria-pressed={selected}
               onClick={() => {
                 if (selected) return;
                 const enableAuto = mode === "auto";
+                if (!enableAuto && previewAutoWidth) { autoWidthTrial.stop(); return; }
                 if (enableAuto && columns) {
                   const cleared = clearAutoWidthLocks(columns);
                   if (cleared !== columns) replaceColumns(cleared);
@@ -9951,9 +9948,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           })}
         </div>
         <p id={widthHintId} className="deck-pane-width-hint">
-          {i18n.t(autoFitPaneWidths ? "deck.autoFitPaneWidthsHint" : "deck.paneWidthManualHint")}
+          {i18n.t(paneWidthsAreAutomatic ? "deck.autoFitPaneWidthsHint" : "deck.paneWidthManualHint")}
         </p>
-        {!autoFitPaneWidths && <>
+        {!paneWidthsAreAutomatic && <>
           <button type="button" className="deck-add-item deck-layout-action deck-fit-pane-widths" disabled={!canChangePaneWidthMode}
             data-deck-tooltip={i18n.t("deck.fitPaneWidthsHint")} aria-description={i18n.t("deck.fitPaneWidthsHint")}
             onClick={handleFitPaneWidths}><ViewMenuIcon kind="width" /><span>{i18n.t("deck.fitPaneWidths")}</span></button>
@@ -10112,6 +10109,43 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const displayedReorderCommit = useRef<DeckColumn[] | null>(null);
   const reorderKey = JSON.stringify([initialLayout.layoutKey, layoutMode, (columns ?? []).map(column => [column.id, column.row, column.fullHeight])]);
   const activeReorder = reorderDraft?.key === reorderKey && effectiveDrawerOpen && !focusedColumnId ? reorderDraft : null;
+  const autoWidthTrialScope = layoutModeReady && columns && columns.length > 1 && !autoFitPaneWidths &&
+    effectiveDrawerOpen && !focusedColumnId && !activeReorder && !state.sessionExpired
+    ? JSON.stringify([reorderKey, cacheServerScope, state.userId, deckSettings.activeProfileId]) : null;
+  const autoWidthTrial = useAutoWidthTrial(autoWidthTrialScope);
+  const featureUpdateNotice = useFeatureUpdateNotice(notice => {
+    if (!deckSettings.loaded || state.status !== "ready") return false;
+    switch (notice.id) {
+      case POST_STYLE_FEATURE_NOTICE.id:
+        return !isMattermostPostStyle || postStyleNotice.trial !== null;
+      case AUTO_WIDTH_FEATURE_NOTICE.id:
+        return autoWidthTrialScope !== null && postStyleNotice.trial === null;
+    }
+  });
+  const showAutoWidthNotice = featureUpdateNotice?.id === AUTO_WIDTH_FEATURE_NOTICE.id;
+  const previewAutoWidth = autoWidthTrial.active;
+  const paneWidthsAreAutomatic = autoFitPaneWidths || previewAutoWidth;
+  // Another tab can dismiss the notice while this tab previews it.
+  const acceptingAutoWidth = useRef(false);
+  useLayoutEffect(() => {
+    if (autoWidthTrial.active && !showAutoWidthNotice && state.status === "ready" && !acceptingAutoWidth.current) autoWidthTrial.stop();
+  }, [autoWidthTrial.active, showAutoWidthNotice, state.status]);
+
+  const acceptAutoWidthTrial = async () => {
+    if (!previewAutoWidth) return;
+    acceptingAutoWidth.current = true;
+    try {
+      await commitLayoutPreferences({ [autoFitPaneWidthsKey]: true, ...autoWidthNoticeDismissal() }, clearAutoWidthLocks);
+      setSavedPaneWidthMode(current => current?.key === autoFitPaneWidthsKey ? { ...current, auto: true } : current);
+      autoWidthTrial.stop(false);
+    } finally {
+      acceptingAutoWidth.current = false;
+    }
+  };
+  const dismissAutoWidthNotice = async () => {
+    autoWidthTrial.stop();
+    await chrome.storage.local.set(autoWidthNoticeDismissal());
+  };
   const displayedColumns = useMemo(() => {
     if (!activeReorder || !columns) return columns ?? [];
     const latest = new Map(columns.map(column => [column.id, column]));
@@ -10143,8 +10177,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   }, [displayedColumns, fullHeightPaneId, layoutMode]);
   const fullHeightPane = fullHeightPaneId ? displayedColumns.find(column => column.id === fullHeightPaneId) : undefined;
   const fullHeightWorkspaceScroll = Boolean(fullHeightPane && shouldScrollFullHeightWorkspace(railWidth,
-    autoFitPaneWidths
-      ? fullHeightPane.autoWidthLock ?? getFullHeightAutoColumnWidth(railWidth, maxOrdinaryColumns, deckSettings.paneGap)
+    paneWidthsAreAutomatic
+      ? (previewAutoWidth ? undefined : fullHeightPane.autoWidthLock) ?? getFullHeightAutoColumnWidth(railWidth, maxOrdinaryColumns, deckSettings.paneGap)
       : normalisePreferredColumnWidth(fullHeightPane.width ?? deckSettings.preferredColumnWidth),
     deckSettings.paneGap));
   const fullHeightSlotRef = useRef<HTMLDivElement | null>(null);
@@ -10269,7 +10303,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const lastOccupiedRow = occupiedPaneRows(displayedColumns).at(-1) ?? 0;
   const rowCount = layoutMode === "twoRows" ? Math.max(2, lastOccupiedRow + 1) : 1;
   const scrollableRows = rowCount > 2 && !focusedColumnId;
-  const autoPaneAdd = layoutModeReady && autoFitPaneWidths;
+  const autoPaneAdd = layoutModeReady && paneWidthsAreAutomatic;
   const rowsWithVisiblePanes = useMemo(() => {
     const rows = new Set<number>();
     if (autoPaneAdd) displayedColumns.forEach((column, index) => {
@@ -12556,10 +12590,10 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   aria-expanded={showViewsMenu}
                   aria-controls={VIEWS_MENU_ID}
                   aria-label={displayedArrivals.length ? i18n.t("deck.paneArrivalsViewsLabel", { count: displayedArrivals.length }) : undefined}
-                  aria-description={layoutModeReady && autoFitPaneWidths ? i18n.t("deck.autoFitPaneWidths") : undefined}
-                  data-views-auto-width={layoutModeReady && autoFitPaneWidths || undefined}
+                  aria-description={layoutModeReady && paneWidthsAreAutomatic ? i18n.t("deck.autoFitPaneWidths") : undefined}
+                  data-views-auto-width={layoutModeReady && paneWidthsAreAutomatic || undefined}
                 >
-                  {layoutModeReady && autoFitPaneWidths ? <ViewMenuIcon kind="width" /> : <ViewsIcon />}
+                  {layoutModeReady && paneWidthsAreAutomatic ? <ViewMenuIcon kind="width" /> : <ViewsIcon />}
                   <span className="deck-button-label">{text.viewsLabel}</span>
                   {arrivalMenuBadge}
                 </button>
@@ -12669,6 +12703,10 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           {featureUpdateNotice?.id === POST_STYLE_FEATURE_NOTICE.id && (
             <PostStyleUpdateBar applied={isMattermostPostStyle} toggle={postStyleNotice.toggle} dismiss={postStyleNotice.dismiss} />
           )}
+          {showAutoWidthNotice && (
+            <AutoWidthUpdateBar previewing={previewAutoWidth} start={async () => autoWidthTrial.start(scrollWrapRef.current)}
+              undo={async () => autoWidthTrial.stop()} keep={acceptAutoWidthTrial} dismiss={dismissAutoWidthNotice} />
+          )}
           <div
             ref={scrollWrapRef}
             className={`deck-scroll-wrap${scrollableRows ? " deck-scroll-wrap--multi" : ""}`}
@@ -12689,12 +12727,12 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
               data-pane-reordering={activeReorder ? "true" : undefined}
               data-pane-header-drag={!focusedColumnId && !activeReorder && displayedColumns.length > 0 &&
                 (displayedColumns.length > 1 || layoutMode === "twoRows") ? "" : undefined}
-              data-auto-pane-widths={layoutModeReady && autoFitPaneWidths && !focusedColumnId ? "true" : undefined}
+              data-auto-pane-widths={layoutModeReady && paneWidthsAreAutomatic && !focusedColumnId ? "true" : undefined}
               data-row-count={rowCount}
               data-row-sizing={scrollableRows && rowHeights.length ? "fixed" : undefined}
               style={{
                 minWidth: "100%",
-                ...(fullHeightPaneId && autoFitPaneWidths && { "--deck-ordinary-columns": maxOrdinaryColumns }),
+                ...(fullHeightPaneId && paneWidthsAreAutomatic && { "--deck-ordinary-columns": maxOrdinaryColumns }),
                 "--deck-top-row-grow": rowSplit,
                 "--deck-bottom-row-grow": 100 - rowSplit,
                 "--deck-multi-min-height": `${rowCount * MIN_DECK_ROW_HEIGHT + (rowCount - 1) * deckSettings.paneGap}px`,
@@ -12819,7 +12857,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 const isFocusedPane = focusedColumnId === column.id;
                 const isHiddenByFocus = Boolean(focusedColumnId) && !isFocusedPane;
                 const motionClassName = `deck-column-motion${isFocusedPane ? " deck-column-motion--focused" : ""}${isHiddenByFocus ? " deck-column-motion--hidden" : ""}`;
-                const autoWidth = layoutModeReady && autoFitPaneWidths && !focusedColumnId;
+                const autoWidth = layoutModeReady && paneWidthsAreAutomatic && !focusedColumnId;
                 const row = layoutMode === "twoRows" ? paneRow(column, index, allColumns.length) : 0;
                 const frameProps = {
                   paneId: column.id,
@@ -12835,7 +12873,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   autoResizeBoundary: column.id === fullHeightPaneId || lastOrdinaryPaneByRow.get(row) !== column.id,
                   autoWorkspaceWidth: railWidth,
                   showPaneResizeGuide: deckSettings.showPaneResizeGuide,
-                  autoWidthLock: column.autoWidthLock,
+                  autoWidthLock: previewAutoWidth ? undefined : column.autoWidthLock,
+                  widthPreviewOnly: previewAutoWidth,
                   fullHeight: column.id === fullHeightPaneId,
                   fullHeightOption: allowFullHeight ? {
                     selected: column.id === configuredFullHeightPaneId,
@@ -12856,6 +12895,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                   } : undefined,
                   onConfirmReorder: activeReorder ? () => finishReorder(true) : undefined,
                   onResize: (width: number | undefined) => {
+                    if (previewAutoWidth) return;
                     if (autoWidth) {
                       if (width !== column.autoWidthLock) updateColumn(column.id, { autoWidthLock: width });
                     } else updateColumn(column.id, { width });

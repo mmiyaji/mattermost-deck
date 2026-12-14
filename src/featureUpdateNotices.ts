@@ -15,9 +15,14 @@ export const POST_STYLE_FEATURE_NOTICE = {
   legacyDismissalKey: "mattermostDeck.postStyleNoticeSeen.v1",
 } as const satisfies FeatureUpdateNotice;
 
+export const AUTO_WIDTH_FEATURE_NOTICE = {
+  id: "auto-pane-width",
+  introducedIn: "1.6.2",
+} as const satisfies FeatureUpdateNotice;
+
 // New releases register their notices here. For the same version, the first
 // entry wins; otherwise the most recently introduced eligible notice wins.
-export const FEATURE_UPDATE_NOTICES = [POST_STYLE_FEATURE_NOTICE] as const satisfies readonly FeatureUpdateNotice[];
+export const FEATURE_UPDATE_NOTICES = [POST_STYLE_FEATURE_NOTICE, AUTO_WIDTH_FEATURE_NOTICE] as const satisfies readonly FeatureUpdateNotice[];
 
 function parseVersion(value: unknown): number[] | null {
   if (typeof value !== "string" || !/^\d+(?:\.\d+){0,3}$/.test(value)) return null;

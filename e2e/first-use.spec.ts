@@ -303,6 +303,10 @@ async function inspect(worker: Worker, page: Page) {
           }),
           firstUseBanner: !!root.querySelector(".deck-first-use"),
           featureNotice: root.querySelector(".deck-feature-update")?.textContent ?? null,
+          widthHandles: root.querySelectorAll(".deck-column-resize").length,
+          widthLocks: [...root.querySelectorAll<HTMLElement>("[data-pane-width-locked]")].map(frame => frame.dataset.paneId),
+          fullHeightPane: root.querySelector<HTMLElement>("[data-pane-full-height]")?.dataset.paneId,
+          paneWidthMode: root.querySelector("[data-pane-width-mode][aria-pressed=true]")?.getAttribute("data-pane-width-mode"),
           split: root.querySelector(".deck-row-resize")?.getAttribute("aria-valuenow"),
           paneIds: [...root.querySelectorAll<HTMLElement>(".deck-pane-frame")].map(frame => frame.dataset.paneId),
           banners: root.querySelectorAll(".deck-first-use, .deck-layout-tip").length,
@@ -483,7 +487,7 @@ test("pane settings overlay only opens automatically after adding an unconfigure
   const fixture = await firstUseFixture();
   try {
     await fixture.page.setViewportSize({ width: 1800, height: 880 });
-    await fixture.set({ "mattermostDeck.preferredRailWidth.v1": "850" });
+    await fixture.set({ "mattermostDeck.preferredRailWidth.v1": "850", "mattermostDeck.railWidth.v1": 850 });
     await fixture.open();
     await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"], paneSettings: [], paneSetupActions: 0 });
     const before = (await fixture.inspect())!;
@@ -1000,4 +1004,150 @@ test("a skipped-release feature banner respects the installed version, settings,
     try { await fixture?.dispose(); }
     finally { await fs.rm(futureBuild, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
   }
+});
+
+const trialOriginKey = "mattermostDeck.featureUpdateOrigin.v1";
+const trialModeKey = "mattermostDeck.autoFitPaneWidths.v1";
+const trialDismissalKey = "mattermostDeck.featureUpdateDismissed.v1:auto-pane-width";
+const trialReleaseKey = "mattermostDeck.releaseNotice.v1";
+const trialBar = ".deck-feature-update";
+const trialPrimary = trialBar + " .deck-layout-tip-try:not(.deck-feature-update-secondary)";
+const trialSecondary = trialBar + " .deck-feature-update-secondary";
+
+async function withAutoWidthUpgrade(
+  run: (fixture: Awaited<ReturnType<typeof firstUseFixture>>) => Promise<void>,
+) {
+  const futureBuild = await fs.mkdtemp(path.join(os.tmpdir(), "deck-auto-width-notice-"));
+  let fixture: Awaited<ReturnType<typeof firstUseFixture>> | undefined;
+  try {
+    await replaceUnpackedFiles(path.resolve("dist"), futureBuild);
+    const manifestFile = path.join(futureBuild, "manifest.json");
+    const manifest = JSON.parse(await fs.readFile(manifestFile, "utf8"));
+    await fs.writeFile(manifestFile, JSON.stringify({ ...manifest, version: "1.6.2" }));
+    fixture = await firstUseFixture(futureBuild);
+    await fixture.page.setViewportSize({ width: 1680, height: 960 });
+    await fixture.set({ "mattermostDeck.preferredRailWidth.v1": "850" });
+    await run(fixture);
+  } finally {
+    try { await fixture?.dispose(); }
+    finally { await fs.rm(futureBuild, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  }
+}
+
+// An unpacked extension does not dispatch the Store update event on profile
+// restart. Seed the exact record the worker writes for a Store upgrade.
+const autoWidthUpgrade = {
+  [trialOriginKey]: "1.6.1",
+  [trialReleaseKey]: { version: "1.6.2", previousVersion: "1.6.1", seen: true },
+};
+
+test("the auto width notice only offers the trial to existing manual layouts with multiple panes", async () => {
+  await withAutoWidthUpgrade(async qa => {
+    const panes = [{ id: "mentions", type: "mentions" },
+      { id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id }];
+    expect(await qa.version()).toBe("1.6.2");
+    expect((await qa.read())[trialOriginKey]).toBe("1.6.2");
+    await qa.set({ [layoutKey]: panes, [trialModeKey]: false });
+    await qa.open();
+    await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions", "watch"], featureNotice: null, autoPaneWidths: false });
+    await qa.set({ ...autoWidthUpgrade, [trialModeKey]: true });
+    await qa.page.reload();
+    await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions", "watch"], featureNotice: null, autoPaneWidths: true });
+    await qa.set({ [layoutKey]: panes.slice(0, 1), [trialModeKey]: false });
+    await qa.page.reload();
+    await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions"], featureNotice: null, autoPaneWidths: false });
+    expect((await qa.read())[trialDismissalKey]).toBeUndefined();
+    await qa.set({ [layoutKey]: panes });
+    await qa.page.reload();
+    await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions", "watch"], featureNotice: expect.stringContaining("Try auto width") });
+
+    await qa.click(trialPrimary);
+    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, featureNotice: expect.stringContaining("Keep auto width") });
+    await qa.click(trialBar + " .deck-layout-tip-dismiss");
+    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: false, featureNotice: null });
+    expect((await qa.read())[trialDismissalKey]).toBe(true);
+    expect((await qa.read())[trialModeKey]).toBe(false);
+    expect((await qa.read())[layoutKey]).toEqual(panes);
+    await qa.page.reload();
+    await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions", "watch"], featureNotice: null, autoPaneWidths: false });
+  });
+});
+
+test("the auto width trial preserves manual widths and locks until explicitly kept", async ({}, testInfo) => {
+  await withAutoWidthUpgrade(async qa => {
+    const panes = [
+      { id: "tall", type: "mentions", fullHeight: true, row: 0, width: 235, autoWidthLock: 430 },
+      { id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id, row: 0, width: 270, autoWidthLock: 390 },
+      { id: "right", type: "favorites", row: 0, width: 340 },
+      { id: "bottom", type: "saved", row: 1, width: 345 },
+    ];
+    const keys = { [layoutKey]: panes, [trialModeKey]: false, "mattermostDeck.layoutMode.v1": "twoRows", "mattermostDeck.rowSplit.v1": 61 };
+    await qa.set({ ...autoWidthUpgrade, ...keys });
+    await qa.open();
+    const expectOffer = () => expect.poll(qa.inspect).toMatchObject({
+      paneIds: panes.map(pane => pane.id), fullHeightPane: "tall", twoRows: true, split: "61",
+      autoPaneWidths: false, widthHandles: 4, featureNotice: expect.stringContaining("Try auto width"),
+    });
+    const layoutState = async () => (await qa.inspect())?.bounds.map(({ left, width }) => ({ left, width }));
+    const keepManualStored = async () => {
+      const saved = await qa.read();
+      for (const [key, value] of Object.entries(keys)) expect(saved[key], key).toEqual(value);
+      expect(saved[trialDismissalKey]).toBeUndefined();
+    };
+    await expectOffer();
+    const original = await layoutState();
+    const tryWidth = async () => {
+      await qa.click(trialPrimary);
+      await expect.poll(qa.inspect).toMatchObject({
+        paneIds: panes.map(pane => pane.id), fullHeightPane: "tall", twoRows: true, split: "61",
+        autoPaneWidths: true, widthHandles: 0, widthLocks: [], featureNotice: expect.stringContaining("Undo"),
+      });
+      await expect.poll(async () => {
+        const widths = (await layoutState() ?? []).map((rect: { width: number }) => Math.round(rect.width));
+        const aligned = widths.length === 4 && Math.max(...widths.slice(0, 3)) - Math.min(...widths.slice(0, 3)) <= 1;
+        return aligned && widths[3] > widths[1] ? "equal top panes and wider bottom pane" : widths.join(",");
+      }).toBe("equal top panes and wider bottom pane");
+      await keepManualStored();
+    };
+    await tryWidth();
+    await qa.page.screenshot({ path: testInfo.outputPath("auto-width-trial.png"), animations: "disabled" });
+    await qa.click(trialSecondary);
+    await expectOffer();
+    expect(await layoutState()).toEqual(original);
+    await keepManualStored();
+
+    await tryWidth();
+    await qa.page.reload();
+    await expectOffer();
+    expect(await layoutState()).toEqual(original);
+    await keepManualStored();
+
+    // The existing View control can leave the preview without writing widths.
+    await tryWidth();
+    const views = 'button[aria-controls="mattermost-deck-views-menu"]';
+    await qa.click(views);
+    await expect.poll(qa.inspect).toMatchObject({ paneWidthMode: "auto" });
+    await qa.click('[data-pane-width-mode="manual"]');
+    await expectOffer();
+    await expect.poll(qa.inspect).toMatchObject({ paneWidthMode: "manual" });
+    await keepManualStored();
+    await qa.click(views);
+
+    await tryWidth();
+    const fitted = await layoutState();
+    await qa.click(trialPrimary);
+    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, widthLocks: [], featureNotice: null });
+    expect(await layoutState()).toEqual(fitted);
+    await expect.poll(async () => {
+      const saved = await qa.read();
+      return { mode: saved[trialModeKey], dismissed: saved[trialDismissalKey], layout: saved[layoutKey] };
+    }).toEqual({ mode: true, dismissed: true, layout: panes.map(({autoWidthLock: _lock, ...pane}) => pane) });
+    await qa.page.reload();
+    await expect.poll(qa.inspect).toMatchObject({ paneIds: panes.map(pane => pane.id), fullHeightPane: "tall",
+      split: "61", autoPaneWidths: true, widthLocks: [], featureNotice: null });
+    await qa.click(views);
+    await qa.click('[data-pane-width-mode="manual"]');
+    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: false, featureNotice: null });
+    expect(await layoutState()).toEqual(original);
+  });
 });

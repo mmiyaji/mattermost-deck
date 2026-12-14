@@ -7,6 +7,10 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Offer a reversible Auto-fit pane-width preview after updating when the current layout has multiple manually sized panes. Keep the result explicitly or return to the original widths without saving any changes.
+
 ## [1.6.1] - 2026-12-14
 
 ### Added
