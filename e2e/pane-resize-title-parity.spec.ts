@@ -389,9 +389,11 @@ test("pane header tools have the same hover size and equal corner insets across 
       const frame = (await inspect(pane(id)))!.target!;
       // Enter the pane first: the hidden controls do not receive pointer events until it is hovered.
       await page.mouse.move(frame.x, frame.y);
+      const centers: number[] = [];
       for (const action of [INLINE_FOCUS, INLINE_SEARCH]) {
         const selector = pane(id) + action;
         const target = (await inspect(selector))!.target!;
+        centers.push(target.x);
         await page.mouse.move(target.x, target.y);
         await expect.poll(() => inspect(selector)).toMatchObject({
           target: { hit: true },
@@ -405,6 +407,8 @@ test("pane header tools have the same hover size and equal corner insets across 
         hoverColor ??= color;
         expect(color).toBe(hoverColor);
       }
+      // The 36px hit areas are adjacent; the 28px painted surfaces leave 8px of air.
+      expect(centers[0] - centers[1]).toBe(36);
     }
     await page.mouse.move(5, 5);
     await page.keyboard.press("Tab");
