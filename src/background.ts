@@ -5,6 +5,7 @@ import { SETTINGS_KEYS, normaliseServerUrl, originToPermissionPattern } from "./
 import { getProfileStorageKey, PROFILES_STORAGE_KEY } from "./ui/profiles";
 import { normaliseDeckLanguagePreference, resolveDeckLanguage } from "./ui/language";
 import { handleReviewStorageRequest, REVIEW_STORAGE_MESSAGE } from "./reviewStorage";
+import { createPaneWidthPreferenceWriter, PANE_WIDTH_SETTINGS_MESSAGE } from "./paneWidthStorage";
 import { handleMentionCacheStorageRequest } from "./mentionCacheDatabase";
 import { handleMentionCacheSessionRequest } from "./mentionCacheSession";
 import { MENTION_CACHE_STORAGE_MESSAGE } from "./mentionCacheProtocol";
@@ -448,6 +449,8 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   });
 });
 
+const writePaneWidthPreferences = createPaneWidthPreferenceWriter(chrome.storage.local, () => crypto.randomUUID());
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     try {
@@ -481,6 +484,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           ? handleMentionCacheSessionRequest(message)
           : handleMentionCacheStorageRequest(message));
         sendResponse({ success: true, ...result });
+        return;
+      }
+      if (message?.type === PANE_WIDTH_SETTINGS_MESSAGE) {
+        sendResponse({ success: true, changed: await writePaneWidthPreferences(message) });
         return;
       }
       if (message?.type === REVIEW_STORAGE_MESSAGE) {

@@ -170,6 +170,20 @@ async function firstUseFixture(legacyBuild?: string) {
       },
       inspect: () => inspect(worker, page),
       click: (selector: string) => click(worker, page, selector),
+      doubleClick: (selector: string) => click(worker, page, selector, false, 2),
+      focus: async (selector: string) => {
+        await worker.evaluate(async ({ url, selector }) => {
+          const tab = (await chrome.tabs.query({})).find(tab => tab.url === url);
+          if (!tab?.id) throw new Error("Fixture tab not found");
+          await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [selector], func: selector => {
+            const host = document.getElementById("mattermost-deck-root");
+            const root = host ? (chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot : null;
+            const target = root?.querySelector<HTMLElement>(selector);
+            if (!target) throw new Error("Fixture button not found");
+            target.focus();
+          } });
+        }, { url: page.url(), selector });
+      },
       hover: (selector: string) => click(worker, page, selector, true),
     };
   } catch (error) {
@@ -468,7 +482,7 @@ for (const kind of ["layout", "saved views", "removed panes", "skipped setup", "
   });
 }
 
-async function click(worker: Worker, page: Page, selector: string, hover = false) {
+async function click(worker: Worker, page: Page, selector: string, hover = false, clickCount = 1) {
   const bounds = await worker.evaluate(async ({ url, selector }) => {
     const tab = (await chrome.tabs.query({})).find(tab => tab.url === url);
     if (!tab?.id) return null;
@@ -487,6 +501,7 @@ async function click(worker: Worker, page: Page, selector: string, hover = false
   }, { url: page.url(), selector });
   expect(bounds, selector).toBeTruthy();
   if (hover) await page.mouse.move(bounds!.x, bounds!.y);
+  else if (clickCount === 2) await page.mouse.dblclick(bounds!.x, bounds!.y);
   else await page.mouse.click(bounds!.x, bounds!.y);
 }
 
@@ -1094,14 +1109,14 @@ async function withAutoWidthUpgrade(
       await fs.writeFile(path.join(futureBuild, "reject-keep-once.js"), `
         (() => {
           let rejected = false;
-          const set = chrome.storage.local.set.bind(chrome.storage.local);
-          chrome.storage.local.set = async values => {
-            if (!rejected && values[${JSON.stringify(trialModeKey)}] === true &&
-                values[${JSON.stringify(trialDismissalKey)}] === true) {
+          const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+          chrome.runtime.sendMessage = (message, ...rest) => {
+            if (!rejected && message?.type === "mattermost-deck:pane-width-settings" &&
+                message.operation === "accept") {
               rejected = true;
-              throw new Error("Injected keep failure");
+              return Promise.resolve({ success: false, error: "Injected keep failure" });
             }
-            return set(values);
+            return send(message, ...rest);
           };
         })();
       `);
@@ -1319,4 +1334,35 @@ test("a failed auto width keep leaves the original mode and the trial can be ret
     await expect.poll(async () => (await qa.read())[trialModeKey]).toBe(true);
     expect((await qa.read())[layoutKey]).toEqual(panes);
   }, { rejectKeepOnce: true });
+});
+
+
+test("repeated mouse or keyboard activation cannot save an auto width trial", async () => {
+  await withAutoWidthUpgrade(async qa => {
+    const panes = [{ id: "mentions", type: "mentions", width: 280, autoWidthLock: 430 },
+      { id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id }];
+    await qa.set({ ...autoWidthUpgrade, [layoutKey]: panes, [trialModeKey]: false });
+    const unchanged = async () => {
+      const stored = await qa.read();
+      expect(stored[trialModeKey]).toBe(false);
+      expect(stored[trialDismissalKey]).toBeUndefined();
+      expect(stored[trialLockGenerationKey]).toBeUndefined();
+      expect(stored[layoutKey]).toEqual(panes);
+    };
+    await qa.open();
+    await expect.poll(qa.inspect).toMatchObject({ featureNotice: expect.stringContaining("Try auto width") });
+    await qa.doubleClick(trialPrimary);
+    await expect.poll(qa.inspect).toMatchObject({ featureNotice: expect.stringContaining("Keep auto width") });
+    await unchanged();
+    await qa.click(trialSecondary);
+    await expect.poll(qa.inspect).toMatchObject({ featureNotice: expect.stringContaining("Try auto width") });
+    await qa.focus(trialPrimary);
+    await qa.page.keyboard.press("Enter");
+    await expect.poll(qa.inspect).toMatchObject({ featureNotice: expect.stringContaining("Keep auto width") });
+    await qa.page.keyboard.press("Enter");
+    await unchanged();
+    await qa.page.keyboard.press("Tab");
+    await qa.page.keyboard.press("Enter");
+    await expect.poll(qa.inspect).toMatchObject({ featureNotice: null, autoPaneWidths: true });
+  });
 });

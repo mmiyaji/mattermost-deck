@@ -153,7 +153,7 @@ import { usePostStyleNotice } from "./postStyleNotice";
 import { useFeatureUpdateNotice } from "./useFeatureUpdateNotice";
 import { AUTO_WIDTH_FEATURE_NOTICE, POST_STYLE_FEATURE_NOTICE } from "../featureUpdateNotices";
 import { AutoWidthUpdateBar } from "./AutoWidthUpdateBar";
-import { autoWidthNoticeDismissal, useAutoWidthTrial } from "./autoWidthNotice";
+import { useAutoWidthTrial } from "./autoWidthNotice";
 import { usePaneWidthPreferences } from "./paneWidthPreferences";
 import { useResolvedLanguage } from "./useResolvedLanguage";
 import { usePointerTooltip } from "./usePointerTooltip";
@@ -9923,8 +9923,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     setLayoutMode(mode);
     void persistUiSetting(saveStoredJson(layoutModeKey, mode));
   };
-  const savePaneWidthMode = async (enabled: boolean, locks: "keep" | "reset", extra?: Record<string, unknown>) => {
-    await paneWidthPreferences.save(enabled, locks, extra);
+  const savePaneWidthMode = async (enabled: boolean, locks: "keep" | "reset") => {
+    await paneWidthPreferences.commit({ operation: "set", automatic: enabled, locks });
     if (locks === "reset") await persistUiSetting(refreshLayout());
   };
   const changeAutoFitPaneWidths = (enabled: boolean, locks: "keep" | "reset" = "keep") => {
@@ -10172,7 +10172,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const activeReorder = reorderDraft?.key === reorderKey && effectiveDrawerOpen && !focusedColumnId ? reorderDraft : null;
   const autoWidthTrialScope = layoutModeReady && columns && columns.length > 1 && !autoFitPaneWidths &&
     effectiveDrawerOpen && !focusedColumnId && !activeReorder && !state.sessionExpired
-    ? JSON.stringify([reorderKey, cacheServerScope, state.userId, deckSettings.activeProfileId]) : null;
+    ? JSON.stringify([reorderKey, cacheServerScope, state.userId, deckSettings.activeProfileId, paneWidthPreferences.generation]) : null;
   const autoWidthTrial = useAutoWidthTrial(autoWidthTrialScope);
   const featureUpdateNotice = useFeatureUpdateNotice(notice => {
     if (!deckSettings.loaded || state.status !== "ready") return false;
@@ -10196,15 +10196,16 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     if (!previewAutoWidth) return;
     acceptingAutoWidth.current = true;
     try {
-      await savePaneWidthMode(true, "reset", autoWidthNoticeDismissal());
-      autoWidthTrial.stop(false);
+      const accepted = await paneWidthPreferences.commit({ operation: "accept", generation: paneWidthPreferences.generation });
+      if (accepted) await persistUiSetting(refreshLayout());
+      autoWidthTrial.stop(!accepted);
     } finally {
       acceptingAutoWidth.current = false;
     }
   };
   const dismissAutoWidthNotice = async () => {
     autoWidthTrial.stop();
-    await chrome.storage.local.set(autoWidthNoticeDismissal());
+    await paneWidthPreferences.commit({ operation: "dismiss" });
   };
   const displayedColumns = useMemo(() => {
     if (!activeReorder || !columns) return columns ?? [];

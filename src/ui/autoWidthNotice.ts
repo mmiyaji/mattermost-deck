@@ -1,8 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { AUTO_WIDTH_FEATURE_NOTICE, featureNoticeDismissalWrites } from "../featureUpdateNotices";
 import { preservePaneScroll } from "./paneScroll";
-
-export const autoWidthNoticeDismissal = () => featureNoticeDismissalWrites(AUTO_WIDTH_FEATURE_NOTICE);
 
 // Only the current tab previews. The scope is lost on account/profile, topology,
 // focus, Reorder mode, or drawer changes, so no other view inherits the trial.

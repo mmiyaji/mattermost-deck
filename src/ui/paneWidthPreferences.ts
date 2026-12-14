@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { STORAGE_KEY, normaliseAutoWidthGeneration } from "./layout";
+import { normaliseAutoWidthGeneration } from "./layout";
+import { PANE_WIDTH_SETTINGS_MESSAGE, paneWidthPreferenceKeys, type PaneWidthPreferenceChange } from "../paneWidthStorage";
 import { persistUiSetting } from "./storageFailure";
-
-const LEGACY_MODE_KEY = "mattermostDeck.autoFitPaneWidths.v1";
-
-export function paneWidthPreferenceKeys(layoutKey: string) {
-  const mode = layoutKey === STORAGE_KEY ? LEGACY_MODE_KEY : `${layoutKey}:autoFitPaneWidths`;
-  return { mode, generation: `${mode}:lockGeneration` };
-}
 
 type PaneWidthPreferences = { layoutKey: string; automatic: boolean; generation?: string };
 
@@ -23,13 +17,17 @@ export function usePaneWidthPreferences(layoutKey: string | null) {
     const storageKeys = [keys.mode, keys.generation];
     const storage = chrome.storage;
     let disposed = false;
-    let revision = 0;
-    const refresh = async () => {
-      const request = ++revision;
-      const values = await storage.local.get(storageKeys);
-      if (!disposed && request === revision) {
+    let latest: Promise<void>;
+    const refresh = () => {
+      const read: Promise<void> = storage.local.get(storageKeys).then(values => {
+        if (disposed) return;
+        // A storage event can start a newer read during this one. Wait for it
+        // before dismissing a preview instead of flashing the old manual widths.
+        if (read !== latest) return latest;
         setStored({ layoutKey, automatic: values[keys.mode] === true, generation: normaliseAutoWidthGeneration(values[keys.generation]) });
-      }
+      });
+      latest = read;
+      return read;
     };
     const registered = { layoutKey, refresh };
     loader.current = registered;
@@ -45,18 +43,14 @@ export function usePaneWidthPreferences(layoutKey: string | null) {
     };
   }, [layoutKey]);
 
-  const save = async (automatic: boolean, locks: "keep" | "reset", extra: Record<string, unknown> = {}) => {
+  const commit = async (change: PaneWidthPreferenceChange): Promise<boolean> => {
     if (!current || !layoutKey) throw new Error("Pane width preferences are not loaded");
-    const keys = paneWidthPreferenceKeys(layoutKey);
-    await chrome.storage.local.set({
-      ...extra,
-      [keys.mode]: automatic,
-      ...(locks === "reset" ? { [keys.generation]: crypto.randomUUID() } : {}),
-    });
-    // Observe the committed mode before ending a preview in this tab.
+    const reply = await chrome.runtime.sendMessage({ type: PANE_WIDTH_SETTINGS_MESSAGE, layoutKey, ...change });
+    if (!reply?.success) throw new Error(reply?.error ?? "Could not save pane width preferences");
+    // Observe the latest mode before ending a preview, even if another tab won.
     const registered = loader.current;
     if (registered?.layoutKey === layoutKey) await registered.refresh();
+    return reply.changed === true;
   };
-
-  return { ready: current !== null, automatic: current?.automatic === true, generation: current?.generation, save };
+  return { ready: current !== null, automatic: current?.automatic === true, generation: current?.generation, commit };
 }
