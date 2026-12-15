@@ -59,11 +59,19 @@ async function inspectSavedCard(worker: Worker, message: string, scroll: boolean
         if (scroll) card.scrollIntoView({ block: "center" });
         const rect = card.getBoundingClientRect();
         const viewport = card.closest(".deck-list-viewport")?.getBoundingClientRect();
+        const body = card.querySelector(".deck-post-disclosure-content, .deck-post-compact-body, p");
+        const bodyRect = body?.getBoundingClientRect();
+        // The center of a reply card can be the distinct inline thread shortcut.
+        // Exercise the body click's native-navigation confirmation instead.
+        const x = bodyRect ? Math.min(bodyRect.left + 12, bodyRect.left + bodyRect.width / 2) : 0;
+        const y = bodyRect ? bodyRect.top + Math.min(8, bodyRect.height / 2) : 0;
+        const hit = bodyRect && root?.elementFromPoint(x, y);
+        const bodyHit = hit && body?.contains(hit) && !hit.closest("button, a, [role=button]:not(.deck-card)");
         return {
           clickable: card.classList.contains("deck-card--clickable"),
-          x: rect.left + rect.width / 2,
-          y: rect.top + rect.height / 2,
-          visible: Boolean(viewport && rect.top >= viewport.top - 1 && rect.bottom <= viewport.bottom + 1),
+          x,
+          y,
+          visible: Boolean(bodyHit && viewport && rect.top >= viewport.top - 1 && rect.bottom <= viewport.bottom + 1),
         };
       },
       args: [message, scroll],
@@ -191,11 +199,9 @@ test("saved posts open in their owning team despite missing or colliding channel
         window.addEventListener("popstate", () => paths.push(window.location.pathname));
       });
       await expect.poll(async () => (await inspectSavedCard(worker, post.message, true))?.visible).toBe(true);
-      await page.waitForTimeout(250);
-      const card = await inspectSavedCard(worker, post.message, false);
-      expect(card?.clickable).toBe(true);
-      if (!card?.visible) throw new Error("Saved post is not visible");
       const openSavedPost = async () => {
+        await expect.poll(() => inspectSavedCard(worker, post.message, false)).toMatchObject({ visible: true, clickable: true });
+        const card = (await inspectSavedCard(worker, post.message, false))!;
         await page.mouse.click(card.x, card.y);
         await respondToDeckPostConfirmation(page, worker, "open");
       };

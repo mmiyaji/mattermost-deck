@@ -802,9 +802,13 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
       { timeout: 30_000 },
     ).toBe(true);
 
-    const stateSnapshot = await debugRequest<{ columns: Array<{ id: string; type: string }> }>(page, "getState");
-    const mentionsColumn = stateSnapshot.columns.find((column) => column.type === "mentions");
-    expect(mentionsColumn).toBeTruthy();
+    const findMentionsColumn = async () => {
+      const snapshot = await debugRequest<{ columns: Array<{ id: string; type: string }> }>(page, "getState");
+      return snapshot?.columns.find(column => column.type === "mentions");
+    };
+    // Login and socket readiness do not imply that the initial view has mounted.
+    await expect.poll(findMentionsColumn, { timeout: 15_000 }).toMatchObject({ type: "mentions" });
+    const mentionsColumn = (await findMentionsColumn())!;
 
     let observedTotalTeams = 0;
     await expect

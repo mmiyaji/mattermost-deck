@@ -264,9 +264,8 @@ for (const { reversed, mode } of [
         await options.reload();
         await options.getByTestId("options-nav-appearance").click();
         await options.getByTestId("appearance-post-details").locator("summary").click();
-        await expect(presentation).toContainText("Mattermost-style");
-        await presentation.click();
-        await options.getByRole("option",{name:"Cards"}).click();
+        await expect(presentation.getByRole("radio", { name: "Mattermost-style", exact: true })).toBeChecked();
+        await presentation.getByRole("radio", { name: "Cards", exact: true }).check();
         await expect(ordering).toContainText("Newest at the top");
         await expect(ordering).toBeEnabled();
         await expect(appearanceFooter).toHaveAttribute("data-state", "saved");

@@ -523,6 +523,6 @@ test("channel header preserves one line and requests channel details only when n
     releasePins?.();
     await context?.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    await fs.rm(profile, { recursive: true, force: true });
+    await fs.rm(profile, { recursive: true, force: true, maxRetries: 7, retryDelay: 125 });
   }
 });
