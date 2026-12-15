@@ -55,9 +55,9 @@ async function replaceUnpackedFiles(source: string, destination: string) {
   }
 }
 
-async function firstUseFixture(legacyBuild?: string) {
+async function firstUseFixture(legacyBuild?: string, beforeTeamsResponse?: Promise<void>) {
   let currentUser = user;
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const route = new URL(req.url ?? "/", "http://localhost").pathname;
     if (!route.startsWith("/api/")) {
       res.setHeader("Content-Type", "text/html");
@@ -68,7 +68,11 @@ async function firstUseFixture(legacyBuild?: string) {
     let data: unknown = [];
     if (p === "/users/me") data = currentUser;
     else if (p === "/users/ids") data = [currentUser];
-    else if (p === "/users/me/teams") data = [team];
+    else if (p === "/users/me/teams") {
+      // The earlier /users/me session guard must complete before Deck mounts.
+      if (beforeTeamsResponse) await beforeTeamsResponse;
+      data = [team];
+    }
     else if (p === "/system/ping") data = { status: "OK" };
     else if (p.startsWith("/config/client")) data = { CollapsedThreads: "disabled" };
     else if (p.endsWith("/teams/unread")) data = [{ team_id: team.id, msg_count: 0, mention_count: 0 }];
@@ -452,7 +456,9 @@ test("auto width saves to the first-use layout without changing other accounts",
 });
 
 test("the collapsed Deck shows a top arrow and the whole rail remains one control", async () => {
-  const fixture = await firstUseFixture();
+  let releaseIdentity = () => {};
+  const identityReady = new Promise<void>(resolve => { releaseIdentity = resolve; });
+  const fixture = await firstUseFixture(undefined, identityReady);
   const drawer = ".deck-drawer-toggle";
   const control = async () => (await fixture.inspect())?.drawerControl;
   // The expansion moves the button horizontally; a measured center is usable only after it settles.
@@ -473,7 +479,20 @@ test("the collapsed Deck shows a top arrow and the whole rail remains one contro
 
     const rail = (await control())!;
     expect(rail.height).toBeGreaterThan(500);
-    await fixture.page.mouse.click(rail.x, rail.bottomY);
+    // Hold account hydration at the teams response until after the user closes
+    // Deck. Finishing it must not remount the already-focused rail.
+    const layout = scopedLayout(fixture.origin);
+    expect((await fixture.read())[layout]).toBeUndefined();
+    releaseIdentity();
+    await expect.poll(async () => (await fixture.read())[layout], { timeout: 15_000 }).toBeDefined();
+    await expect.poll(control).toMatchObject({ expanded: false, focused: true, moving: false });
+    await fixture.page.keyboard.press("Enter");
+    await expect.poll(control).toMatchObject({ expanded: true, cap: null });
+
+    await clickSettled(drawer, true);
+    await expect.poll(control).toMatchObject({ expanded: false, moving: false, bottomHit: true });
+    const settledRail = (await control())!;
+    await fixture.page.mouse.click(settledRail.x, settledRail.bottomY);
     await expect.poll(control).toMatchObject({ expanded: true, cap: null });
 
     await clickSettled(drawer, true);
@@ -485,7 +504,7 @@ test("the collapsed Deck shows a top arrow and the whole rail remains one contro
     await expect.poll(control).toMatchObject({ expanded: false });
     await clickSettled(drawer + " .deck-drawer-reopen", false);
     await expect.poll(control).toMatchObject({ expanded: true });
-  } finally { await fixture.dispose(); }
+  } finally { releaseIdentity(); await fixture.dispose(); }
 });
 
 test("first visit outside a channel waits for an actual channel", async () => {

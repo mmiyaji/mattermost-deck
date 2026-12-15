@@ -28,6 +28,8 @@ for (const realtime of [false, true]) for (const style of ["mattermost", "standa
   }));
   const records = new Map(channels.map(channel => [channel.id, history.filter(post => post.channel_id === channel.id)]));
   const requestReads = new Map<string, number>();
+  const lastReadAt = new Map<string, number>();
+  const pollingIntervalSeconds = 15;
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const p = url.pathname;
@@ -52,6 +54,7 @@ for (const realtime of [false, true]) for (const style of ["mattermost", "standa
     else if (p.includes("/channels/name/")) data = channels[0];
     else if (feed) {
       requestReads.set(feed.id, (requestReads.get(feed.id) ?? 0) + 1);
+      lastReadAt.set(feed.id, performance.now());
       const rows = url.searchParams.get("page") === "1" ? [] : records.get(feed.id) ?? [];
       data = { order: rows.map(post => post.id), posts: Object.fromEntries(rows.map(post => [post.id, post])) };
     } else data = channels.find(channel => p === "/api/v4/channels/" + channel.id) ?? [];
@@ -85,16 +88,16 @@ for (const realtime of [false, true]) for (const style of ["mattermost", "standa
       viewport: { width: 1500, height: 820 }, timezoneId, args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension] });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     const options = await waitForInstalledOptions(context, worker);
-    await worker.evaluate(({ origin, team, channels, realtime }) => chrome.storage.local.set({
+    await worker.evaluate(({ origin, team, channels, realtime, pollingIntervalSeconds }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "ja", "mattermostDeck.theme.v1": "mm-denim",
       "mattermostDeck.postDisplayStyle.v1": "mattermost", "mattermostDeck.reversedPostOrder.v1": "false", "mattermostDeck.drawerOpen.v1": 1,
-      "mattermostDeck.railWidth.v1": 690, "mattermostDeck.pollingIntervalSeconds.v1": "15",
+      "mattermostDeck.railWidth.v1": 690, "mattermostDeck.pollingIntervalSeconds.v1": String(pollingIntervalSeconds),
       "mattermostDeck.wsPat.v1": realtime ? "fixture-pat" : "", "mattermostDeck.persistPat.v1": "true",
       "mattermostDeck.layout.v1": [
         { id: "single", type: "channelWatch", teamId: team.id, channelId: channels[1].id, width: 270 },
         { id: "merged", type: "mergedWatch", teamId: team.id, channelIds: [channels[0].id, channels[1].id], width: realtime ? 220 : 330 },
       ],
-    }), { origin, team, channels, realtime });
+    }), { origin, team, channels, realtime, pollingIntervalSeconds });
     const page = await context.newPage();
     const receivedLivePostIds = new Set<string>();
     page.on("websocket", socket => {
@@ -231,10 +234,19 @@ for (const realtime of [false, true]) for (const style of ["mattermost", "standa
       const a = (await inspect())?.control;
       return a && { near: edge(a) < 24, visible: a.ids.includes(held.id), count: a.count };
     }).toEqual({ near: true, visible: true, count: 0 });
-    const independent = (await inspect())!.control!;
+    if (!realtime) {
+      // The merged-only channel and the shared channel poll on separate
+      // schedules. Start the strict no-refetch probe only after both last
+      // polls, leaving at least half an interval before either can poll again.
+      await expect.poll(() => {
+        const now = performance.now();
+        return channels.slice(0, 2).every(channel =>
+          now - (lastReadAt.get(channel.id) ?? -Infinity) < pollingIntervalSeconds * 500);
+      }, { timeout: (pollingIntervalSeconds + 2) * 1000 }).toBe(true);
+    }
+    const { control: independent, jump } = (await inspect())!;
     const readsBeforeClick = [...requestReads.entries()];
-    const jump = (await inspect())!.jump!;
-    await page.mouse.click(jump.x, jump.y);
+    await page.mouse.click(jump!.x, jump!.y);
     await latest(held.id);
     expect((await inspect())!.control).toEqual(independent);
     expect([...requestReads.entries()]).toEqual(readsBeforeClick);

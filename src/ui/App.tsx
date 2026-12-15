@@ -10369,7 +10369,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   }, [effectiveDrawerOpen]);
   const shellRef = useRef<HTMLElement | null>(null);
   const drawerToggleRef = useRef<HTMLButtonElement | null>(null);
-  const drawerToggleFocusPendingRef = useRef(false);
   const deckContentRef = useRef<HTMLDivElement | null>(null);
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const lastHorizontalScrollLeftRef = useRef(0);
@@ -10693,13 +10692,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       deckContentHadFocusRef.current = false;
     }
   }, [autoCollapsed, shadowRoot]);
-
-  useLayoutEffect(() => {
-    if (!drawerToggleFocusPendingRef.current) return;
-    drawerToggleFocusPendingRef.current = false;
-    // The toggle is the next keyboard target after the rail changes state.
-    drawerToggleRef.current?.focus({ preventScroll: true });
-  }, [effectiveDrawerOpen]);
 
   useEffect(() => {
     setRealtimeAuthError(null);
@@ -11535,8 +11527,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     event.preventDefault();
   };
 
-  const handleDrawerToggle = () => {
-    drawerToggleFocusPendingRef.current = true;
+  const handleDrawerToggle = (event: React.MouseEvent<HTMLButtonElement>) => {
+    // The same control remains mounted in both states and across account hydration.
+    event.currentTarget.focus({ preventScroll: true });
     setPaneSettingsId(null);
     if (!effectiveDrawerOpen && threadLayoutMode === "collapsed") {
       setThreadLayoutOverride(true);
@@ -12485,7 +12478,6 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <PaneArrivalsContext.Provider value={arrivalRegistry}>
     <PaneArrivalMuteContext.Provider value={arrivalMuteContext}>
     <DeckTooltipLayer root={shadowRoot} />
-    <FavoritesProvider key={`${getMattermostUrl("/")}:${state.userId ?? ""}`} server={getMattermostUrl("/")} userId={state.userId} deletedPostIds={deletedPostIds}>
     <button
       type="button"
       className={`deck-resizer${isResizing ? " deck-resizer--active" : ""}`}
@@ -12626,6 +12618,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           <span className="deck-collapsed-banner" aria-hidden="true">{text.title}</span>
         </>}
       </button>
+      {/* Account changes reset favorite data and pane state, not rail controls. */}
+      <FavoritesProvider key={`${getMattermostUrl("/")}:${state.userId ?? ""}`} server={getMattermostUrl("/")} userId={state.userId} deletedPostIds={deletedPostIds}>
       {contentMounted && (
         <div
           ref={deckContentRef}
@@ -13251,8 +13245,8 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
           ) : null}
         </div>
       )}
+      </FavoritesProvider>
     </aside>
-    </FavoritesProvider>
     </PaneArrivalMuteContext.Provider>
     </PaneArrivalsContext.Provider>
     </ShowPostReactionsContext.Provider>

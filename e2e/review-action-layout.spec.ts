@@ -107,6 +107,7 @@ test("review actions overlay the card without moving content when stale renderer
           hover: card ? { x: card.x + Math.min(20, card.width / 2), y: card.y + Math.min(10, card.height / 2) } : null,
           opacity: control ? getComputedStyle(control.closest(".deck-mention-actions")!).opacity : null,
           inMeta: !!control?.closest(".deck-card-meta"), counts: panes.map(pane => pane?.querySelectorAll("[data-deck-post-id]").length ?? 0),
+          reviewIds: Array.from(panes[1]?.querySelectorAll("[data-deck-post-id]") ?? [], row => row.getAttribute("data-deck-post-id")),
           virtual: !!panes[1]?.querySelector(".deck-virtual-list") };
       }, args: [focus] }); return result.result as any;
     }, { origin, focus });
@@ -178,6 +179,42 @@ test("review actions overlay the card without moving content when stale renderer
       x: Math.floor(firstRow.menu.right - 280), y: Math.floor(firstRow.menu.top - 48), width: 290, height: 190,
     } });
 
+    const revealReviewByMouse = async () => {
+      // Start from hidden; neither keyboard focus nor a previous rollover may
+      // satisfy the visible-control assertion in this pointer-only check.
+      await page.mouse.move(10, 10);
+      await expect.poll(async () => (await inspect())?.opacity).toBe("0");
+      const target = await inspect();
+      const targetPost = target.button.post;
+      expect(target.reviewIds).toContain(targetPost);
+      await page.mouse.move(target.hover.x, target.hover.y);
+      await expect.poll(async () => {
+        const current = await inspect();
+        return { button: current?.button, opacity: current?.opacity };
+      }).toMatchObject({ button: { post: targetPost, hittable: true, hit: { post: targetPost } }, opacity: "1" });
+      const revealed = await inspect();
+      expect(revealed.cards).toEqual(target.cards);
+      expect(revealed.button.x).toBeCloseTo(target.button.x, 0);
+      expect(revealed.button.y).toBeCloseTo(target.button.y, 0);
+      await page.mouse.move(revealed.button.x, revealed.button.y);
+      const ready = await inspect();
+      expect(ready).toMatchObject({
+        button: { post: targetPost, x: revealed.button.x, y: revealed.button.y, hittable: true, hit: { post: targetPost } },
+        opacity: "1",
+        cards: target.cards,
+      });
+      return { ready, target, targetPost };
+    };
+
+    // Verify the desktop confirm click before changing the page's pointer media.
+    const { ready, target, targetPost } = await revealReviewByMouse();
+    await page.mouse.click(ready.button.x, ready.button.y);
+    await expect.poll(async () => {
+      const current = await inspect();
+      return { counts: current?.counts, reviewIds: current?.reviewIds };
+    }).toEqual({ counts: [3, 2], reviewIds: target.reviewIds.filter((id: string) => id !== targetPost) });
+    expect(page.url()).toBe(`${origin}/testteam/channels/town-square`);
+
     // The touch layout keeps the existing footer height and shows both actions.
     const touch = await context.newCDPSession(page);
     await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
@@ -193,20 +230,13 @@ test("review actions overlay the card without moving content when stale renderer
     await page.screenshot({ path: testInfo.outputPath("mention-actions-touch.png") });
     await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
     await touch.detach();
-    const target = await inspect();
-    await page.mouse.move(target.hover.x, target.hover.y, { steps: 8 });
-    // Mouse controls are hidden when changing the input modality back from touch.
-    // Click the currently hit-testable button, not the coordinates sampled before hover.
-    await expect.poll(async () => (await inspect())?.button).toMatchObject({ hittable: true }).catch(async error => {
-      const state = await inspect();
-      await testInfo.attach("review-mouse-hit", { body: JSON.stringify({ button: state?.button, hover: state?.hover, opacity: state?.opacity,
-        fine: await page.evaluate(() => matchMedia("(pointer: fine)").matches), focus: await page.evaluate(() => document.hasFocus()) }), contentType: "application/json" });
-      throw error;
-    });
-    const button = (await inspect()).button;
-    await page.mouse.click(button.x, button.y);
-    await expect.poll(async () => (await inspect())?.counts).toEqual([3, 2]);
-    expect(page.url()).toBe(`${origin}/testteam/channels/town-square`);
+    await expect.poll(async () => ({
+      mouse: await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches),
+      favoriteWidth: (await inspect())?.commands[0]?.star.width,
+    })).toEqual({ mouse: true, favoriteWidth: firstRow.star.width });
+    // Re-measure a remaining Review card after returning to desktop layout.
+    // The pointer must reveal its control again without a second confirmation.
+    await revealReviewByMouse();
   } finally {
     await context.close(); await new Promise<void>(resolve => server.close(() => resolve())); await fs.rm(profile, { recursive: true, force: true });
   }

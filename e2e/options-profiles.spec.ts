@@ -65,11 +65,8 @@ test("options page shows server-scoped profiles", async () => {
       });
     }, baseUrl);
 
-    const extensionId = new URL(sw.url()).host;
-    // The extension opens Options on first install. Use a dedicated page so
-    // that automatic navigation cannot race this test's explicit goto.
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/options.html`);
+    const page = await waitForInstalledOptions(context, sw);
+    await page.reload({ waitUntil: "load" });
     const unsavedServerUrl = "https://unsaved.example.test";
     await page.locator('input[type="url"]').fill(unsavedServerUrl);
     await openProfilesPanel(page);

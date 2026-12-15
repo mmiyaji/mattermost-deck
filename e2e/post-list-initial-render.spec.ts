@@ -1,3 +1,4 @@
+import { waitForInstalledOptions } from "./extension-install";
 import { chromium, expect, test, type BrowserContext } from "@playwright/test";
 import { createServer } from "node:http";
 import fs from "node:fs/promises";
@@ -103,6 +104,7 @@ test("standard virtual lists show bounded initial bodies without per-row visibil
           ...Object.fromEntries(posts.map(post => [prefix + post.id, post])),
         });
       }, { origin, posts, userId: user.id, mode });
+      await (await waitForInstalledOptions(context, worker)).close();
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", error => errors.push(error.message));
