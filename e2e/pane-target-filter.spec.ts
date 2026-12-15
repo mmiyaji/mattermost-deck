@@ -149,7 +149,9 @@ for (const theme of ["mm-denim", "mm-onyx"] as const) {
             await expect.poll(async () => (await probe(pane, picker))?.filter?.labels).toEqual(["Beta"]);
             await page.keyboard.press("Enter");
             await expect.poll(() => probe(pane, picker)).toMatchObject({ inputOpen: false, buttonFocused: true, option: "Beta" });
-            await click((await probe(pane, picker))!.button!);
+            // The normal mentions pane has left the Review pane's shared
+            // feed. The next key must still act on the same settings field.
+            await page.keyboard.press("Enter");
             await expect.poll(async () => (await probe(pane, picker))?.filter?.focused).toBe(true);
             await page.keyboard.type("All teams");
             await expect.poll(async () => (await probe(pane, picker))?.filter?.labels).toEqual(["All teams"]);

@@ -7206,11 +7206,8 @@ function MentionsColumn({
     if (!mentionLoadProgress.active && isRefreshing) finishRefresh();
   }, [mentionLoadProgress.active, isRefreshing, finishRefresh]);
 
-  // Search controls and the virtual viewport can otherwise retain props
-  // from retired Review renders. The collector and search query stay mounted.
   return (
     <section
-      key={retiredReviewViews}
       ref={setSectionNode}
       data-deck-mention-review={column.mentionReview ? "true" : undefined}
       className={`deck-column deck-column--mentions${isFocusedPane ? " deck-column--pane-focused" : ""}`}
@@ -7308,7 +7305,9 @@ function MentionsColumn({
         </div>
       </header>
       <div className="deck-column-body">
-      <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
+      {/* Retire only the views that held Review data, not the settings popover.
+          Changing teams can leave a shared Review feed while editing settings. */}
+      <PaneSearchField key={retiredReviewViews} search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
 
       {column.mentionReview && (lastConfirmed || reviewBusy) ? <div className="deck-review-feedback" role="status" aria-live="polite">
         {lastConfirmed ? <>
@@ -7453,7 +7452,7 @@ function MentionsColumn({
           ) : null}
           {((!column.mentionReview || review.ready) && !mentionLoadProgress.active &&
             (!mentionDisplaySnapshot || column.mentionReview)) || visiblePosts.length > 0 || mentionDisplaySnapshot ? (
-            <PostList paneSearch={paneSearch} replyContextPosts={mentionPostDirectory}
+            <PostList key={retiredReviewViews} paneSearch={paneSearch} replyContextPosts={mentionPostDirectory}
               posts={visiblePosts}
               emptyState={column.mentionReview ? <article className="deck-card">
                 <strong>{showConfirmed ? reviewText.history : reviewText.empty}</strong>
