@@ -1,3 +1,4 @@
+import { compactPostLineCss } from "./compactPostLineStyles";
 import { diagnosticsPaneBodyCss } from "./diagnosticsPaneBodyStyles";
 import { postCodeBlockCss } from "./postCodeBlockStyles";
 import { postMarkdownStyles } from "./postMarkdownStyles";
@@ -2491,7 +2492,12 @@ export const railCssText = `
     width: 20px; height: 20px;
     background: color-mix(in srgb, var(--deck-text) 6%, var(--deck-panel));
   }
-  .deck-shell[data-post-style="standard"] .deck-card--join-leave .deck-card-author { gap: 8px; }
+  .deck-post-system-icon {
+    display: inline-grid; place-items: center; flex: none;
+    inline-size: 16px; block-size: 16px; color: var(--deck-text-soft);
+  }
+  .deck-post-system-icon > svg { inline-size: 100%; block-size: 100%; }
+  .deck-card--join-leave .deck-card-author { gap: 5px; }
   .deck-card--join-leave :is(.deck-card-author-label, .deck-post-compact-author, .deck-post-disclosure-body, .deck-post-compact-body) {
     color: var(--deck-text-soft);
   }
@@ -2506,27 +2512,7 @@ export const railCssText = `
     );
   }
 
-  .deck-post-compact-line {
-    /* Use a shared line box so the body can start beside its author. */
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .deck-post-compact-line[data-deck-compact-preview] {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    overflow: clip;
-  }
-  .deck-post-compact-line[data-deck-compact-preview] .deck-inline-link {
-    display: inline;
-    white-space: inherit;
-  }
-
-  .deck-post-compact-time {
-    color: var(--deck-text-faint);
-    white-space: nowrap;
-    font-size: calc(10px * var(--deck-font-scale));
-  }
+  ${compactPostLineCss}
 
   .deck-post-time-meta {
     display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; min-inline-size: 0;
@@ -2560,17 +2546,6 @@ export const railCssText = `
     :is(.deck-post-priority, .deck-post-pinned) { border: 1px solid CanvasText; }
   }
   .deck-post-time-meta--grouped { font-size: calc(11px * var(--deck-font-scale)); line-height: 1.3; }
-  .deck-post-compact-author {
-    color: var(--deck-text);
-    font-weight: 600;
-  }
-
-  .deck-post-compact-body {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-  }
-
   .deck-shell[data-theme="light"] .deck-card-header {
     color: var(--deck-text-faint);
   }
@@ -3415,6 +3390,13 @@ export const railCssText = `
     --deck-native-avatar: clamp(22px, calc(29px * var(--deck-font-scale)), 35px);
     --deck-native-gutter: calc(var(--deck-native-avatar) + 13px);
   }
+  .deck-shell[data-post-style="mattermost"] .deck-card--post[data-deck-post-avatar="small"] {
+    --deck-native-avatar: clamp(12px, calc(16px * var(--deck-font-scale)), 22px);
+    --deck-native-gutter: calc(var(--deck-native-avatar) + 13px);
+  }
+  .deck-shell[data-post-style="mattermost"] .deck-card--post:is(.deck-card--join-leave, [data-deck-post-avatar="none"]) {
+    --deck-native-gutter: 9px;
+  }
   /* Keep post width steady as history starts to overflow. Virtuoso and the
      latest-edge handler own scroll anchoring for these variable-height rows. */
   .deck-shell[data-post-style="mattermost"] .deck-list-viewport {
@@ -3457,6 +3439,15 @@ export const railCssText = `
     opacity: 0;
     pointer-events: none;
   }
+  .deck-card--post[data-deck-post-avatar="small"] > .deck-grouped-post-time {
+    inline-size: calc(var(--deck-native-gutter) - 5px);
+    font-size: calc(9px * var(--deck-font-scale));
+  }
+  .deck-card--post[data-deck-post-avatar="none"] > .deck-grouped-post-time {
+    /* No avatar gutter: keep the time readable without covering the message. */
+    position: static; display: block; inline-size: auto; opacity: 1;
+    text-align: start; line-height: 1.3;
+  }
   @media (any-hover: hover) {
     .deck-card--post-grouped:hover > .deck-grouped-post-time { opacity: 1; }
   }
@@ -3497,15 +3488,12 @@ export const railCssText = `
     height: calc(var(--deck-native-avatar) + var(--deck-native-avatar-extra));
     border-radius: 50%;
   }
-  /* Keep the larger system badge centered on the same avatar column. */
+  /* The separate surrounding-post reader retains its own avatar treatment. */
   .deck-shell[data-post-style="mattermost"] .deck-card-avatar--system {
     --deck-native-avatar-extra: 3px;
     inset-block-start: 7px;
   }
-  .deck-shell[data-post-style="mattermost"] .deck-card-avatar--system > svg {
-    width: 61%; height: 61%;
-  }
-  .deck-shell[data-post-style="mattermost"] .deck-card--post:has(.deck-card-header):not(.deck-card--post-grouped) {
+  .deck-shell[data-post-style="mattermost"] .deck-card--post:has(.deck-card-header):not(.deck-card--post-grouped, .deck-card--join-leave, [data-deck-post-avatar="none"]) {
     min-height: calc(var(--deck-native-avatar) + 10px);
   }
   .deck-shell[data-post-style="mattermost"] .deck-card--post p,

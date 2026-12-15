@@ -173,13 +173,30 @@ test("Appearance preview matches the draft clock and Deck palette, with scoped l
     await expect(sample).toHaveAttribute("data-expanded", "true");
     // Cards use the same width-aware folding for ordinary long text, not
     // the old fixed-character snippet (search and Compact stay separate).
-    await select(options, "post-display-style", "Cards");
+    const styles = options.getByRole("radiogroup", { name: "Post display", exact: true });
+    await styles.getByRole("radio", { name: "Cards", exact: true }).check();
     await lines.press("Home");
     await expect.poll(liveFoldState).toMatchObject({ lines: "3", hasToggle: true, content: post.message });
     await lines.press("End");
     await expect.poll(liveFoldState).toMatchObject({ lines: "21", hasToggle: false, unclipped: true, content: post.message });
-    await select(options, "post-display-style", "Mattermost-style");
-    await options.getByRole("button", { name: "Long post example" }).click();
+    await styles.getByRole("radio", { name: "Compact", exact: true }).check();
+    await expect(options.getByTestId("appearance-post-fold-lines-retained")).toContainText(/does not apply to the Compact feed/);
+    await expect(options.getByTestId("appearance-post-fold-lines-retained")).toContainText("Don’t collapse");
+    await expect(lines).toHaveCount(0);
+    await expect(options.getByRole("button", { name: "Long post example" })).toHaveCount(0);
+    const compact = pane.locator(".deck-post-compact-line").first();
+    await expect(compact).toHaveCSS("-webkit-line-clamp", "3");
+    await expect(compact).toContainText("@sample:");
+    expect(await compact.evaluate(el => {
+      const start = document.createRange();
+      const body = el.querySelector(".deck-post-compact-body")!.firstChild!;
+      start.setStart(body, 0);
+      start.setEnd(body, 1);
+      const author = el.querySelector(".deck-post-compact-author")!.getBoundingClientRect();
+      return Math.abs(start.getBoundingClientRect().top - author.top);
+    })).toBeLessThanOrEqual(1);
+    await styles.getByRole("radio", { name: "Mattermost-style", exact: true }).check();
+    await expect(lines).toHaveValue("21");
     await expect(times).toHaveText(["1:30 PM", "1:30 AM"]);
 
     const afterLive = preferencesReads;

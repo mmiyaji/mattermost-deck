@@ -23,6 +23,8 @@ import { normaliseTeammateNamePreference, type TeammateNamePreference } from "..
 import { normaliseTimeZone } from "../mattermost/clockPreferences";
 import { PERFORMANCE_DEFAULTS, normalizePerformanceSettings, type PerformanceSettings } from "../performanceSettings";
 
+import { DEFAULT_POST_AVATARS, normalisePostAvatarMode, type PostAvatarMode, type PostAvatarSettings } from "./postAvatars";
+
 export type DeckTheme = "system" | "dark" | "light" | "mattermost" | DeckThemePresetId;
 export type { DeckLanguage, DeckLanguagePreference } from "./language";
 export type PostDisplayStyle = "standard" | "compact" | "mattermost";
@@ -66,7 +68,7 @@ export type ColumnColorKey =
 
 export type ColumnColorSettings = Record<ColumnColorKey, string>;
 
-export interface DeckSettings extends PerformanceSettings {
+export interface DeckSettings extends PerformanceSettings, PostAvatarSettings {
   serverUrl: string;
   teamSlug: string;
   wsPat: string;
@@ -125,6 +127,9 @@ export const SETTINGS_KEYS = {
   paneGap: "mattermostDeck.paneGap.v1",
   showPaneResizeGuide: "mattermostDeck.showPaneResizeGuide.v1",
   postDisplayStyle: "mattermostDeck.postDisplayStyle.v1",
+  postAvatarMattermost: "mattermostDeck.postAvatarMattermost.v1",
+  postAvatarStandard: "mattermostDeck.postAvatarStandard.v1",
+  postAvatarCompact: "mattermostDeck.postAvatarCompact.v1",
   postFoldLines: "mattermostDeck.postFoldLines.v1",
   teammateNamePreference: "mattermostDeck.teammateNamePreference.v1",
   postClockPreference: "mattermostDeck.postClockPreference.v1",
@@ -177,6 +182,7 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   paneGap: DEFAULT_DECK_PANE_GAP,
   showPaneResizeGuide: true,
   postDisplayStyle: "mattermost",
+  ...DEFAULT_POST_AVATARS,
   postFoldLines: DEFAULT_POST_FOLD_LINES,
   teammateNamePreference: "mattermost",
   postClockPreference: "mattermost",
@@ -532,6 +538,9 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
     showPaneResizeGuide,
     compactMode,
     postDisplayStyle,
+    postAvatarMattermost,
+    postAvatarStandard,
+    postAvatarCompact,
     postFoldLines,
     teammateNamePreference,
     postClockPreference,
@@ -571,6 +580,9 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
     loadScopedStoredString(SETTINGS_KEYS.showPaneResizeGuide, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.compactMode, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.postDisplayStyle, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.postAvatarMattermost, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.postAvatarStandard, "local", profile),
+    loadScopedStoredString(SETTINGS_KEYS.postAvatarCompact, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.postFoldLines, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.teammateNamePreference, "local", profile),
     loadScopedStoredString(SETTINGS_KEYS.postClockPreference, "local", profile),
@@ -616,6 +628,9 @@ export async function loadDeckSettings(origin?: string): Promise<LoadedDeckSetti
     paneGap: normaliseDeckPaneGap(paneGap),
     showPaneResizeGuide: normaliseBoolean(showPaneResizeGuide, DEFAULT_SETTINGS.showPaneResizeGuide),
     postDisplayStyle: resolvePostDisplayStyle(postDisplayStyle, compactMode, mattermostPostStyle, freshPostDisplayDefault),
+    postAvatarMattermost: normalisePostAvatarMode("mattermost", postAvatarMattermost),
+    postAvatarStandard: normalisePostAvatarMode("standard", postAvatarStandard),
+    postAvatarCompact: normalisePostAvatarMode("compact", postAvatarCompact),
     postFoldLines: normalisePostFoldLines(postFoldLines),
     teammateNamePreference: normaliseTeammateNamePreference(teammateNamePreference),
     postClockPreference: normalisePostClockPreference(postClockPreference),
@@ -657,6 +672,9 @@ const APPEARANCE_STORAGE_ENCODERS = {
   paneGap: (value: DeckPaneGap) => String(normaliseDeckPaneGap(value)),
   showPaneResizeGuide: String,
   postDisplayStyle: (value: PostDisplayStyle) => value,
+  postAvatarMattermost: (value: PostAvatarMode) => normalisePostAvatarMode("mattermost", value),
+  postAvatarStandard: (value: PostAvatarMode) => normalisePostAvatarMode("standard", value),
+  postAvatarCompact: (value: PostAvatarMode) => normalisePostAvatarMode("compact", value),
   postFoldLines: (value: number) => String(normalisePostFoldLines(value)),
   teammateNamePreference: normaliseTeammateNamePreference,
   postClockPreference: normalisePostClockPreference,

@@ -174,6 +174,23 @@ describe("profile-aware settings", () => {
     });
   });
 
+  it("keeps avatar choices independent by post style and connection profile", async () => {
+    const origin = "https://avatars.example.test";
+    const { activeProfileId } = await loadDeckSettings(origin);
+    await saveDeckAppearance(activeProfileId, { postAvatarMattermost: "small", postAvatarStandard: "none" });
+    await saveDeckAppearance(activeProfileId, { postAvatarCompact: "small" });
+    expect(await loadDeckSettings(origin)).toMatchObject({
+      postAvatarMattermost: "small", postAvatarStandard: "none", postAvatarCompact: "small",
+    });
+    expect(await loadDeckSettings("https://other-avatars.example.test")).toMatchObject({
+      postAvatarMattermost: "normal", postAvatarStandard: "small", postAvatarCompact: "none",
+    });
+    localValues.set(getProfileStorageKey(activeProfileId, SETTINGS_KEYS.postAvatarCompact), "normal");
+    expect(await loadDeckSettings(origin)).toMatchObject({
+      postAvatarMattermost: "small", postAvatarStandard: "none", postAvatarCompact: "none",
+    });
+  });
+
   it("seeds only missing appearance values when the first full save follows another tab's autosave", async () => {
     const origin = "https://legacy-appearance.example.test";
     localValues.set(SETTINGS_KEYS.serverUrl, origin);

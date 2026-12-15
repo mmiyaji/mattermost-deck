@@ -168,13 +168,11 @@ for (const { realtime, clockBackwards } of [
             postIds: Array.from(timeline?.querySelectorAll<HTMLElement>("[data-deck-post-id]") ?? [], row => row.dataset.deckPostId),
             systemRows: Array.from(timeline?.querySelectorAll<HTMLElement>("[data-deck-join-leave-notice]") ?? [], row => {
               const label = row.querySelector(".deck-card-author-label, .deck-post-compact-author");
-              const badge = row.querySelector(".deck-card-avatar--system");
+              const badge = row.querySelector(".deck-post-system-icon");
               const icon = badge?.querySelector("svg");
               const labelBox = label?.getBoundingClientRect();
               const badgeBox = badge?.getBoundingClientRect();
-              const authorAvatar = timeline?.querySelector(".deck-card-avatar:not(.deck-card-avatar--system)");
-              const authorAvatarBox = authorAvatar?.getBoundingClientRect();
-              const authorBox = authorAvatar?.parentElement?.querySelector(".deck-card-author-label")?.getBoundingClientRect();
+              const card = row.querySelector(".deck-card--post");
               return {
                 id: row.dataset.deckPostId,
                 label: label?.textContent,
@@ -182,11 +180,10 @@ for (const { realtime, clockBackwards } of [
                 grouped: !!row.querySelector(".deck-card--post-grouped"),
                 plainInfoIcon: badge?.getAttribute("aria-hidden") === "true" && !!icon?.querySelector("circle") && !icon?.querySelector("image,use"),
                 badgeSize: Math.round(badgeBox?.width ?? 0),
-                badgeGrowth: badgeBox && authorAvatarBox ? Math.round(badgeBox.width - authorAvatarBox.width) : null,
-                badgeCenterShift: badgeBox && authorAvatarBox
-                  ? (badgeBox.left + badgeBox.right - authorAvatarBox.left - authorAvatarBox.right) / 2 : null,
+                badgePosition: badge && getComputedStyle(badge).position,
+                postPadding: card && parseFloat(getComputedStyle(card).paddingInlineStart),
                 badgeGap: labelBox && badgeBox ? Math.round(labelBox.left - badgeBox.right) : 0,
-                bylineShift: labelBox && authorBox ? Math.round(labelBox.left - authorBox.left) : null,
+                centerDelta: labelBox && badgeBox ? Math.abs((labelBox.top + labelBox.bottom - badgeBox.top - badgeBox.bottom) / 2) : null,
               };
             }),
           };
@@ -210,9 +207,10 @@ for (const { realtime, clockBackwards } of [
         posts: expect.stringContaining(joinPost.message),
         postIds: expect.arrayContaining([joinPost.id, leavePost.id]),
         systemRows: [joinPost, leavePost].map(post => ({ id: post.id, label: "システム", userAvatar: false, grouped: false,
-          plainInfoIcon: true, badgeGrowth: 3, badgeGap: 5, badgeCenterShift: 0, bylineShift: 0 })).reverse(),
+          plainInfoIcon: true, badgeSize: 16, badgeGap: 5, badgePosition: "static", postPadding: 9 })).reverse(),
       });
       expect((await read())?.posts).toContain(leavePost.message);
+      for (const row of (await read())!.systemRows) expect(row.centerDelta).toBeLessThanOrEqual(1);
       if (!realtime && !clockBackwards) {
         const box = (await read())?.watchBox;
         if (!box) throw new Error("Missing channel watch pane");
@@ -320,7 +318,7 @@ for (const { realtime, clockBackwards } of [
       if (!realtime && !clockBackwards) {
         await sw.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "standard" }));
         await expect.poll(read).toMatchObject({ systemRows: expect.arrayContaining([joinPost, leavePost].map(post => expect.objectContaining({
-          id: post.id, userAvatar: false, grouped: false, plainInfoIcon: true, badgeSize: 20, badgeGap: 8,
+          id: post.id, userAvatar: false, grouped: false, plainInfoIcon: true, badgeSize: 16, badgeGap: 5, badgePosition: "static",
         }))) });
         await sw.evaluate(() => chrome.storage.local.set({ "mattermostDeck.postDisplayStyle.v1": "compact" }));
         await expect.poll(read).toMatchObject({ systemRows: [joinPost, leavePost].map(post => ({ id: post.id, label: "システム:", userAvatar: false, grouped: false, plainInfoIcon: false, badgeSize: 0 })) });

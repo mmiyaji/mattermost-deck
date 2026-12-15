@@ -380,11 +380,14 @@ export const settingsShellCss = `
     .options-preview-scroll[data-actual-size="false"] .options-preview-pane h4 { margin-bottom: 4px; line-height: 1.3; }
     .options-preview-scroll[data-actual-size="false"] .options-preview-post { padding: 5px; margin-top: 5px; line-height: 1.3; }
     .options-preview-scroll[data-actual-size="false"] .options-preview-post--mattermost { padding: 3px 2px 3px 20px; }
-    .options-preview-scroll[data-actual-size="false"] .options-preview-avatar { width: 16px; height: 16px; inset: 3px auto auto 0; font-size: 9px; }
-    .options-preview-scroll[data-actual-size="false"] .options-preview-post p {
+    .options-preview-scroll[data-actual-size="false"] .options-preview-post--mattermost > .options-preview-avatar { width: 16px; height: 16px; inset: 3px auto auto 0; font-size: 9px; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-post--mattermost[data-post-avatar="small"] { padding-inline-start: 16px; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-post--mattermost[data-post-avatar="small"] > .options-preview-avatar { width: 12px; height: 12px; font-size: 7px; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-post--mattermost[data-post-avatar="none"] { padding-inline-start: 3px; }
+    .options-preview-scroll[data-actual-size="false"] .options-preview-post p:not(.deck-post-compact-line) {
       display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-block-start: 2px;
     }
-    .options-preview-scroll[data-actual-size="false"] [data-preview-media="false"] p { -webkit-line-clamp: 1; }
+    .options-preview-scroll[data-actual-size="false"] [data-preview-media="false"] p:not(.deck-post-compact-line) { -webkit-line-clamp: 1; }
     .options-preview-scroll[data-actual-size="false"] .options-preview-post img { inline-size: auto; max-block-size: 34px; margin-block-start: 4px; }
     .options-preview-scroll[data-actual-size="false"] .options-preview-file { margin-block-start: 4px; }
     .options-preview-scroll[data-actual-size="false"] .options-preview-file > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,3 +1,4 @@
+import { compactPostLineCss } from "../ui/compactPostLineStyles";
 import { tooltipCss } from "../ui/tooltipCss";
 import { deckBaseDarkTokens, deckBaseLightTokens } from "../ui/deckBaseThemeCss";
 
@@ -78,6 +79,27 @@ export const settingsExperienceCss = `
   .options-panel--appearance { width: 100%; margin: 0; }
   .options-appearance-controls .options-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .options-appearance-field-heading { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+  .options-segmented { display: flex; flex-wrap: wrap; gap: 6px; min-inline-size: 0; }
+  .options-segment { position: relative; min-inline-size: 0; max-inline-size: 100%; }
+  .options-segment > input {
+    position: absolute; inset: 0; margin: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: pointer;
+  }
+  .options-segment > span {
+    display: flex; box-sizing: border-box; align-items: center; justify-content: center; text-align: center;
+    min-block-size: 36px; min-inline-size: min(78px, 100%); max-inline-size: 100%; padding: 4px 11px;
+    border: 1px solid var(--settings-border); border-radius: 6px; background: var(--settings-surface);
+    color: var(--settings-text); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere;
+  }
+  .options-segment > input:hover + span { background: var(--settings-subtle); }
+  .options-segment > input:checked + span {
+    border-color: var(--settings-accent); background: var(--settings-selected); color: var(--settings-text);
+    box-shadow: inset 0 0 0 1px var(--settings-accent);
+  }
+  .options-segment > input:focus-visible + span { outline: 2px solid var(--settings-accent); outline-offset: 2px; }
+  @media (forced-colors: active) {
+    .options-segment > input:checked + span { border-color: Highlight; outline: 1px solid Highlight; outline-offset: -2px; }
+    .options-segment > input:focus-visible + span { outline-color: Highlight; }
+  }
   .options-appearance-range-row { display: flex; align-items: center; min-width: 0; gap: 12px; }
   .options-appearance-range-row > input[type="range"] {
     flex: 1 1 auto; min-width: 0; margin: 0; block-size: 28px; accent-color: var(--settings-accent);
@@ -180,7 +202,7 @@ export const settingsExperienceCss = `
 
   .options-preview-reactions { display: flex; gap: 3px; margin-block-start: 4px; }
   .options-preview-reactions span { border: 1px solid currentColor; border-radius: 5px; padding: 1px 4px; font-size: .75em; white-space: nowrap; }
-  .options-preview-post--compact .options-preview-reactions { flex: none; margin: 0; }
+  .options-preview-post--compact .options-preview-reactions { margin-block-start: 4px; }
   .options-preview-post--compact .options-preview-reactions span + span { display: none; }
   .options-preview-post img { display: block; max-inline-size: 100%; height: auto; margin-top: 7px; border: 1px solid var(--deck-border); border-radius: 4px; object-fit: contain; }
   .options-preview-file { display: flex; align-items: center; gap: 5px; min-inline-size: 0; border: 1px solid var(--deck-border); border-radius: 4px; padding: 4px; margin-top: 7px; font-size: .78em; }
@@ -195,9 +217,18 @@ export const settingsExperienceCss = `
     border-radius: 50%; background: color-mix(in srgb, var(--deck-card) 80%, var(--deck-text) 20%);
     color: var(--deck-text); font-weight: 650; font-size: 11px;
   }
-  .options-preview-post--compact { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; background: transparent; border: 0; border-radius: 0; margin-top: 2px; padding: 4px 0; }
-  .options-preview-post--compact .options-preview-post-meta { flex: none; gap: 6px; }
-  .options-preview-post--compact p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+  .options-preview-deck .options-preview-post--mattermost[data-post-avatar="small"] { padding-inline-start: 24px; }
+  .options-preview-deck .options-preview-post--mattermost[data-post-avatar="small"] > .options-preview-avatar { width: 16px; height: 16px; font-size: 9px; }
+  .options-preview-deck .options-preview-post--mattermost[data-post-avatar="none"] { padding-inline-start: 5px; }
+  .options-preview-post-meta .options-preview-avatar {
+    position: static; display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; margin-inline-end: 4px; font-size: 9px; vertical-align: middle;
+  }
+  ${compactPostLineCss}
+  .options-preview-post--compact { background: transparent; border: 0; border-radius: 0; margin-top: 2px; padding: 4px 0; }
+  .options-preview-post--compact .deck-post-compact-line { margin: 1px 0 0; }
+  .options-preview-post--compact .options-preview-compact-avatar { position: static; font-size: inherit; text-align: center; }
+  .options-preview-compact-avatar > span { display: block; font-size: .7em; line-height: 1.28; }
   .options-width-diagram { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 16px; border: 1px solid rgba(123,178,255,.25); border-radius: 10px; }
   .options-width-track { box-sizing: border-box; height: 42px; min-width: 0; overflow: hidden; background: rgba(123,178,255,.08); border-radius: 6px; }
   .options-width-deck { box-sizing: border-box; max-width: 100%; height: 100%; border: 2px solid #1f9dff; border-radius: 6px; padding: 4px; }

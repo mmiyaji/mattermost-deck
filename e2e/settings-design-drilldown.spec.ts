@@ -165,12 +165,10 @@ test("settings use the selected navy and white shell and keep the appearance pre
     await imageToggle.uncheck();
     await expect(page.locator(".options-preview-post img")).toHaveCount(0);
     await expect(page.locator(".options-preview-file")).toHaveCount(2);
-    const postStyle = page.locator('button[aria-labelledby="post-display-style-label"]');
-    await postStyle.click();
-    await page.getByRole("option", {name: "\u30b3\u30f3\u30d1\u30af\u30c8", exact: true}).click();
+    const postStyle = page.locator('[role="radiogroup"][aria-labelledby="post-display-style-label"]');
+    await postStyle.getByRole("radio", {name: "\u30b3\u30f3\u30d1\u30af\u30c8", exact: true}).check();
     await expect(page.locator(".options-preview-post--compact")).toHaveCount(4);
-    await postStyle.click();
-    await page.getByRole("option", {name: "Mattermost\u98a8", exact: true}).click();
+    await postStyle.getByRole("radio", {name: "Mattermost\u98a8", exact: true}).check();
     await expect(page.locator(".options-preview-post--mattermost")).toHaveCount(4);
     await imageToggle.check();
     await expect(page.locator(".options-preview-post img")).toHaveCount(2);

@@ -14,6 +14,19 @@ export function DefaultValue({ value, id, disabled, keepFocus, onReset }: {
   </button>;
 }
 
+export function AppearanceSegments<T extends string>({ id, options, value, onChange }: {
+  id: string; options: ReadonlyArray<{ value: T; label: string }>; value: T; onChange: (value: T) => void;
+}) {
+  return <div className="options-segmented" role="radiogroup" aria-labelledby={id + "-label"}
+    aria-describedby={id + "-default " + id + "-hint"}>
+    {options.map(option => <label className="options-segment" key={option.value}>
+      <input type="radio" name={id} value={option.value} checked={option.value === value}
+        onChange={() => onChange(option.value)} />
+      <span>{option.label}</span>
+    </label>)}
+  </div>;
+}
+
 const RANGE_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
 
 export function AppearanceRange({ id, label, hint, min, max, value, defaultValue, unit, onChange, onCommit, numeric = true, formatValue, reserveReadout }: {

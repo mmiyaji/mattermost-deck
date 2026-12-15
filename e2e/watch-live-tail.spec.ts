@@ -159,12 +159,11 @@ for (const { reversed, mode } of [
       if (!reversed) {
         await options.getByTestId("options-nav-appearance").click();
         await options.getByTestId("appearance-post-details").locator("summary").click();
-        const presentation = options.locator('button[aria-labelledby="post-display-style-label"]');
-        await expect(presentation).toContainText("Cards");
+        const presentation = options.getByRole("radiogroup", { name: "Post display", exact: true });
+        await expect(presentation.getByRole("radio", {name:"Cards", exact: true})).toBeChecked();
         const ordering = options.locator('button[aria-labelledby="reversed-post-order-label"]');
         await expect(ordering).toContainText("Newest at the top");
-        await presentation.click();
-        await options.getByRole("option", {name:"Mattermost-style"}).click();
+        await presentation.getByRole("radio", {name:"Mattermost-style", exact: true}).check();
         await expect(ordering).toContainText("Newest at the bottom");
         await expect(ordering).toBeDisabled();
         const appearanceFooter = options.getByTestId("options-save-footer");

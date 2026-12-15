@@ -5,7 +5,9 @@ import { ChevronIcon } from "../ui/icons";
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DeckLanguage } from "../ui/language";
+import { CompactPostLine } from "../ui/CompactPostLine";
 import { createPostClock } from "../ui/postClock";
+import { POST_AVATAR_KEYS } from "../ui/postAvatars";
 import { useLiveAppearancePreview } from "./useLiveAppearancePreview";
 import { MAX_POST_FOLD_LINES, MAX_PREFERRED_RAIL_WIDTH, POST_FOLD_DISABLED, resolveTheme, type ColumnColorKey, type DeckSettings } from "../ui/settings";
 
@@ -76,6 +78,8 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
   } as const;
   const compact = settings.postDisplayStyle === "compact";
   const native = settings.postDisplayStyle === "mattermost";
+  const avatarMode = settings[POST_AVATAR_KEYS[settings.postDisplayStyle]];
+  const avatar = avatarMode === "none" ? null : <span className="options-preview-avatar" aria-hidden="true">S</span>;
   const newestAtBottom = native || settings.reversedPostOrder;
   const types: ColumnColorKey[] = [columnType, columnType === "channelWatch" ? "mentions" : "channelWatch"];
   const sampleName = settings.teammateNamePreference === "full_name" ? "Aki Sato"
@@ -96,8 +100,9 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
         data-testid="appearance-preview-deck"
         data-configured-rail-width={settings.preferredRailWidth}
         style={{ width: actualSize ? settings.preferredRailWidth : undefined,
-          gap: settings.paneGap, padding: settings.paneGap, fontSize: 14 * settings.fontScalePercent / 100 }}>
-        {foldSample ? (
+          gap: settings.paneGap, padding: settings.paneGap, fontSize: 14 * settings.fontScalePercent / 100,
+          "--deck-font-scale": settings.fontScalePercent / 100 } as React.CSSProperties}>
+        {foldSample && !compact ? (
           <article className="options-preview-pane options-preview-fold-demo" data-testid="appearance-preview-fold">
             <h4>{t("options.postFoldLineCountLabel")}</h4>
             <div className="options-preview-post">
@@ -125,10 +130,17 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
             <h4><span className="options-preview-type-icon" data-testid="appearance-preview-type-icon"
               style={{ color: settings.columnColorEnabled ? settings.columnColors[type] : "inherit" }}><ColumnTypeIcon type={type} /></span><span className="options-preview-pane-title">{t(typeLabels[type])}</span></h4>
             {(newestAtBottom ? [1, 0] : [0, 1]).map((post) => <div key={post} data-preview-media={post === 0}
-              className={`options-preview-post${compact ? " options-preview-post--compact" : native ? " options-preview-post--mattermost" : ""}`}>
-              {native && <span className="options-preview-avatar" aria-hidden="true">S</span>}
-              <div className="options-preview-post-meta"><strong>{clock.time(sampleTimes[post]).replace(/[\u00a0\u202f]/g, " ")}</strong><span>{sampleName}</span></div>
-              <p>{t(post === 0 ? "options.previewMessage" : "options.previewReply")}</p>
+              data-post-avatar={avatarMode} className={`options-preview-post${compact ? " options-preview-post--compact" : native ? " options-preview-post--mattermost" : ""}`}>
+              {compact ? <CompactPostLine time={clock.time(sampleTimes[post]).replace(/[\u00a0\u202f]/g, " ")}
+                author={sampleName} authorColor="var(--deck-accent)" clamp
+                avatar={avatarMode !== "none" ? <span className="deck-card-avatar options-preview-avatar options-preview-compact-avatar" aria-hidden="true"><span>S</span></span> : undefined}
+                body={t(post === 0 ? "options.previewMessage" : "options.previewReply")} /> : <>
+                {native && avatar}
+                <div className="options-preview-post-meta"><strong>{clock.time(sampleTimes[post]).replace(/[\u00a0\u202f]/g, " ")}</strong>
+                  <span>{!native && avatar}{sampleName}</span>
+                </div>
+                <p>{t(post === 0 ? "options.previewMessage" : "options.previewReply")}</p>
+              </>}
               {post === 0 && (settings.showImagePreviews
                 ? <img src={SAMPLE_THUMBNAIL} width="116" height="52" alt={SAMPLE_ATTACHMENT} data-testid="appearance-preview-thumbnail" />
                 : <span className="options-preview-file" data-testid="appearance-preview-file">
@@ -146,10 +158,10 @@ export function AppearancePreview({ settings, columnType, activeProfileId, saved
       </div>
     </div>
     <div className="options-preview-footer">
-      <button type="button" className="options-preview-toggle options-preview-fold-switch"
+      {!compact && <button type="button" className="options-preview-toggle options-preview-fold-switch"
         aria-pressed={foldSample} onClick={() => { onFoldSampleChange(!foldSample); setSampleExpanded(false); }}>
         {t("options.previewFoldDemoToggle")}
-      </button>
+      </button>}
       <label className="options-choice"><input type="checkbox" checked={actualSize} data-testid="appearance-preview-actual-size"
         onChange={(event) => setActualSize(event.currentTarget.checked)} />{t("options.appearanceActualSize")}</label>
       {settings.theme === "mattermost" && !live?.theme && <p className="options-hint" data-testid="appearance-preview-theme-fallback">{t("options.previewThemeHint")}</p>}

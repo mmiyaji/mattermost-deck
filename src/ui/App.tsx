@@ -119,6 +119,8 @@ import { getUserLabel, PostNameContext } from "./postName";
 import { buildPostMentionNames, PostMentionNamesContext, ResolvePostMentionsContext } from "./postMentionNames";
 import { createPostMentionLookup } from "./postMentionLookup";
 import { PostClockContext, usePostClock, usePostClockValue } from "./postClock";
+import { CompactPostLine } from "./CompactPostLine";
+import { DEFAULT_POST_AVATARS, type PostAvatarSettings } from "./postAvatars";
 import { listenForAppearancePreview } from "./appearancePreviewBridge";
 import {
   appendPostedEvent,
@@ -1764,7 +1766,7 @@ function buildDiagnosticsLogEntries(logs: SyncLogEntry[], limit = 5): Diagnostic
   return entries;
 }
 
-function useDeckSettingsState(): {
+function useDeckSettingsState(): PostAvatarSettings & {
   loaded: boolean;
   wsPat: string;
   wsPatServerUrl: string;
@@ -1797,7 +1799,7 @@ function useDeckSettingsState(): {
   alwaysFollowNewPosts: boolean;
   persistMentionCache: boolean;
 } {
-  const [settings, setSettings] = useState<{
+  const [settings, setSettings] = useState<PostAvatarSettings & {
     loaded: boolean;
     wsPat: string;
     wsPatServerUrl: string;
@@ -1845,6 +1847,7 @@ function useDeckSettingsState(): {
     showPaneResizeGuide: DEFAULT_SETTINGS.showPaneResizeGuide,
     healthCheckPath: DEFAULT_SETTINGS.healthCheckPath,
     postDisplayStyle: DEFAULT_SETTINGS.postDisplayStyle,
+    ...DEFAULT_POST_AVATARS,
     teammateNamePreference: DEFAULT_SETTINGS.teammateNamePreference,
     postClockPreference: DEFAULT_SETTINGS.postClockPreference,
     postTimeZonePreference: DEFAULT_SETTINGS.postTimeZonePreference,
@@ -3078,6 +3081,7 @@ function PostFileAttachments({
 }
 
 const PostStyleContext = React.createContext(false);
+const PostAvatarContext = React.createContext<Readonly<PostAvatarSettings>>(DEFAULT_POST_AVATARS);
 const PostLinkLabelsContext = React.createContext<PostLinkMenuLabels>({
   menu: "Post actions", copy: "Copy post link", copied: "Link copied", manualCopy: "Copy this link manually",
 });
@@ -3214,6 +3218,15 @@ function PostListItem({
     </button>
   ) : <span className={replyMarkerClass} data-deck-tooltip={compactMode && briefSource ? briefSource : undefined}
     data-deck-tooltip-align={compactMode ? "end" : undefined}>{replyContent}</span> : null;
+  const avatarSettings = useContext(PostAvatarContext);
+  const avatarMode = mattermostPostStyle ? avatarSettings.postAvatarMattermost
+    : compactMode ? avatarSettings.postAvatarCompact : avatarSettings.postAvatarStandard;
+  const authorAvatar = !membershipNotice && avatarMode !== "none" && post.user_id
+    ? deferRemoteContent
+      ? <span className="deck-card-avatar deck-card-avatar--placeholder" aria-hidden="true" />
+      : <img className="deck-card-avatar" src={getUserAvatarUrl(post.user_id)}
+          alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+    : null;
   const headerReplyMarker = mattermostPostStyle ? replyMarker : null;
   const replyTimeClass = headerReplyMarker ? "deck-post-time-meta deck-post-time-meta--reply" : "deck-post-time-meta";
   const hasFiles = (post.file_ids?.length ?? 0) > 0;
@@ -3265,15 +3278,11 @@ function PostListItem({
   const postBody = <>
       {(!isEmpty || !hasFiles || (compactMode && (edited || postStatusBadges))) ? (
         compactMode ? (
-          <p className="deck-post-compact-line" data-deck-compact-preview={!renderBody || undefined}>
-            {editedLabel || postStatusBadges ? <span className="deck-post-time-meta">
-              <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>{postStatusBadges}{editedLabel}
-            </span> : <span className="deck-post-compact-time">{clock.relative(post.create_at, today)}</span>}{" "}
-            <span className="deck-post-compact-author" style={membershipNotice ? undefined : { color: getCompactAuthorColor(post.user_id, currentUserId) }}>
-              {systemLabel ?? getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}:
-            </span>{" "}
-            <span className="deck-post-compact-body" data-deck-reply-body={feedReply ? replyLine : undefined}>{body}</span>
-          </p>
+          <CompactPostLine time={clock.relative(post.create_at, today)}
+            status={editedLabel || postStatusBadges ? <>{postStatusBadges}{editedLabel}</> : undefined}
+            author={systemLabel ?? getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}
+            authorColor={membershipNotice ? undefined : getCompactAuthorColor(post.user_id, currentUserId)}
+            avatar={authorAvatar} body={body} clamp={!renderBody} replyTone={feedReply ? replyLine : undefined} />
         ) : readableBody ? (
           <PostDisclosure key={`${disclosureMemory.scope}:${post.edit_at ?? 0}:${post.message}`}
             postId={post.id} message={post.message} editedAt={post.edit_at ?? 0} terms={highlightTerms}
@@ -3307,6 +3316,7 @@ function PostListItem({
       style={!renderDetails ? { height: measuredHeightRef.current ?? (compactMode ? 34 : 120), boxSizing: "border-box" } : undefined}
       data-deck-post-excluded={isPostExcluded?.(post) ? "true" : undefined}
       data-deck-feed-reply={feedReply || undefined}
+      data-deck-post-avatar={membershipNotice ? undefined : avatarMode}
       className={`deck-card deck-card--post deck-card--mention-actions${membershipNotice ? " deck-card--join-leave" : ""}${isPostExcluded?.(post) ? " deck-card--excluded" : ""}${compactMode ? " deck-card--post-compact" : ""}${groupedWithPrevious ? " deck-card--post-grouped" : ""}${isReplyPost ? " deck-card--reply" : ""}${onOpenPost && postClickAction !== "none" ? " deck-card--clickable" : ""}`}
       onPointerDown={
         onOpenPost && postClickAction !== "none"
@@ -3386,26 +3396,12 @@ function PostListItem({
           </span> : <strong>{clock.relative(post.create_at, today)}</strong>}
           <span className="deck-card-author">
             {membershipNotice ? (
-              <span className="deck-card-avatar deck-card-avatar--system" aria-hidden="true">
+              <span className="deck-post-system-icon" aria-hidden="true">
                 <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
                   <circle cx="10" cy="10" r="7.2" /><path d="M10 9.3v4.2m0-7v.2" />
                 </svg>
               </span>
-            ) : deferRemoteContent ? (
-              <span
-                className="deck-card-avatar deck-card-avatar--placeholder"
-                aria-hidden="true"
-              />
-            ) : (
-              <img
-                className="deck-card-avatar"
-                src={getUserAvatarUrl(post.user_id)}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-              />
-            )}
+            ) : authorAvatar}
             <span className="deck-card-author-label">
               {systemLabel ?? (deferRemoteContent && !userDirectory[post.user_id]
                 ? "…"
@@ -9753,6 +9749,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const deckSettings = { ...storedDeckSettings, language: activeLanguage };
   const isMattermostPostStyle = deckSettings.postDisplayStyle === "mattermost";
   const isCompactPostStyle = deckSettings.postDisplayStyle === "compact";
+  const { postAvatarMattermost, postAvatarStandard, postAvatarCompact } = deckSettings;
+  const postAvatars = useMemo(() => ({ postAvatarMattermost, postAvatarStandard, postAvatarCompact }),
+    [postAvatarMattermost, postAvatarStandard, postAvatarCompact]);
   const displayPostsNewestAtBottom = isMattermostPostStyle || deckSettings.reversedPostOrder;
   const initialDeckLanguageRef = useRef(deckSettings.language);
   const text = useAppText();
@@ -12447,6 +12446,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     <PaneSettingsContext.Provider value={paneSettingsContext}>
     <PaneReorderEntryContext.Provider value={reorderEntry}>
     <PostStyleContext.Provider value={isMattermostPostStyle}>
+    <PostAvatarContext.Provider value={postAvatars}>
     <PostFoldingDisabledContext.Provider value={deckSettings.postFoldLines === POST_FOLD_DISABLED}>
     <PostLinkLabelsContext.Provider value={text.postLinkMenuLabels}>
     <NativeSavedPostsContext.Provider value={nativeSavedPosts}>
@@ -13240,6 +13240,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     </NativeSavedPostsContext.Provider>
     </PostLinkLabelsContext.Provider>
     </PostFoldingDisabledContext.Provider>
+    </PostAvatarContext.Provider>
     </PostStyleContext.Provider>
     </PaneReorderEntryContext.Provider>
     </PaneSettingsContext.Provider>

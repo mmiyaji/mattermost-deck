@@ -29,7 +29,6 @@ import {
   normaliseServerUrl,
   changeDeckServerUrl,
   originToPermissionPattern,
-  resolvePostDisplayStyle,
   saveDeckSettings,
   type ColumnColorKey,
   type DeckSettings,
@@ -57,8 +56,9 @@ import { appearanceChanges, hasSettingsChanges } from "./settingsDraft";
 import { useAppearanceAutosave } from "./useAppearanceAutosave";
 import { clearBodyCaches } from "../bodyCachePrivacyClient";
 import { MENTION_CACHE_STORAGE_MESSAGE } from "../mentionCacheProtocol";
+import { POST_AVATAR_CHOICES, POST_AVATAR_KEYS } from "../ui/postAvatars";
 import { AppearancePreview, WidthDiagram } from "./AppearancePreview";
-import { AppearanceColor, AppearanceRange, AppearanceToggle, DefaultValue } from "./AppearanceSettingControls";
+import { AppearanceColor, AppearanceRange, AppearanceSegments, AppearanceToggle, DefaultValue } from "./AppearanceSettingControls";
 import { PerformanceOverview } from "./PerformanceOverview";
 import { settingsExperienceCss } from "./settingsExperienceStyles";
 import { settingsShellCss } from "./settingsShellStyles";
@@ -1980,7 +1980,7 @@ function OptionsApp(): React.JSX.Element {
       if (!target) return;
       hasJumpedToPostStyle.current = true;
       target.scrollIntoView({ block: "center" });
-      target.closest(".options-field")?.querySelector<HTMLElement>('[role="combobox"][aria-labelledby="post-display-style-label"]')?.focus({ preventScroll: true });
+      target.closest(".options-field")?.querySelector<HTMLElement>('input[name="post-display-style"]:checked')?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   });
@@ -3487,24 +3487,50 @@ function OptionsApp(): React.JSX.Element {
                     <span id="post-display-style-label" className="options-label">{t("options.postDisplayStyleLabel")}</span>
                     <DefaultValue id="post-display-style-default" value={t("options.postDisplayStyleMattermost")}
                       disabled={settings.postDisplayStyle === DEFAULT_SETTINGS.postDisplayStyle}
-                      onReset={() => appearance.commit({ postDisplayStyle: DEFAULT_SETTINGS.postDisplayStyle })} />
+                      onReset={() => { setPreviewFoldSample(false); appearance.commit({ postDisplayStyle: DEFAULT_SETTINGS.postDisplayStyle }); }} />
                   </div>
-                  <CustomSelect
+                  <AppearanceSegments id="post-display-style"
                     options={[
                       { value: "mattermost", label: t("options.postDisplayStyleMattermost") },
                       { value: "standard", label: t("options.postDisplayStyleDeck") },
                       { value: "compact", label: t("options.postDisplayStyleCompact") },
                     ]}
                     value={settings.postDisplayStyle}
-                    ariaLabelledBy="post-display-style-label"
-                    ariaDescribedBy="post-display-style-default post-display-style-hint"
-                    allowClear={false}
-                    placeholder={t("options.postDisplayStyleMattermost")}
-                    onChange={value => appearance.commit({ postDisplayStyle: resolvePostDisplayStyle(value, null, null, null) })}
-                  />
+                    onChange={value => { setPreviewFoldSample(false); appearance.commit({ postDisplayStyle: value }); }} />
                   <span id="post-display-style-hint" className="options-hint">{t("options.postDisplayStyleHint")}</span>
                 </div>
-                <AppearanceRange id="appearance-post-fold-lines" label={t("options.postFoldLineCountLabel")}
+                <div className="options-field">
+                  <div className="options-appearance-field-heading">
+                    <span id="post-avatar-label" className="options-label">{t("options.postAvatarLabel")}</span>
+                    <DefaultValue id="post-avatar-default"
+                      value={t("options.postAvatar_" + DEFAULT_SETTINGS[POST_AVATAR_KEYS[settings.postDisplayStyle]])}
+                      disabled={settings[POST_AVATAR_KEYS[settings.postDisplayStyle]] === DEFAULT_SETTINGS[POST_AVATAR_KEYS[settings.postDisplayStyle]]}
+                      onReset={() => {
+                        const key = POST_AVATAR_KEYS[settings.postDisplayStyle];
+                        setPreviewFoldSample(false);
+                        appearance.commit({ [key]: DEFAULT_SETTINGS[key] });
+                      }} />
+                  </div>
+                  <AppearanceSegments id="post-avatar"
+                    options={POST_AVATAR_CHOICES[settings.postDisplayStyle].map(value => ({ value, label: t("options.postAvatar_" + value) }))}
+                    value={settings[POST_AVATAR_KEYS[settings.postDisplayStyle]]}
+                    onChange={value => {
+                      setPreviewFoldSample(false);
+                      appearance.commit({ [POST_AVATAR_KEYS[settings.postDisplayStyle]]: value });
+                    }} />
+                  <span id="post-avatar-hint" className="options-hint">{t("options.postAvatarHint")}</span>
+                </div>
+                {settings.postDisplayStyle === "compact" ? (
+                  <div className="options-field" data-testid="appearance-post-fold-lines-retained">
+                    <div className="options-appearance-field-heading">
+                      <span className="options-label">{t("options.postFoldLineCountLabel")}</span>
+                      <span className="options-preview-state">{settings.postFoldLines === POST_FOLD_DISABLED
+                        ? t("options.postFoldDisabled")
+                        : t("options.postFoldLineCountValue", { count: settings.postFoldLines })}</span>
+                    </div>
+                    <span className="options-hint">{t("options.postFoldCompactNotice")}</span>
+                  </div>
+                ) : <AppearanceRange id="appearance-post-fold-lines" label={t("options.postFoldLineCountLabel")}
                   hint={t("options.postFoldLineCountHint")} min={MIN_POST_FOLD_LINES} max={POST_FOLD_DISABLED}
                   value={settings.postFoldLines} defaultValue={DEFAULT_SETTINGS.postFoldLines} unit="" numeric={false}
                   reserveReadout={t("options.postFoldDisabled")}
@@ -3516,7 +3542,7 @@ function OptionsApp(): React.JSX.Element {
                   onCommit={value => {
                     setPreviewFoldSample(true);
                     appearance.commit({ postFoldLines: normalisePostFoldLines(value) });
-                  }} />
+                  }} />}
                 <AppearanceToggle id="post-reactions" label={t("options.showPostReactionsLabel")} hint={t("options.showPostReactionsHint")}
                   enabled={settings.showPostReactions} defaultEnabled={DEFAULT_SETTINGS.showPostReactions}
                   onChange={value => appearance.commit({ showPostReactions: value })} />

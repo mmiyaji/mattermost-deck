@@ -22,23 +22,21 @@ test("post display and order share one screen, retain choices, and preserve exis
     await expect(page.locator(".options-app")).toHaveAttribute("data-loaded", "true");
     await page.getByTestId("options-nav-appearance").click();
     await page.getByTestId("appearance-post-details").locator("summary").click();
-    const styles = page.locator('button[aria-labelledby="post-display-style-label"]');
+    const styles = page.locator('[role="radiogroup"][aria-labelledby="post-display-style-label"]');
+    const radio = (name: string) => styles.getByRole("radio", { name, exact: true });
     const orders = page.locator('button[aria-labelledby="reversed-post-order-label"]');
-    await expect(styles).toContainText("Mattermost-style");
+    await expect(radio("Mattermost-style")).toBeChecked();
     await expect(orders).toContainText("Newest at the bottom");
     await expect(orders).toBeDisabled();
-    await styles.click();
-    const styleOptions = page.locator('[role="listbox"][aria-labelledby="post-display-style-label"]').getByRole("option");
-    await expect(styleOptions).toHaveText(["Mattermost-style", "Cards", "Compact"]);
-    await page.getByRole("option", { name: "Compact", exact: true }).click();
+    await expect(styles.getByRole("radio")).toHaveCount(3);
+    for (const name of ["Mattermost-style", "Cards", "Compact"]) await expect(radio(name)).toBeVisible();
+    await radio("Compact").check();
     await expect(orders).toContainText("Newest at the top");
     await orders.click();
     await page.getByRole("option", { name: "Newest at the bottom" }).click();
-    await styles.click();
-    await page.getByRole("option", { name: "Mattermost-style", exact: true }).click();
+    await radio("Mattermost-style").check();
     await expect(orders).toBeDisabled();
-    await styles.click();
-    await page.getByRole("option", { name: "Cards", exact: true }).click();
+    await radio("Cards").check();
     await expect(orders).toContainText("Newest at the bottom");
     await expect(orders).toBeEnabled();
     await expect(page.getByTestId("options-save")).toHaveCount(0);
@@ -47,7 +45,7 @@ test("post display and order share one screen, retain choices, and preserve exis
     await page.reload();
     await page.getByTestId("options-nav-appearance").click();
     await page.getByTestId("appearance-post-details").locator("summary").click();
-    await expect(styles).toContainText("Cards");
+    await expect(radio("Cards")).toBeChecked();
     await expect(orders).toContainText("Newest at the bottom");
     await page.getByTestId("options-nav-appearance").click();
     await expect(page.locator("#compact-mode-label")).toHaveCount(0);
@@ -67,7 +65,7 @@ test("post display and order share one screen, retain choices, and preserve exis
     await page.reload();
     await page.getByTestId("options-nav-appearance").click();
     await page.getByTestId("appearance-post-details").locator("summary").click();
-    await expect(styles).toContainText("Compact");
+    await expect(radio("Compact")).toBeChecked();
     await expect(orders).toBeEnabled();
 
     await worker.evaluate(async () => {
@@ -82,10 +80,9 @@ test("post display and order share one screen, retain choices, and preserve exis
     await page.reload();
     await page.getByTestId("options-nav-appearance").click();
     await page.getByTestId("appearance-post-details").locator("summary").click();
-    await expect(styles).toContainText("Mattermost\u98a8");
+    await expect(radio("Mattermost\u98a8")).toBeChecked();
     await expect(orders).toBeDisabled();
-    await styles.click();
-    await page.getByRole("option", { name: "\u30b3\u30f3\u30d1\u30af\u30c8", exact: true }).waitFor();
+    await expect(radio("\u30b3\u30f3\u30d1\u30af\u30c8")).toBeVisible();
     await page.screenshot({ path: info.outputPath("Deck-post-display-style-ja.png"), animations: "disabled" });
   } finally {
     await context.close();
