@@ -148,7 +148,8 @@ for (const style of ["mattermost", "standard", "compact"] as const) test("thread
           const railStyle = rail && getComputedStyle(rail);
           const railBox = rail?.getBoundingClientRect();
           const contentBox = rail?.matches(".deck-post-compact-body") ? railBox : rail?.querySelector(":scope > p, :scope > .deck-post-disclosure > .deck-post-disclosure-body, :scope > .deck-post-files")?.getBoundingClientRect();
-          const authorBox = card.querySelector(".deck-card-header")?.getBoundingClientRect();
+          const header = card.querySelector<HTMLElement>(".deck-card-header");
+          const authorBox = header?.getBoundingClientRect();
           const avatar = card.querySelector(".deck-card-avatar");
           const body = card.querySelector(".deck-post-disclosure-body:not([aria-hidden]), p");
           const arrow = card.querySelector("[data-deck-post-reply-indicator]");
@@ -174,8 +175,8 @@ for (const style of ["mattermost", "standard", "compact"] as const) test("thread
             arrow: arrow?.getAttribute("aria-label") ?? null,
             arrowAlignment: markBox && timeBox ? Math.abs(markBox.top + markBox.height / 2 - timeBox.top - timeBox.height / 2) : null,
             source: excerpt?.textContent ?? null, truncated: !!excerpt && excerpt.scrollWidth > excerpt.clientWidth,
-            unusedHeaderPx: excerptBox && card.querySelector(".deck-card-header") ?
-              card.querySelector(".deck-card-header")!.getBoundingClientRect().right - excerptBox.right : null,
+            unusedHeaderPx: excerptBox && header && authorBox ?
+              authorBox.right - parseFloat(getComputedStyle(header).paddingInlineEnd) - excerptBox.right : null,
             excerptWidth: excerptBox?.width ?? null,
             excerptFitsOverlay: excerptBox && actionsBox ? excerptBox.right <= actionsBox.left + 0.5 : null,
             sourceAfterIcon: !!excerptBox && !!markBox && excerptBox.left >= markBox.right - 0.5,

@@ -3467,9 +3467,24 @@ export const railCssText = `
   .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--clickable:focus-visible { outline-offset: -2px; }
   .deck-shell[data-post-style="mattermost"] .deck-post-item > .deck-card--excluded { border-color: var(--deck-border-strong); border-style: dashed; }
   .deck-shell[data-post-style="mattermost"] .deck-card-header { justify-content: flex-start; gap: 7px; min-height: 17px; }
-  .deck-card-header:has(> .deck-post-time-meta--reply) > .deck-card-author { flex: none; max-inline-size: 50%; }
   .deck-shell[data-post-style="mattermost"] .deck-card-header > :is(strong, .deck-post-time-meta) {
     order: 1; margin: 0; font-size: calc(11px * var(--deck-font-scale)); font-weight: 400; color: var(--deck-text-soft); white-space: nowrap;
+  }
+  .deck-shell[data-post-style="mattermost"] .deck-card-header:has(> .deck-post-time-meta) {
+    flex-wrap: wrap;
+    column-gap: 7px;
+    row-gap: 2px;
+  }
+  .deck-shell[data-post-style="mattermost"] .deck-card-header > .deck-post-time-meta {
+    max-inline-size: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 2px;
+  }
+  .deck-shell[data-post-style="mattermost"] .deck-card-header > .deck-post-time-meta--reply { flex: 1 1 auto; }
+  .deck-shell[data-post-style="mattermost"] .deck-card-header:has(> .deck-post-time-meta--reply) > .deck-card-author { max-inline-size: 50%; }
+  .deck-shell[data-post-style="mattermost"] .deck-card-header > .deck-post-time-meta > .deck-post-reply-context:has(> .deck-post-reply-source) {
+    flex: 1 1 0;
   }
   .deck-shell[data-post-style="mattermost"] .deck-post-time-meta > strong { font-weight: 400; }
   .deck-shell[data-post-style="mattermost"] .deck-card-author-label { font-size: calc(13px * var(--deck-font-scale)); font-weight: 650; color: var(--deck-text); }
@@ -3896,16 +3911,36 @@ export const railCssText = `
     background: var(--deck-panel);
   }
   @media (hover: hover) and (pointer: fine) {
-    /* Inline previews use all free width until the floating actions are shown. */
-    .deck-card--post { --deck-reply-thread-buttons: 0; --deck-reply-review-buttons: 0; }
+    /* These controls are overlays. Reserve their slot before hover, focus or menu
+       open so revealing them never reflows the post or moves a reply shortcut. */
+    .deck-card--post {
+      --deck-reply-thread-buttons: 0;
+      --deck-reply-review-buttons: 0;
+      --deck-post-action-reserve: calc((var(--deck-post-overlay-size, 26px) + 4px) * (2 + var(--deck-reply-thread-buttons) + var(--deck-reply-review-buttons)) + 2px);
+    }
     .deck-card--post:has(> .deck-mention-actions .deck-post-thread-overlay) { --deck-reply-thread-buttons: 1; }
     .deck-card--post:has(> .deck-mention-actions .deck-review-confirm) { --deck-reply-review-buttons: 1; }
     @container (max-width: 240px) {
       .deck-card--post:has(> .deck-mention-actions .deck-post-thread-overlay) { --deck-reply-thread-buttons: 0; }
     }
-    .deck-card--post:is(:hover, :has(> .deck-mention-actions :focus-visible, > .deck-mention-actions .deck-mention-post-menu-items))
-      > :is(.deck-card-header:has(> .deck-post-time-meta--reply), .deck-post-reply-footer) {
-      padding-inline-end: min(55%, calc((var(--deck-post-overlay-size, 26px) + 4px) * (2 + var(--deck-reply-thread-buttons) + var(--deck-reply-review-buttons)) + 2px));
+    .deck-shell[data-post-style="mattermost"] .deck-column .deck-card--post > .deck-card-header:has(> .deck-post-time-meta) {
+      padding-inline-end: var(--deck-post-action-reserve);
+    }
+    .deck-column .deck-card--post > .deck-post-reply-footer {
+      padding-inline-end: var(--deck-post-action-reserve);
+    }
+    @container (max-width: 310px) {
+      /* On a narrow pane only the name shares its line with the overlay.
+         The second line has the full width for time, badges and reply. */
+      .deck-shell[data-post-style="mattermost"] .deck-column .deck-card--post > .deck-card-header:has(> .deck-post-time-meta) {
+        padding-inline-end: 0;
+      }
+      .deck-shell[data-post-style="mattermost"] .deck-column .deck-card-header:has(> .deck-post-time-meta) > .deck-card-author {
+        flex-basis: 100%;
+        max-inline-size: 100%;
+        min-block-size: var(--deck-post-overlay-size, 26px);
+        padding-inline-end: var(--deck-post-action-reserve);
+      }
     }
     /* Short grouped rows must not put a clickable button over the next post. */
     .deck-column .deck-mention-actions--with-favorite {
