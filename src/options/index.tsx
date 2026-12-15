@@ -1973,7 +1973,7 @@ function OptionsApp(): React.JSX.Element {
   }, [activePanel, jumpToLanguage]);
   const hasJumpedToPostStyle = useRef(false);
   useEffect(() => {
-    if (activePanel !== "appearance" || hasJumpedToPostStyle.current ||
+    if (!loaded || activePanel !== "appearance" || hasJumpedToPostStyle.current ||
       new URLSearchParams(window.location.search).get("section") !== "post-style") return;
     const frame = requestAnimationFrame(() => {
       const target = document.getElementById("post-display-style-label");

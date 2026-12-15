@@ -89,3 +89,64 @@ test("post display and order share one screen, retain choices, and preserve exis
     await fs.rm(folder, { recursive: true, force: true });
   }
 });
+
+test("the narrow Appearance deep link focuses the saved choice and preserves selection after Tab in forced colors", async ({}, info) => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), "deck-post-style-focus-"));
+  const extension = path.resolve("dist");
+  const context = await chromium.launchPersistentContext(folder, {
+    channel: "chromium", headless: true, viewport: { width: 320, height: 840 },
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+  });
+  try {
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const page = await context.newPage();
+    await worker.evaluate(() => chrome.storage.local.set({
+      "mattermostDeck.language.v1": "en",
+      "mattermostDeck.theme.v1": "mm-denim",
+      "mattermostDeck.postDisplayStyle.v1": "standard",
+    }));
+    const url = new URL("options.html", worker.url());
+    url.searchParams.set("section", "post-style");
+    const group = page.locator('[role="radiogroup"][aria-labelledby="post-display-style-label"]');
+    const cards = group.getByRole("radio", { name: "Cards", exact: true });
+    const compact = group.getByRole("radio", { name: "Compact", exact: true });
+    const geometry = () => group.locator("label > span").evaluateAll(labels => labels.map(label => {
+      const bounds = label.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const word = range.getBoundingClientRect();
+      return { width: bounds.width, error: Math.abs((word.left + word.right - bounds.left - bounds.right) / 2) };
+    }));
+    for (const forcedColors of ["none", "active"] as const) {
+      await page.emulateMedia({ forcedColors });
+      await worker.evaluate(async () => {
+        const base = "mattermostDeck.postDisplayStyle.v1";
+        const scoped = Object.keys(await chrome.storage.local.get(null)).filter(key => key.startsWith(base + ".profile."));
+        await chrome.storage.local.set(Object.fromEntries([base, ...scoped].map(key => [key, "standard"])));
+      });
+      await page.goto(url.href);
+      await expect(page.locator(".options-app")).toHaveAttribute("data-loaded", "true");
+      await expect(cards).toBeChecked();
+      await expect(cards).toBeFocused();
+      const before = await geometry();
+      expect(before.every(item => item.error <= 0.5)).toBe(true);
+      await cards.press("ArrowRight");
+      await expect(compact).toBeChecked();
+      await expect(compact).toBeFocused();
+      await compact.press("Tab");
+      await expect(compact).not.toBeFocused();
+      await expect(compact).toBeChecked();
+      expect(await geometry()).toEqual(before);
+      expect(await group.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      if (forcedColors === "active") {
+        const option = compact.locator("xpath=..").locator("span");
+        await expect(option).toHaveCSS("outline-offset", "-2px");
+        await expect(option).toHaveCSS("outline-style", "solid");
+        await group.screenshot({ path: info.outputPath("post-style-forced-colors.png") });
+      }
+    }
+  } finally {
+    await context.close();
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+});
