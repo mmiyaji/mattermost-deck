@@ -4183,13 +4183,16 @@ function MentionsColumn({
   const review = useMentionReview(feedHasReview ? accountReviewPrefix : null, column.teamId);
   const reviewMode = Boolean(column.mentionReview);
   const previousReviewMode = useRef({ reviewMode, feedHasReview });
+  const [retiredReviewPanes, retireReviewPane] = useState(0);
   const [retiredReviewViews, retireReviewView] = useState(0);
   useLayoutEffect(() => {
     const previous = previousReviewMode.current;
     previousReviewMode.current = { reviewMode, feedHasReview };
-    // Retire DOM handlers only when the view stops showing or sharing Review
-    // history. Opening/duplicating Review should not reset live pane controls.
-    if ((previous.reviewMode && !reviewMode) || (previous.feedHasReview && !feedHasReview)) {
+    // Leaving the actual Review presentation can leave its long history in
+    // old pane DOM handlers. Retire the whole presentation on that mode change.
+    if (previous.reviewMode && !reviewMode) {
+      retireReviewPane(current => current + 1);
+    } else if (previous.feedHasReview && !feedHasReview) {
       retireReviewView(current => current + 1);
     }
   }, [reviewMode, feedHasReview]);
@@ -7208,6 +7211,7 @@ function MentionsColumn({
 
   return (
     <section
+      key={retiredReviewPanes}
       ref={setSectionNode}
       data-deck-mention-review={column.mentionReview ? "true" : undefined}
       className={`deck-column deck-column--mentions${isFocusedPane ? " deck-column--pane-focused" : ""}`}
