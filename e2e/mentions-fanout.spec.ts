@@ -353,27 +353,24 @@ async function apiDelete(token: string, pathname: string): Promise<void> {
   }).catch(() => undefined);
 }
 
-async function login(page: import("@playwright/test").Page, username: string, password: string) {
-  await page.goto(`${baseUrl}/landing#/login`);
-  const browserChoice = page.getByText("View in Browser");
-  const loginId = page.locator('input[name="loginId"]');
-
-  await Promise.race([
-    browserChoice.waitFor({ state: "visible", timeout: 15_000 }).catch(() => undefined),
-    loginId.waitFor({ state: "visible", timeout: 15_000 }).catch(() => undefined),
+async function login(
+  page: import("@playwright/test").Page,
+  sessionToken: string,
+  userId: string,
+  teamName: string,
+) {
+  // The legacy login API returns a Token header but does not issue browser
+  // session cookies. Scope the already authenticated fixture session to this
+  // host as in the other real Mattermost navigation tests.
+  await page.context().addCookies([
+    { name: "MMAUTHTOKEN", value: sessionToken, url: baseUrl, httpOnly: true },
+    { name: "MMUSERID", value: userId, url: baseUrl },
   ]);
-  if (await browserChoice.isVisible().catch(() => false)) {
-    await browserChoice.click();
-  }
-
-  await loginId.waitFor({ state: "visible", timeout: 30_000 });
-  await loginId.fill(username);
-  await page.locator('input[name="password-input"]').fill(password);
-  await page.getByRole("button", { name: /log in/i }).click();
-  await page.waitForURL(/channels|messages/, {
-    timeout: 30_000,
-    waitUntil: "domcontentloaded",
-  });
+  // Stay on the early team and outside the seeded mention channels: visiting
+  // a seeded channel makes its mention read, and the late team's routes are gated.
+  const channelUrl = `${baseUrl}/${encodeURIComponent(teamName)}/channels/town-square`;
+  await page.goto(channelUrl, { waitUntil: "domcontentloaded" });
+  await page.waitForURL(channelUrl, { timeout: 30_000, waitUntil: "domcontentloaded" });
   const setOnlineButton = page.getByRole("button", {
     name: /set (?:my )?status to ["“]?online["”]?/i,
   });
@@ -562,13 +559,14 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
       }, { timeout: 20_000 })
       .toBe(true);
 
-    const orderedTeams = await apiGet<Array<{ id: string }>>(
+    const orderedTeams = await apiGet<Array<{ id: string; name: string }>>(
       state.memberUser.token,
       "/users/me/teams",
     );
-    const earlyTeamId = orderedTeams[0]?.id;
+    const earlyTeam = orderedTeams[0];
+    const earlyTeamId = earlyTeam?.id;
     const lateTeamId = orderedTeams.at(-1)?.id;
-    if (!earlyTeamId || !lateTeamId || earlyTeamId === lateTeamId) {
+    if (!earlyTeamId || !earlyTeam.name || !lateTeamId || earlyTeamId === lateTeamId) {
       throw new Error("fan-out test requires at least two ordered teams");
     }
 
@@ -781,7 +779,7 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
       );
     });
     await page.bringToFront();
-    await login(page, state.memberUser.username, state.memberUser.password);
+    await login(page, memberWsToken, state.memberUser.id, earlyTeam.name);
     await dismissOfflineStatusModal(page);
 
     await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
@@ -1632,6 +1630,29 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
       })
       .toBe(true);
 
+    // Earlier assertions covered protection while a post was focused. The
+    // upcoming native read can remove a focused card; deliberately move to
+    // the Apply button so the test now exercises explicit keyboard apply.
+    const focusPendingUpdates = () => sw.evaluate(async (href) => {
+      const tab = (await chrome.tabs.query({})).find(tab => tab.url === href);
+      if (tab?.id === undefined) return false;
+      const [result] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => {
+          const host = document.getElementById("mattermost-deck-root");
+          const root = host && chrome.dom.openOrClosedShadowRoot(host) as unknown as ShadowRoot;
+          const button = root?.querySelector<HTMLButtonElement>(
+            ".deck-column--mentions .deck-mention-updates-button",
+          );
+          if (!button || button.disabled) return false;
+          button.focus({ preventScroll: true });
+          return root?.activeElement === button;
+        },
+      });
+      return result?.result === true;
+    }, page.url());
+    expect(await focusPendingUpdates()).toBe(true);
+
     await apiPost<unknown>(
       memberWsToken,
       "/channels/members/me/view",
@@ -1691,18 +1712,8 @@ test("all-teams refresh protects a focused post until updates are applied", asyn
         intervals: [100, 250, 500],
       })
       .toBe(true);
-    await page.screenshot({
-      path: testInfo.outputPath("mentions-updates-pending.png"),
-      fullPage: true,
-    });
-
-    expect(
-      await debugRequest<boolean>(
-        page,
-        "applyMentionUpdates",
-        { id: mentionsColumn!.id },
-      ),
-    ).toBe(true);
+    expect(await focusPendingUpdates()).toBe(true);
+    await page.keyboard.press("Enter");
 
     await expect
       .poll(async () => {
