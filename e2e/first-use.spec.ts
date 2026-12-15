@@ -1129,13 +1129,14 @@ const trialModeKey = "mattermostDeck.autoFitPaneWidths.v1";
 const trialLockGenerationKey = trialModeKey + ":lockGeneration";
 const trialDismissalKey = "mattermostDeck.featureUpdateDismissed.v1:auto-pane-width";
 const trialReleaseKey = "mattermostDeck.releaseNotice.v1";
+const releaseManualWidthWriteKey = "deckqa.releaseManualWidthWrite";
 const trialBar = ".deck-feature-update";
 const trialPrimary = trialBar + " .deck-layout-tip-try:not(.deck-feature-update-secondary)";
 const trialSecondary = trialBar + " .deck-feature-update-secondary";
 
 async function withAutoWidthUpgrade(
   run: (fixture: Awaited<ReturnType<typeof firstUseFixture>>) => Promise<void>,
-  { rejectKeepOnce = false, delayManualCommitMs = 0 } = {},
+  { rejectKeepOnce = false, holdManualCommit = false } = {},
 ) {
   const futureBuild = await fs.mkdtemp(path.join(os.tmpdir(), "deck-auto-width-notice-"));
   let fixture: Awaited<ReturnType<typeof firstUseFixture>> | undefined;
@@ -1143,7 +1144,7 @@ async function withAutoWidthUpgrade(
     await replaceUnpackedFiles(path.resolve("dist"), futureBuild);
     const manifestFile = path.join(futureBuild, "manifest.json");
     const manifest = JSON.parse(await fs.readFile(manifestFile, "utf8"));
-    if (delayManualCommitMs) {
+    if (holdManualCommit) {
       const workerFile = path.join(futureBuild, manifest.background.service_worker);
       const worker = await fs.readFile(workerFile, "utf8");
       await fs.writeFile(workerFile, `
@@ -1151,7 +1152,18 @@ async function withAutoWidthUpgrade(
           const set = chrome.storage.local.set.bind(chrome.storage.local);
           chrome.storage.local.set = async values => {
             if (values["mattermostDeck.autoFitPaneWidths.v1"] === false) {
-              await new Promise(resolve => setTimeout(resolve, ${delayManualCommitMs}));
+              const key = ${JSON.stringify(releaseManualWidthWriteKey)};
+              await new Promise(resolve => {
+                const resume = (changes, area) => {
+                  if (area !== "local" || changes[key]?.newValue !== true) return;
+                  chrome.storage.onChanged.removeListener(resume);
+                  resolve();
+                };
+                chrome.storage.onChanged.addListener(resume);
+                chrome.storage.local.get(key).then(values => {
+                  if (values[key] === true) resume({ [key]: { newValue: true } }, "local");
+                });
+              });
             }
             return set(values);
           };
@@ -1435,10 +1447,11 @@ test("a rapid Manual then Auto choice is not dropped while the first save is pen
     // rendered yet; the second click targets the still-pressed Auto button.
     expect(await qa.inspect()).toMatchObject({ paneWidthMode: "auto", autoPaneWidths: true });
     await qa.click('[data-pane-width-mode="auto"]');
+    await qa.set({ [releaseManualWidthWriteKey]: true });
     await expect.poll(async () => (await qa.read())[trialLockGenerationKey]).toEqual(expect.any(String));
     await expect.poll(qa.inspect).toMatchObject({ paneWidthMode: "auto", autoPaneWidths: true, widthLocks: [] });
     expect((await qa.read())[layoutKey]).toEqual(panes);
     await qa.page.reload();
     await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, widthLocks: [] });
-  }, { delayManualCommitMs: 1500 });
+  }, { holdManualCommit: true });
 });
