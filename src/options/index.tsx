@@ -3507,6 +3507,12 @@ function OptionsApp(): React.JSX.Element {
                       disabled={settings[POST_AVATAR_KEYS[settings.postDisplayStyle]] === DEFAULT_SETTINGS[POST_AVATAR_KEYS[settings.postDisplayStyle]]}
                       onReset={() => {
                         const key = POST_AVATAR_KEYS[settings.postDisplayStyle];
+                        const reset = document.getElementById("post-avatar-default")?.closest("button");
+                        if (reset && document.activeElement === reset) {
+                          document.querySelector<HTMLInputElement>(
+                            'input[name="post-avatar"][value="' + DEFAULT_SETTINGS[key] + '"]',
+                          )?.focus({ preventScroll: true });
+                        }
                         setPreviewFoldSample(false);
                         appearance.commit({ [key]: DEFAULT_SETTINGS[key] });
                       }} />

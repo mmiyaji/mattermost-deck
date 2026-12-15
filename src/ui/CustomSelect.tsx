@@ -154,7 +154,7 @@ export function CustomSelect({
       // Return focus while the search or clear control still exists. Waiting
       // for a frame after it is removed can race the next key. A pointer tap
       // on an option may instead have focused the containing dialog.
-      if (!active || select.contains(active) || active.contains(select)) {
+      if (!active || active === trigger.ownerDocument.body || select.contains(active) || active.contains(select)) {
         trigger.focus({ preventScroll: true });
       }
     }

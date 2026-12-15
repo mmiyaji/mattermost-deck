@@ -3915,7 +3915,7 @@ export const railCssText = `
       padding-inline-end: var(--deck-post-action-reserve);
     }
     .deck-column .deck-card--post > .deck-post-reply-footer {
-      padding-inline-end: var(--deck-post-action-reserve);
+      padding-inline-end: min(55%, var(--deck-post-action-reserve));
     }
     @container (max-width: 310px) {
       /* On a narrow pane only the name shares its line with the overlay.

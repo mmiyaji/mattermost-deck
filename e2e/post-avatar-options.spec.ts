@@ -31,7 +31,7 @@ test("post avatar settings persist independently without shifting posts on hover
   const other = { id: "m".repeat(26), username: "mika" };
   const team = { id: "t".repeat(26), name: "testteam", display_name: "Header QA" };
   const channel = { id: "c".repeat(26), team_id: team.id, name: "town-square", display_name: "Off-Topic QA", type: "O" };
-  const now = Date.now();
+  const now = new Date().setUTCHours(10, 55, 0, 0);
   const post = (digit: string, user_id: string, offset: number, message: string) => ({
     id: "p".repeat(25) + digit, channel_id: channel.id, user_id, create_at: now + offset,
     update_at: now, edit_at: 0, file_ids: [], is_pinned: false, message,
@@ -83,7 +83,7 @@ test("post avatar settings persist independently without shifting posts on hover
   let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
   try {
     context = await chromium.launchPersistentContext(profile, {
-      channel: "chromium", headless: true, viewport: { width: 1400, height: 900 },
+      channel: "chromium", headless: true, timezoneId: "UTC", viewport: { width: 1400, height: 900 },
       args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension],
     });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
@@ -91,6 +91,7 @@ test("post avatar settings persist independently without shifting posts on hover
     await worker.evaluate(({ origin, team, channel }) => chrome.storage.local.set({
       "mattermostDeck.serverUrl.v1": origin, "mattermostDeck.language.v1": "en",
       "mattermostDeck.postDisplayStyle.v1": "mattermost", "mattermostDeck.fontScalePercent.v1": "120", "mattermostDeck.theme.v1": "light",
+      "mattermostDeck.postClockPreference.v1": "12h",
       "mattermostDeck.drawerOpen.v1": 1, "mattermostDeck.reversedPostOrder.v1": "true", "mattermostDeck.railWidth.v1": 950,
       "mattermostDeck.pollingIntervalSeconds.v1": 3600,
       "mattermostDeck.layout.v1": [
@@ -126,6 +127,12 @@ test("post avatar settings persist independently without shifting posts on hover
     await expect(avatarGroup.getByRole("radio", { name: "Small" })).toBeChecked();
     await expect(sample).toHaveAttribute("data-post-avatar", "small");
     expect(await optionLayout()).toEqual(initialLayout);
+    const resetAvatar = options.locator("button").filter({ has: options.locator("#post-avatar-default") });
+    await resetAvatar.focus();
+    await resetAvatar.press("Enter");
+    await expect(resetAvatar).toBeDisabled();
+    await expect(selected).toBeChecked();
+    await expect(selected).toBeFocused();
     await chooseAvatar(options, "Hide", ["Normal", "Small", "Hide"]);
     await expect(previewAvatar).toHaveCount(0);
 
@@ -171,6 +178,14 @@ test("post avatar settings persist independently without shifting posts on hover
                 body: measure(body),
               };
               const time = group?.querySelector(".deck-grouped-post-time");
+              const groupedBody = group?.querySelector(".deck-post-disclosure-body, p");
+              const timeRange = document.createRange();
+              if (time) timeRange.selectNodeContents(time);
+              const timeInk = time && timeRange.getBoundingClientRect();
+              const clockFitsGutter = timeInk && groupedBody && group
+                ? timeInk.right <= groupedBody.getBoundingClientRect().left + 0.5
+                  && timeInk.bottom <= group.getBoundingClientRect().bottom + 0.5
+                : null;
               const list = pane?.querySelector(".deck-list-viewport");
               const viewport = list?.getBoundingClientRect();
               const visibleTop = hit && viewport ? Math.max(hit.top, viewport.top) : 0;
@@ -188,8 +203,10 @@ test("post avatar settings persist independently without shifting posts on hover
                 padding: target ? parseFloat(getComputedStyle(target).paddingInlineStart) : 0,
                 lineHeight: line?.getBoundingClientRect().height ?? 0,
                 author: target?.querySelector(".deck-card-author-label, .deck-post-compact-author")?.textContent,
+                visibleIds: Array.from(list?.querySelectorAll("[data-deck-post-id]") ?? [], element => element.getAttribute("data-deck-post-id")),
+                feedText: list?.textContent?.slice(0, 400),
                 grouped: !!group?.classList.contains("deck-card--post-grouped"),
-                groupedTime: time?.textContent,
+                groupedTime: time?.textContent, clockFitsGutter,
                 groupedClockPosition: time && getComputedStyle(time).position,
                 replyMark: !!target?.querySelector(".deck-post-reply-indicator"),
                 systemSize: systemIcon?.getBoundingClientRect().width ?? 0,
@@ -203,9 +220,19 @@ test("post avatar settings persist independently without shifting posts on hover
       });
       return response.result;
     }, { route, reply: reply.id, grouped: grouped.id, notice: notice.id, standalone: standalone.id });
-    const stable = (style: string, mode: string, extra: object = {}) => expect.poll(live, { timeout: 12_000 }).toMatchObject({
-      style, panes: Array.from({ length: 2 }, () => ({ mode, over: 0, replyMark: true, ...extra })),
-    });
+    const stable = async (style: string, mode: string, extra: object = {}) => {
+      try {
+        await expect.poll(live, { timeout: 12_000 }).toMatchObject({
+          style, panes: Array.from({ length: 2 }, () => ({ mode, over: 0, replyMark: true, ...extra })),
+        });
+      } catch (error) {
+        await page.bringToFront();
+        const snapshot = await live();
+        await test.info().attach("avatar-state", { body: JSON.stringify(snapshot), contentType: "application/json" });
+        await test.info().attach("avatar-feed", { body: await page.screenshot(), contentType: "image/png" });
+        throw error;
+      }
+    };
     await stable("mattermost", "none", {
       images: 0, size: 0, padding: 9, author: expect.stringContaining(owner.username),
       grouped: true, groupedTime: expect.any(String), groupedClockPosition: "static",
@@ -244,7 +271,7 @@ test("post avatar settings persist independently without shifting posts on hover
     await chooseAvatar(options, "Small");
     await expect(sample).toHaveAttribute("data-post-avatar", "small");
     await expect(previewAvatar).toHaveCount(4);
-    await stable("mattermost", "small", { systemSize, size: expect.any(Number), groupedClockPosition: "absolute" });
+    await stable("mattermost", "small", { systemSize, size: expect.any(Number), groupedClockPosition: "absolute", groupedTime: /10:45\s*AM/, clockFitsGutter: true });
     const small = (await live())!.panes[0];
     expect(small.size).toBeGreaterThan(12);
     expect(small.padding).toBeGreaterThan(9);
