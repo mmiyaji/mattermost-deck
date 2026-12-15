@@ -12,15 +12,18 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Offer a reversible Auto-fit pane-width preview after updating when the current layout has multiple manually sized panes. Keep the result explicitly or return to the original widths without saving the preview.
+- Set author avatar size or visibility independently for Mattermost-style, Cards, and Compact.
 
 ### Changed
 
 - Keep the reopen chevron at the top of the collapsed Deck bar and make pane search and expand controls use consistent spacing.
+- Use inline Compact post rendering in the Appearance preview, show the saved folding preference without applying it to Compact, and place smaller system notice icons beside their labels.
 - Use the Mattermost theme’s subdued link color for other users’ mentions without changing direct mention highlights.
 
 ### Fixed
 
 - Bound the temporary raster memory used for scanned PDF previews.
+- Keep post metadata stationary when floating actions appear, and prevent it from widening narrow pane timelines.
 - Release in-memory mention Review data when no pane needs it, while keeping persisted review records.
 
 ## [1.6.1] - 2026-12-14

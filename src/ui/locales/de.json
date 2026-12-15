@@ -840,6 +840,8 @@
     "releaseNotesFromBody": "Von v{{previousVersion}} auf v{{version}} aktualisiert. Prüfen Sie die neuesten Änderungen, bevor Sie Einstellungen anpassen.",
     "releaseNotesBody": "Prüfen Sie die neuesten Änderungen, bevor Sie Einstellungen anpassen.",
     "releaseNote120Discover": "Ein einmaliger Hinweis über den Bereichen ermöglicht den direkten Wechsel zu zwei Zeilen. Nach Nutzung oder Schließen bleibt er ausgeblendet.",
+    "releaseNote162Appearance": "Wähle die Größe der Autoren-Avatare je Beitragsdarstellung. Die Kompaktvorschau entspricht jetzt den Fenstern.",
+    "releaseNote162Hover": "Beitragsdetails bleiben auch in schmalen Fenstern an ihrem Platz, wenn die Aktionsschaltflächen eingeblendet werden.",
     "releaseNote162AutoWidth": "Wenn die Breite mehrerer Bereiche manuell eingestellt ist, kannst du nach dem Update die automatische Breite testen, ohne die Anordnung zu ändern. Übernimm die neuen Breiten oder kehre zu den bisherigen zurück.",
     "releaseNote162PaneTools": "Öffne Deck über den Pfeil oben in der eingeklappten Leiste. Die Schaltflächen zum Suchen und Vergrößern haben jetzt einheitliche Abstände.",
     "releaseNote162Mentions": "Erwähnungen anderer Nutzer verwenden eine dezente Linkfarbe aus deinem Mattermost-Design. Die Hervorhebung deiner eigenen Erwähnungen bleibt unverändert.",

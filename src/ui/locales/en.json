@@ -840,6 +840,8 @@
     "releaseNotesFromBody": "Updated from v{{previousVersion}} to v{{version}}. Review the latest changes before adjusting your settings.",
     "releaseNotesBody": "Review the latest changes before adjusting your settings.",
     "releaseNote120Discover": "A one-time shortcut above the panes lets you try two rows immediately; trying or closing it hides it on later visits.",
+    "releaseNote162Appearance": "Choose author avatar sizes per post style, and preview Compact posts as they appear in your panes.",
+    "releaseNote162Hover": "Post details stay in place when hovering over actions, even in narrow panes.",
     "releaseNote162AutoWidth": "If you use manual widths for multiple panes, try auto width after upgrading without rearranging them. Keep the new widths or go back to the original ones.",
     "releaseNote162PaneTools": "Reopen Deck from the arrow at the top of the collapsed bar. Pane search and expand buttons now have consistent spacing.",
     "releaseNote162Mentions": "Other users’ mentions use a subdued link color from your Mattermost theme. The highlight for mentions directed at you is unchanged.",

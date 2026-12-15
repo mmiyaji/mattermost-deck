@@ -28,7 +28,7 @@ test("current package exposes the 1.6.2 localized release notes in all supported
       const dialog = page.getByRole("dialog", { name: `v${packageVersion}`, exact: true });
       await expect(dialog).toBeVisible();
       for (const key of ["releaseNote162AutoWidth", "releaseNote162PaneTools", "releaseNote162Mentions",
-        "releaseNote162PdfMemory", "releaseNote162ReviewMemory"]) {
+        "releaseNote162PdfMemory", "releaseNote162ReviewMemory", "releaseNote162Appearance", "releaseNote162Hover"]) {
         expect(resource.options[key]?.trim()).toBeTruthy();
         await expect(dialog).toContainText(resource.options[key]);
       }

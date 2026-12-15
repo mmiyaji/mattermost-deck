@@ -116,6 +116,8 @@ Select **Views → Save current set** and give the set a name to keep the curren
 - The arrow to reopen Deck stays at the top of the collapsed bar. Pane search and expand buttons use consistent spacing.
 - Other users’ @mentions use a muted link color from the Mattermost theme. Mentions directed at you stay prominent.
 - Reduce memory used to preview scanned PDFs and release in-memory review data when no pane needs it.
+- Choose author avatar sizes per post style, and preview Compact posts as they appear in your panes.
+- Post details stay in place when hovering over actions, even in narrow panes.
 
 v1.6.2 is in preparation and is not yet available. The Chrome Web Store and GitHub ZIP are released separately.
 

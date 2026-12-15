@@ -2644,9 +2644,9 @@ function OptionsApp(): React.JSX.Element {
     if (releaseNotice.version === "1.6.2") {
       return {
         title: "v1.6.2",
-        added: [t("options.releaseNote162AutoWidth")],
+        added: [t("options.releaseNote162AutoWidth"), t("options.releaseNote162Appearance")],
         changed: [t("options.releaseNote162PaneTools"), t("options.releaseNote162Mentions")],
-        fixed: [t("options.releaseNote162PdfMemory"), t("options.releaseNote162ReviewMemory")],
+        fixed: [t("options.releaseNote162PdfMemory"), t("options.releaseNote162ReviewMemory"), t("options.releaseNote162Hover")],
       } satisfies ReleaseNotes;
     }
     if (releaseNotice.version === "1.6.1") {

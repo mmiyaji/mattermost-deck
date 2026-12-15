@@ -834,6 +834,8 @@
     "releaseNotesFromBody": "已从 v{{previousVersion}} 更新到 v{{version}}。调整设置前，请查看最新更改。",
     "releaseNotesBody": "调整设置前，请查看最新更改。",
     "releaseNote120Discover": "首次在面板上方显示上下两行的试用入口，试用或关闭后不再显示。",
+    "releaseNote162Appearance": "可按帖子样式设置作者头像大小。紧凑预览现在与实际窗格的布局一致。",
+    "releaseNote162Hover": "即使窗格较窄，显示操作按钮时帖子信息也不会移位。",
     "releaseNote162AutoWidth": "如果多个窗格使用手动宽度，更新后可以在不改变排列的情况下试用自动宽度。可以保留新宽度，也可以恢复原来的宽度。",
     "releaseNote162PaneTools": "点击折叠栏顶部的箭头即可重新打开 Deck。窗格的搜索和展开按钮间距现在一致。",
     "releaseNote162Mentions": "对其他用户的提及采用 Mattermost 主题中较柔和的链接颜色。对你的提及仍按原样突出显示。",

@@ -846,6 +846,8 @@
     "releaseNotesFromBody": "Mise à jour de v{{previousVersion}} vers v{{version}}. Consultez les dernières modifications avant d’ajuster vos paramètres.",
     "releaseNotesBody": "Consultez les dernières modifications avant d’ajuster vos paramètres.",
     "releaseNote120Discover": "Un conseil initial au-dessus des panneaux permet d’essayer deux lignes. Il ne revient plus après utilisation ou fermeture.",
+    "releaseNote162Appearance": "Réglez la taille des avatars par style. L’aperçu compact correspond maintenant à l’affichage dans les volets.",
+    "releaseNote162Hover": "Les détails des messages restent en place lorsque les boutons d’action s’affichent, même dans les volets étroits.",
     "releaseNote162AutoWidth": "Si tu règles manuellement la largeur de plusieurs panneaux, tu peux essayer la largeur automatique après la mise à jour, sans changer leur disposition. Conserve les nouvelles largeurs ou rétablis les précédentes.",
     "releaseNote162PaneTools": "Rouvre Deck avec la flèche en haut de la barre repliée. Les boutons de recherche et d’agrandissement des panneaux sont désormais espacés de façon uniforme.",
     "releaseNote162Mentions": "Les mentions d’autres utilisateurs reprennent une couleur de lien discrète du thème Mattermost. La mise en évidence des mentions qui te sont adressées reste inchangée.",
