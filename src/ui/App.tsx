@@ -10960,11 +10960,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     const orderChanged =
       currentOrder.length !== previousOrder.length || currentOrder.some((id, index) => id !== previousOrder[index]);
 
-    if (animated.length === 0 || !orderChanged) {
+    const resetAnimatedStyles = () => {
       for (const element of animated) {
         element.style.transition = "";
         element.style.transform = "";
       }
+    };
+    if (animated.length === 0 || !orderChanged) {
+      resetAnimatedStyles();
       return;
     }
 
@@ -10975,16 +10978,13 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       }
     });
 
-    const cleanupTimer = window.setTimeout(() => {
-      for (const element of animated) {
-        element.style.transition = "";
-        element.style.transform = "";
-      }
-    }, 220);
+    const cleanupTimer = window.setTimeout(resetAnimatedStyles, 220);
 
     return () => {
       window.cancelAnimationFrame(frame);
       window.clearTimeout(cleanupTimer);
+      // A newer layout can interrupt FLIP before the timer runs.
+      resetAnimatedStyles();
     };
   }, [columns]);
 

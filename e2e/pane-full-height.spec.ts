@@ -79,7 +79,12 @@ for (const style of ["mattermost", "compact"] as const) {
             const chosen = selector ? root.querySelector<HTMLElement>(selector) : null;
             if (chosen && action === "mark") chosen.dataset.spanProof = "stable";
             if (chosen && action === "focus") chosen.focus({ preventScroll: true });
-            if (chosen && action === "point") chosen.scrollIntoView({ block:"nearest", inline:"nearest" });
+            // Layout state commits before the pane's FLIP animation finishes.
+            // Do not scroll to its old position or resolve a hit while it is moving.
+            const movingPane = !!chosen?.closest<HTMLElement>(".deck-pane-frame")?.style.transform;
+            if (chosen && action === "point" && !movingPane) {
+              chosen.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            }
             const box = chosen?.getBoundingClientRect();
             const hit = box && root.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
             const panes = Object.fromEntries([...grid.querySelectorAll<HTMLElement>(".deck-pane-frame")].map(frame => {
@@ -158,7 +163,7 @@ for (const style of ["mattermost", "compact"] as const) {
               swapTarget: root.querySelector("[data-pane-full-height-swap-target]")?.getAttribute("data-pane-id") ?? null,
               swapVacancy: swapVacancy?.querySelector("strong")?.textContent ?? null,
               swapVacancyHint: swapVacancy?.querySelector("span")?.textContent ?? null,
-              point: chosen && box?.width && box.height && hit && chosen.contains(hit) ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null };
+              point: !movingPane && chosen && box?.width && box.height && hit && chosen.contains(hit) ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null };
           },
         });
         return result ?? null;
@@ -171,7 +176,7 @@ for (const style of ["mattermost", "compact"] as const) {
           const verified = (await status(selector))?.point;
           point = first && verified && Math.hypot(first.x - verified.x, first.y - verified.y) < 1 ? verified : null;
           return point;
-        }).not.toBeNull();
+        }, { message: "Visible pointer target: " + selector }).not.toBeNull();
         if (!point) throw Error("No click point for " + selector);
         const xy = point as {x: number; y: number};
         await page.mouse.click(xy.x, xy.y);
