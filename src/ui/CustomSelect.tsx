@@ -145,24 +145,20 @@ export function CustomSelect({
   }, [open]);
 
   const closeMenu = useCallback((restoreFocus: boolean) => {
-    setOpen(false);
     const trigger = triggerRef.current;
-    if (!restoreFocus || !trigger) return;
-
-    const { ownerDocument } = trigger;
-    const focusRoot = trigger.getRootNode();
-    const activeElement = () =>
-      (focusRoot instanceof ShadowRoot ? focusRoot.activeElement : null) ?? ownerDocument.activeElement;
-    const focusedBeforeClose = activeElement();
-
-    window.requestAnimationFrame(() => {
-      if (triggerRef.current !== trigger || !trigger.isConnected || trigger.disabled) return;
-      const focusedNow = activeElement();
-      // Another control may already own focus by the time this frame runs.
-      if (!focusedNow || focusedNow === ownerDocument.body || focusedNow === focusedBeforeClose) {
-        trigger.focus();
+    const select = rootRef.current;
+    if (restoreFocus && select && trigger?.isConnected && !trigger.disabled) {
+      const focusRoot = trigger.getRootNode();
+      const active = (focusRoot instanceof ShadowRoot ? focusRoot.activeElement : null) ??
+        trigger.ownerDocument.activeElement;
+      // Return focus while the search or clear control still exists. Waiting
+      // for a frame after it is removed can race the next key. A pointer tap
+      // on an option may instead have focused the containing dialog.
+      if (!active || select.contains(active) || active.contains(select)) {
+        trigger.focus({ preventScroll: true });
       }
-    });
+    }
+    setOpen(false);
   }, []);
 
   const selectItem = useCallback((itemValue: string) => {
