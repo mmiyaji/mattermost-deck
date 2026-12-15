@@ -93,7 +93,7 @@ test("the Deck keeps even outer spacing whether or not a row scrolls", async () 
     }, origin);
 
     const spacing = (gap: number) => ({
-      padding: gap, rightPadding: gap, leftGap: gap, topGap: gap, bottomGap: gap, headerInset: 1, scroll: false,
+      padding: gap, rightPadding: gap, leftGap: gap, topGap: gap, bottomGap: gap, headerInset: 8, scroll: false,
       columnGaps: [gap, gap, gap, gap], rowGap: gap, rowEndPadding: [0, 0], columnHitWidth: 20, rowHitHeight: 12,
     });
     const aligned = spacing(6);

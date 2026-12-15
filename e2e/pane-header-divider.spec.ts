@@ -103,7 +103,10 @@ test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => 
               const t=header.querySelector("h2")!.getBoundingClientRect();
               return t.top + t.height / 2;
             })(),
-            overflow: header.scrollWidth - header.clientWidth };
+            // Hover controls intentionally use part of the pane's inline padding.
+            // The header's layout box is not the clipping boundary; the pane is.
+            overflow: column.scrollWidth - column.clientWidth,
+            headerOverrun: h.left + header.scrollWidth - c.right };
         },
       });
       return script.result ?? null;
@@ -122,15 +125,18 @@ test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => 
     }
     for (const { id } of start) {
       const m = positions.get(id)!;
-      expect(m.overflow).toBeLessThanOrEqual(1);
+      expect(m.overflow, id + " pane has no horizontal overflow").toBeLessThanOrEqual(1);
+      expect(m.headerOverrun, id + " header controls fit within the pane border").toBeLessThanOrEqual(0);
       expect(m.subtitleOverflows, "a full subtitle line still fits at the configured font size").toBe(false);
       if (m.subtitleIndentDelta !== null) {
         expect(Math.abs(m.subtitleIndentDelta), "subtitle aligns with the icon's leading edge").toBeLessThan(0.5);
       }
       expect(m.glyphInset, "the shared leading edge is inset without moving the separator")
         .toBeGreaterThanOrEqual(5);
-      expect(m.bodyOffset, "leave the reclaimed vertical space to the pane content")
-        .toBeLessThanOrEqual(style === "standard" ? 65 : 59);
+      // The 36px header action hit target, one subtitle line, and the two
+      // 6px insets should be all the space taken before the pane body.
+      expect(m.bodyOffset, "header and divider stay within their reserved slots")
+        .toBeCloseTo(1 + 6 + 36 + Math.max(18, 18 * (style === "standard" ? 1.2 : 0.95) + 1) + 6, 0);
       const shot = info.outputPath(`Pane-divider-${variant}-${style}-${id}.png`);
       const buf = await page.screenshot({ path: shot, clip: { x: m.x, y: m.y, width: m.w, height: Math.ceil(m.dividerY) - m.y + 80 } });
       const band = Math.round(m.dividerY) - m.y - 1;

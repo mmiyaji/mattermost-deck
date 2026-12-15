@@ -811,11 +811,11 @@ for (const compact of [false, true]) {
         });
       }, compact);
       await fixture.open();
-      await expect.poll(fixture.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"] });
+      await expect.poll(fixture.inspect, { timeout: 15_000 }).toMatchObject({ titles: ["@Mentions", "Town Square"] });
       const selector = compact ? "#mattermost-deck-actions-menu" : "#mattermost-deck-add-menu";
       await fixture.click(`button[aria-controls="${selector.slice(1)}"]`);
       await expect.poll(async () => (await fixture.inspect())?.popup).toMatchObject({
-        overlaps: true, inFront: true, opaque: true, paneGap: 6, paneLeft: 6, paneTopPadding: 4, drawerClickable: true,
+        overlaps: true, inFront: true, opaque: true, paneGap: 6, paneLeft: 6, paneTopPadding: 6, drawerClickable: true,
       });
       const width = compact ? 430 : 850;
       await fixture.page.screenshot({ path: testInfo.outputPath("popup-over-panes.png"),

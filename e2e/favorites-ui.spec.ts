@@ -80,7 +80,8 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
           return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height, opacity: visibleOpacity(node) };
         };
         const glyph = starGlyph?.getBoundingClientRect();
-        return el ? { text: el.textContent, favorite: rectangle(siblingStar), overlay: rectangle(overlay), adjacentAction: rectangle(adjacentAction), glyph: glyph && { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2, width: glyph.width, fill: starGlyph?.getAttribute("fill") }, author: rectangle(siblingAuthor), rendered: el.closest("[data-deck-post-rendered]")?.getAttribute("data-deck-post-rendered"), postId: el.closest("[data-deck-post-id]")?.getAttribute("data-deck-post-id"), pressed: el.getAttribute("aria-pressed"), expanded: el.getAttribute("aria-expanded"), opacity: visibleOpacity(el), background: getComputedStyle(el).backgroundColor, outline: getComputedStyle(el).outlineStyle, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
+        const hoverSurface = el && getComputedStyle(el, "::before");
+        return el ? { hoverSurface: hoverSurface && { background: hoverSurface.backgroundColor, content: hoverSurface.content, width: hoverSurface.width, height: hoverSurface.height }, text: el.textContent, favorite: rectangle(siblingStar), overlay: rectangle(overlay), adjacentAction: rectangle(adjacentAction), glyph: glyph && { x: glyph.x + glyph.width / 2, y: glyph.y + glyph.height / 2, width: glyph.width, fill: starGlyph?.getAttribute("fill") }, author: rectangle(siblingAuthor), rendered: el.closest("[data-deck-post-rendered]")?.getAttribute("data-deck-post-rendered"), postId: el.closest("[data-deck-post-id]")?.getAttribute("data-deck-post-id"), pressed: el.getAttribute("aria-pressed"), expanded: el.getAttribute("aria-expanded"), opacity: visibleOpacity(el), background: getComputedStyle(el).backgroundColor, outline: getComputedStyle(el).outlineStyle, paddingLeft: getComputedStyle(el).paddingLeft, paddingRight: getComputedStyle(el).paddingRight, bottom: el.getBoundingClientRect().bottom, top: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, left: el.getBoundingClientRect().left } : null;
       }, args: [selector, click] });
       return result.result;
     }, { origin, selector, click });
@@ -103,8 +104,8 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
     const headerFocus = '.deck-column--channel [data-pane-control="focus"]';
     const clear = "rgba(0, 0, 0, 0)";
     const memberButton = '.deck-column--channel [data-pane-members-toggle]';
-    expect(await inspect(headerSearch)).toMatchObject({ opacity: "0", background: clear });
-    expect(await inspect(headerFocus)).toMatchObject({ opacity: "0", background: clear });
+    expect(await inspect(headerSearch)).toMatchObject({ opacity: "0", background: clear, hoverSurface: { background: clear } });
+    expect(await inspect(headerFocus)).toMatchObject({ opacity: "0", background: clear, hoverSurface: { background: clear } });
     await expect.poll(() => inspect(memberButton)).not.toBeNull();
     const member = (await inspect(memberButton))!;
     await page.mouse.move((member.left + member.right) / 2, (member.top + member.bottom) / 2);
@@ -118,10 +119,15 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
       await expect.poll(async () => {
         const bounds = (await inspect(target))!;
         await page.mouse.move((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
-        return (await inspect(target))?.background;
+        const current = (await inspect(target))!;
+        if (target === channelStar) return current.background;
+        expect(current.background).toBe(clear);
+        expect(current.hoverSurface).toMatchObject({ content: '""', width: "28px", height: "28px" });
+        return current.hoverSurface?.background;
       }, { message: "match participant button hover color on " + target }).toBe(accentFill);
       for (const other of [headerSearch, headerFocus, channelStar].filter(control => target !== control)) {
-        expect((await inspect(other))?.background).toBe(clear);
+        const current = (await inspect(other))!;
+        expect(other === channelStar ? current.background : current.hoverSurface?.background).toBe(clear);
       }
     }
     await page.mouse.move(0, 0);
