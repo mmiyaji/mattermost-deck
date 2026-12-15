@@ -898,10 +898,12 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await page.screenshot({path:testInfo.outputPath('four-rows-with-individual-heights.png')});
 
     await sw.evaluate(async () => {
-      // This fixture represents an upgrade from a pre-1.5 install.
+      // An older install is eligible for both notices in a multi-pane
+      // manual layout. Dismiss the newer one to exercise the older notice.
       await chrome.storage.local.remove("mattermostDeck.postDisplayDefault.v1");
       await chrome.storage.local.set({
         "mattermostDeck.featureUpdateOrigin.v1": "1.4.4",
+        "mattermostDeck.featureUpdateDismissed.v1:auto-pane-width": true,
         "mattermostDeck.postDisplayStyle.v1": "compact",
         "mattermostDeck.reversedPostOrder.v1": "false",
         "mattermostDeck.releaseNotice.v1": { version: "1.5.0", previousVersion: "1.4.4", seen: false },

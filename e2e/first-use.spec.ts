@@ -172,17 +172,20 @@ async function firstUseFixture(legacyBuild?: string) {
       click: (selector: string) => click(worker, page, selector),
       doubleClick: (selector: string) => click(worker, page, selector, false, 2),
       focus: async (selector: string) => {
-        await worker.evaluate(async ({ url, selector }) => {
+        await page.bringToFront();
+        await expect.poll(() => worker.evaluate(async ({ url, selector }) => {
           const tab = (await chrome.tabs.query({})).find(tab => tab.url === url);
           if (!tab?.id) throw new Error("Fixture tab not found");
-          await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [selector], func: selector => {
+          const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [selector], func: selector => {
             const host = document.getElementById("mattermost-deck-root");
             const root = host ? (chrome as any).dom.openOrClosedShadowRoot(host) as ShadowRoot : null;
             const target = root?.querySelector<HTMLElement>(selector);
-            if (!target) throw new Error("Fixture button not found");
+            if (!target || target.matches(":disabled")) return false;
             target.focus();
+            return root?.activeElement === target;
           } });
-        }, { url: page.url(), selector });
+          return result.result;
+        }, { url: page.url(), selector }), { message: selector }).toBe(true);
       },
       hover: (selector: string) => click(worker, page, selector, true),
     };
@@ -434,6 +437,7 @@ test("auto width saves to the first-use layout without changing other accounts",
     await fixture.click(views);
     await fixture.click('[data-pane-width-mode="auto"]');
     await expect.poll(async () => (await fixture.read())[otherMode]).toBe(true);
+    await expect.poll(fixture.inspect).toMatchObject({ paneWidthMode: "auto", autoPaneWidths: true });
     await fixture.click('[data-pane-width-mode="manual"]');
     await expect.poll(async () => (await fixture.read())[otherMode]).toBe(false);
     expect((await fixture.read())[firstMode]).toBe(true);
@@ -1131,7 +1135,7 @@ const trialSecondary = trialBar + " .deck-feature-update-secondary";
 
 async function withAutoWidthUpgrade(
   run: (fixture: Awaited<ReturnType<typeof firstUseFixture>>) => Promise<void>,
-  { rejectKeepOnce = false } = {},
+  { rejectKeepOnce = false, delayManualCommitMs = 0 } = {},
 ) {
   const futureBuild = await fs.mkdtemp(path.join(os.tmpdir(), "deck-auto-width-notice-"));
   let fixture: Awaited<ReturnType<typeof firstUseFixture>> | undefined;
@@ -1139,6 +1143,22 @@ async function withAutoWidthUpgrade(
     await replaceUnpackedFiles(path.resolve("dist"), futureBuild);
     const manifestFile = path.join(futureBuild, "manifest.json");
     const manifest = JSON.parse(await fs.readFile(manifestFile, "utf8"));
+    if (delayManualCommitMs) {
+      const workerFile = path.join(futureBuild, manifest.background.service_worker);
+      const worker = await fs.readFile(workerFile, "utf8");
+      await fs.writeFile(workerFile, `
+        {
+          const set = chrome.storage.local.set.bind(chrome.storage.local);
+          chrome.storage.local.set = async values => {
+            if (values["mattermostDeck.autoFitPaneWidths.v1"] === false) {
+              await new Promise(resolve => setTimeout(resolve, ${delayManualCommitMs}));
+            }
+            return set(values);
+          };
+        }
+        ${worker}
+      `);
+    }
     if (rejectKeepOnce) {
       manifest.content_scripts.unshift({ matches: ["http://127.0.0.1/*"], js: ["reject-keep-once.js"], run_at: "document_start" });
       await fs.writeFile(path.join(futureBuild, "reject-keep-once.js"), `
@@ -1400,4 +1420,25 @@ test("repeated mouse or keyboard activation cannot save an auto width trial", as
     await qa.page.keyboard.press("Enter");
     await expect.poll(qa.inspect).toMatchObject({ featureNotice: null, autoPaneWidths: true });
   });
+});
+
+test("a rapid Manual then Auto choice is not dropped while the first save is pending", async () => {
+  await withAutoWidthUpgrade(async qa => {
+    const panes = [{ id: "mentions", type: "mentions", width: 280, autoWidthLock: 430 },
+      { id: "watch", type: "channelWatch", teamId: team.id, channelId: channel.id }];
+    await qa.set({ [layoutKey]: panes, [trialModeKey]: true });
+    await qa.open();
+    await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions", "watch"], autoPaneWidths: true, widthLocks: ["mentions"] });
+    await qa.click('button[aria-controls="mattermost-deck-views-menu"]');
+    await qa.click('[data-pane-width-mode="manual"]');
+    // Reading the UI before the delayed write proves the first click has not
+    // rendered yet; the second click targets the still-pressed Auto button.
+    expect(await qa.inspect()).toMatchObject({ paneWidthMode: "auto", autoPaneWidths: true });
+    await qa.click('[data-pane-width-mode="auto"]');
+    await expect.poll(async () => (await qa.read())[trialLockGenerationKey]).toEqual(expect.any(String));
+    await expect.poll(qa.inspect).toMatchObject({ paneWidthMode: "auto", autoPaneWidths: true, widthLocks: [] });
+    expect((await qa.read())[layoutKey]).toEqual(panes);
+    await qa.page.reload();
+    await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, widthLocks: [] });
+  }, { delayManualCommitMs: 1500 });
 });

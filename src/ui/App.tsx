@@ -9926,9 +9926,14 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     await paneWidthPreferences.commit({ operation: "set", automatic: enabled, locks });
     if (locks === "reset") await persistUiSetting(refreshLayout());
   };
+  const pendingPaneWidthMode = useRef<{ layoutKey: string | null; automatic: boolean } | null>(null);
   const changeAutoFitPaneWidths = (enabled: boolean, locks: "keep" | "reset" = "keep") => {
     autoWidthTrial.stop(false);
-    void persistUiSetting(savePaneWidthMode(enabled, locks));
+    const request = { layoutKey: initialLayout.layoutKey, automatic: enabled };
+    pendingPaneWidthMode.current = request;
+    void persistUiSetting(savePaneWidthMode(enabled, locks).finally(() => {
+      if (pendingPaneWidthMode.current === request) pendingPaneWidthMode.current = null;
+    }));
   };
   const changeRowSplit = (value: number) => {
     const next = normaliseRowSplit(value);
@@ -9997,9 +10002,17 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             return <button key={mode} type="button" className="deck-add-item" data-pane-width-mode={mode}
               disabled={!canChangePaneWidthMode} aria-pressed={selected}
               onClick={() => {
-                if (selected) return;
                 const enableAuto = mode === "auto";
-                if (!enableAuto && previewAutoWidth) { autoWidthTrial.stop(); return; }
+                if (previewAutoWidth) {
+                  if (!enableAuto) autoWidthTrial.stop();
+                  return;
+                }
+                // A second click is a new choice even before the first write
+                // appears in storage/React. Clicking the same choice still
+                // must not reset width locks.
+                const pending = pendingPaneWidthMode.current;
+                const latest = pending?.layoutKey === initialLayout.layoutKey ? pending.automatic : autoFitPaneWidths;
+                if (enableAuto === latest) return;
                 changeAutoFitPaneWidths(enableAuto, enableAuto ? "reset" : "keep");
               }}>
               <ViewMenuIcon kind={mode === "auto" ? "width" : "manualWidth"} />
