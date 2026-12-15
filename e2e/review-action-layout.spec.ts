@@ -93,9 +93,18 @@ test("review actions overlay the card without moving content when stale renderer
           const body = card?.querySelector("p")?.getBoundingClientRect();
           return rect ? { width: rect.width, height: rect.height, bodyOffset: body ? body.top - rect.top : null, bodyWidth: body?.width } : null;
         });
-        const action = control?.getBoundingClientRect(); const card = panes[1]?.querySelector(".deck-card--post")?.getBoundingClientRect();
-        return { cards, commands, grouped, button: action ? { x: action.x + action.width / 2, y: action.y + action.height / 2 } : null,
-          hover: card ? { x: card.x + 25, y: card.y + 35 } : null,
+        const action = control?.getBoundingClientRect(); const card = control?.closest(".deck-card--post")?.getBoundingClientRect();
+        const center = action ? { x: action.x + action.width / 2, y: action.y + action.height / 2 } : null;
+        const button = control && center ? (() => {
+          const hit = root.elementFromPoint(center.x, center.y);
+          return { ...center, hittable: control.contains(hit),
+            hit: hit ? { tag: hit.tagName, classes: hit.getAttribute("class"), post: hit.closest("[data-deck-post-id]")?.getAttribute("data-deck-post-id") } : null,
+            hover: control.closest(".deck-card--post")?.matches(":hover"),
+            post: control.closest("[data-deck-post-id]")?.getAttribute("data-deck-post-id"),
+            pointer: getComputedStyle(control).pointerEvents };
+        })() : null;
+        return { cards, commands, grouped, button,
+          hover: card ? { x: card.x + Math.min(20, card.width / 2), y: card.y + Math.min(10, card.height / 2) } : null,
           opacity: control ? getComputedStyle(control.closest(".deck-mention-actions")!).opacity : null,
           inMeta: !!control?.closest(".deck-card-meta"), counts: panes.map(pane => pane?.querySelectorAll("[data-deck-post-id]").length ?? 0),
           virtual: !!panes[1]?.querySelector(".deck-virtual-list") };
@@ -185,8 +194,17 @@ test("review actions overlay the card without moving content when stale renderer
     await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
     await touch.detach();
     const target = await inspect();
-    await page.mouse.move(target.hover.x, target.hover.y);
-    await page.mouse.click(target.button.x, target.button.y);
+    await page.mouse.move(target.hover.x, target.hover.y, { steps: 8 });
+    // Mouse controls are hidden when changing the input modality back from touch.
+    // Click the currently hit-testable button, not the coordinates sampled before hover.
+    await expect.poll(async () => (await inspect())?.button).toMatchObject({ hittable: true }).catch(async error => {
+      const state = await inspect();
+      await testInfo.attach("review-mouse-hit", { body: JSON.stringify({ button: state?.button, hover: state?.hover, opacity: state?.opacity,
+        fine: await page.evaluate(() => matchMedia("(pointer: fine)").matches), focus: await page.evaluate(() => document.hasFocus()) }), contentType: "application/json" });
+      throw error;
+    });
+    const button = (await inspect()).button;
+    await page.mouse.click(button.x, button.y);
     await expect.poll(async () => (await inspect())?.counts).toEqual([3, 2]);
     expect(page.url()).toBe(`${origin}/testteam/channels/town-square`);
   } finally {

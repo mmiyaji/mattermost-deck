@@ -178,23 +178,19 @@ for (const specialMention of specialMentions) {
       await login(page, state.memberUser.username, state.memberUser.password);
 
       await expect(page.locator("#mattermost-deck-root")).toBeAttached({ timeout: 20_000 });
-      await expect
-        .poll(async () => {
-          const result = await debugRequest<{ stateStatus?: string }>(page, "getState");
-          return result?.stateStatus ?? "missing";
-        }, { timeout: 30_000 })
-        .toBe("ready");
-
-      const stateSnapshot = await debugRequest<{ columns: Array<{ id: string; type: string }> }>(page, "getState");
-      const mentionsColumn = stateSnapshot.columns.find((column) => column.type === "mentions");
-      expect(mentionsColumn).toBeTruthy();
-
-      await expect
-        .poll(async () => {
-          const columnState = await debugRequest<{ postStatus?: string } | null>(page, "getColumnState", { id: mentionsColumn!.id });
-          return columnState?.postStatus ?? "missing";
-        }, { timeout: 30_000 })
-        .toBe("ready");
+      let mentionsColumnId: string | undefined;
+      await expect.poll(async () => {
+        const state = await debugRequest<{ stateStatus?: string; columns?: Array<{ id: string; type: string }> }>(page, "getState");
+        // Connection readiness precedes the stored layout and its feed mount.
+        if (state?.stateStatus !== "ready") return "waiting for connection";
+        const column = state.columns?.find(candidate => candidate.type === "mentions");
+        if (!column) return "waiting for Mentions pane";
+        const feed = await debugRequest<{ postStatus?: string } | null>(page, "getColumnState", { id: column.id });
+        if (feed?.postStatus !== "ready") return "waiting for Mentions feed";
+        mentionsColumnId = column.id;
+        return "ready";
+      }, { timeout: 30_000 }).toBe("ready");
+      expect(mentionsColumnId).toBeTruthy();
 
       const rootMarker = `deck-root-${Date.now()}`;
       await page.evaluate((marker: string) => {
@@ -243,7 +239,7 @@ for (const specialMention of specialMentions) {
 
       await expect
         .poll(async () => {
-          const columnState = await debugRequest<{ postMessages?: string[] } | null>(page, "getColumnState", { id: mentionsColumn!.id });
+          const columnState = await debugRequest<{ postMessages?: string[] } | null>(page, "getColumnState", { id: mentionsColumnId! });
           return columnState?.postMessages ?? [];
         }, { timeout: 60_000 })
         .toContainEqual(expect.stringContaining(marker));

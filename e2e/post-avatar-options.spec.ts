@@ -247,7 +247,9 @@ test("post avatar settings persist independently without shifting posts on hover
         expect(before.actionsVisible).toBe(false);
         expect(before.hit).not.toBeNull();
         expect(before.avatarLayout.edited).not.toBeNull();
-        await page.mouse.move(before.hit![0], before.hit![1]);
+        // Real pointer entry crosses the virtual scrollport before reaching the card.
+        // A single headless jump can be routed to the old viewport hit layer after a style switch.
+        await page.mouse.move(before.hit![0], before.hit![1], { steps: 8 });
         await expect.poll(async () => {
           const after = (await live())?.panes[pane];
           return after && { hover: after.hover, actionsVisible: after.actionsVisible, over: after.over, layout: after.avatarLayout };

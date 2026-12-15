@@ -260,6 +260,8 @@ async function inspect(worker: Worker, page: Page) {
           drawerControl: drawer && drawerRect && drawerIcon ? {
             expanded: drawer.getAttribute("aria-expanded") === "true",
             focused: root.activeElement === drawer,
+            moving: document.body.getAnimations().some(animation => animation instanceof CSSTransition
+              && animation.transitionProperty === "--mattermost-deck-visual-offset-width"),
             width: drawerRect.width,
             height: drawerRect.height,
             x: drawerRect.left + drawerRect.width / 2,
@@ -268,7 +270,7 @@ async function inspect(worker: Worker, page: Page) {
             arrow: getComputedStyle(drawerIcon).transform,
             cap: reopening && reopenRect ? {
               topInset: Math.round(reopenRect.top - drawerRect.top), width: reopenRect.width, height: reopenRect.height,
-              centerOffset: Math.round(reopenRect.left + reopenRect.width / 2 - drawerRect.left - drawerRect.width / 2),
+              centerOffset: Math.round(reopenRect.left + reopenRect.width / 2 - drawerRect.left - drawerRect.width / 2) || 0,
               label: reopening.textContent?.trim(),
             } : null,
           } : null,
@@ -453,12 +455,19 @@ test("the collapsed Deck shows a top arrow and the whole rail remains one contro
   const fixture = await firstUseFixture();
   const drawer = ".deck-drawer-toggle";
   const control = async () => (await fixture.inspect())?.drawerControl;
+  // The expansion moves the button horizontally; a measured center is usable only after it settles.
+  const clickSettled = async (selector: string, expanded: boolean) => {
+    await fixture.page.bringToFront();
+    await expect.poll(() => fixture.page.evaluate(() => document.hasFocus())).toBe(true);
+    await expect.poll(control).toMatchObject({ expanded, moving: false });
+    await fixture.click(selector);
+  };
   try {
     await fixture.open();
     await expect.poll(control).toMatchObject({ expanded: true, width: 28, height: 28, arrow: "none", cap: null });
-    await fixture.click(drawer);
+    await clickSettled(drawer, true);
     await expect.poll(control).toMatchObject({
-      expanded: false, focused: true, bottomHit: true, arrow: "matrix(-1, 0, 0, -1, 0, 0)",
+      expanded: false, focused: true, moving: false, bottomHit: true, arrow: "matrix(-1, 0, 0, -1, 0, 0)",
       cap: { topInset: 12, centerOffset: 0, width: 28, height: 28, label: "" },
     });
 
@@ -467,14 +476,14 @@ test("the collapsed Deck shows a top arrow and the whole rail remains one contro
     await fixture.page.mouse.click(rail.x, rail.bottomY);
     await expect.poll(control).toMatchObject({ expanded: true, cap: null });
 
-    await fixture.click(drawer);
+    await clickSettled(drawer, true);
     await expect.poll(control).toMatchObject({ expanded: false, focused: true });
     await fixture.page.keyboard.press("Enter");
     await expect.poll(control).toMatchObject({ expanded: true });
 
-    await fixture.click(drawer);
+    await clickSettled(drawer, true);
     await expect.poll(control).toMatchObject({ expanded: false });
-    await fixture.click(drawer + " .deck-drawer-reopen");
+    await clickSettled(drawer + " .deck-drawer-reopen", false);
     await expect.poll(control).toMatchObject({ expanded: true });
   } finally { await fixture.dispose(); }
 });
@@ -1100,7 +1109,7 @@ test("a skipped-release feature banner respects the installed version, settings,
     await expect.poll(qa.inspect).toMatchObject({ titles: ["@Mentions", "Town Square"], featureNotice: null });
     await qa.remove([installMarker]);
     await expect.poll(async () => (await qa.inspect())?.featureNotice).toContain("Try it");
-    await expect.poll(async () => (await qa.inspect())?.featureNoticeSpacing).toEqual({ headerGap: 8, paneGap: 14 });
+    await expect.poll(async () => (await qa.inspect())?.featureNoticeSpacing).toEqual({ headerGap: 8, paneGap: 6 });
     await qa.click(".deck-feature-update .deck-layout-tip-try");
     await expect.poll(async () => (await qa.inspect())?.featureNotice).toContain("Undo");
     await qa.page.reload();
@@ -1225,11 +1234,11 @@ test("the auto width notice only offers the trial to existing manual layouts wit
     await qa.set({ [layoutKey]: panes });
     await qa.page.reload();
     await expect.poll(qa.inspect).toMatchObject({ paneIds: ["mentions", "watch"], featureNotice: expect.stringContaining("Try auto width"),
-      featureNoticeSpacing: { headerGap: 8, paneGap: 20 } });
+      featureNoticeSpacing: { headerGap: 8, paneGap: 12 } });
 
     await qa.click(trialPrimary);
     await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: true, featureNotice: expect.stringContaining("Keep auto width"),
-      featureNoticeSpacing: { headerGap: 8, paneGap: 20 } });
+      featureNoticeSpacing: { headerGap: 8, paneGap: 12 } });
     await qa.click(trialBar + " .deck-layout-tip-dismiss");
     await expect.poll(qa.inspect).toMatchObject({ autoPaneWidths: false, featureNotice: null });
     expect((await qa.read())[trialDismissalKey]).toBe(true);

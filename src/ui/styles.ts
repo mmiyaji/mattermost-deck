@@ -4391,7 +4391,7 @@ export const railCssText = `
 .deck-layout-tip-preview { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; color: var(--deck-accent); background: color-mix(in srgb, var(--deck-accent) 10%, var(--deck-panel)); }
 .deck-layout-tip-copy { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .deck-layout-tip-copy strong { font-size: 12px; font-weight: 600; }
-.deck-feature-update { column-gap: 7px; padding-block: 5px; margin-block: 8px; }
+.deck-feature-update { column-gap: 7px; padding-block: 5px; margin-block-start: 8px; }
 .deck-feature-update .deck-layout-tip-copy strong { white-space: normal; overflow-wrap: anywhere; }
 .deck-feature-update .deck-layout-tip-try { flex-shrink: 0; max-width: min(42%, 180px); }
 .deck-feature-update .deck-layout-tip-try span { white-space: normal; overflow-wrap: anywhere; }

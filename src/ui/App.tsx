@@ -10369,6 +10369,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   }, [effectiveDrawerOpen]);
   const shellRef = useRef<HTMLElement | null>(null);
   const drawerToggleRef = useRef<HTMLButtonElement | null>(null);
+  const drawerToggleFocusPendingRef = useRef(false);
   const deckContentRef = useRef<HTMLDivElement | null>(null);
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const lastHorizontalScrollLeftRef = useRef(0);
@@ -10692,6 +10693,13 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       deckContentHadFocusRef.current = false;
     }
   }, [autoCollapsed, shadowRoot]);
+
+  useLayoutEffect(() => {
+    if (!drawerToggleFocusPendingRef.current) return;
+    drawerToggleFocusPendingRef.current = false;
+    // The toggle is the next keyboard target after the rail changes state.
+    drawerToggleRef.current?.focus({ preventScroll: true });
+  }, [effectiveDrawerOpen]);
 
   useEffect(() => {
     setRealtimeAuthError(null);
@@ -11528,6 +11536,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   };
 
   const handleDrawerToggle = () => {
+    drawerToggleFocusPendingRef.current = true;
     setPaneSettingsId(null);
     if (!effectiveDrawerOpen && threadLayoutMode === "collapsed") {
       setThreadLayoutOverride(true);
