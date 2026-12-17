@@ -34,6 +34,23 @@ export function swapPaneIntoFullHeight(columns: DeckColumn[], sourceId: string, 
     [{ ...incoming, fullHeight: true }, { ...outgoing, row: incoming.row }] : [column]);
 }
 
+/** Exchange the two visible slots without exchanging either pane's settings. */
+export function swapPaneSlots(columns: DeckColumn[], sourceId: string, targetId: string, stacked: boolean): DeckColumn[] {
+  if (sourceId === targetId) return columns;
+  const sourceIndex = columns.findIndex(column => column.id === sourceId);
+  const targetIndex = columns.findIndex(column => column.id === targetId);
+  if (sourceIndex < 0 || targetIndex < 0) return columns;
+  const source = columns[sourceIndex], target = columns[targetIndex];
+  const moveInto = (pane: DeckColumn, slot: DeckColumn, index: number): DeckColumn => {
+    const row = stacked ? paneRow(slot, index, columns.length) : slot.row;
+    return pane.row === row && pane.fullHeight === slot.fullHeight ? pane : { ...pane, row, fullHeight: slot.fullHeight };
+  };
+  const next = columns.slice();
+  next[sourceIndex] = moveInto(target, source, sourceIndex);
+  next[targetIndex] = moveInto(source, target, targetIndex);
+  return next;
+}
+
 /** Apply ordinary row operations only to the panes visible in the right-hand grid. */
 export function orderWithoutFullHeightPane(columns: DeckColumn[], fullHeightId: string | null,
   transform: (ordinary: DeckColumn[], options: PaneMoveOptions) => DeckColumn[]): DeckColumn[] {

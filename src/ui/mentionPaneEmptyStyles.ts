@@ -5,6 +5,9 @@ export const mentionPaneEmptyCss = `
     justify-items: center;
     gap: 3px;
     min-inline-size: 0;
+    /* Center relative to the pane, not to its asymmetric reading gutters. */
+    margin-inline-start: max(0px, calc(var(--deck-pane-pad-inline-end, 0px) - var(--deck-pane-pad-inline-start, 0px)));
+    margin-inline-end: max(0px, calc(var(--deck-pane-pad-inline-start, 0px) - var(--deck-pane-pad-inline-end, 0px)));
     padding: 20px 8px 12px;
     color: var(--deck-text-soft);
     text-align: center;

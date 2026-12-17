@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { movePaneRelative, movePaneByKey, initialisePaneRows, balancePaneRows, compactExtraPaneRows, toggleFullHeightPane, dropFullHeightPane, orderWithoutFullHeightPane, swapPaneIntoFullHeight } from "./paneOrder";
+import { movePaneRelative, movePaneByKey, initialisePaneRows, balancePaneRows, compactExtraPaneRows, toggleFullHeightPane, dropFullHeightPane, orderWithoutFullHeightPane, swapPaneIntoFullHeight, swapPaneSlots } from "./paneOrder";
 import type { DeckColumn } from "./layout";
 
 const panes: DeckColumn[] = [
@@ -18,6 +18,24 @@ it("ignores stale targets, self-drops, and unchanged adjacent drops", () => {
   expect(movePaneRelative(panes, "missing", "a", false)).toBe(panes);
   expect(movePaneRelative(panes, "a", "a", true)).toBe(panes);
   expect(movePaneRelative(panes, "a", "b", false)).toBe(panes);
+});
+
+it("trades exact occupied slots instead of shifting intervening panes", () => {
+  const traded = swapPaneSlots(panes, "a", "c", false);
+  expect(traded).toEqual([panes[2], panes[1], panes[0]]);
+  expect(traded[1]).toBe(panes[1]);
+  expect(swapPaneSlots(panes, "a", "missing", false)).toBe(panes);
+  expect(swapPaneSlots(panes, "a", "a", false)).toBe(panes);
+});
+
+it("carries row and spanning position with the slot, not pane settings", () => {
+  const initial: DeckColumn[] = [{ ...panes[0], row: 0, autoWidthLock: 270 }, panes[1],
+    { ...panes[2], row: 2, fullHeight: true, width: 420, customTitle: "Queries" }];
+  const next = swapPaneSlots(initial, "a", "c", true);
+  expect(next[0]).toEqual({ ...initial[2], row: 0, fullHeight: undefined });
+  expect(next[1]).toBe(panes[1]);
+  expect(next[2]).toEqual({ ...initial[0], row: 2, fullHeight: true });
+  expect(initial[2].fullHeight).toBe(true);
 });
 
 it("initialises legacy rows once and retains uneven assignments", () => {

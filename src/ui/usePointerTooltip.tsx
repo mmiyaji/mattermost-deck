@@ -2,6 +2,11 @@ import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, use
 import { createPortal } from "react-dom";
 import { ShadowRootContext } from "./ShadowRootContext";
 
+const dismissEvent = "deck-tooltip-dismiss";
+export function dismissDeckTooltips(root: Node) {
+  root.dispatchEvent(new Event(dismissEvent));
+}
+
 /** A delayed, viewport-clamped hint outside a pane's overflow clipping. */
 export function usePointerTooltip({ root: suppliedRoot, placement = "below" }: {
   root?: ShadowRoot | HTMLElement | null; placement?: "below" | "side";
@@ -40,6 +45,10 @@ export function usePointerTooltip({ root: suppliedRoot, placement = "below" }: {
   useEffect(() => () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
   }, []);
+  useEffect(() => {
+    root?.addEventListener(dismissEvent, dismiss);
+    return () => root?.removeEventListener(dismissEvent, dismiss);
+  }, [dismiss, root]);
   useEffect(() => {
     if (!payload) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") dismiss(); };
@@ -86,17 +95,18 @@ export function usePointerTooltip({ root: suppliedRoot, placement = "below" }: {
     visibleAnchor.current = payload.anchor;
   }, [payload, placement]);
   const showForFocus = useCallback((anchor: HTMLElement, text: string, focusTarget = anchor, title?: string) => {
-    if (feedbackAnchor.current === anchor || !focusTarget.matches(":focus-visible")) return;
+    if (feedbackAnchor.current === anchor || !focusTarget.matches(":focus-visible") || anchor.closest(".deck-columns--dragging")) return;
     dismiss();
     setPayload({ anchor, text, title });
   }, [dismiss]);
   const show = useCallback((event: Pick<PointerEvent, "pointerType" | "buttons" | "clientY">, anchor: HTMLElement, text: string, title?: string) => {
-    if (feedbackAnchor.current === anchor || event.pointerType !== "mouse" || event.buttons !== 0) return;
+    if (feedbackAnchor.current === anchor || event.pointerType !== "mouse" || event.buttons !== 0 ||
+        anchor.closest(".deck-columns--dragging")) return;
     dismiss();
     const pointerY = event.clientY;
     timer.current = window.setTimeout(() => {
       timer.current = null;
-      if (anchor.isConnected) setPayload({ anchor, text, title, pointerY });
+      if (anchor.isConnected && !anchor.closest(".deck-columns--dragging")) setPayload({ anchor, text, title, pointerY });
     }, 450);
   }, [dismiss]);
   const target = payload?.anchor.closest("dialog[open]") ?? root;

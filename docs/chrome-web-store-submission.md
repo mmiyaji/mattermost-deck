@@ -8,6 +8,12 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 - Privacy policy URL: https://mattermost-deck.ruhenheim.org/privacy/
 - Store screenshots (1280 × 800): [English](assets/webstore/screenshots/en) and [Japanese](assets/webstore/screenshots/ja). Upload in this order: Mentions with two stacked channel feeds (light), the Views menu with Auto-fit selected, then the stacked layout in dark mode.
 
+## v1.6.3 release notes
+
+- Drag a same-team channel pane onto another pane’s header to combine channels, or onto its posts to swap the panes. Use Undo after a merge, or separate channels from the Merged Watch settings.
+- Channel panes keep the channel name visible. Open the title menu for team and participant information. Merged Watch keeps its active channel filter in the header.
+- Drop guides distinguish channels already included in a watch from channels that can be added. Search and expand controls stay aligned across pane types.
+
 ## v1.6.2 release notes
 
 <!-- Draft for the next submission; current listing assets are unchanged. -->

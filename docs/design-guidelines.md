@@ -271,3 +271,7 @@ Supported UI languages:
 - `de`
 - `zh-CN`
 - `fr`
+
+## Pane headers
+
+Keep the channel title and any active display filter visible. Ordinary channels show team names only to distinguish identical displayed names across teams; their title menu always exposes the team and participant details when available. Merged Watch keeps the current scope in header chips, switching to a select in narrow layouts or with five channels. Search and expand use the same right-hand rail across pane types. During a drag, distinguish an eligible merge, an already included channel, and a swap without changing header geometry.

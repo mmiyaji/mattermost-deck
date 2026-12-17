@@ -23,11 +23,12 @@ type TitleDisclosure = {
 };
 
 /** Keep title dragging intact; editing lives in the top layer, outside pane clipping. */
-export function PaneTitle({ children, title, disclosure, renameAction, beforeRename, focusAfterMentionApply, paused = false }: {
+export function PaneTitle({ children, title, disclosure, renameAction, beforeRename, focusAfterMentionApply, headingContext, paused = false }: {
   children: React.ReactNode;
   title?: string;
   disclosure: TitleDisclosure;
   focusAfterMentionApply?: boolean;
+  headingContext?: string;
   paused?: boolean;
   renameAction?: React.Ref<() => void>;
   beforeRename?: () => void;
@@ -99,7 +100,7 @@ export function PaneTitle({ children, title, disclosure, renameAction, beforeRen
           data-pane-settings-toggle="" data-pane-reorder-trigger=""
           aria-haspopup="dialog" aria-expanded={disclosure.expanded}
           aria-controls={disclosure.expanded ? disclosure.controlsId : undefined}
-          aria-description={fullHeight ? titleHint + " · " + i18n.t("deck.paneFullHeight") : titleHint}
+          aria-description={[headingContext, titleHint, fullHeight && i18n.t("deck.paneFullHeight")].filter(Boolean).join(" · ")}
           onClick={() => { tooltip.dismiss(); disclosure.onToggle(); }}>
           {content}{paused && <svg className="deck-pane-refresh-paused" data-pane-refresh-paused="" aria-hidden="true"
             viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">

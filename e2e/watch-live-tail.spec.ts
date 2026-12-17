@@ -223,11 +223,19 @@ for (const { reversed, mode } of [
               const listOverflow=list.scrollHeight-list.offsetHeight;
               const rowOverflow=row.scrollHeight-row.offsetHeight;
               const viewportGap=Math.round(viewportBox.bottom-listBox.bottom);
-              // clientHeight rounds the fractional viewport, e.g. 409.90625 to
-              // 410. Only accept that exact native edge if it also paints at
-              // the same physical pixel. Text itself must be wholly inside.
+              // At native maximum scroll, clientHeight rounds a fractional
+              // viewport up by at most half a CSS pixel. Absolute rounding can
+              // cross a pixel boundary when the viewport itself starts at .5px.
+              // Accept only that exact native edge and only within the native
+              // row's unpainted padding. Its text and controls must still fit.
+              const card = latest.querySelector(".deck-card--post");
+              const style = card && getComputedStyle(card);
+              const rounding = rowBox.bottom - viewportBox.bottom;
               const roundedEdge = rowBox.bottom === viewportBox.top + v.clientHeight
-                && Math.round(rowBox.bottom * devicePixelRatio) === Math.round(viewportBox.bottom * devicePixelRatio);
+                && rounding > 0 && rounding <= 0.5
+                && style?.borderBottomColor === "rgba(0, 0, 0, 0)"
+                && style.backgroundColor === "rgba(0, 0, 0, 0)"
+                && card!.getBoundingClientRect().bottom - parseFloat(style.paddingBottom) <= viewportBox.bottom;
               const controlsVisible = Array.from(latest.querySelectorAll("button, a, [role=button]")).every(control =>
                 Array.from(control.getClientRects()).every(box => box.top >= viewportBox.top && box.bottom <= viewportBox.bottom));
               const text = document.createTreeWalker(latest, NodeFilter.SHOW_TEXT);

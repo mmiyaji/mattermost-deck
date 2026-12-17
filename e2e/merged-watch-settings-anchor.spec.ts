@@ -77,7 +77,7 @@ test("Merged Watch settings stay anchored when opening and filtering the channel
             ready: Boolean(select && !select.disabled), filterFocused: root?.activeElement?.matches(".mm-custom-select-search-input") ?? false,
             selectFocused: root?.activeElement === select, optionNames: [...picker?.querySelectorAll("[role=option]") ?? []]
               .map(item => item.textContent?.trim() ?? ""),
-            chips: [...panel?.querySelectorAll(".deck-merged-watch-chip--remove") ?? []].map(item => item.textContent?.trim() ?? ""),
+            chips: [...panel?.querySelectorAll(".deck-merged-watch-source-name") ?? []].map(item => item.textContent?.trim() ?? ""),
           };
         },
       }))[0]?.result ?? null;

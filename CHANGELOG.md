@@ -7,6 +7,21 @@ and this version adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-18
+
+### Added
+
+- Drag a same-team channel pane onto another pane’s header to combine channels, or onto its posts to swap the panes. Use Undo after a merge, or separate channels from the Merged Watch settings.
+
+### Changed
+
+- Channel panes keep the channel name visible. Open the title menu for team and participant information. Merged Watch keeps its active channel filter in the header.
+
+### Fixed
+
+- Drop guides distinguish channels already included in a watch from channels that can be added. Search and expand controls stay aligned across pane types.
+- Keep rearrangement drafts available for retry if saving fails, and avoid overwriting a newer saved layout when applying a merge, split, or pane swap.
+
 ## [1.6.2] - 2026-12-15
 
 ### Added

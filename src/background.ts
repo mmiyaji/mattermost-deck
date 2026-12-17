@@ -6,6 +6,8 @@ import { getProfileStorageKey, PROFILES_STORAGE_KEY } from "./ui/profiles";
 import { normaliseDeckLanguagePreference, resolveDeckLanguage } from "./ui/language";
 import { handleReviewStorageRequest, REVIEW_STORAGE_MESSAGE } from "./reviewStorage";
 import { createPaneWidthPreferenceWriter, PANE_WIDTH_SETTINGS_MESSAGE } from "./paneWidthStorage";
+import { createDeckLayoutWriter, DECK_LAYOUT_WRITE_MESSAGE } from "./layoutStorageWriter";
+import { normaliseColumnsOrNull } from "./ui/storage";
 import { handleMentionCacheStorageRequest } from "./mentionCacheDatabase";
 import { handleMentionCacheSessionRequest } from "./mentionCacheSession";
 import { MENTION_CACHE_STORAGE_MESSAGE } from "./mentionCacheProtocol";
@@ -450,6 +452,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 const writePaneWidthPreferences = createPaneWidthPreferenceWriter(chrome.storage.local, () => crypto.randomUUID());
+const writeDeckLayout = createDeckLayoutWriter(chrome.storage.local, normaliseColumnsOrNull);
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
@@ -488,6 +491,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       if (message?.type === PANE_WIDTH_SETTINGS_MESSAGE) {
         sendResponse({ success: true, changed: await writePaneWidthPreferences(message) });
+        return;
+      }
+      if (message?.type === DECK_LAYOUT_WRITE_MESSAGE) {
+        if (sender.id !== chrome.runtime.id) throw new Error("Invalid layout sender");
+        sendResponse({ success: true, outcome: await writeDeckLayout(message) });
         return;
       }
       if (message?.type === REVIEW_STORAGE_MESSAGE) {

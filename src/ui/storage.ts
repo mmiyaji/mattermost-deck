@@ -2,6 +2,7 @@ import { normalisePaneTitle } from "./paneTitleValue";
 import { normaliseMergedWatchChannels } from "./mergedWatchSelection";
 import { normaliseAutoColumnWidth, normalisePreferredColumnWidth } from "./columnWidth";
 import { createDefaultLayout, isDeckRow, normaliseAutoWidthGeneration, type DeckColumn } from "./layout";
+import { DECK_LAYOUT_WRITE_MESSAGE, deckLayoutModeKey, type DeckLayoutChange, type DeckLayoutMode, type DeckLayoutWriteResult } from "../layoutStorageWriter";
 
 interface LayoutPayload {
   columns: DeckColumn[];
@@ -44,7 +45,7 @@ export function normaliseColumns(value: unknown): DeckColumn[] {
   return columns ?? createDefaultLayout();
 }
 
-function normaliseColumnsOrNull(value: unknown): DeckColumn[] | null {
+export function normaliseColumnsOrNull(value: unknown): DeckColumn[] | null {
   const layoutValue =
     Array.isArray(value)
       ? value
@@ -281,13 +282,82 @@ export async function loadDeckLayout(storageKey: string): Promise<DeckColumn[]> 
   return normaliseColumnsOrNull(payload[storageKey]) ?? createDefaultLayout();
 }
 
+/** Read a coherent pane list and mode after a guarded edit conflict. */
+export async function loadDeckLayoutSnapshot(storageKey: string): Promise<{ columns: DeckColumn[]; mode: DeckLayoutMode }> {
+  const modeKey = deckLayoutModeKey(storageKey);
+  const area = getStorageArea("local");
+  if (!area) return { columns: readLocalStorage(storageKey),
+    mode: await loadStoredJson<string>(modeKey, "row") === "twoRows" ? "twoRows" : "row" };
+  const snapshot = await area.get([storageKey, modeKey]);
+  return { columns: normaliseColumnsOrNull(snapshot[storageKey]) ?? createDefaultLayout(),
+    mode: snapshot[modeKey] === "twoRows" ? "twoRows" : "row" };
+}
+
 export async function saveDeckLayout(storageKey: string, columns: DeckColumn[]): Promise<void> {
+  if (canSendDeckLayout()) {
+    await requestDeckLayoutWrite({ layoutKey: storageKey, operation: "replace", columns });
+    return;
+  }
   if (!getStorageArea("local")) {
     writeLocalStorage(storageKey, columns);
     return;
   }
 
   await chrome.storage.local.set({ [storageKey]: columns });
+}
+
+function canSendDeckLayout() {
+  return typeof chrome !== "undefined" && typeof chrome.runtime?.sendMessage === "function";
+}
+
+async function requestDeckLayoutWrite(change: DeckLayoutChange): Promise<DeckLayoutWriteResult> {
+  const reply = await chrome.runtime.sendMessage({ type: DECK_LAYOUT_WRITE_MESSAGE, ...change });
+  if (reply?.success !== true ||
+      !["saved", "exists", "restored", "changed"].includes(reply.outcome)) throw new Error("Deck layout could not be saved");
+  return reply.outcome;
+}
+
+export async function initialiseStoredDeckLayout(storageKey: string, columns: DeckColumn[]): Promise<void> {
+  if (canSendDeckLayout()) {
+    await requestDeckLayoutWrite({ layoutKey: storageKey, operation: "initialise", columns });
+    return;
+  }
+  const storage = getStorageArea("local");
+  if (storage ? (await storage.get(storageKey))[storageKey] === undefined : !window.localStorage.getItem(storageKey)) {
+    await saveDeckLayout(storageKey, columns);
+  }
+}
+
+export async function saveDeckLayoutMode(storageKey: string, mode: DeckLayoutMode): Promise<void> {
+  if (canSendDeckLayout()) {
+    await requestDeckLayoutWrite({ layoutKey: storageKey, operation: "mode", mode });
+    return;
+  }
+  await saveStoredJson(deckLayoutModeKey(storageKey), mode);
+}
+
+/** Extension paths use the worker lane; only standalone previews use local storage directly. */
+export async function restoreUnchangedDeckLayout(storageKey: string, modeKey: string, mode: DeckLayoutMode,
+  expected: DeckColumn[], previous: DeckColumn[], isCurrent: () => boolean): Promise<"restored" | "changed" | "cancelled"> {
+  if (!isCurrent()) return "cancelled";
+  if (canSendDeckLayout()) {
+    const outcome = await requestDeckLayoutWrite({ layoutKey: storageKey, operation: "undo", mode, expected, columns: previous });
+    if (outcome !== "restored" && outcome !== "changed") throw new Error("Unexpected Undo result");
+    return outcome;
+  }
+  const area = getStorageArea("local");
+  const snapshot = area ? await area.get([storageKey, modeKey]) : {
+    [storageKey]: window.localStorage.getItem(storageKey), [modeKey]: window.localStorage.getItem(modeKey),
+  };
+  if (!isCurrent()) return "cancelled";
+  const decode = (raw: unknown) => {
+    try { return typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return undefined; }
+  };
+  const latest = normaliseColumnsOrNull(area ? snapshot[storageKey] : decode(snapshot[storageKey]));
+  const latestMode = (area ? snapshot[modeKey] : decode(snapshot[modeKey])) === "twoRows" ? "twoRows" : "row";
+  if (!latest || latestMode !== mode || JSON.stringify(latest) !== JSON.stringify(normaliseColumns(expected))) return "changed";
+  await saveDeckLayout(storageKey, previous);
+  return "restored";
 }
 
 export async function loadStoredNumber(storageKey: string): Promise<number | null> {

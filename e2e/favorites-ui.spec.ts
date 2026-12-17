@@ -103,28 +103,30 @@ for (const postStyle of ["standard", "mattermost"] as const) test("built Deck di
     const headerSearch = '.deck-column--channel .deck-pane-search-toggle';
     const headerFocus = '.deck-column--channel [data-pane-control="focus"]';
     const clear = "rgba(0, 0, 0, 0)";
-    const memberButton = '.deck-column--channel [data-pane-members-toggle]';
     expect(await inspect(headerSearch)).toMatchObject({ opacity: "0", background: clear, hoverSurface: { background: clear } });
     expect(await inspect(headerFocus)).toMatchObject({ opacity: "0", background: clear, hoverSurface: { background: clear } });
-    await expect.poll(() => inspect(memberButton)).not.toBeNull();
-    const member = (await inspect(memberButton))!;
-    await page.mouse.move((member.left + member.right) / 2, (member.top + member.bottom) / 2);
-    await expect.poll(async () => (await inspect(memberButton))?.background).not.toBe(clear);
-    const accentFill = (await inspect(memberButton))!.background;
+    expect(await inspect(".deck-column--channel [data-pane-members-toggle]")).toBeNull();
     await page.mouse.move(cardBounds!.left + 12, cardBounds!.top + 12);
     await expect.poll(() => inspect(headerSearch)).toMatchObject({ opacity: "1", background: clear });
     await expect.poll(() => inspect(headerFocus)).toMatchObject({ opacity: "1", background: clear });
     await expect.poll(() => inspect(channelStar)).toMatchObject({ opacity: "1", background: clear });
+    let accentFill: string | undefined;
     for (const target of [headerSearch, headerFocus, channelStar]) {
+      let currentFill: string | undefined;
       await expect.poll(async () => {
         const bounds = (await inspect(target))!;
         await page.mouse.move((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
         const current = (await inspect(target))!;
-        if (target === channelStar) return current.background;
-        expect(current.background).toBe(clear);
-        expect(current.hoverSurface).toMatchObject({ content: '""', width: "28px", height: "28px" });
-        return current.hoverSurface?.background;
-      }, { message: "match participant button hover color on " + target }).toBe(accentFill);
+        if (target === channelStar) currentFill = current.background;
+        else {
+          expect(current.background).toBe(clear);
+          expect(current.hoverSurface).toMatchObject({ content: '""', width: "28px", height: "28px" });
+          currentFill = current.hoverSurface?.background;
+        }
+        return Boolean(currentFill && currentFill !== clear);
+      }, { message: "show hover color on " + target }).toBe(true);
+      accentFill ??= currentFill;
+      expect(currentFill).toBe(accentFill);
       for (const other of [headerSearch, headerFocus, channelStar].filter(control => target !== control)) {
         const current = (await inspect(other))!;
         expect(other === channelStar ? current.background : current.hoverSurface?.background).toBe(clear);

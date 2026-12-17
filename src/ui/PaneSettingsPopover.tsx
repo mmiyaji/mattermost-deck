@@ -134,15 +134,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
     const pane = panel?.closest(".deck-column");
     const shell = pane?.closest(".deck-shell");
     if (!panel || !pane || !shell) return;
-    const getTrigger = () => {
-      if (kind === "members") {
-        const memberTrigger = pane.querySelector<HTMLButtonElement>("[data-pane-members-toggle]");
-        // Narrow panes open the roster from the title's actions. Use the visible title
-        // as the positioning and focus fallback, including after a pane resize.
-        if (memberTrigger?.getClientRects().length) return memberTrigger;
-      }
-      return pane.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]");
-    };
+    const getTrigger = () => pane.querySelector<HTMLButtonElement>("[data-pane-settings-toggle]");
     const row = pane.closest(".deck-row-scroll, .deck-columns--row");
     const doc = panel.ownerDocument;
     const win = doc.defaultView ?? window;
@@ -295,7 +287,7 @@ export function PaneSettingsPopover({ id, label, paneName, onClose, onRemove, on
       const path = event.composedPath();
       const trigger = getTrigger();
       if (!path.includes(panel) && !(trigger && path.includes(trigger))) return;
-      if (path.some(node => node instanceof Element && node.matches(".mm-custom-select--open, .deck-search-filter-editor"))) return;
+      if (path.some(node => node instanceof Element && node.matches(".mm-custom-select--open, .deck-search-filter-editor, .deck-merged-watch-source-menu--open"))) return;
       event.preventDefault();
       event.stopPropagation();
       onCloseRef.current();

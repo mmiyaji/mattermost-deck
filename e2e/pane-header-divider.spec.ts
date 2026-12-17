@@ -20,7 +20,7 @@ test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => 
   const channel = { id: "a".repeat(26), name: "town-square", display_name: "Town Square", team_id: team.id, type: "O" };
   const dm = { id: "d".repeat(26), name: [user.id, partner.id].sort().join("__"), display_name: "Partner", type: "D", team_id: "" };
   const start = [
-    { id: "channel", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 330, row: 0 },
+    { id: "channel", type: "channelWatch", teamId: team.id, channelId: channel.id, channelLabel: channel.display_name, width: 330, row: 0 },
     { id: "search", type: "search", teamId: team.id, query: "release", width: 200, row: 0 },
     { id: "mentions", type: "mentions", teamId: team.id, width: 222, row: 0 },
     { id: "diagnostics", type: "diagnostics", width: 265, row: 1 },
@@ -88,6 +88,7 @@ test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => 
           const h = header.getBoundingClientRect();
           return { x: Math.ceil(c.x), y: Math.ceil(c.y), w: Math.floor(c.width - 1),
             bodyOffset: content.getBoundingClientRect().top - c.top,
+            singleLine: header.hasAttribute("data-pane-single-line"),
             subtitleOverflows: [...header.querySelectorAll("p")].some(p => p.scrollHeight > p.clientHeight + 1),
             subtitleIndentDelta: (() => {
               const subtitle = header.querySelector(".deck-column-heading > p, .deck-mention-subtitle > p");
@@ -116,10 +117,12 @@ test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => 
       await expect.poll(() => measure(id), { timeout: 15_000 }).not.toBeNull();
       positions.set(id, (await measure(id))!);
     }
+    const metaHeight = Math.max(16, 16 * (style === "standard" ? 1.2 : 0.95) + 1);
     for (const row of [0, 1]) {
       const aligned = start.filter(pane => pane.row === row).map(pane => positions.get(pane.id)!);
-      expect(Math.max(...aligned.map(p => p.dividerY)) - Math.min(...aligned.map(p => p.dividerY)),
-        "same-row dividers must align even across pane widths and subtitle states").toBeLessThan(0.1);
+      const twoLineEquivalent = aligned.map(p => p.dividerY + (p.singleLine ? metaHeight : 0));
+      expect(Math.max(...twoLineEquivalent) - Math.min(...twoLineEquivalent),
+        "dividers differ only by the metadata row intentionally omitted on a one-line channel").toBeLessThan(0.1);
       expect(Math.max(...aligned.map(p => p.titleCenter)) - Math.min(...aligned.map(p => p.titleCenter)),
         "same-row pane titles share one baseline slot").toBeLessThan(0.5);
     }
@@ -133,10 +136,9 @@ test(`pane header divider paints in ${variant} / ${style}`, async ({}, info) => 
       }
       expect(m.glyphInset, "the shared leading edge is inset without moving the separator")
         .toBeGreaterThanOrEqual(5);
-      // The 36px header action hit target, one subtitle line, and the two
-      // 6px insets should be all the space taken before the pane body.
+      expect(m.singleLine, id + " reserves a subtitle only when it needs one").toBe(id === "channel");
       expect(m.bodyOffset, "header and divider stay within their reserved slots")
-        .toBeCloseTo(1 + 6 + 36 + Math.max(18, 18 * (style === "standard" ? 1.2 : 0.95) + 1) + 6, 0);
+        .toBeCloseTo(1 + 6 + 30 + (m.singleLine ? 0 : metaHeight) + 6, 0);
       const shot = info.outputPath(`Pane-divider-${variant}-${style}-${id}.png`);
       const buf = await page.screenshot({ path: shot, clip: { x: m.x, y: m.y, width: m.w, height: Math.ceil(m.dividerY) - m.y + 80 } });
       const band = Math.round(m.dividerY) - m.y - 1;

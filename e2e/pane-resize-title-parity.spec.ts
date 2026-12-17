@@ -169,7 +169,7 @@ function inspection(worker: ReturnType<Context["serviceWorkers"]>[number], url: 
           topbarBottomPadding: getComputedStyle(shadow.querySelector(".deck-topbar")!).paddingBottom,
           paneHeaderTool: toolPaneBox && titleBox && box?.width ? {
             topInset: Math.round(box.top - toolPaneBox.top),
-            titleCenterDelta: Math.round(box.top + box.height / 2 - titleBox.top - titleBox.height / 2),
+            titleCenterDelta: Math.abs(box.top + box.height / 2 - titleBox.top - titleBox.height / 2),
             hover: target!.matches(":hover"),
             focusVisible: target!.matches(":focus-visible"),
             surface: toolSurface && {
@@ -251,19 +251,22 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
         await page.keyboard.press("Escape");
       };
       await expect.poll(() => inspect(watch), { timeout: 15_000 }).toMatchObject({
-        auto: false, handles: 2, collapsed: false, railWidth: 940, topbarHeight: 52, topbarBottomPadding: "6px", target: { width: 320 },
+        auto: false, handles: 2, collapsed: false, railWidth: 940, topbarHeight: 49, topbarBottomPadding: "3px", target: { width: 320 },
       });
       for (const action of [INLINE_SEARCH, INLINE_FOCUS]) {
-        await expect.poll(() => inspect(watch + action)).toMatchObject({ paneHeaderTool: { topInset: 7, titleCenterDelta: 0 } });
+        await expect.poll(() => inspect(watch + action)).toMatchObject({ paneHeaderTool: { topInset: 3 } });
+        // The unresolved loading title can carry a setup line. Wait for its
+        // actual channel title to take the final one-line alignment.
+        await expect.poll(async () => (await inspect(watch + action))?.paneHeaderTool?.titleCenterDelta ?? Infinity).toBeLessThan(1);
       }
-      await expect.poll(() => inspect(watch + INLINE_MEMBER)).toMatchObject({ target: { text: "3" } });
+      expect(await geometry(INLINE_MEMBER)).toBeUndefined();
       const initialLabelWidth = await geometry(" .deck-title-with-icon > span:last-child");
       expect(initialLabelWidth).toBeGreaterThan(40);
       await inspect(watch, "flag");
       await click(watch + TITLE);
       await expect.poll(() => geometry(QUICK_SEARCH)).toBe(0);
       await expect.poll(() => geometry(QUICK_FOCUS)).toBe(0);
-      await expect.poll(() => geometry(QUICK_MEMBER)).toBe(0);
+      await expect.poll(() => inspect(watch + QUICK_MEMBER)).toMatchObject({ target: { text: "Members (3)", hit: true } });
       await page.keyboard.press("Escape");
 
       await expect.poll(async () => (await inspect(handle))?.target?.hit).toBe(true);
@@ -272,7 +275,7 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
       await page.mouse.down();
       await page.mouse.move(drag.x - 40, drag.y, { steps: 8 });
       await expect.poll(width).toBe(280);
-      await expect.poll(() => geometry(INLINE_MEMBER)).toBe(0);
+      expect(await geometry(INLINE_MEMBER)).toBeUndefined();
       expect(await widthState()).toEqual({ watch: 320, side: 255 });
       await page.mouse.up();
       await expect.poll(widthState).toEqual({ watch: 280, side: 255 });
@@ -303,7 +306,7 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
       await inspect(handle, "focus");
       await page.keyboard.press("ArrowRight");
       await expect.poll(widthState).toEqual({ watch: 290, side: 255 });
-      await expect.poll(async () => await geometry(INLINE_MEMBER) ?? 0).toBeGreaterThan(0);
+      expect(await geometry(INLINE_MEMBER)).toBeUndefined();
       await page.keyboard.press("ArrowLeft");
       await page.keyboard.press("ArrowLeft");
       await expect.poll(widthState).toEqual({ watch: 270, side: 255 });
@@ -311,8 +314,9 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
       await setWidthMode("auto");
       await expect.poll(async () => (await width()) ?? 0).toBeGreaterThan(350);
       for (const action of [INLINE_SEARCH, INLINE_FOCUS]) {
-        await expect.poll(() => inspect(watch + action)).toMatchObject({ paneHeaderTool: { topInset: 7, titleCenterDelta: 0 } });
+        await expect.poll(() => inspect(watch + action)).toMatchObject({ paneHeaderTool: { topInset: 3 } });
       }
+      expect((await inspect(watch + INLINE_FOCUS))?.paneHeaderTool?.titleCenterDelta).toBeLessThan(1);
       await click(watch + INLINE_SEARCH, watch);
       await expect.poll(() => inspect(watch + SEARCH_INPUT)).toMatchObject({ target: { focused: true } });
       await page.keyboard.type(sampleText);
@@ -327,7 +331,7 @@ test("manual pane drag and automatic window resize preserve pane widths, titles 
       await expect.poll(async () => (await width()) ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(280);
       await expect.poll(() => geometry(INLINE_SEARCH)).toBe(0);
       expect(await geometry(INLINE_FOCUS)).toBe(0);
-      expect(await geometry(INLINE_MEMBER)).toBe(0);
+      expect(await geometry(INLINE_MEMBER)).toBeUndefined();
       expect((await inspect(watch + SEARCH_INPUT))?.target?.value).toBe(sampleText);
       await click(watch + TITLE);
       await expect.poll(() => inspect(settings)).toMatchObject({ target: { focused: true } });
@@ -397,11 +401,12 @@ test("pane header tools have the same hover size and equal corner insets across 
         await page.mouse.move(target.x, target.y);
         await expect.poll(() => inspect(selector)).toMatchObject({
           target: { hit: true },
-          paneHeaderTool: { hover: true, titleCenterDelta: 0,
-            surface: { width: "28px", height: "28px", pointerEvents: "none", topInset: 11,
-              ...(action === INLINE_FOCUS ? { rightInset: 11 } : {}) } },
+          paneHeaderTool: { hover: true,
+            surface: { width: "28px", height: "28px", pointerEvents: "none", topInset: 7,
+              ...(action === INLINE_FOCUS ? { rightInset: 7 } : {}) } },
         });
         expect((await inspect(selector))?.target).toMatchObject({ width: 36, height: 36 });
+        expect((await inspect(selector))?.paneHeaderTool?.titleCenterDelta).toBeLessThan(1);
         const color = (await inspect(selector))!.paneHeaderTool!.surface!.background;
         expect(color).not.toBe("rgba(0, 0, 0, 0)");
         hoverColor ??= color;
@@ -533,8 +538,8 @@ test("Deck header keeps its height when a taller workspace loads into a short wi
   await withFixture(layout, "twoRows", true, async ({ page, inspect, errors }) => {
     await expect.poll(() => inspect()).toMatchObject({ tall: { body: true }, rows: [{ widths: [expect.any(Number)] }, { widths: [expect.any(Number)] }, { widths: [expect.any(Number)] }] });
     const header = (await inspect())!.topbarHeight!;
-    expect(header).toBe(52);
-    expect((await inspect())?.topbarBottomPadding).toBe("6px");
+    expect(header).toBe(49);
+    expect((await inspect())?.topbarBottomPadding).toBe("3px");
     await page.setViewportSize({ width: 1780, height: 460 });
     await expect.poll(async () => (await inspect())?.verticalWorkspaceOverflow).toBeGreaterThan(100);
     expect(Math.abs((await inspect())!.topbarHeight! - header)).toBeLessThan(1);

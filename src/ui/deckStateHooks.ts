@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createColumn, createDefaultLayout, STORAGE_KEY, type DeckColumn, type DeckColumnType, type DeckRow } from "./layout";
-import { loadDeckLayout, loadStoredJson, loadStoredNumber, saveDeckLayout, saveStoredJson, saveStoredNumber } from "./storage";
+import { loadDeckLayout, loadDeckLayoutSnapshot, loadStoredJson, loadStoredNumber, normaliseColumns, restoreUnchangedDeckLayout, saveDeckLayout, saveStoredJson, saveStoredNumber } from "./storage";
 import { persistUiSetting } from "./storageFailure";
 import { compactExtraPaneRows, movePaneRelative } from "./paneOrder";
 import { dedupeRecentTargets, type RecentChannelTarget } from "./recentTargets";
@@ -22,6 +22,8 @@ export interface SavedDeckView {
   columns: DeckColumn[];
 }
 
+type LayoutTransform = (current: DeckColumn[]) => DeckColumn[];
+
 type ColumnPatch = Partial<Pick<DeckColumn, "teamId" | "channelId" | "channelIds" | "teamLabel" | "channelLabel" | "query" | "unreadOnly" | "mentionReview" | "width" | "autoWidthLock" | "autoWidthLockGeneration" | "row" | "customTitle">>;
 
 export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked = false, waitingForChannel = false): [
@@ -32,51 +34,76 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
   (id: string, direction: "left" | "right") => void,
   (nextColumns: DeckColumn[]) => void,
   (source: string, target: string | null, after: boolean, row?: DeckRow) => void,
-  () => Promise<void>,
+  (onMode?: (mode: "row" | "twoRows") => void, isCurrent?: () => boolean) => Promise<void>,
+  (modeKey: string, mode: "row" | "twoRows", expected: DeckColumn[], before: DeckColumn[], isCurrent: () => boolean,
+    onRestored: () => void) =>
+    Promise<"restored" | "changed" | "cancelled">,
 ] {
   const [columns, setColumns] = useState<DeckColumn[] | null>(null);
+  const liveColumns = useRef(columns);
+  const publishColumns = useCallback((next: DeckColumn[] | null) => {
+    liveColumns.current = next;
+    setColumns(next);
+  }, []);
   const layoutLoadedRef = useRef(false);
   const loadedKeyRef = useRef<string | null>(null);
+  const pendingReplacement = useRef<{ columns: DeckColumn[]; save: Promise<void> } | null>(null);
+  const guardedEdit = useRef<{ key: string; deferred: LayoutTransform[] } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     layoutLoadedRef.current = false;
     loadedKeyRef.current = null;
-    setColumns(null);
+    publishColumns(null);
     if (!storageKey) return () => { cancelled = true; };
-    if (blocked) { loadedKeyRef.current = storageKey; setColumns([]); return () => { cancelled = true; }; }
+    if (blocked) { loadedKeyRef.current = storageKey; publishColumns([]); return () => { cancelled = true; }; }
 
     const run = async () => {
       const layout = await loadDeckLayout(storageKey);
       if (!cancelled) {
         layoutLoadedRef.current = true;
         loadedKeyRef.current = storageKey;
-        setColumns(layout);
+        publishColumns(layout);
       }
     };
 
-    void persistUiSetting(run().catch(error => { if (!cancelled) setColumns([]); throw error; }));
+    void persistUiSetting(run().catch(error => { if (!cancelled) publishColumns([]); throw error; }));
 
     return () => {
       cancelled = true;
     };
-  }, [storageKey, blocked, waitingForChannel]);
+  }, [storageKey, blocked, waitingForChannel, publishColumns]);
+
+  const saveOptimistically = useCallback((next: DeckColumn[]) => {
+    publishColumns(next);
+    if (!storageKey) return;
+    const pending = { columns: next, save: saveDeckLayout(storageKey, next) };
+    pendingReplacement.current = pending;
+    const complete = () => { if (pendingReplacement.current === pending) pendingReplacement.current = null; };
+    // Also clear rejected promises: the next guarded request must compare
+    // with storage rather than get stuck reawaiting a failed optimistic save.
+    void pending.save.then(complete, complete);
+    void persistUiSetting(pending.save);
+  }, [storageKey, publishColumns]);
 
   const persist = useCallback((nextColumns: DeckColumn[]): void => {
-    if (!layoutLoadedRef.current || loadedKeyRef.current !== storageKey) { void persistUiSetting(Promise.reject(new Error("Layout is not loaded"))); return; }
-    setColumns(nextColumns);
-    if (storageKey) void persistUiSetting(saveDeckLayout(storageKey, nextColumns));
-  }, [storageKey]);
+    if (!layoutLoadedRef.current || loadedKeyRef.current !== storageKey || guardedEdit.current?.key === storageKey) {
+      // A complete array captured while a guarded edit is pending cannot be
+      // replayed safely. Notify the user rather than overwriting the edit.
+      void persistUiSetting(Promise.reject(new Error("Layout is not ready for replacement")));
+      return;
+    }
+    saveOptimistically(nextColumns);
+  }, [storageKey, saveOptimistically]);
 
-  const persistFromCurrent = useCallback((transform: (current: DeckColumn[]) => DeckColumn[]): void => {
+  const persistFromCurrent = useCallback((transform: LayoutTransform): void => {
     if (!layoutLoadedRef.current || loadedKeyRef.current !== storageKey) { void persistUiSetting(Promise.reject(new Error("Layout is not loaded"))); return; }
-    setColumns((current) => {
-      const base = current ?? createDefaultLayout();
-      const next = transform(base);
-      if (storageKey) void persistUiSetting(saveDeckLayout(storageKey, next));
-      return next;
-    });
-  }, [storageKey]);
+    const fence = guardedEdit.current;
+    if (fence && fence.key === storageKey) { fence.deferred.push(transform); return; }
+    const base = liveColumns.current ?? createDefaultLayout();
+    const next = transform(base);
+    if (base !== next) saveOptimistically(next);
+  }, [storageKey, saveOptimistically]);
 
   const addColumn = useCallback(
     (
@@ -137,14 +164,77 @@ export function useDeckLayout(storageKey: string | null = STORAGE_KEY, blocked =
     persistFromCurrent(current => movePaneRelative(current, source, target, after, row));
   }, [persistFromCurrent]);
   // Catch this tab up after keeping a trial. Never save its stale pane list.
-  const refreshLayout = useCallback(async () => {
-    if (!storageKey || !columns || !layoutLoadedRef.current || loadedKeyRef.current !== storageKey) return;
-    const latest = await loadDeckLayout(storageKey);
-    if (loadedKeyRef.current === storageKey && JSON.stringify(latest) !== JSON.stringify(columns)) {
-      setColumns(current => current === columns ? latest : current);
+  const refreshLayout = useCallback(async (onMode?: (mode: "row" | "twoRows") => void, isCurrent: () => boolean = () => true) => {
+    if (!storageKey || !columns || !layoutLoadedRef.current || loadedKeyRef.current !== storageKey || !isCurrent()) return;
+    const latest = await loadDeckLayoutSnapshot(storageKey);
+    if (loadedKeyRef.current !== storageKey || !isCurrent() || liveColumns.current !== columns) return;
+    if (JSON.stringify(latest.columns) !== JSON.stringify(columns)) {
+      publishColumns(latest.columns);
     }
-  }, [storageKey, columns]);
-  return [loadedKeyRef.current === storageKey ? columns : null, addColumn, removeColumn, updateColumn, moveColumn, persist, reorderColumn, refreshLayout];
+    onMode?.(latest.mode);
+  }, [storageKey, columns, publishColumns]);
+  const restoreLayout = useCallback(async (modeKey: string, mode: "row" | "twoRows", expected: DeckColumn[],
+    before: DeckColumn[], isCurrent: () => boolean, onRestored: () => void) => {
+    const loaded = () => !!storageKey && layoutLoadedRef.current && loadedKeyRef.current === storageKey;
+    const ready = () => loaded() && isCurrent();
+    if (!storageKey || !ready()) return "cancelled";
+    if (guardedEdit.current?.key === storageKey) throw new Error("A layout edit is still saving");
+    const fence = { key: storageKey, deferred: [] as LayoutTransform[] };
+    guardedEdit.current = fence;
+    try {
+      const pending = pendingReplacement.current;
+      // A failed optimistic save has already produced a UI error. A fresh CAS
+      // comparison detects whether the expected layout actually reached disk.
+      if (pending?.columns === expected) await pending.save.catch(() => undefined);
+      if (!ready()) return "cancelled";
+      const result = await restoreUnchangedDeckLayout(storageKey, modeKey, mode, expected, before, ready);
+      if (result === "restored" && loaded()) {
+        if (ready() && liveColumns.current === expected) {
+          onRestored();
+          publishColumns(before);
+        } else {
+          // The worker compares stored values, not array identity. A local
+          // no-op can replace the reference while preserving the same base.
+          const previous = liveColumns.current;
+          const latest = await loadDeckLayout(storageKey);
+          if (guardStillApplies() && liveColumns.current === previous) {
+            const committed = ready() && JSON.stringify(normaliseColumns(before)) === JSON.stringify(latest);
+            if (committed) onRestored();
+            publishColumns(committed ? before : latest);
+          }
+        }
+      }
+      return result;
+    } finally {
+      try {
+        while (fence.deferred.length && guardStillApplies()) {
+          // Rebase queued local edits on what is actually stored. The first
+          // edit may have conflicted or another tab may have saved while its
+          // reply was in flight. A second guarded write protects that gap.
+          const current = await loadDeckLayoutSnapshot(storageKey);
+          if (!guardStillApplies()) break;
+          const next = fence.deferred.splice(0).reduce((list, transform) => transform(list), current.columns);
+          if (next === current.columns) continue;
+          const replay = await restoreUnchangedDeckLayout(storageKey, modeKey, current.mode, current.columns, next, guardStillApplies);
+          if (!guardStillApplies()) break;
+          if (replay === "restored") publishColumns(next);
+          else {
+            const latest = await loadDeckLayout(storageKey);
+            if (guardStillApplies()) publishColumns(latest);
+            throw new Error("Layout changed while the deferred edit was being saved");
+          }
+        }
+      } catch (error) {
+        // Report the secondary write separately; it cannot undo the primary
+        // outcome or make a committed draft look as if it failed to save.
+        void persistUiSetting(Promise.reject(error));
+      } finally {
+        if (guardedEdit.current === fence) guardedEdit.current = null;
+      }
+    }
+    function guardStillApplies() { return loaded() && guardedEdit.current === fence; }
+  }, [storageKey, publishColumns]);
+  return [loadedKeyRef.current === storageKey ? columns : null, addColumn, removeColumn, updateColumn, moveColumn, persist, reorderColumn, refreshLayout, restoreLayout];
 }
 
 export function useRecentTargets(): [RecentChannelTarget[], (target: RecentChannelTarget) => void] {

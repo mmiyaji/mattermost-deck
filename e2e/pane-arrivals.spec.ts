@@ -26,8 +26,10 @@ for (const layout of layouts) test(layout.postStyle === "compact" ? "compact res
     id: String(n + 1) + String(i).padStart(25, "0"),
     channel_id: channels[n].id, user_id: author.id, create_at: now + i * 1000, update_at: now + i * 1000, message,
   });
+  // Keep enough scrollable history to exercise >100px of movement even with a shorter header.
+  const historyCount = layout.mode === "row" && layout.postStyle === "mattermost" ? 40 : 32;
   const posts = channels.map((_, i) =>
-    Array.from({ length: 32 }, (_, j) => make(i, j, names[i] + " history " + j +
+    Array.from({ length: historyCount }, (_, j) => make(i, j, names[i] + " history " + j +
       (layout.postStyle === "compact" ? " sample text for a test message that should wrap when narrow. More details to distinguish heights." : ""))).reverse());
   const readWrites: string[] = [];
   const srv = createServer((req,res) => {
@@ -294,8 +296,8 @@ for (const layout of layouts) test(layout.postStyle === "compact" ? "compact res
       await page.keyboard.press("Escape");
       await inspect("hideTarget");
       await expect.poll(() => inspect()).toMatchObject({ targetClipped: true, muteIcon: true, badge: null });
-      const muted = make(3, 32, "A hidden muted pane still receives posts");
-      const other = make(0, 32, "A different pane still shows its notice");
+      const muted = make(3, historyCount, "A hidden muted pane still receives posts");
+      const other = make(0, historyCount, "A different pane still shows its notice");
       for (const [index, post] of [[3, muted], [0, other]] as const) { posts[index].unshift(post); emit!(post); }
       await expect.poll(() => inspect()).toMatchObject({ badge: "1", floatingNotice: false, jumpBadge: "0" });
       await clickPoint((await inspect())?.views);
@@ -313,7 +315,7 @@ for (const layout of layouts) test(layout.postStyle === "compact" ? "compact res
       await expect.poll(() => inspect()).toMatchObject({ muteIcon: false, muteUntil: null, badge: "1" });
       await page.keyboard.press("Escape");
       await inspect("hideTarget");
-      const newAfterRelease = make(3, 33, "A new post can notify again after release");
+      const newAfterRelease = make(3, historyCount + 1, "A new post can notify again after release");
       posts[3].unshift(newAfterRelease); emit!(newAfterRelease);
       await expect.poll(() => inspect("", newAfterRelease.id)).toMatchObject({ targetPost: true, badge: "2" });
 
@@ -329,7 +331,7 @@ for (const layout of layouts) test(layout.postStyle === "compact" ? "compact res
     }
 
     const initial=(await inspect())!;
-    const arrivals=[make(3,32,"First incoming test post"),make(3,33,"Latest incoming test post")];
+    const arrivals=[make(3,historyCount,"First incoming test post"),make(3,historyCount + 1,"Latest incoming test post")];
     for(const post of arrivals){posts[3].unshift(post);emit!(post);}
     await expect.poll(async () => {
       const s = await inspect();
@@ -366,7 +368,7 @@ for (const layout of layouts) test(layout.postStyle === "compact" ? "compact res
       const s = await inspect();
       return s && { targetClipped: s.targetClipped, atLatest: (s.gap ?? Infinity) <= 1, badge: s.badge };
     }).toMatchObject({ targetClipped: true, atLatest: true, badge: null });
-    const hiddenLatest = make(3, 34, "New post in a clipped pane already at latest");
+    const hiddenLatest = make(3, historyCount + 2, "New post in a clipped pane already at latest");
     posts[3].unshift(hiddenLatest);
     emit!(hiddenLatest);
     await expect.poll(async () => {
@@ -389,7 +391,7 @@ for (const layout of layouts) test(layout.postStyle === "compact" ? "compact res
     await opt.close();
     await page.bringToFront();
     await wait(async()=>{const s=await inspect();return !!s&&!s.marker&&s.badge===null;});
-    const final=make(3,35,"Still received with new-post navigation disabled");
+    const final=make(3,historyCount + 3,"Still received with new-post navigation disabled");
     posts[3].unshift(final);
     emit!(final);
     await wait(async()=>{const s=await inspect("",final.id);return !!s&&s.targetPost&&!s.marker&&s.badge===null;});

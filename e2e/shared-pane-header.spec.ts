@@ -9,18 +9,22 @@ test("the settings title works the same in all pane types without channel contro
   const user = { id: "u".repeat(26), username: "qauser", notify_props: {} };
   const partner = { id: "p".repeat(26), username: "partner" };
   const team = { id: "t".repeat(26), name: "deckqa", display_name: "Deck QA" };
+  const otherTeam = { id: "z".repeat(26), name: "cached", display_name: "Cached Team" };
   const channel = { id: "a".repeat(26), name: "town-square", display_name: "Town Square", team_id: team.id, type: "O" };
   const dm = { id: "d".repeat(26), name: [user.id, partner.id].sort().join("__"), display_name: "Partner", type: "D", team_id: "" };
   const start = [
     { id: "mentions", type: "mentions", width: 200, row: 0 },
     { id: "review", type: "mentions", mentionReview: true, width: 200, row: 0 },
-    { id: "channel", type: "channelWatch", teamId: team.id, channelId: channel.id, width: 200, row: 0 },
+    { id: "channel", type: "channelWatch", teamId: team.id, channelId: channel.id, channelLabel: channel.display_name, width: 200, row: 0 },
     { id: "direct", type: "dmWatch", channelId: dm.id, width: 200, row: 0 },
     { id: "search", type: "search", teamId: team.id, query: "release scheduling", width: 200, row: 0 },
     { id: "keyword", type: "keywordWatch", teamId: team.id, query: "legacy", width: 200, row: 1 },
     { id: "favorites", type: "favorites", width: 200, row: 1 },
     { id: "saved", type: "saved", width: 200, row: 1 },
     { id: "diagnostics", type: "diagnostics", width: 200, row: 1 },
+    // This channel is not returned by the server: preserve the cached identity while resolving it.
+    { id: "cached-channel", type: "channelWatch", teamId: otherTeam.id, teamLabel: otherTeam.display_name,
+      channelId: "b".repeat(26), channelLabel: channel.display_name, width: 200, row: 1 },
   ];
   let rosters = 0;
   const server = createServer((req, res) => {
@@ -88,6 +92,8 @@ test("the settings title works the same in all pane types without channel contro
           const menu = pane.querySelector(".deck-pane-settings:popover-open:not(.deck-pane-members)");
           return {
             asTitle: heading.contains(title), title: title.querySelector(".deck-title-with-icon > span:last-child")?.textContent?.trim(), position: rect(title), expanded: title.getAttribute("aria-expanded"),
+            subtitle: header.querySelector("[data-pane-channel-subtitle]")?.textContent?.trim(),
+            description: title.getAttribute("aria-description"),
             controlCount: header.querySelectorAll("[data-pane-settings-toggle]").length, overflow: header.scrollWidth - header.clientWidth,
             memberButton: !!header.querySelector("[data-pane-members-toggle]"), width: rect(pane)?.w, header: rect(header), focused: root.activeElement === title,
             rename: !!pane.querySelector(".deck-pane-rename-action"), popover: rect(menu), openPopovers: root.querySelectorAll(".deck-pane-settings:popover-open").length,
@@ -100,14 +106,18 @@ test("the settings title works the same in all pane types without channel contro
       });
       return script.result;
     }, { origin, paneId, target });
-    await expect.poll(async () => !!(await inspect("channel"))?.memberButton, { timeout: 15_000 }).toBe(true);
+    await expect.poll(async () => (await inspect("channel"))?.asTitle, { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => inspect("channel")).toMatchObject({ title: channel.display_name,
+      subtitle: team.display_name, description: expect.stringContaining(team.display_name) });
+    await expect.poll(() => inspect("cached-channel")).toMatchObject({ title: channel.display_name,
+      subtitle: otherTeam.display_name, description: expect.stringContaining(otherTeam.display_name) });
     for (const { id } of start) {
       await test.step(id, async () => {
         await expect.poll(async () => (await inspect(id))?.asTitle).toBe(true);
         const a = (await inspect(id))!;
         expect(a.controlCount).toBe(1);
         expect(a.expanded).toBe("false");
-        expect(a.memberButton).toBe(id === "channel");
+        expect(a.memberButton).toBe(false);
         expect(a.overflow).toBeLessThanOrEqual(1);
         expect(Math.round(a.width!)).toBe(200);
         expect(a.position!.bottom).toBeLessThanOrEqual(a.header!.bottom + 1);

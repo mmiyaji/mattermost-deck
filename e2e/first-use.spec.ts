@@ -77,7 +77,7 @@ async function firstUseFixture(legacyBuild?: string, beforeTeamsResponse?: Promi
     else if (p.startsWith("/config/client")) data = { CollapsedThreads: "disabled" };
     else if (p.endsWith("/teams/unread")) data = [{ team_id: team.id, msg_count: 0, mention_count: 0 }];
     else if (p.endsWith("/channels/members")) data = [{ user_id: currentUser.id, channel_id: channel.id, last_viewed_at: 0 }];
-    else if (p.endsWith("/channels")) data = [channel, secondChannel];
+    else if (p.endsWith("/channels") || p.endsWith("/channels/ids")) data = [channel, secondChannel];
     else if (p.endsWith("/not-found")) { res.writeHead(404).end(); return; }
     else if (p.endsWith("/off-topic") || p.endsWith(secondChannel.id)) data = secondChannel;
     else if (p.includes("/channels/")) data = channel;
@@ -129,21 +129,37 @@ async function firstUseFixture(legacyBuild?: string, beforeTeamsResponse?: Promi
 
     return {
       get page() { return page; }, origin, alternateOrigin, set, read, dispose,
+      probeExistingLayout: async (layoutKey: string) => worker.evaluate(async ({ url, layoutKey }) => {
+        const tab = (await chrome.tabs.query({})).find(t => t.url === url);
+        if (!tab?.id) return null;
+        const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [layoutKey], func: layoutKey =>
+          chrome.runtime.sendMessage({ type: "mattermost-deck:write-layout", operation: "initialise", layoutKey, columns: [] }) });
+        return result.result;
+      }, { url: page.url(), layoutKey }),
       openSecondTab: async () => {
         const tab = await context!.newPage();
         await tab.setViewportSize(page.viewportSize()!);
         await tab.goto(origin + fixturePage + "?deck-second-tab");
-        return { inspect: () => inspect(worker, tab), click: (selector: string) => click(worker, tab, selector),
+        return { page: tab, inspect: () => inspect(worker, tab), click: (selector: string) => click(worker, tab, selector),
           reload: () => tab.reload() };
       },
       remove: (keys: string[]) => worker.evaluate(keys => chrome.storage.local.remove(keys), keys),
       version: () => worker.evaluate(() => chrome.runtime.getManifest().version),
       activeUrl: () => worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.url),
-      upgrade: async (targetBuild = currentBuild) => {
+      upgrade: async (targetBuild = currentBuild, { refreshWorker = false } = {}) => {
         if (!legacyBuild || !context) throw new Error("Legacy build required");
         const before = new URL(worker.url()).host;
         await page.close();
         await context.close();
+        if (refreshWorker) {
+          // Unpacked startup can reuse the previous compiled worker despite the
+          // new manifest. Displace only the disposable profile's worker cache;
+          // leave Local Extension Settings and the extension identity intact.
+          const registration = path.join(profile!, "Default", "Service Worker");
+          await fs.rename(registration, path.join(profile!, "qa-previous-worker")).catch(error => {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          });
+        }
         // Preserve the absolute unpacked extension path (which supplies its ID).
         // Renaming the whole directory can fail after Chromium exits on Windows.
         await replaceUnpackedFiles(path.resolve(targetBuild), extension);
@@ -344,6 +360,12 @@ async function inspect(worker: Worker, page: Page) {
               onTop: Boolean(center && settings.contains(center)),
             };
           }),
+          undoConflict: root.querySelector("[data-pane-undo-conflict] [role=status]")?.textContent ?? "",
+          splitEnabled: (() => {
+            const button = root.querySelector<HTMLButtonElement>('[data-merged-watch-split="all"]');
+            const r = button?.getBoundingClientRect();
+            return Boolean(button && !button.disabled && r && button.contains(root.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)));
+          })(),
           paneSetupActions: root.querySelectorAll(".deck-pane-setup-empty button").length,
           postRects: [...root.querySelectorAll<HTMLElement>(".deck-list-viewport")].map(el => {
             const rect = el.getBoundingClientRect();
@@ -771,6 +793,88 @@ for (const version of ["1.5.0", "1.4.4", "1.3.2"] as const) {
     } finally { await fixture.dispose(); }
   });
 }
+
+
+test("1.6.2 existing scoped desk survives update and protects newer edits from split Undo", async ({}, info) => {
+  const stockBuild = process.env.DECK_LEGACY_1_6_2;
+  test.skip(!stockBuild, "Set DECK_LEGACY_1_6_2 to the verified Store archive extracted with its loopback QA grant");
+  const fixture = await firstUseFixture(stockBuild);
+  try {
+    const key = scopedLayout(fixture.origin);
+    const generation = "12345678-1234-4234-8234-123456789abc";
+    const panes = [
+      { id: "watch", type: "mergedWatch", teamId: team.id, channelIds: [channel.id, secondChannel.id], customTitle: "Existing watch",
+        row: 0, width: 335, autoWidthLock: 315, autoWidthLockGeneration: generation },
+      { id: "mentions", type: "mentions", customTitle: "Saved mentions", row: 1, width: 275 },
+    ];
+    const workspace = {
+      [key]: panes, [key + ":mode"]: "twoRows", [key + ":rowSplit"]: 63,
+      [key + ":autoFitPaneWidths"]: true, [key + ":autoFitPaneWidths:lockGeneration"]: generation,
+      [viewsKey]: [{ id: "preset", name: "Working desk", columns: panes, layoutMode: "twoRows", rowSplit: 63, autoFitPaneWidths: true }],
+      "mattermostDeck.preferredRailWidth.v1": "1040", "mattermostDeck.theme.v1": "dark",
+    };
+    const openDesk = async () => {
+      await fixture.page.setViewportSize({ width: 1800, height: 950 });
+      await fixture.open();
+      await expect.poll(fixture.inspect, { timeout: 25_000 }).toMatchObject({
+        twoRows: true, split: "63", autoPaneWidths: true, widthLocks: ["watch"], firstUseBanner: false,
+        paneIds: ["watch", "mentions"], titles: expect.arrayContaining(["Existing watch", "@Saved mentions"]),
+      });
+    };
+    expect(await fixture.version()).toBe("1.6.2");
+    await fixture.set(workspace);
+    await openDesk();
+    const before = await fixture.read();
+    expect(before[key]).toEqual(panes);
+    const id = await fixture.upgrade(undefined, { refreshWorker: true });
+    expect(id.before).toBe(id.after);
+    expect(await fixture.version()).toBe(process.env.DECK_UPGRADE_TARGET_VERSION ?? APP_VERSION);
+    await openDesk();
+    const after = await fixture.read();
+    for (const k of Object.keys(workspace)) expect(after[k], k).toEqual(before[k]);
+    expect(after[layoutKey]).toBeUndefined();
+
+    expect(await fixture.probeExistingLayout(key)).toMatchObject({ success: true, outcome: "exists" });
+    const scope = '[data-pane-id="watch"]';
+    await fixture.click(scope + " [data-pane-settings-toggle]");
+    await expect.poll(fixture.inspect).toMatchObject({ paneSettings: [{ paneId: "watch", visible: true, onTop: true }], splitEnabled: true });
+    await fixture.page.screenshot({ path: info.outputPath("before-split.png") });
+    await fixture.click('[data-merged-watch-split="all"]');
+    await fixture.page.screenshot({ path: info.outputPath("after-split.png") });
+    await expect.poll(fixture.inspect).toMatchObject({ paneIds: ["watch", expect.not.stringMatching(/^(?:watch|mentions)$/), "mentions"] });
+    const readPanes = async () => (await fixture.read())[key] as Array<{ id: string; channelId?: string; customTitle?: string }>;
+    await expect.poll(async () => (await readPanes()).map(p => p.channelId ?? "-"))
+      .toEqual([channel.id, secondChannel.id, "-"]);
+    expect((await readPanes())[0]).toMatchObject({ id: "watch", width: 335, autoWidthLock: 315, row: 0 });
+
+    const second = await fixture.openSecondTab();
+    await expect.poll(second.inspect).toMatchObject({ paneIds: (await readPanes()).map(p => p.id), twoRows: true });
+    await second.click('[data-pane-id="mentions"] [data-pane-settings-toggle]');
+    await expect.poll(second.inspect).toMatchObject({ paneSettings: [{ paneId: "mentions", visible: true, onTop: true }] });
+    await second.click('[data-pane-id="mentions"] .deck-pane-rename-action');
+    await second.click('.deck-rename-dialog input');
+    await second.page.keyboard.press("ControlOrMeta+a");
+    await second.page.keyboard.insertText("Newer edit in tab B");
+    await second.page.keyboard.press("Enter");
+    await expect.poll(async () => (await readPanes()).find(p => p.id === "mentions")?.customTitle).toBe("Newer edit in tab B");
+    const latest = await readPanes();
+
+    await fixture.page.bringToFront();
+    await fixture.click("[data-pane-merge-undo] button");
+    await expect.poll(async () => (await fixture.inspect())?.undoConflict).toMatch(/\S/);
+    expect(await readPanes()).toEqual(latest);
+    await fixture.page.reload();
+    await expect.poll(fixture.inspect).toMatchObject({
+      paneIds: latest.map(p => p.id), twoRows: true, split: "63", widthLocks: ["watch"],
+      titles: expect.arrayContaining(["@Newer edit in tab B"]),
+    });
+    const final = await fixture.read();
+    expect(final[key]).toEqual(latest);
+    for (const k of Object.keys(workspace).filter(k => k !== key)) expect(final[k], k).toEqual(before[k]);
+    expect(final[layoutKey]).toBeUndefined();
+  } finally { await fixture.dispose(); }
+});
+
 
 test("1.4.4 and the current build share old-representable state across a same-profile rollback round trip", async () => {
   const legacy = process.env.DECK_LEGACY_1_4_4;

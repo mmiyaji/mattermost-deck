@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { waitForInstalledOptions } from "./extension-install";
 
-test("pane reordering supports both launchers, drag and outside-click confirmation", async () => {
+test("pane reordering supports both launchers, drag and outside-click confirmation", async ({}, info) => {
   const user = { id: "u".repeat(26), username: "qauser", notify_props: {} };
   const partner = { id: "p".repeat(26), username: "partner" };
   const team = { id: "t".repeat(26), name: "deckqa", display_name: "Deck QA" };
@@ -130,7 +130,16 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
               gap: label.getBoundingClientRect().left - icon.getBoundingClientRect().right,
             } : null;
           })() : null;
-          return { rows, widths, navButtons, layoutAction, gripCount: root.querySelectorAll("[data-pane-order-grip]").length,
+          const sourceGrips = [...root.querySelectorAll<HTMLButtonElement>("[data-pane-order-source]")];
+          const dragGhost = root.querySelector(".deck-drag-ghost");
+          return { rows, widths, navButtons,
+            moveSources: sourceGrips.map(grip => ({ id: grip.closest<HTMLElement>(".deck-pane-frame")?.dataset.paneId,
+              label: grip.textContent?.trim(), border: getComputedStyle(grip).borderTopStyle })),
+            dragGhostText: dragGhost?.textContent,
+            dragOutside: dragGhost?.classList.contains("deck-drag-ghost--outside") ?? false,
+            dropSides: [...root.querySelectorAll<HTMLElement>("[data-drop-side]")]
+              .map(pane => [pane.dataset.paneId, pane.dataset.dropSide]),
+            vacancyBefore: root.querySelector<HTMLElement>(".deck-drop-placeholder")?.nextElementSibling?.getAttribute("data-pane-id"), layoutAction, gripCount: root.querySelectorAll("[data-pane-order-grip]").length,
             autoWidth: root.querySelector(".deck-columns")?.hasAttribute("data-auto-pane-widths"),
             resizeHandles: root.querySelectorAll(".deck-column-resize").length,
             viewsAutoIndicator: !!root.querySelector(".deck-views-wrap [data-views-auto-width] > .deck-view-menu-icon"),
@@ -233,20 +242,47 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     expect((await inspect())?.gripCount).toBe(0);
     const readOrder = async () => (await inspect())?.rows;
     await enter();
+    const mentionsSource = [{ id: "mentions", label: "Move source", border: "solid" }];
+    await expect.poll(() => inspect()).toMatchObject({ moveSources: [] });
+    // Focus and tapping a handle do not select a move source.
+    await click(grip);
+    await expect.poll(() => inspect()).toMatchObject({ moveSources: [] });
+    await page.screenshot({ path: info.outputPath("pane-move-no-source.png") });
     await page.keyboard.press("ArrowRight");
-    await expect.poll(readOrder).toEqual(reordered);
+    await expect.poll(() => inspect()).toMatchObject({ rows: reordered, moveSources: mentionsSource });
     await page.keyboard.press("Escape");
-    await expect.poll(() => inspect(title)).toMatchObject({ rows: original, mode: false, focused: true });
+    await expect.poll(() => inspect(title)).toMatchObject({ rows: original, mode: false, focused: true, moveSources: [] });
     await enter();
     const a = await pos(grip);
     const b = await pos('[data-pane-id="channel"]');
+    const hostActionBox = (await page.locator("#host-action").boundingBox())!;
+    const outside = { x: hostActionBox.x + hostActionBox.width / 2, y: hostActionBox.y + hostActionBox.height / 2 };
+    const destination = { x: b.x + b.w * .8, y: b.y + 20 };
+    // Taking a valid preview out of Deck and releasing there must not arm a move.
+    await page.mouse.move(a.x + a.w * .08, a.y + a.h * .88);
+    await page.mouse.down();
+    await page.mouse.move(destination.x, destination.y, { steps: 14 });
+    await expect.poll(() => inspect()).toMatchObject({ moveSources: mentionsSource, dropSides: [["channel", "after"]] });
+    await page.mouse.move(outside.x, outside.y);
+    await expect.poll(() => inspect()).toMatchObject({ dragOutside: true, dropSides: [], vacancyBefore: "mentions" });
+    await page.mouse.up();
+    await expect.poll(() => inspect()).toMatchObject({ rows: original, mode: true, dropSides: [], dragOutside: false });
     // Grab the bottom-left of a pane, nowhere near the visible center handle.
     await page.mouse.move(a.x + a.w * 0.08, a.y + a.h * 0.88);
     await page.mouse.down();
     await page.mouse.move(b.x + b.w * 0.8, b.y + 20, { steps: 18 });
     await expect.poll(async () => Boolean((await inspect(".deck-drop-placeholder"))?.target?.w)).toBe(true);
+    await expect.poll(async () => (await inspect())?.dragGhostText).toMatch(/^Move source: /);
+    await page.mouse.move(outside.x, outside.y);
+    await expect.poll(() => inspect()).toMatchObject({ dragOutside: true, dropSides: [], vacancyBefore: "mentions" });
+    await page.mouse.move(destination.x, destination.y);
+    await expect.poll(() => inspect()).toMatchObject({ dragOutside: false, dropSides: [["channel", "after"]] });
+    await page.mouse.move(outside.x, outside.y);
+    await expect.poll(() => inspect()).toMatchObject({ dragOutside: true, dropSides: [] });
+    // Release immediately on re-entry, before a queued move frame is guaranteed.
+    await page.mouse.move(destination.x, destination.y);
     await page.mouse.up();
-    await expect.poll(() => inspect(grip)).toMatchObject({ rows: reordered, focused: true });
+    await expect.poll(() => inspect(grip)).toMatchObject({ rows: reordered, focused: true, moveSources: mentionsSource });
     await confirmWithoutReplay(() => click("[data-pane-order-done]"));
     await expect.poll(() => inspect()).toMatchObject({ rows: reordered, mode: false });
     await page.reload();
@@ -311,7 +347,7 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await expect.poll(readOrder).toEqual(original);
     // A second click on a pane never ends the mode.
     await click(grip);
-    await expect.poll(() => inspect()).toMatchObject({ rows: original, mode: true });
+    await expect.poll(() => inspect()).toMatchObject({ rows: original, mode: true, moveSources: [{ id: "channel", label: "Move source", border: "solid" }] });
     await confirmWithoutReplay(() => click(".deck-topbar h1"));
     await expect.poll(() => inspect(views)).toMatchObject({ rows: original, mode: false, focused: true });
     await page.reload();
@@ -487,15 +523,17 @@ test("pane reordering supports both launchers, drag and outside-click confirmati
     await expect.poll(() => inspect()).toMatchObject({ mode: true });
     const scroller = await pos(".deck-scroll-wrap");
     const startGrip = await pos('[data-pane-id="mentions"] [data-pane-order-grip]');
-    const baselineScroll = (await inspect())!.scrollLeft;
-    const endScroll = (await inspect())!.overflowX;
-    expect(endScroll - baselineScroll).toBeGreaterThan(20);
     const y = startGrip.y + startGrip.h / 2;
     await page.mouse.move(startGrip.x + startGrip.w / 2, y);
     await page.mouse.down();
-    await page.mouse.move(scroller.x + scroller.w - 14, y, { steps: 14 });
-    const beforeHold = (await inspect())!.scrollLeft;
-    await expect.poll(async () => (await inspect())?.scrollLeft ?? 0).toBeGreaterThan(beforeHold + 5);
+    // Arm the drag away from either edge. Capture the baseline before moving
+    // into the right edge: a stepped path may already have reached the end
+    // before the first asynchronous inspection runs.
+    await page.mouse.move(scroller.x + scroller.w / 2, y);
+    const beforeHold = (await inspect())!;
+    expect(beforeHold.overflowX - beforeHold.scrollLeft).toBeGreaterThan(20);
+    await page.mouse.move(scroller.x + scroller.w - 14, y);
+    await expect.poll(async () => (await inspect())?.scrollLeft ?? 0).toBeGreaterThan(beforeHold.scrollLeft + 5);
     await page.keyboard.press("Escape");
     await page.mouse.up();
     await expect.poll(() => inspect()).toMatchObject({ mode: false });

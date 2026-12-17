@@ -9,15 +9,15 @@ type Point = { x: number; y: number };
 test.describe.configure({ mode: "parallel" });
 const scenarios = [
   { name: "same row before", input: "title", source: "b", target: "a", kind: "before", rail: 940 },
-  { name: "same row after", input: "subtitle", source: "a", target: "b", kind: "after", rail: 940 },
-  { name: "change rows (auto-fit)", input: "subtitle", source: "b", target: "e", kind: "after", rail: 940, auto: true },
-  { name: "empty auto-fit destination", input: "subtitle", source: "b", target: "empty", kind: "empty", rail: 760, auto: true },
+  { name: "same row after", input: "header", source: "a", target: "b", kind: "after", rail: 940 },
+  { name: "change rows (auto-fit)", input: "header", source: "b", target: "e", kind: "after", rail: 940, auto: true },
+  { name: "empty auto-fit destination", input: "header", source: "b", target: "empty", kind: "empty", rail: 760, auto: true },
   { name: "third row, compact", input: "title", source: "g", target: "e", kind: "before", rail: 940, compact: true, three: true },
-  { name: "swap full height", input: "subtitle", source: "e", target: "tall", kind: "swap", rail: 900, tall: true },
+  { name: "swap full height", input: "header", source: "e", target: "tall", kind: "swap", rail: 900, tall: true },
   { name: "swap full height under a 415px rail", input: "title", source: "e", target: "tall", kind: "swap", rail: 415, tall: true, compact: true },
-  { name: "leave target and drop outside", input: "subtitle", source: "e", target: "tall", kind: "outside", rail: 900, tall: true },
+  { name: "leave target and drop outside", input: "header", source: "e", target: "tall", kind: "outside", rail: 900, tall: true },
   { name: "Escape while over a valid target", input: "title", source: "e", target: "tall", kind: "escape", rail: 900, tall: true },
-  { name: "edge scroll, then cancel", input: "subtitle", source: "a", target: "b", kind: "edge", rail: 510 },
+  { name: "edge scroll, then cancel", input: "header", source: "a", target: "b", kind: "edge", rail: 510 },
   { name: "release in the original slot", input: "title", source: "b", target: "b", kind: "same", rail: 940 },
   { name: "resize window during an auto-fit swap", input: "title", source: "e", target: "tall", kind: "swap", rail: 900, tall: true, auto: true, resize: true },
   { name: "moving the tall pane itself is a view-only action", input: "title", source: "tall", target: "e", kind: "tallSource", rail: 920, tall: true },
@@ -29,6 +29,10 @@ for (const base of scenarios) {
     const user = { id: "u".repeat(26), username: "deck-qa", notify_props: {} };
     const team = { id: "t".repeat(26), name: "qa", display_name: "Deck QA" };
     const channel = { id: "c".repeat(26), name: "general", display_name: "Channel QA", type: "O", team_id: team.id };
+    // Keep the source incompatible with the other panes. Same-team channel
+    // bodies now have a separate swap gesture covered by pane-header-merge.
+    const otherTeam = { id: "q".repeat(26), name: "other", display_name: "Other QA" };
+    const otherChannel = { ...channel, id: "d".repeat(26), team_id: otherTeam.id };
     const post = { id: "p".repeat(26), user_id: user.id, channel_id: channel.id, create_at: Date.now(), message: "Drag reading position fixture" };
     const server = createServer((req, res) => {
       const p = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
@@ -41,8 +45,9 @@ for (const base of scenarios) {
       if (p.endsWith("/system/ping")) data = { status: "OK" };
       else if (p.endsWith("/users/me")) data = user;
       else if (p.endsWith("/users/ids")) data = [user];
-      else if (p.endsWith("/users/me/teams")) data = [team];
-      else if (p.endsWith("/channels") || p.endsWith("/channels/ids")) data = [channel];
+      else if (p.endsWith("/users/me/teams")) data = [team, otherTeam];
+      else if (p.endsWith("/channels") || p.endsWith("/channels/ids")) data = [channel, otherChannel];
+      else if (p.endsWith("/channels/" + otherChannel.id)) data = otherChannel;
       else if (p.includes("/channels/name/") || p.endsWith("/channels/" + channel.id)) data = channel;
       else if (p.includes("/posts")) data = { order: [post.id], posts: { [post.id]: post } };
       else if (p.includes("/config/client")) data = { CollapsedThreads: "disabled" };
@@ -63,7 +68,8 @@ for (const base of scenarios) {
       const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
       await (await waitForInstalledOptions(context, worker)).close();
       const paneLayout = (id: string, row: number, fullHeight = false) => ({
-        id, type: "channelWatch", teamId: team.id, channelId: channel.id,
+        id, type: "channelWatch", teamId: id === scene.source ? otherTeam.id : team.id,
+        channelId: id === scene.source ? otherChannel.id : channel.id,
         row, customTitle: id === "tall" ? "Full-height channel" : "Pane " + id.toUpperCase(), width: 215, ...(fullHeight ? { fullHeight } : {}),
       });
       const layout = [
@@ -188,8 +194,8 @@ for (const base of scenarios) {
           await click("[data-view-pane-reorder]");
           await expect.poll(read).toMatchObject({ mode: true });
         }
-        const sourceSelector = mode === "view" ? " [data-pane-order-grip]" : scene.input === "subtitle"
-          ? " .deck-column-heading > p" : " [data-pane-reorder-trigger]";
+        const sourceSelector = mode === "view" ? " [data-pane-order-grip]" : scene.input === "header"
+          ? " .deck-column-header" : " [data-pane-reorder-trigger]";
         const at = await where(select(scene.source) + sourceSelector, true);
         const before = (await read())!;
         const targetRow = scene.kind === "empty" ? 1 : before.order.findIndex(row => row.includes(scene.target));
@@ -322,8 +328,18 @@ for (const base of scenarios) {
           const s = await read();
           return s ? orderOf(s) : null;
         }).toEqual(expected);
-        observations.push({ preview: scene.kind === "edge" && preview ? { ...preview, slot: { ...preview.slot, text: "" } } : preview,
-          emptyPreviewGeometry, outside, final: expected });
+        const comparable = (visual: typeof preview) => {
+          if (!visual) return null;
+          const title = scene.source === "tall" ? "Full-height channel" : "Pane " + scene.source.toUpperCase();
+          expect(visual.ghost.text).toBe(mode === "view" ? "Move source: " + title : title);
+          return { ...visual, ghost: { ...visual.ghost, text: title } };
+        };
+        const normalizedPreview = comparable(preview);
+        observations.push({
+          preview: scene.kind === "edge" && normalizedPreview
+            ? { ...normalizedPreview, slot: { ...normalizedPreview.slot, text: "" } } : normalizedPreview,
+          emptyPreviewGeometry, outside: comparable(outside), final: expected,
+        });
       }
       if (scene.kind !== "tallSource") expect(observations[1]).toEqual(observations[0]);
       expect(errors).toEqual([]);

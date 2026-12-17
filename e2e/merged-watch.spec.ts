@@ -249,7 +249,8 @@ for (const realtime of [false, true]) test("merged channel watch " + (realtime ?
       await page.waitForTimeout(1100);
       // Removing the selected source in setup restores the read filter to All.
       await openSetup();
-      await action(".deck-merged-watch-chip--remove", channels[2].display_name);
+      await action(`[data-merged-watch-source-menu="${channels[2].id}"]`);
+      await action(`[data-merged-watch-remove="${channels[2].id}"]`);
       await expect.poll(() => inspect()).toMatchObject({ activeFilter: "all", chips: channels.slice(0, 2).map(channel => channel.id),
         rows: [{ id: later.id }, { id: initial[0].id }, { id: initial[1].id }] });
     } else {

@@ -57,7 +57,7 @@ Keep one pane full height on the left while the others use two rows on the right
 
 Choose **Add → Merged watch**. In the pane title settings, choose one team and one to five channels you have joined. The pane shows recent posts, each labelled with its channel. It shows up to 20 posts per channel and 80 in total, rather than the full history. Overlapping watch panes share updates for the same channel, and the pane stops scheduling its own refresh while hidden.
 
-Select a channel chip to filter the display or select **All** to clear it. This works with the magnifier's search within the loaded posts. Switching chips makes no server request and does not change the saved layout. To change what the pane watches, open its settings from the pane title.
+Select a channel in the Merged Watch header to filter the display, or choose **All** to clear it. In narrow panes, or with five channels, use the header dropdown. This works with the magnifier's search within the loaded posts. Switching chips makes no server request and does not change the saved layout. To change what the pane watches, open its settings from the pane title. To combine channels without dragging, add a Merged Watch and select the channels there.
 
 ### Keep a search open or filter what’s loaded
 
@@ -76,7 +76,7 @@ Select a channel chip to filter the display or select **All** to clear it. This 
 - Select a reaction summary to see who reacted, including custom Mattermost emoji. You can add your own reaction to an existing emoji or remove it in the details. Reaction display is optional in Appearance.
 - The **Saved** pane lists your private bookmarks from Mattermost. In v1.6.0, save or unsave posts in Mattermost itself. In v1.6.1 and later you can also use the **⋯** menu in Deck.
 - Select the star to add or remove a post from **Favorites**. Deck keeps up to 100 favorites per server and account in this browser, separate from Mattermost saved posts and channel pins. The open pane shows cached posts first and refreshes every five minutes. You can pause or refresh manually. Cached post content expires seven days after its last check. Expiry doesn't remove the star.
-- In a channel pane, select the member count to see the roster or open a person's DM in Mattermost. Pane settings include channel information, pinned posts, and a shortcut to the original channel. Pinned posts open in the pane; **Back to channel** restores the reading position.
+- Select the channel pane title for the team name, member roster, channel information, pinned posts, and a shortcut to Mattermost. You can open a member’s DM from the roster. Same-name channels in different teams show their team below the title. Pinned posts open in the pane; **Back to channel** restores your reading position.
 
 ### Pause new-post notices or check the connection
 
@@ -91,7 +91,7 @@ Select a channel chip to filter the display or select **All** to clear it. This 
 - To remove a pane, choose **Remove from Deck** at the bottom of its settings and confirm. This does not delete Mattermost posts.
 - Rename a pane from its settings, by right-clicking its title, or with F2. Save an empty title to restore the original. Aliases are kept in saved sets and layout exports. The title shows a small pause icon when periodic refresh is off.
 
-Drag the title or empty space in a pane header to see the destination highlighted. Release to move, or press Esc to cancel. To move several panes, choose **Views → Reorder panes**. Drag or use the arrow keys. **Done** saves the layout; **Cancel** or Esc discards the changes.
+Drag the title or empty space in a pane header to preview the drop, or press Esc to cancel. For compatible channels in the same team, drop on the header to combine them, on the posts to swap positions, or between panes to insert the pane. An already-included channel cannot be added again; the posts area still swaps. Merged Watch settings can move a channel to its own pane without stopping its watch. To move several panes, choose **Views → Reorder panes**. Drag or use the arrow keys. **Done** saves the layout; **Cancel** or Esc discards the changes.
 
 Open **Views** to switch between **Single row** and **Stacked rows**. The first stacked layout uses two rows; use **Add a row below** to expand to four. In the header **Add** menu, choose **Add pane to the right** or **Add a row below**, then choose the pane type. The pane-area shortcuts also let you add panes or rows directly.
 
@@ -110,16 +110,13 @@ Select **Views → Save current set** and give the set a name to keep the curren
 - In **Settings → Appearance → Layout and spacing**, set **Pane spacing** to **2–15 px** (default **6 px**). This sets the gaps between panes and all four outer margins. **Show resize guides** displays widths and identifies fixed and automatic panes only while dragging.
 - When a thread or search opens in Mattermost, Deck narrows to preserve the conversation width. If less than 280 px remains, it folds into a 52 px bar. Close the thread or search to restore the previous width and reading position. Manual resizing leaves at least 320 px for Mattermost; automatic sizing reserves 720 px.
 
-## What’s new in v1.6.2 (release candidate)
+## What's new in v1.6.3 (release candidate)
 
-- Try Auto-fit after upgrading if you have multiple manually sized panes. Preview it without rearranging the panes, then keep the new widths or undo.
-- The arrow to reopen Deck stays at the top of the collapsed bar. Pane search and expand buttons use consistent spacing.
-- Other users’ @mentions use a muted link color from the Mattermost theme. Mentions directed at you stay prominent.
-- Reduce memory used to preview scanned PDFs and release in-memory review data when no pane needs it.
-- Choose author avatar sizes per post style, and preview Compact posts as they appear in your panes.
-- Post details stay in place when hovering over actions, even in narrow panes.
+- Drag a same-team channel pane onto another pane’s header to combine channels, or onto its posts to swap the panes. Use Undo after a merge, or separate channels from the Merged Watch settings. After selecting Done in move mode, Undo layout changes reverses that whole move session.
+- Channel panes keep the channel name visible. Open the title menu for team and participant information. Merged Watch keeps its active channel filter in the header.
+- Drop guides distinguish channels already included in a watch from channels that can be added. Search and expand controls stay aligned across pane types.
 
-v1.6.2 is in preparation and is not yet available. The Chrome Web Store and GitHub ZIP are released separately.
+The published Chrome Web Store version is v1.6.2.
 
 ## Changes introduced in v1.6.1
 
@@ -335,7 +332,7 @@ For a local release build on PowerShell:
 
 ```powershell
 npm ci
-npm run check:release -- v1.6.2
+npm run check:release -- v1.6.3
 npm run check:site
 npm run test:site-navigation
 npm run check
@@ -344,12 +341,12 @@ npm run build
 npm run mm95:start
 try { npm run test:e2e } finally { npm run mm95:stop }
 $env:STORE_BUILD = "true"
-$env:EXT_VERSION = "v1.6.2"
+$env:EXT_VERSION = "v1.6.3"
 npm run build
 npm run check:store
-Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.6.2.zip -Force
-$releaseHash = (Get-FileHash mattermost-deck-v1.6.2.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-"$releaseHash  mattermost-deck-v1.6.2.zip" | Set-Content mattermost-deck-v1.6.2.zip.sha256 -Encoding ascii
+Compress-Archive -Path dist\* -DestinationPath mattermost-deck-v1.6.3.zip -Force
+$releaseHash = (Get-FileHash mattermost-deck-v1.6.3.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+"$releaseHash  mattermost-deck-v1.6.3.zip" | Set-Content mattermost-deck-v1.6.3.zip.sha256 -Encoding ascii
 ```
 
 The archive must contain `manifest.json` at its root. Store builds intentionally omit the localhost-only static content script; local development builds retain it for E2E testing.

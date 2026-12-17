@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { createDefaultLayout, STORAGE_KEY } from "./layout";
 import { SAVED_VIEWS_STORAGE_KEY } from "./deckStateHooks";
 import { persistUiSetting } from "./storageFailure";
+import { initialiseStoredDeckLayout } from "./storage";
 
 const ELIGIBLE = "mattermostDeck.firstUseEligible.v1";
 const PREFIX = "mattermostDeck.firstUse.v1:";
 
-function firstUseKeys(server: string, userId: string) {
+export function firstUseKeys(server: string, userId: string) {
   const scope = `${encodeURIComponent(server)}:${encodeURIComponent(userId)}`;
   // Preserve saved layouts (including empty arrays) and decisions made by earlier builds.
   return { decision: `${PREFIX}${scope}:decision`, layout: `${PREFIX}${scope}:layout` };
@@ -40,14 +41,11 @@ export function useInitialLayout(server: string, userId: string | null, ready: b
         return;
       }
       const [mentions, watch] = createDefaultLayout();
-      await chrome.storage.local.set({
-        [keys.layout]: [mentions, { ...watch, type: teamId ? "channelWatch" : "dmWatch", teamId, channelId }],
-      });
+      await initialiseStoredDeckLayout(keys.layout, [mentions, { ...watch, type: teamId ? "channelWatch" : "dmWatch", teamId, channelId }]);
       if (!cancelled) setState({ scope, layoutKey: keys.layout });
     };
-    // Two newly opened tabs must not overwrite each other's initial channel selection.
-    const task = navigator.locks ? navigator.locks.request(keys.layout, resolve) : resolve();
-    void task.catch(error => {
+    // The extension worker initializes at most once across tabs.
+    void resolve().catch(error => {
       if (!cancelled) {
         setState({ scope, layoutKey: STORAGE_KEY, failed: true });
         void persistUiSetting(Promise.reject(error));

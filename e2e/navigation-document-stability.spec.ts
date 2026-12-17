@@ -215,7 +215,12 @@ test("post navigation keeps the deployment prefix for channel and reply routes",
     }, { origin, selector, click });
     // A cached card can render before its channel directory loads. With no slug,
     // the valid fallback is a permalink; let this test exercise the known channel.
-    await expect.poll(() => inDeck('[data-pane-id="watch"] [data-pane-members-toggle]')).toBe(true);
+    const title = '[data-pane-id="watch"] [data-pane-settings-toggle]';
+    await expect.poll(() => inDeck(title)).toBe(true);
+    await inDeck(title, true);
+    await expect.poll(() => inDeck('[data-pane-id="watch"] [data-pane-members-menu]')).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => inDeck('[data-pane-id="watch"] [data-pane-members-menu]')).toBe(false);
     await expect.poll(async () => inDeck('[data-pane-id="watch"] .deck-card--clickable:not(.deck-card--reply)')).toBe(true);
     const marker = await page.evaluate(() => {
       const value = crypto.randomUUID();

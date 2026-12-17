@@ -9,7 +9,7 @@ import { showPaneWidthGuides } from "./paneWidthGuides";
 import { MIN_PREFERRED_COLUMN_WIDTH, MAX_PREFERRED_COLUMN_WIDTH, normaliseAutoColumnWidth, normalisePreferredColumnWidth } from "./columnWidth";
 
 /** Resize only this frame during a gesture; persist once when the pointer is released. */
-export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, widthPreviewOnly, autoWidth, autoResizeBoundary, autoWorkspaceWidth, autoWidthLock, showPaneResizeGuide, reorder, onConfirmReorder, fullHeight, fullHeightOption, onResize }: {
+export function PaneFrame({ paneId, customTitle, onRename, getContainer, children, frameRef, className, width, focused, widthPreviewOnly, autoWidth, autoResizeBoundary, autoWorkspaceWidth, autoWidthLock, showPaneResizeGuide, reorder, reorderSource, onConfirmReorder, fullHeight, fullHeightOption, onResize }: {
   paneId: string;
   customTitle?: string;
   onRename: (title: string | undefined) => void;
@@ -26,6 +26,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
   autoWidthLock?: number;
   showPaneResizeGuide: boolean;
   reorder?: (arrow: string) => void;
+  reorderSource?: boolean;
   onConfirmReorder?: () => void;
   fullHeight?: boolean;
   fullHeightOption?: PaneFullHeightOption;
@@ -128,8 +129,9 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
       unlockAutoWidth: !widthPreviewOnly && autoWidth && autoWidthLock !== undefined ? () => onResize(undefined) : undefined,
     }}>{children}</PaneTitleContext.Provider>
     {reorder && <button type="button" className="deck-pane-order-grip" data-pane-order-grip=""
+      data-pane-order-source={reorderSource ? "" : undefined}
       aria-label={i18n.t("deck.paneReorderGrip", { name: customTitle ?? host.querySelector("h2")?.textContent?.trim() ?? "" })}
-      aria-description={i18n.t(fullHeight ? "deck.paneFullHeightReorderHint" : "deck.paneReorderHint") + " " + i18n.t("deck.paneReorderConfirmHint")}
+      aria-description={(reorderSource ? i18n.t("deck.paneReorderSource") + ". " : "") + i18n.t(fullHeight ? "deck.paneFullHeightReorderHint" : "deck.paneReorderHint") + " " + i18n.t("deck.paneReorderConfirmHint")}
       aria-keyshortcuts={(fullHeight ? "ArrowRight" : "ArrowLeft ArrowRight ArrowUp ArrowDown") + " Enter Space Escape"}
       onClick={event => {
         // Native keyboard and assistive-technology activation, not a pointer tap or drag.
@@ -149,7 +151,7 @@ export function PaneFrame({ paneId, customTitle, onRename, getContainer, childre
         }
       }}>
       <span className="deck-pane-order-handle" aria-hidden="true">
-        <PaneReorderGripIcon /><span>{i18n.t("deck.paneReorderDrag")}</span>
+        <PaneReorderGripIcon /><span>{i18n.t(reorderSource ? "deck.paneReorderSource" : "deck.paneReorderDrag")}</span>
       </span>
     </button>}
     {reordering && fullHeightOption && <button type="button"

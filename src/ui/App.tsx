@@ -40,9 +40,11 @@ import { startVisiblePolling } from "./visiblePolling";
 import { ColumnTypeIcon } from "./ColumnTypeIcon";
 import { preservePaneScroll } from "./paneScroll";
 import { usePaneReorder } from "./usePaneReorder";
+import { channelPanesNeedingTeam } from "./paneHeaderContext";
+import { describePaneMerge, mergeChannelPanes, splitChannelPanes } from "./paneMerge";
 import { useAddedPaneCue } from "./useAddedPaneCue";
 import { getFullHeightAutoColumnWidth, MIN_PREFERRED_COLUMN_WIDTH, shouldScrollFullHeightWorkspace } from "./columnWidth";
-import { movePaneRelative, movePaneByKey, paneRow, initialisePaneRows, balancePaneRows, occupiedPaneRows, compactExtraPaneRows, dropFullHeightPane, orderWithoutFullHeightPane, toggleFullHeightPane, swapPaneIntoFullHeight } from "./paneOrder";
+import { movePaneRelative, movePaneByKey, paneRow, initialisePaneRows, balancePaneRows, occupiedPaneRows, compactExtraPaneRows, dropFullHeightPane, orderWithoutFullHeightPane, toggleFullHeightPane, swapPaneIntoFullHeight, swapPaneSlots } from "./paneOrder";
 import { RowSplitter } from "./RowSplitter";
 import { normaliseRowSplit } from "./rowSplit";
 import { RowHeightHandle } from "./RowHeightHandle";
@@ -146,9 +148,11 @@ import {
   loadStoredJson,
   loadStoredNumber,
   normaliseColumns,
+  saveDeckLayoutMode,
   saveStoredJson,
   saveStoredNumber,
 } from "./storage";
+import { deckLayoutModeKey } from "../layoutStorageWriter";
 import { getProfileStorageKey, loadCurrentDeckProfile, PROFILES_STORAGE_KEY } from "./profiles";
 import { APP_VERSION } from "../version";
 import { usePostStyleNotice } from "./postStyleNotice";
@@ -3096,6 +3100,7 @@ function PostListItem({
   userDirectory,
   compactMode,
   renderMeta,
+  inlineMeta = false,
   groupAdjacentMeta = false,
   renderBody,
   renderActions,
@@ -3123,6 +3128,7 @@ function PostListItem({
   userDirectory: Record<string, MattermostUser>;
   compactMode: boolean;
   renderMeta?: (post: MattermostPost) => React.ReactNode;
+  inlineMeta?: boolean;
   groupAdjacentMeta?: boolean;
   renderBody?: (post: MattermostPost, options: { isVisible: boolean }) => React.ReactNode;
   renderActions?: (post: MattermostPost, onViewSurrounding?: OpenPostSurrounding) => React.ReactNode;
@@ -3275,10 +3281,12 @@ function PostListItem({
   const reactions = hasReactionData ? <PostReactions key={post.id + ":" + (currentUserId ?? "")}
     post={post} currentUserId={currentUserId} allowFetch={!deferRemoteContent} /> : null;
   const reactionsInReplyBody = feedReply && mattermostPostStyle;
+  const postMeta = renderDetails && !(groupAdjacentMeta && inSamePostRun) ? renderMeta?.(post) : null;
+  const compactWithContent = !isEmpty || !hasFiles || edited || postStatusBadges;
   const postBody = <>
       {(!isEmpty || !hasFiles || (compactMode && (edited || postStatusBadges))) ? (
         compactMode ? (
-          <CompactPostLine time={clock.relative(post.create_at, today)}
+          <CompactPostLine time={clock.relative(post.create_at, today)} source={inlineMeta ? postMeta : undefined}
             status={editedLabel || postStatusBadges ? <>{postStatusBadges}{editedLabel}</> : undefined}
             author={systemLabel ?? getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat)}
             authorColor={membershipNotice ? undefined : getCompactAuthorColor(post.user_id, currentUserId)}
@@ -3408,6 +3416,7 @@ function PostListItem({
                 : getUserLabel(userDirectory[post.user_id], post.user_id, nameFormat))}
             </span>
           </span>
+          {inlineMeta && postMeta}
         </div>
       ) : null}
       {groupedWithPrevious && (postStatusBadges || editedLabel) ? (
@@ -3420,7 +3429,7 @@ function PostListItem({
           {clock.time(post.create_at).replace(/[\u00a0\u202f]/g, " ")}
         </time>
       ) : null}
-      {renderMeta && !(groupAdjacentMeta && inSamePostRun) ? <div className="deck-card-meta">{renderMeta(post)}</div> : null}
+      {postMeta && (!inlineMeta || (compactMode && !compactWithContent)) ? <div className="deck-card-meta">{postMeta}</div> : null}
       {feedReply && (!compactMode || (isEmpty && hasFiles && !edited))
         ? <div className="deck-post-reply-body" data-deck-reply-body={replyLine}>{postBody}</div>
         : postBody}
@@ -3454,6 +3463,7 @@ function PostList({
   loadingMore = false,
   onLoadMore,
   renderMeta,
+  inlineMeta = false,
   groupAdjacentMeta = false,
   renderBody,
   renderActions,
@@ -3497,6 +3507,7 @@ function PostList({
   loadingMore?: boolean;
   onLoadMore?: () => void;
   renderMeta?: (post: MattermostPost) => React.ReactNode;
+  inlineMeta?: boolean;
   groupAdjacentMeta?: boolean;
   renderBody?: (post: MattermostPost, options: { isVisible: boolean }) => React.ReactNode;
   renderActions?: (post: MattermostPost, onViewSurrounding?: OpenPostSurrounding) => React.ReactNode;
@@ -3853,6 +3864,7 @@ function PostList({
         userDirectory={userDirectory}
         compactMode={compactMode}
         renderMeta={renderMeta}
+        inlineMeta={inlineMeta}
         groupAdjacentMeta={groupAdjacentMeta}
         renderBody={filterQuery ? filteredRenderBody : renderBody}
         renderActions={renderActions}
@@ -7590,7 +7602,7 @@ function PinnedPostList({ posts, ensureUsers, ...list }: Pick<React.ComponentPro
 
 function MergedWatchColumn({
   column, currentUserId, realtimeEnabled, teams, userDirectory, ensureUsers, postedEvents, deletedPostIds,
-  reconnectNonce, pollingIntervalSeconds, onUpdate, onRemove, onOpenPost, postClickAction, compactMode,
+  reconnectNonce, pollingIntervalSeconds, onUpdate, onRemove, onSplit, onOpenPost, postClickAction, compactMode,
   columnColors, showImagePreviews, language, reversedPostOrder, alwaysFollowNewPosts, highlightTerms, isFocusedPane, onToggleFocus,
 }: {
   column: DeckColumn;
@@ -7605,6 +7617,7 @@ function MergedWatchColumn({
   pollingIntervalSeconds: number;
   onUpdate: (id: string, patch: Partial<Pick<DeckColumn, "teamId" | "channelIds" | "teamLabel">>) => void;
   onRemove: (id: string) => void;
+  onSplit?: (id: string, source: string | "all", labels: ReadonlyMap<string, string>) => void;
   onOpenPost: (post: MattermostPost, target?: OpenPostTarget) => void;
   postClickAction: PostClickAction;
   compactMode: boolean;
@@ -7659,6 +7672,22 @@ function MergedWatchColumn({
     .sort((a, b) => a.label.localeCompare(b.label, language)), [feed.channels, language, selected]);
   const selectedTitle = t("deck.mergedWatchSelected", { count: feed.selectedChannels.length });
   const labelFor = (channel: MattermostChannel) => channel.display_name || channel.name;
+  const [sourceMenu, setSourceMenu] = useState<string | null>(null);
+  const sourceMenuAction = useRef<HTMLButtonElement>(null);
+  const sourceMenuTrigger = useRef<HTMLButtonElement>(null);
+  const sourceHeadingId = React.useId();
+  useLayoutEffect(() => { setSourceMenu(null); }, [column, paneHeader.showControls]);
+  useLayoutEffect(() => {
+    if (sourceMenu) sourceMenuAction.current?.focus({ preventScroll: true });
+  }, [sourceMenu]);
+  const canSplit = !!onSplit && !!enabledTeam && feed.authorised && selected.length > 1 &&
+    selected.every(id => channelById.has(id) && !feed.unavailableChannelIds.has(id)) &&
+    !feed.rosterError;
+  const splitUnavailable = selected.length > 1 && !canSplit && !!onSplit;
+  const splitUnavailableHint = React.useId();
+  const split = (source: string | "all") => {
+    if (canSplit) onSplit?.(column.id, source, new Map(feed.selectedChannels.map(channel => [channel.id, labelFor(channel)])));
+  };
   const sourcesUnavailable = feed.sourcesFailed || feed.authorised && !feed.selectedChannels.length;
   const emptyMessage = activeChannelId ? t("deck.mergedWatchFilterEmpty")
     : sourcesUnavailable ? t("deck.mergedWatchUnavailable") : t("deck.mergedWatchEmpty");
@@ -7678,7 +7707,29 @@ function MergedWatchColumn({
         <PaneTitle title={title} {...paneHeader.titleProps} paused={paused}>
           <span className="deck-title-with-icon"><ColumnTypeBadge type={column.type} /><span>{title}</span></span>
         </PaneTitle>
-        <p>{selectedTitle}</p>
+        {feed.selectedChannels.length > 0 ? <div className="deck-merged-watch-filter-slot" data-many={feed.selectedChannels.length > 4 || undefined}>
+          <div className="deck-merged-watch-chips deck-merged-watch-chips--header" role="group"
+          aria-label={t("deck.mergedWatchFilterByChannel")}>
+          <button type="button" className="deck-merged-watch-chip deck-merged-watch-filter"
+            data-merged-watch-filter="all" aria-pressed={activeChannelId === null}
+            onClick={() => setChannelFilter(null)}><span>{t("deck.mergedWatchFilterAll")}</span></button>
+          {feed.selectedChannels.map(channel => <button key={channel.id} type="button"
+            data-merged-watch-channel-id={channel.id} data-merged-watch-filter={channel.id}
+            className="deck-merged-watch-chip deck-merged-watch-filter" data-deck-tooltip={labelFor(channel)}
+            aria-pressed={activeChannelId === channel.id} disabled={feed.unavailableChannelIds.has(channel.id)}
+            onClick={() => setChannelFilter({ scope: filterScope, channelId: channel.id })}><span># {labelFor(channel)}</span></button>)}
+        </div>
+          <select className="deck-merged-watch-filter-select" value={activeChannelId ?? ""}
+            aria-label={t("deck.mergedWatchFilterByChannel")}
+            onChange={event => {
+              const channelId = event.currentTarget.value;
+              setChannelFilter(channelId ? { scope: filterScope, channelId } : null);
+            }}>
+            <option value="">{t("deck.mergedWatchFilterAll")}</option>
+            {feed.selectedChannels.map(channel => <option key={channel.id} value={channel.id}
+              disabled={feed.unavailableChannelIds.has(channel.id)}># {labelFor(channel)}</option>)}
+          </select>
+        </div> : <p>{selectedTitle}</p>}
       </div>
       <div className="deck-column-actions">
         <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />
@@ -7697,13 +7748,62 @@ function MergedWatchColumn({
               const next = teams.find(candidate => candidate.id === id);
               onUpdate(column.id, { teamId: next?.id, teamLabel: next ? next.display_name || next.name : undefined, channelIds: [] });
             }} />
-            {selected.length > 0 && <div className="deck-merged-watch-chips" role="group" aria-label={selectedTitle}>
-              {feed.selectedChannels.map(channel => <button type="button" key={channel.id}
-                className="deck-merged-watch-chip deck-merged-watch-chip--remove" data-deck-tooltip={labelFor(channel)}
-                onClick={() => onUpdate(column.id, { channelIds: selected.filter(id => id !== channel.id) })}
-                aria-label={t("deck.mergedWatchRemoveChannel", { name: labelFor(channel) })}>
-                <span># {labelFor(channel)}</span><CloseIcon />
-              </button>)}
+            {selected.length > 0 && <div className="deck-merged-watch-sources" role="group" aria-labelledby={sourceHeadingId}>
+              <strong className="deck-merged-watch-source-heading" id={sourceHeadingId}>
+                {t("deck.mergedWatchSourceHeading", { count: selected.length })}
+              </strong>
+              {feed.selectedChannels.map(channel => <div className="deck-merged-watch-source" key={channel.id}>
+                <span className="deck-merged-watch-source-name" data-deck-tooltip={labelFor(channel)}># {labelFor(channel)}</span>
+                {selected.length > 1 && <button type="button" className="deck-merged-watch-source-split"
+                  disabled={!canSplit} data-merged-watch-split={channel.id}
+                  aria-describedby={splitUnavailable ? splitUnavailableHint : undefined}
+                  aria-label={t("deck.mergedWatchSplitChannel", { name: labelFor(channel) })}
+                  onClick={() => split(channel.id)}>{t("deck.mergedWatchSplitOne")}</button>}
+                <div className={`deck-merged-watch-source-menu${sourceMenu === channel.id ? " deck-merged-watch-source-menu--open" : ""}`}
+                  onBlur={event => {
+                    if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget)) setSourceMenu(current => current === channel.id ? null : current);
+                  }}
+                  onKeyDown={event => {
+                    if (sourceMenu !== channel.id || event.key !== "Escape") return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    sourceMenuTrigger.current?.focus({ preventScroll: true });
+                    setSourceMenu(null);
+                  }}>
+                  <button type="button" className="deck-merged-watch-source-more" aria-haspopup="menu"
+                    data-merged-watch-source-menu={channel.id} aria-expanded={sourceMenu === channel.id}
+                    aria-controls={sourceMenu === channel.id ? `${sourceHeadingId}-${channel.id}-actions` : undefined}
+                    aria-label={t("deck.mergedWatchSourceActions", { name: labelFor(channel) })}
+                    onKeyDown={event => {
+                      if (event.key !== "ArrowDown" || sourceMenu === channel.id) return;
+                      event.preventDefault();
+                      sourceMenuTrigger.current = event.currentTarget;
+                      setSourceMenu(channel.id);
+                    }}
+                    onClick={event => {
+                      sourceMenuTrigger.current = event.currentTarget;
+                      setSourceMenu(current => current === channel.id ? null : channel.id);
+                    }}><span aria-hidden="true">⋯</span></button>
+                  {sourceMenu === channel.id && <div role="menu" className="deck-merged-watch-source-menu-popover"
+                    id={`${sourceHeadingId}-${channel.id}-actions`}
+                    aria-label={t("deck.mergedWatchSourceActions", { name: labelFor(channel) })}>
+                    <button type="button" role="menuitem" ref={sourceMenuAction} data-merged-watch-remove={channel.id}
+                      onClick={() => {
+                        paneHeader.controlsToggleRef.current?.focus({ preventScroll: true });
+                        setSourceMenu(null);
+                        onUpdate(column.id, { channelIds: selected.filter(id => id !== channel.id) });
+                      }}>{t("deck.mergedWatchStopWatching")}</button>
+                  </div>}
+                </div>
+              </div>)}
+              {selected.length > 1 && <button type="button" className="deck-merged-watch-source-split deck-merged-watch-source-split--all"
+                data-merged-watch-split="all" disabled={!canSplit}
+                aria-describedby={splitUnavailable ? splitUnavailableHint : undefined}
+                onClick={() => split("all")}>{t("deck.mergedWatchSplitAll", { count: selected.length })}</button>}
+              {canSplit && <small className="deck-merged-watch-split-unavailable">{t("deck.mergedWatchSplitKeepsWatching")}</small>}
+              {splitUnavailable && <small className="deck-merged-watch-split-unavailable" id={splitUnavailableHint}>
+                {t("deck.mergedWatchSplitUnavailable")}
+              </small>}
               {feed.authorised && feed.selectedChannels.length < selected.length && <button type="button"
                 className="deck-button deck-button--secondary" onClick={() =>
                   onUpdate(column.id, { channelIds: feed.selectedChannels.map(channel => channel.id) })}>
@@ -7729,17 +7829,6 @@ function MergedWatchColumn({
       </PaneSettingsPopover>}
       <div className="deck-channel-feed">
         <PaneSearchField search={paneSearch} icon={<SearchIcon />} closeIcon={<CloseIcon />} />
-        {feed.selectedChannels.length > 0 && <div className="deck-merged-watch-chips deck-merged-watch-chips--header" role="group"
-          aria-label={t("deck.mergedWatchFilterByChannel")}>
-          <button type="button" className="deck-merged-watch-chip deck-merged-watch-filter"
-            data-merged-watch-filter="all" aria-pressed={activeChannelId === null}
-            onClick={() => setChannelFilter(null)}><span>{t("deck.mergedWatchFilterAll")}</span></button>
-          {feed.selectedChannels.map(channel => <button key={channel.id} type="button"
-            data-merged-watch-channel-id={channel.id} data-merged-watch-filter={channel.id}
-            className="deck-merged-watch-chip deck-merged-watch-filter" data-deck-tooltip={labelFor(channel)}
-            aria-pressed={activeChannelId === channel.id} disabled={feed.unavailableChannelIds.has(channel.id)}
-            onClick={() => setChannelFilter({ scope: filterScope, channelId: channel.id })}><span># {labelFor(channel)}</span></button>)}
-        </div>}
         {feed.rosterError ? <PaneErrorState title={text.failedToLoadChannels}
           error={getLocalizedApiErrorMessage(feed.rosterError, text.failedToLoadChannels)} onRetry={requestRefresh} />
           : (!enabledTeam || !selected.length) ? <div className="deck-pane-setup-empty">
@@ -7759,7 +7848,7 @@ function MergedWatchColumn({
               userDirectory={userDirectory} compactMode={compactMode} showImagePreviews={showImagePreviews}
               postClickAction={postClickAction} language={language} highlightTerms={highlightTerms}
               currentUserId={currentUserId} disclosureTarget={`merged:${enabledTeam}:${selected.join(",")}`}
-              reversedPostOrder={reversedPostOrder} suppressEndState groupAdjacentMeta listId={`mattermost-deck-merged-${column.id}`}
+              reversedPostOrder={reversedPostOrder} suppressEndState groupAdjacentMeta inlineMeta listId={`mattermost-deck-merged-${column.id}`}
               floatingNewPosts alwaysFollowNewPosts={alwaysFollowNewPosts}
               liveNoticeScope={JSON.stringify([filterScope, selected, activeChannelId])}
               renderMeta={post => {
@@ -7778,6 +7867,7 @@ function ChannelWatchColumn({
   column,
   mode,
   shareWithMergedWatch = false,
+  showTeamInHeading = false,
   currentUserId,
   currentTeamId,
   currentChannelId,
@@ -7810,6 +7900,7 @@ function ChannelWatchColumn({
   column: DeckColumn;
   mode: "channel" | "dm";
   shareWithMergedWatch?: boolean;
+  showTeamInHeading?: boolean;
   currentUserId: string | null;
   currentTeamId?: string;
   currentChannelId?: string;
@@ -8096,6 +8187,7 @@ function ChannelWatchColumn({
   const memberPopoverOpen = showMembers && memberScope !== null && openedMemberScope === memberScope;
   const toggleMembers = () => {
     setOpenedMemberScope(memberScope);
+    setShowControls(false);
     setShowMembers(current => !current);
   };
   const handleMembersKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -8108,10 +8200,10 @@ function ChannelWatchColumn({
   };
 
   useEffect(() => {
-    if (memberScope && memberChannelId && currentUserId) {
+    if ((showControls || memberPopoverOpen) && memberScope && memberChannelId && currentUserId) {
       void getWatchedChannelMemberCount(currentUserId, memberChannelId);
     }
-  }, [currentUserId, memberChannelId, memberScope]);
+  }, [currentUserId, memberChannelId, memberScope, memberPopoverOpen, showControls]);
 
   useEffect(() => {
     if (showMembers && !memberPopoverOpen) setShowMembers(false);
@@ -8121,6 +8213,10 @@ function ChannelWatchColumn({
     : column.channelId ? column.channelLabel : undefined;
   const selectedChannelKindLabel = getChannelKindLabel(selectedChannel);
   const selectedTeamLabel = selectedTeam ? selectedTeam.display_name || selectedTeam.name : column.teamId ? column.teamLabel : undefined;
+  const showSubtitle = mode === "dm" || !selectedChannelLabel || showTeamInHeading;
+  const subtitle = mode === "dm"
+    ? (selectedChannel ? selectedChannelKindLabel ?? text.directMessage : text.pickDmOrGroup)
+    : (selectedChannel || column.channelId ? selectedTeamLabel ?? text.unknownTeam : text.pickTeamAndChannel);
   const canWatchCurrentChannel = mode === "channel" && !column.channelId &&
     Boolean(currentChannelId && currentTeamId) &&
     (!column.teamId || column.teamId === currentTeamId) &&
@@ -8385,12 +8481,13 @@ function ChannelWatchColumn({
       className={`deck-column deck-column--${mode === "dm" ? "dm" : "channel"}${isFocusedPane ? " deck-column--pane-focused" : ""}`}
       style={getColumnAccentStyle(column.type, columnColors)}
     >
-      <header className="deck-column-header">
+      <header className="deck-column-header" data-pane-single-line={mode === "channel" && !showSubtitle || undefined}>
         <div className="deck-column-heading">
           <div className={mode === "channel" ? "deck-channel-heading-line" : undefined}>
             <PaneTitle title={selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch)}
               {...paneHeader.titleProps}
               paused={paused}
+              headingContext={mode === "channel" && showTeamInHeading ? subtitle : undefined}
               beforeRename={() => { paneHeader.titleProps.beforeRename(); setShowMembers(false); }}>
             <span className="deck-title-with-icon">
               {mode === "channel" && memberChannel?.type === "P"
@@ -8399,33 +8496,13 @@ function ChannelWatchColumn({
               <span>{selectedChannelLabel ?? (mode === "dm" ? text.addDmWatch : text.addChannelWatch)}</span>
             </span>
           </PaneTitle>
-            {memberChannel && <button type="button" className="deck-channel-members-trigger"
-              data-pane-members-toggle="" aria-haspopup="dialog" aria-expanded={memberPopoverOpen}
-              aria-controls={memberPopoverOpen ? paneSettingsDomId(membersPopoverId) : undefined}
-              aria-label={membersLabel} onClick={toggleMembers} onKeyDown={handleMembersKeyDown}>
-              <ChannelPaneGlyph name="members" />
-              {memberCount !== null && <span>{memberCount > 999 ? "999+" : formattedMemberCount}</span>}
-            </button>}
           </div>
-          <p
-            data-deck-tooltip={
-              selectedChannel
-                ? mode === "dm"
-                  ? selectedChannelKindLabel ?? text.directMessage
-                  : selectedTeamLabel ?? text.unknownTeam
-                : mode === "dm"
-                  ? text.pickDmOrGroup
-                  : text.pickTeamAndChannel
-            }
+          {showSubtitle && <p
+            data-pane-channel-subtitle=""
+            data-deck-tooltip={subtitle}
           >
-            {selectedChannel
-              ? mode === "dm"
-                ? selectedChannelKindLabel ?? text.directMessage
-                : selectedTeamLabel ?? text.unknownTeam
-              : mode === "dm"
-                ? text.pickDmOrGroup
-                : text.pickTeamAndChannel}
-          </p>
+            {subtitle}
+          </p>}
         </div>
         <div className="deck-column-actions">
           {!pinsOpen && <PaneSearchToggle search={paneSearch} icon={<SearchIcon />} />}
@@ -8522,6 +8599,9 @@ function ChannelWatchColumn({
               />
             ) : null}
 
+            {mode === "channel" && selectedTeamLabel && <div className="deck-pane-team-context" data-pane-team-context="">
+              <span>{text.teamLabel}</span><strong>{selectedTeamLabel}</strong>
+            </div>}
             {memberChannel && currentUserId && selectedTeam && <ChannelPaneDetails key={memberScope}
               channel={memberChannel} teamName={selectedTeam.name} onOpen={() => setShowControls(false)}
               membersAction={<button type="button" className="deck-channel-details-action deck-channel-members-menu-action"
@@ -9835,7 +9915,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [mentionsLastReadAt, setMentionsLastReadAt] = useMentionsLastReadAt();
   const postStyleNotice = usePostStyleNotice();
   const initialLayout = useInitialLayout(cacheServerScope, state.userId, state.status === "ready", state.currentTeamId, state.currentChannelId);
-  const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn, refreshLayout] = useDeckLayout(initialLayout.layoutKey, initialLayout.failed, initialLayout.waitingForChannel);
+  const [columns, addColumn, removeColumn, updateColumn, moveColumnInOrder, replaceColumns, reorderColumn, refreshLayout, restoreLayout] = useDeckLayout(initialLayout.layoutKey, initialLayout.failed, initialLayout.waitingForChannel);
   const hasMentions = Boolean(columns?.some(column => column.type === "mentions"));
   const deletionReviewPrefix = state.userId && !state.sessionExpired ? reviewPrefix(cacheServerScope, state.userId) : null;
   const handledReviewDeletions = useMemo(() => new Set<string>(), [deletionReviewPrefix]);
@@ -9884,7 +9964,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const [layoutDimensionsReady, setLayoutDimensionsReady] = useState(false);
   const [rowSplit, setRowSplit] = useState(50);
   const [rowHeights, setRowHeights] = useState<Array<number | null>>([]);
-  const layoutModeKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:mode` : "mattermostDeck.layoutMode.v1";
+  const layoutModeKey = deckLayoutModeKey(initialLayout.layoutKey ?? STORAGE_KEY);
   const rowSplitKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:rowSplit` : "mattermostDeck.rowSplit.v1";
   const rowHeightKey = initialLayout.layoutKey && initialLayout.layoutKey !== STORAGE_KEY ? `${initialLayout.layoutKey}:rowHeights` : "mattermostDeck.rowHeights.v1";
   const paneWidthPreferences = usePaneWidthPreferences(initialLayout.layoutKey);
@@ -9922,8 +10002,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       (panes, options) => movePaneRelative(panes, id, neighbor.id, direction === "right", source.row, options)));
   };
   const changeLayoutMode = (mode: "row" | "twoRows") => {
+    if (!initialLayout.layoutKey) return;
     setLayoutMode(mode);
-    void persistUiSetting(saveStoredJson(layoutModeKey, mode));
+    void persistUiSetting(saveDeckLayoutMode(initialLayout.layoutKey, mode));
   };
   const savePaneWidthMode = async (enabled: boolean, locks: "keep" | "reset") => {
     await paneWidthPreferences.commit({ operation: "set", automatic: enabled, locks });
@@ -10178,11 +10259,16 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const paneSettingsContext = useMemo(() => ({ id: paneSettingsId, setId: setPaneSettingsId }), [paneSettingsId]);
   const [reorderDraft, setReorderDraft] = useState<{
     key: string; from: string; returnTo: "pane" | "views" | "actions"; columns: DeckColumn[];
+    selectedSource?: string;
+    merge?: { base: DeckColumn[]; source: string; target: string; count: number };
+    hasPairSwap?: true;
     lastAdded?: { id: string; needsSetup: boolean };
     keyboardFocus?: { id: string };
   } | null>(null);
   const reorderReturnFocus = useRef<Pick<NonNullable<typeof reorderDraft>, "from" | "returnTo"> | null>(null);
   const displayedReorderCommit = useRef<DeckColumn[] | null>(null);
+  const reorderSavePending = useRef(false);
+  const [savingReorder, setSavingReorder] = useState(false);
   const reorderKey = JSON.stringify([initialLayout.layoutKey, layoutMode, (columns ?? []).map(column => [column.id, column.row, column.fullHeight])]);
   const activeReorder = reorderDraft?.key === reorderKey && effectiveDrawerOpen && !focusedColumnId ? reorderDraft : null;
   const autoWidthTrialScope = layoutModeReady && columns && columns.length > 1 && !autoFitPaneWidths &&
@@ -10224,6 +10310,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   };
   const displayedColumns = useMemo(() => {
     if (!activeReorder || !columns) return columns ?? [];
+    // A staged merge changes pane identity, not just position. Keep that
+    // draft intact and compare its original layout atomically on Done.
+    if (activeReorder.merge) return activeReorder.columns;
     const latest = new Map(columns.map(column => [column.id, column]));
     return activeReorder.columns.map(column => {
       const live = latest.get(column.id) ?? column;
@@ -10231,6 +10320,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
         : { ...live, row: column.row, fullHeight: column.fullHeight };
     });
   }, [activeReorder, columns]);
+  const channelTeamDisambiguation = useMemo(() => channelPanesNeedingTeam(displayedColumns), [displayedColumns]);
   const configuredFullHeightPaneId = displayedColumns.find(column => column.fullHeight)?.id ?? null;
   const allowFullHeight = layoutModeReady && layoutMode === "twoRows" && !focusedColumnId && displayedColumns.length > 1;
   // The outer scroller now keeps both sides reachable at every open rail width.
@@ -10262,7 +10352,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const changeFullHeightPane = (id: string) => {
     if (!allowFullHeight || !columns) return;
     if (activeReorder) {
-      setReorderDraft(draft => draft?.key === reorderKey ? { ...draft, columns: toggleFullHeightPane(draft.columns, id) } : draft);
+      setReorderDraft(draft => draft?.key === reorderKey ? { ...draft, selectedSource: id, columns: toggleFullHeightPane(draft.columns, id) } : draft);
       return;
     }
     setPaneSettingsId(null);
@@ -10272,7 +10362,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
   const reorderEntry = {
     enabled: layoutModeReady && Boolean(columns && columns.length > 1),
     start: (id?: string, returnTo: "pane" | "views" | "actions" = "pane") => {
-      if (!columns || columns.length < 2 || !layoutModeReady) return;
+      if (!columns || columns.length < 2 || !layoutModeReady || reorderSavePending.current) return;
       const viewport = scrollWrapRef.current?.getBoundingClientRect();
       const visible = viewport && columns.find(column => {
         const pane = columnRefs.current[column.id]?.getBoundingClientRect();
@@ -10290,29 +10380,51 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     },
   };
   const finishReorder = (save: boolean) => {
-    if (!activeReorder) return;
+    if (!activeReorder || reorderSavePending.current) return;
     const { from, returnTo } = activeReorder;
-    const draftChanged = activeReorder.columns.some((column, index) =>
+    const draftChanged = activeReorder.columns.length !== columns?.length || activeReorder.columns.some((column, index) =>
       column.id !== columns?.[index]?.id || column.row !== columns?.[index]?.row || column.fullHeight !== columns?.[index]?.fullHeight);
-    reorderReturnFocus.current = { from, returnTo };
-    if (save && draftChanged) {
-      // This exact array already owns the visible draft positions.
-      displayedReorderCommit.current = displayedColumns;
-      replaceColumns(displayedColumns);
-      if (activeReorder.lastAdded) {
+    const close = (saved: boolean) => {
+      reorderReturnFocus.current = { from, returnTo };
+      if (saved && activeReorder.lastAdded) {
         setPendingScrollColumnId(activeReorder.lastAdded.id);
         if (activeReorder.lastAdded.needsSetup) {
           reorderReturnFocus.current = null;
           setPaneSettingsId(activeReorder.lastAdded.id);
         }
       }
+      setShowRailAddMenu(false);
+      setReorderDraft(draft => draft?.key === activeReorder.key ? null : draft);
+    };
+    if (save && draftChanged && columns) {
+      // Keep the visible order until storage accepts or rejects the draft.
+      displayedReorderCommit.current = displayedColumns;
+      if (activeReorder.merge || activeReorder.hasPairSwap) {
+        reorderSavePending.current = true;
+        setSavingReorder(true);
+        const pending = activeReorder.merge
+          ? saveStagedPaneMerge(activeReorder.merge, displayedColumns)
+          : saveGuardedPaneEdit(columns, displayedColumns);
+        void pending.then(result => {
+          if (result !== "restored") displayedReorderCommit.current = null;
+          // A transport failure does not prove this draft is out of date.
+          // Retain it so Done can be retried. A confirmed conflict closes it.
+          if (result !== "failed" && livePaneMergeScope.current === paneMergeScope) close(result === "restored");
+        }).finally(() => {
+          reorderSavePending.current = false;
+          setSavingReorder(false);
+        });
+        return;
+      }
+      replaceColumns(displayedColumns);
+      close(true);
+      return;
     }
-    setShowRailAddMenu(false);
-    setReorderDraft(null);
+    close(false);
   };
   useEffect(() => {
-    if (reorderDraft && (reorderDraft.key !== reorderKey || !effectiveDrawerOpen)) setReorderDraft(null);
-  }, [reorderDraft, reorderKey, effectiveDrawerOpen]);
+    if (reorderDraft && (!effectiveDrawerOpen || (!reorderSavePending.current && reorderDraft.key !== reorderKey))) setReorderDraft(null);
+  }, [reorderDraft, reorderKey, effectiveDrawerOpen, savingReorder]);
   const addedReorderPane = activeReorder?.lastAdded?.id;
   const reorderFocusId = addedReorderPane ?? activeReorder?.from;
   useLayoutEffect(() => {
@@ -10330,7 +10442,102 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
     });
     return () => cancelAnimationFrame(frame);
   }, [reorderFocusId, addedReorderPane]);
-  const paneReorder = usePaneReorder(!focusedColumnId, (source, target, after, row) => {
+  const paneMergeScopeFor = (mode: typeof layoutMode) => JSON.stringify([initialLayout.layoutKey, state.userId, mode, deckSettings.activeProfileId]);
+  const paneMergeScope = paneMergeScopeFor(layoutMode);
+  const [paneMergeUndo, setPaneMergeUndo] = useState<{
+    scope: string; before: DeckColumn[]; after: DeckColumn[]; source: string; target: string; count: number; split?: true; staged?: true;
+  } | null>(null);
+  const [paneUndoConflict, setPaneUndoConflict] = useState<{ scope: string; kind: "save" | "undo" } | null>(null);
+  const [undoingPaneEdit, setUndoingPaneEdit] = useState(false);
+  const paneUndoBusy = useRef(false);
+  const currentPaneUndo = useRef<typeof paneMergeUndo>(null);
+  const paneMergeFocus = useRef<string | null>(null);
+  const paneMergeGestureScope = useMemo(() =>
+    JSON.stringify([paneMergeScope, Boolean(activeReorder), displayedColumns.map(
+      ({ id, type, row, fullHeight, teamId, channelId, channelIds }) =>
+        [id, type, row, fullHeight, teamId, channelId, channelIds],
+    )]),
+  [paneMergeScope, Boolean(activeReorder), displayedColumns]);
+  const livePaneMergeScope = useRef(paneMergeScope);
+  livePaneMergeScope.current = paneMergeScope;
+  const reconcilePaneConflict = (kind: "save" | "undo", isCurrent: () => boolean) => {
+    setPaneUndoConflict({ scope: paneMergeScope, kind });
+    void persistUiSetting(refreshLayout(mode => {
+      setPaneUndoConflict({ scope: paneMergeScopeFor(mode), kind });
+      setLayoutMode(mode);
+    }, isCurrent));
+  };
+  // A gesture is computed against this tab’s pane list. Use the same guarded
+  // writer as Undo so another tab’s completed edit cannot be lost.
+  const saveGuardedPaneEdit = (base: DeckColumn[], next: DeckColumn[], onSaved: () => void = () => {}) => {
+    const isCurrent = () => livePaneMergeScope.current === paneMergeScope;
+    setPaneUndoConflict(null);
+    return restoreLayout(layoutModeKey, layoutMode, base, next, isCurrent, onSaved).then(result => {
+      if (result === "changed" && isCurrent()) {
+        reconcilePaneConflict("save", isCurrent);
+      }
+      return isCurrent() ? result : "cancelled" as const;
+    }).catch(error => {
+      void persistUiSetting(Promise.reject(error));
+      return "failed" as const;
+    });
+  };
+  const saveStagedPaneMerge = (merge: NonNullable<NonNullable<typeof reorderDraft>["merge"]>, next: DeckColumn[]) => {
+    return saveGuardedPaneEdit(merge.base, next, () => {
+      paneMergeFocus.current = merge.target;
+      setPaneMergeUndo({ scope: paneMergeScope, before: merge.base, after: next,
+        source: merge.source, target: merge.target, count: merge.count, staged: true });
+    });
+  };
+  const canUndoPaneMerge = paneMergeUndo?.scope === paneMergeScope && paneMergeUndo.after === columns;
+  currentPaneUndo.current = canUndoPaneMerge ? paneMergeUndo : null;
+  useEffect(() => {
+    if (paneMergeUndo && !canUndoPaneMerge) setPaneMergeUndo(null);
+  }, [paneMergeUndo, canUndoPaneMerge]);
+  const undoPaneEdit = async () => {
+    const request = currentPaneUndo.current;
+    if (!request || paneUndoBusy.current) return;
+    paneUndoBusy.current = true;
+    setUndoingPaneEdit(true);
+    try {
+      const result = await restoreLayout(layoutModeKey, layoutMode, request.after, request.before,
+        () => currentPaneUndo.current === request, () => { paneMergeFocus.current = request.source; });
+      if (result === "changed" && currentPaneUndo.current === request) {
+        reconcilePaneConflict("undo", () => livePaneMergeScope.current === request.scope);
+      }
+    } catch (error) {
+      void persistUiSetting(Promise.reject(error));
+    } finally {
+      setPaneMergeUndo(current => current === request ? null : current);
+      paneUndoBusy.current = false;
+      setUndoingPaneEdit(false);
+    }
+  };
+  useLayoutEffect(() => {
+    if (!paneMergeFocus.current) return;
+    const target = paneMergeFocus.current;
+    paneMergeFocus.current = null;
+    // PaneFrame repositions its portal hosts after a layout change; moving
+    // a focused DOM node can blur it. Restore focus once those writes settle.
+    const frame = requestAnimationFrame(() => {
+      const title = columnRefs.current[target]?.querySelector<HTMLButtonElement>("[data-pane-reorder-trigger]");
+      title?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [columns]);
+  const splitMergedWatch = (paneId: string, source: string | "all", labels: ReadonlyMap<string, string>) => {
+    if (!columns || activeReorder) return;
+    const next = splitChannelPanes(columns, paneId, source, labels, layoutMode === "twoRows");
+    if (next === columns) return;
+    saveGuardedPaneEdit(columns, next, () => {
+      setPaneMergeUndo({ scope: paneMergeScope, before: columns, after: next,
+        source: paneId, target: paneId, count: next.length - columns.length, split: true });
+      setPaneSettingsId(null);
+      if (focusedColumnId) setFocusedColumnId(null);
+      paneMergeFocus.current = paneId;
+    });
+  };
+  const paneReorder = usePaneReorder(!focusedColumnId && !savingReorder, (source, target, after, row) => {
     const move = (list: DeckColumn[]) => source === fullHeightPaneId && activeReorder
       ? dropFullHeightPane(list, source, target, after, row)
       : orderWithoutFullHeightPane(list, fullHeightPaneId, (panes, options) => movePaneRelative(panes, source, target, after, row, options));
@@ -10339,16 +10546,67 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
       else reorderColumn(source, target, after, row);
       return;
     }
-    setReorderDraft(draft => draft?.key === reorderKey ? { ...draft, columns: move(draft.columns) } : draft);
+    setReorderDraft(draft => draft?.key === reorderKey ? { ...draft, selectedSource: source, columns: move(draft.columns) } : draft);
   }, activeReorder ? () => finishReorder(false) : undefined, fullHeightPaneId ? (source, target) => {
     if (target !== fullHeightPaneId) return;
     if (activeReorder) {
       setReorderDraft(draft => draft?.key === reorderKey
-        ? { ...draft, columns: swapPaneIntoFullHeight(draft.columns, source, target) } : draft);
+        ? { ...draft, selectedSource: source, columns: swapPaneIntoFullHeight(draft.columns, source, target) } : draft);
     } else if (columns) {
       // A direct header drag commits on drop, just like other direct moves.
       replaceColumns(swapPaneIntoFullHeight(columns, source, target));
     }
+  } : undefined, columns && !previewAutoWidth ? {
+    scope: paneMergeGestureScope,
+    targets(source) {
+      const from = displayedColumns.find(column => column.id === source);
+      const eligible = new Map<string, number | "duplicate">();
+      // Resolve legal destinations once per gesture rather than parsing
+      // channel selections and walking the layout on each pointer frame.
+      if (!from) return eligible;
+      for (const to of displayedColumns) {
+        const result = describePaneMerge(from, to);
+        if (result === "duplicate") eligible.set(to.id, result);
+        else if (result) eligible.set(to.id, result.length);
+      }
+      return eligible;
+    },
+    commit(source, target, action) {
+      if (reorderSavePending.current) return;
+      if (activeReorder) {
+        const next = action === "swap"
+          ? swapPaneSlots(displayedColumns, source, target, layoutMode === "twoRows")
+          : mergeChannelPanes(displayedColumns, source, target);
+        if (next === displayedColumns) return;
+        const focus = action === "merge" ? target : source;
+        const merge = action === "merge" ? {
+          base: activeReorder.merge?.base ?? columns, source, target,
+          count: next.find(column => column.id === target)?.channelIds?.length ?? 0,
+        } : activeReorder.merge;
+        setReorderDraft(draft => draft?.key === reorderKey ? { ...draft, columns: next, merge,
+          hasPairSwap: action === "swap" ? true : draft.hasPairSwap,
+          selectedSource: action === "merge" ? undefined : source, keyboardFocus: { id: focus },
+          lastAdded: action === "merge" && draft.lastAdded?.id === source ? undefined : draft.lastAdded } : draft);
+        return;
+      }
+      if (action === "swap") {
+        const next = swapPaneSlots(columns, source, target, layoutMode === "twoRows");
+        if (next === columns) return;
+        saveGuardedPaneEdit(columns, next, () => { paneMergeFocus.current = source; });
+        return;
+      }
+      const next = mergeChannelPanes(columns, source, target);
+      if (next === columns) return;
+      const count = next.find(column => column.id === target)?.channelIds?.length ?? 0;
+      saveGuardedPaneEdit(columns, next, () => {
+        setPaneMergeUndo({ scope: paneMergeScope, before: columns, after: next, source, target, count });
+        setPaneSettingsId(null);
+        paneMergeFocus.current = target;
+      });
+    },
+  } : undefined, activeReorder ? source => {
+    setReorderDraft(draft => draft?.key === reorderKey && draft.selectedSource !== source
+      ? { ...draft, selectedSource: source } : draft);
   } : undefined);
   useEffect(() => {
     if (!focusedColumnId || !shadowRoot || paneSettingsId) return;
@@ -12648,10 +12906,10 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 {state.username ? `${text.signedInAs} @${state.username}` : text.usingSession}
               </p>
             </div>
-            {activeReorder ? <div className="deck-pane-reorder-toolbar" role="group" aria-label={i18n.t("deck.paneReorderActive")}>
+            {activeReorder ? <div className="deck-pane-reorder-toolbar" role="group" aria-busy={savingReorder || undefined} aria-label={i18n.t("deck.paneReorderActive")}>
               <span role="status" className="deck-pane-reorder-status">{i18n.t("deck.paneReorderActive")}</span>
-              <button type="button" className="deck-button deck-button--secondary deck-topbar-button" data-pane-order-cancel="" onClick={() => finishReorder(false)}>{text.cancel}</button>
-              <button type="button" className="deck-button deck-topbar-button" data-pane-order-done="" onClick={() => finishReorder(true)}>{i18n.t("deck.paneReorderDone")}</button>
+              <button type="button" className="deck-button deck-button--secondary deck-topbar-button" data-pane-order-cancel="" disabled={savingReorder} onClick={() => finishReorder(false)}>{text.cancel}</button>
+              <button type="button" className="deck-button deck-topbar-button" data-pane-order-done="" disabled={savingReorder} onClick={() => finishReorder(true)}>{i18n.t("deck.paneReorderDone")}</button>
             </div> : <div className="deck-topbar-actions">
               <ConnectionBadge health={apiHealth} notice={headerConnectionNotice} modeLabel={connectionModeLabel} compact={isCompactHeader} themeStyle={shellStyle} themeMode={resolveTheme(deckSettings.theme)} />
               <div className="deck-add-wrap deck-views-wrap" ref={viewsMenuRef}>
@@ -12790,6 +13048,21 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
             <AutoWidthUpdateBar previewing={previewAutoWidth} start={async () => autoWidthTrial.start(scrollWrapRef.current)}
               undo={async () => autoWidthTrial.stop()} keep={acceptAutoWidthTrial} dismiss={dismissAutoWidthNotice} />
           )}
+          {effectiveDrawerOpen && !focusedColumnId && !activeReorder && canUndoPaneMerge && paneMergeUndo &&
+            <div className="deck-pane-merge-feedback" data-pane-merge-undo="">
+              <span role="status">{i18n.t(paneMergeUndo.split ? "deck.mergedWatchSplitComplete" : "deck.paneMergeComplete", { count: paneMergeUndo.count })}</span>
+              <button type="button" disabled={undoingPaneEdit} onClick={() => void undoPaneEdit()}>{i18n.t(paneMergeUndo.staged ? "deck.paneReorderUndo" : "deck.paneMergeUndo")}</button>
+              <button type="button" disabled={undoingPaneEdit} className="deck-pane-merge-dismiss" aria-label={i18n.t("deck.close")} onClick={() => {
+                columnRefs.current[paneMergeUndo.target]?.querySelector<HTMLButtonElement>("[data-pane-reorder-trigger]")?.focus({ preventScroll: true });
+                setPaneMergeUndo(null);
+              }}><CloseIcon /></button>
+            </div>}
+          {effectiveDrawerOpen && !focusedColumnId && !activeReorder && paneUndoConflict?.scope === paneMergeScope &&
+            <div className="deck-pane-merge-feedback" data-pane-undo-conflict="">
+              <span role="status">{i18n.t(paneUndoConflict.kind === "save" ? "deck.paneReorderSaveConflict" : "deck.paneUndoConflict")}</span>
+              <button type="button" className="deck-pane-merge-dismiss" aria-label={i18n.t("deck.close")}
+                onClick={() => setPaneUndoConflict(null)}><CloseIcon /></button>
+            </div>}
           <div
             ref={scrollWrapRef}
             className={`deck-scroll-wrap${scrollableRows ? " deck-scroll-wrap--multi" : ""}`}
@@ -12910,7 +13183,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                 {autoPaneAdd && activeReorder && (
                   <div className="deck-reorder-add-surface" data-deck-add-surface="">
                     <button type="button" className="deck-button deck-button--secondary"
-                      data-add-row={rowIndex} data-deck-add-context="reorder" aria-controls={RAIL_ADD_MENU_ID}
+                      data-add-row={rowIndex} disabled={savingReorder} data-deck-add-context="reorder" aria-controls={RAIL_ADD_MENU_ID}
                       aria-label={i18n.t("deck.addToDeckRow", { row: rowIndex + 1 })}
                       aria-expanded={showRailAddMenu && railAddAnchor?.dataset.deckAddContext === "reorder" &&
                         railAddAnchor.dataset.addRow === String(rowIndex)}
@@ -12965,7 +13238,9 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                     replacing: configuredFullHeightPaneId !== null && column.id !== configuredFullHeightPaneId,
                     onToggle: () => changeFullHeightPane(column.id),
                   } : undefined,
+                  reorderSource: activeReorder?.selectedSource === column.id,
                   reorder: activeReorder ? (key: string) => {
+                    if (reorderSavePending.current) return;
                     if (column.id === fullHeightPaneId) {
                       if (key === "ArrowRight") changeFullHeightPane(column.id);
                       return;
@@ -12974,7 +13249,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                       if (draft?.key !== reorderKey) return draft;
                       const next = orderWithoutFullHeightPane(draft.columns, fullHeightPaneId,
                         (panes, options) => movePaneByKey(panes, column.id, key, layoutMode === "twoRows", options));
-                      return next === draft.columns ? draft : { ...draft, columns: next, keyboardFocus: { id: column.id } };
+                      return next === draft.columns ? draft : { ...draft, columns: next, selectedSource: column.id, keyboardFocus: { id: column.id } };
                     });
                   } : undefined,
                   onConfirmReorder: activeReorder ? () => finishReorder(true) : undefined,
@@ -13046,7 +13321,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                       <MergedWatchColumn column={column} currentUserId={state.userId} realtimeEnabled={effectiveRealtimeEnabled}
                         teams={state.teams} userDirectory={userDirectory} ensureUsers={ensureUsers} postedEvents={postedEvents}
                         deletedPostIds={deletedPostIds} reconnectNonce={reconnectNonce} pollingIntervalSeconds={deckSettings.pollingIntervalSeconds}
-                        onUpdate={updateColumn} onRemove={removeColumn} onOpenPost={handleOpenPost}
+                        onUpdate={updateColumn} onRemove={removeColumn} onSplit={activeReorder ? undefined : splitMergedWatch} onOpenPost={handleOpenPost}
                         postClickAction={deckSettings.postClickAction} compactMode={isCompactPostStyle}
                         columnColors={deckSettings.columnColors} showImagePreviews={deckSettings.showImagePreviews}
                         language={deckSettings.language} reversedPostOrder={displayPostsNewestAtBottom} highlightTerms={displayHighlightTerms}
@@ -13060,6 +13335,7 @@ export function App({ routeKey, shadowRoot }: AppProps): React.JSX.Element {
                           column={column}
                           mode="channel"
                           shareWithMergedWatch={Boolean(column.channelId && mergedWatchChannelIds.has(column.channelId))}
+                          showTeamInHeading={channelTeamDisambiguation.has(column.id)}
                           currentUserId={state.userId}
                           currentTeamId={state.currentTeamId}
                           currentChannelId={state.currentChannelId}

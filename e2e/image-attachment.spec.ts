@@ -440,7 +440,11 @@ test("image and file attachments preserve their controls in a narrow channel pan
               pdfOverlay: overlayState(pdfCard),
               imageOverlay: overlayState(imageThumb),
               hasThumbnail: !!imageThumb,
-              pdfPoint: pointOf(pdfCard),
+              pdfPoint: (() => {
+                const point = pointOf(pdfCard);
+                return point && host && document.elementFromPoint(point.x, point.y) === host &&
+                  pdfCard?.contains(root?.elementFromPoint(point.x, point.y) ?? null) ? point : null;
+              })(),
               pdfIconPoint: pointOf(pdfCard?.nextElementSibling),
               pdfIconBackground: background(pdfCard?.nextElementSibling),
               pdfIconAligned: !!(pdfOverlay && pdfText && Math.abs((pdfOverlay.top + pdfOverlay.bottom) - (pdfText.top + pdfText.bottom)) < 2),
@@ -480,24 +484,37 @@ test("image and file attachments preserve their controls in a narrow channel pan
       expect(firstPdf.previewAvatar).toContain("/api/v4/users/" + activeUser.id + "/image");
       await expect.poll(() => viewer()).toMatchObject({ previewAvatarLoaded: true, pdfZoomLabel: "100%" });
 
-      const expectHoverHint = async (point: { x: number; y: number } | null | undefined, label: string) => {
-        if (!point) throw new Error("Missing tooltip target: " + label);
-        await page.mouse.move(point.x, point.y);
-        await expect.poll(async () => (await viewer())?.tooltip).toBe(label);
+      type PreviewControl = "pdfPrevious" | "pdfNext" | "pdfPageCount" | "pdfZoomIn" |
+        "pdfZoomOut" | "pdfZoomReset" | "previewClose" | "imageZoomReset";
+      const currentPreviewPoint = async (key: PreviewControl) => {
+        const point = (await viewer())?.[key];
+        if (!point) throw new Error("Missing preview control: " + key);
+        return point;
       };
-      await expectHoverHint(firstPdf.pdfPrevious, "Previous page (PageUp)");
-      await expectHoverHint(firstPdf.pdfNext, "Next page (PageDown)");
-      await expectHoverHint(firstPdf.pdfPageCount, "First page (Home) / Last page (End)");
-      await expectHoverHint(firstPdf.pdfZoomIn, "Zoom in (+ / =)");
-      await expectHoverHint(firstPdf.pdfZoomOut, "Zoom out (-)");
-      await expectHoverHint(firstPdf.pdfZoomReset, "Fit to screen (0)");
-      await expectHoverHint(firstPdf.previewClose, "Close (Esc)");
-      await page.mouse.click(firstPdf.pdfZoomIn.x, firstPdf.pdfZoomIn.y);
-      if (await dismissOfflinePrompt()) await page.mouse.click(firstPdf.pdfZoomIn.x, firstPdf.pdfZoomIn.y);
+      const expectHoverHint = async (key: PreviewControl, label: string) => {
+        await expect(async () => {
+          const point = await currentPreviewPoint(key);
+          await page.mouse.move(point.x, point.y);
+          await expect.poll(async () => (await viewer())?.tooltip, { timeout: 950 }).toBe(label);
+        }).toPass({ timeout: 5_000 });
+      };
+      const clickPreviewControl = async (key: PreviewControl) => {
+        const point = await currentPreviewPoint(key);
+        await page.mouse.click(point.x, point.y);
+      };
+      await expectHoverHint("pdfPrevious", "Previous page (PageUp)");
+      await expectHoverHint("pdfNext", "Next page (PageDown)");
+      await expectHoverHint("pdfPageCount", "First page (Home) / Last page (End)");
+      await expectHoverHint("pdfZoomIn", "Zoom in (+ / =)");
+      await expectHoverHint("pdfZoomOut", "Zoom out (-)");
+      await expectHoverHint("pdfZoomReset", "Fit to screen (0)");
+      await expectHoverHint("previewClose", "Close (Esc)");
+      await clickPreviewControl("pdfZoomIn");
+      if (await dismissOfflinePrompt()) await clickPreviewControl("pdfZoomIn");
       await expect.poll(() => viewer()).toMatchObject({ open: true, pdfZoomLabel: "125%", pdfScrollableX: true });
       await expect.poll(async () => (await viewer())?.rasterWidth ?? 0).toBeGreaterThan(firstPdf.rasterWidth);
       await expect.poll(async () => (await viewer())?.pdfWidth ?? 0).toBeGreaterThan(firstPdf.pdfWidth);
-      await page.mouse.click(firstPdf.pdfZoomReset.x, firstPdf.pdfZoomReset.y);
+      await clickPreviewControl("pdfZoomReset");
       await expect.poll(() => viewer()).toMatchObject({ pdfZoomLabel: "100%", pageCentered: true, pdfScrollableX: false });
       await page.mouse.move(firstPdf.pagePoint.x, firstPdf.pagePoint.y);
       await page.mouse.wheel(0, -96);
@@ -509,7 +526,7 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await expect.poll(async () => (await viewer())?.pdfScrollLeft ?? 0).toBeGreaterThan(beforePdfPan);
       await page.mouse.wheel(0, 96);
       await expect.poll(() => viewer()).toMatchObject({ pdfZoomLabel: "100%", pdfScrollableX: false });
-      await page.mouse.click(firstPdf.pdfZoomOut.x, firstPdf.pdfZoomOut.y);
+      await clickPreviewControl("pdfZoomOut");
       await expect.poll(() => viewer()).toMatchObject({ pdfZoomLabel: "80%", pageCentered: true });
       await expect.poll(async () => (await viewer())?.pdfWidth ?? 0).toBeLessThan(firstPdf.pdfWidth);
       await page.keyboard.press("0");
@@ -579,10 +596,14 @@ test("image and file attachments preserve their controls in a narrow channel pan
       await debugRequest(page, "updateColumn", { id: columnId, patch: { width: 320 } });
       await expect.poll(() => inspectFileCards()).toMatchObject({ width: 320 });
       await expect.poll(() => viewer()).toMatchObject({ pdfRightGutter: 0 });
-      const pdfPoint = (await viewer())?.pdfPoint;
-      if (!pdfPoint) throw new Error("Missing PDF card");
-      await page.mouse.move(pdfPoint.x, pdfPoint.y);
-      await expect.poll(() => viewer()).toMatchObject({ pdfOverlay: true, pdfRightGutter: 0, pdfTextClearsOverlay: true, pdfIconAligned: true });
+      // The width update can move the post while the list restores its read
+      // anchor. Aim at the current hit-tested card, not an obsolete rectangle.
+      await expect(async () => {
+        const point = (await viewer())?.pdfPoint;
+        expect(point).toBeTruthy();
+        await page.mouse.move(point!.x, point!.y);
+        expect(await viewer()).toMatchObject({ pdfOverlay: true, pdfRightGutter: 0, pdfTextClearsOverlay: true, pdfIconAligned: true });
+      }).toPass({ timeout: 5_000 });
       const cardHover = await viewer();
       if (!cardHover?.pdfIconPoint) throw new Error("Missing attachment download button");
       await page.mouse.move(cardHover.pdfIconPoint.x, cardHover.pdfIconPoint.y);
@@ -617,8 +638,8 @@ test("image and file attachments preserve their controls in a narrow channel pan
         previewAuthor: pdfTab.previewAuthor, previewAvatar: pdfTab.previewAvatar, previewAvatarLoaded: true,
       });
       const imagePreview = await viewer();
-      await expectHoverHint(imagePreview?.imageZoomReset, "Fit to screen (0)");
-      await expectHoverHint(imagePreview?.previewClose, "Close (Esc)");
+      await expectHoverHint("imageZoomReset", "Fit to screen (0)");
+      await expectHoverHint("previewClose", "Close (Esc)");
       if (!imagePreview?.pagePoint || !imagePreview.imageScale) throw new Error("Missing image zoom");
       await page.mouse.move(imagePreview.pagePoint.x, imagePreview.pagePoint.y);
       await page.mouse.wheel(0, -96);
@@ -906,17 +927,30 @@ test("maximum PDF zoom retains fine detail inside a narrow CropBox", async ({}, 
           }
           return { width: img?.naturalWidth, height: img?.naturalHeight, stripeCenters,
             zoom: pdf?.querySelector("[data-deck-pdf-zoom]")?.textContent,
-            point: box && box.width > 0 && box.height > 0 ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : undefined,
+            point: (() => {
+              if (!box || box.width <= 0 || box.height <= 0) return undefined;
+              const point = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+              return document.elementFromPoint(point.x, point.y) === host &&
+                card?.contains(root?.elementFromPoint(point.x, point.y) ?? null) ? point : undefined;
+            })(),
           };
         },
       });
       return frame?.result;
     }, { url: page.url(), id });
-    await expect.poll(async () => (await read())?.point, { timeout: 20_000 }).toBeTruthy();
-    const point = (await read())!.point!;
+    // The host's offline modal and the virtual post layout can settle
+    // after navigation. Click only a currently reachable PDF card.
+    let point: { x: number; y: number } | undefined;
+    await expect.poll(async () => {
+      if (await offline.isVisible()) await offline.getByRole("button", { name: /keep it as/i }).click();
+      point = (await read())?.point;
+      if (!point) return false;
+      const settled = (await read())?.point;
+      return settled?.x === point.x && settled?.y === point.y;
+    }, { timeout: 20_000 }).toBe(true);
     expect(requests).toBe(0);
-    await page.mouse.click(point.x, point.y);
-    await expect.poll(async () => (await read())?.width, { timeout: 20_000 }).toBeGreaterThan(0);
+    await page.mouse.click(point!.x, point!.y);
+    await expect.poll(async () => (await read())?.width ?? 0, { timeout: 20_000 }).toBeGreaterThan(0);
     for (let i = 0; i < 5; i++) await page.keyboard.press("Equal");
     await expect.poll(read, { timeout: 20_000 }).toMatchObject({ zoom: "300%", width: 1560, height: 1560 });
     const { stripeCenters } = (await read())!;

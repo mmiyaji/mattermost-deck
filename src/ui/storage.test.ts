@@ -5,6 +5,7 @@ import {
   loadDeckLayout,
   loadStoredString,
   normaliseColumns,
+  restoreUnchangedDeckLayout,
   saveStoredString,
 } from "./storage";
 import type { DeckColumn } from "./layout";
@@ -72,6 +73,41 @@ describe("normaliseColumns", () => {
 
   it("accepts legacy layout payload objects", () => {
     expect(normaliseColumns({ columns: layout })).toEqual(layout);
+  });
+});
+
+describe("guarded pane edit Undo", () => {
+  beforeEach(() => vi.unstubAllGlobals());
+  const key = "active-scope";
+  const modeKey = key + ":mode";
+  const showStorage = (snapshot: Record<string, unknown>) => {
+    const set = vi.fn(async () => undefined);
+    const get = vi.fn(async () => snapshot);
+    vi.stubGlobal("chrome", { storage: { local: { get, set } } });
+    return { get, set };
+  };
+  it("accepts unchanged canonical columns and a native stacked mode", async () => {
+    const after = [...layout].reverse();
+    const { set, get } = showStorage({ [key]: normaliseColumns(after), [modeKey]: "twoRows" });
+    expect(await restoreUnchangedDeckLayout(key, modeKey, "twoRows", after, layout, () => true)).toBe("restored");
+    expect(get).toHaveBeenCalledWith([key, modeKey]);
+    expect(set).toHaveBeenCalledExactlyOnceWith({ [key]: layout });
+  });
+  it("refuses another tab's column changes or mode drift, and never consults a different scope", async () => {
+    for (const snapshot of [
+      { [key]: [...layout, { id: "other", type: "mentions" }] },
+      { [key]: layout, [modeKey]: "twoRows" },
+      { "mattermostDeck.layout.v1": layout },
+    ]) {
+      const { set } = showStorage(snapshot);
+      expect(await restoreUnchangedDeckLayout(key, modeKey, "row", layout, [], () => true)).toBe("changed");
+      expect(set).not.toHaveBeenCalled();
+    }
+  });
+  it("does not save when the account/layout scope changed during the read", async () => {
+    const { set } = showStorage({ [key]: layout });
+    expect(await restoreUnchangedDeckLayout(key, modeKey, "row", layout, [], () => false)).toBe("cancelled");
+    expect(set).not.toHaveBeenCalled();
   });
 });
 

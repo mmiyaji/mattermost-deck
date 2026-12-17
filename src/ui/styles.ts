@@ -102,10 +102,10 @@ export const railCssText = `
     justify-content: space-between;
     align-items: center;
     gap: 16px;
-    padding: 8px 12px 6px 54px;
+    padding: 8px 12px 3px 54px;
     border-bottom: 1px solid var(--deck-shell-divider, var(--deck-border));
     background: var(--deck-bg-elevated);
-    min-height: 52px;
+    min-height: 49px;
   }
 
   .deck-connection-notice:not([data-status]) {
@@ -1232,10 +1232,13 @@ export const railCssText = `
   }
 
   .deck-column {
-    --deck-pane-pad-inline: 12px;
+    --deck-pane-corner-radius: 10px;
+    --deck-pane-border-width: 1px;
+    --deck-pane-pad-inline-start: 8px;
+    --deck-pane-pad-inline-end: 12px;
     --deck-pane-pad-end: 12px;
     --deck-post-list-bleed-start: 4px;
-    --deck-post-list-bleed-end: calc(var(--deck-pane-pad-inline) - 1px);
+    --deck-post-list-bleed-end: calc(var(--deck-pane-pad-inline-end) - 1px);
     --deck-pane-content-gap: 10px;
     display: flex;
     flex: 1 1 auto;
@@ -1246,10 +1249,11 @@ export const railCssText = `
     width: var(--deck-column-width);
     min-width: var(--deck-column-width);
     max-width: var(--deck-column-width);
-    padding: var(--deck-pane-top-inset, 6px) var(--deck-pane-pad-inline) var(--deck-pane-pad-end);
-    border-radius: 10px;
+    padding-block: var(--deck-pane-top-inset, 6px) var(--deck-pane-pad-end);
+    padding-inline: var(--deck-pane-pad-inline-start) var(--deck-pane-pad-inline-end);
+    border-radius: var(--deck-pane-corner-radius);
     background: var(--deck-panel);
-    border: 1px solid var(--deck-border);
+    border: var(--deck-pane-border-width) solid var(--deck-border);
     overflow: hidden;
     position: relative;
   }
@@ -1292,8 +1296,10 @@ export const railCssText = `
 
   .deck-column-header, .deck-pane-order-grip {
     --deck-pane-tool-target: 36px;
-    --deck-pane-title-height: max(var(--deck-pane-tool-target), calc(20px * var(--deck-font-scale) + 6px));
-    --deck-pane-meta-height: max(18px, calc(18px * var(--deck-font-scale) + 1px));
+    /* A single title/action row is shared by both the one- and two-line panes. */
+    --deck-pane-title-height: max(30px, calc(20px * var(--deck-font-scale) + 2px));
+    --deck-pane-tools-height: max(var(--deck-pane-title-height), var(--deck-pane-tool-target));
+    --deck-pane-meta-height: max(16px, calc(16px * var(--deck-font-scale) + 1px));
   }
   .deck-column-header {
     --deck-pane-title-inset: 3px;
@@ -1309,9 +1315,13 @@ export const railCssText = `
     gap: 8px;
   }
 
+  .deck-column-header[data-pane-single-line] { min-block-size: var(--deck-pane-title-height); }
+
   /* Paint the Mattermost-style divider in the existing gap without changing the pane geometry. */
   .deck-column > .deck-column-header {
-    --deck-pane-header-bleed: var(--deck-pane-pad-inline);
+    --deck-pane-divider-gap: calc(var(--deck-pane-content-gap) / 2);
+    --deck-pane-header-bleed-start: var(--deck-pane-pad-inline-start);
+    --deck-pane-header-bleed-end: var(--deck-pane-pad-inline-end);
     position: relative;
   }
 
@@ -1320,13 +1330,13 @@ export const railCssText = `
     content: "";
     position: absolute;
     inset-inline: 0;
-    inset-block-end: calc(var(--deck-pane-content-gap) * -0.5);
+    inset-block-end: calc(0px - var(--deck-pane-divider-gap));
     block-size: 1px;
     background: var(--deck-pane-separator-ink);
     /* Ink-only bleed reaches the pane edges without expanding scrollWidth. */
     box-shadow:
-      calc(0px - var(--deck-pane-header-bleed)) 0 var(--deck-pane-separator-ink),
-      var(--deck-pane-header-bleed) 0 var(--deck-pane-separator-ink);
+      calc(0px - var(--deck-pane-header-bleed-start)) 0 var(--deck-pane-separator-ink),
+      var(--deck-pane-header-bleed-end) 0 var(--deck-pane-separator-ink);
     pointer-events: none;
   }
   @media (forced-colors: active) {
@@ -1350,16 +1360,34 @@ export const railCssText = `
     margin-inline-start: auto;
   }
   .deck-column-header > .deck-column-actions {
+    /* A larger hit target can overhang the optical row while staying within the pane. */
     block-size: var(--deck-pane-title-height);
-    /* Use the same top and end inset for the visible surface, rather than the body padding. */
-    margin-inline-end: calc(var(--deck-pane-top-inset, 6px) - var(--deck-pane-pad-inline)
-      + (var(--deck-pane-title-height) - var(--deck-pane-tool-target)) / 2);
+    --deck-pane-tool-surface-size: 28px;
+    --deck-pane-tool-end-inset: calc(var(--deck-pane-top-inset, 6px) + var(--deck-pane-title-shift, 0px)
+      + (var(--deck-pane-title-height) - var(--deck-pane-tool-surface-size)) / 2);
+    margin-inline-end: calc(var(--deck-pane-tool-end-inset) - var(--deck-pane-header-bleed-end)
+      - (var(--deck-pane-tool-target) - var(--deck-pane-tool-surface-size)) / 2);
   }
   @media (pointer: coarse) {
     .deck-column-header, .deck-pane-order-grip {
       --deck-pane-title-height: max(var(--deck-pane-tool-target), calc(20px * var(--deck-font-scale) + 8px));
       --deck-pane-meta-height: max(24px, calc(18px * var(--deck-font-scale) + 3px));
     }
+  }
+  @media not (pointer: coarse) {
+    /* Balance the title and its tools between the pane rim and its divider gap;
+       metadata below that row does not move the controls. */
+    .deck-column-header {
+      --deck-pane-title-shift: calc((var(--deck-pane-divider-gap) - var(--deck-pane-top-inset, 6px)) / 2);
+    }
+    .deck-column-header > .deck-column-actions { align-self: flex-start; }
+    .deck-column-header h2,
+    .deck-column-header > .deck-column-actions,
+    .deck-column--mentions > .deck-column-header > .deck-badge {
+      position: relative;
+      inset-block-start: var(--deck-pane-title-shift, 0px);
+    }
+    .deck-column-header .deck-pane-title-trigger { padding-block: 1px; }
   }
   .deck-column-header > .deck-badge { flex: none; margin-top: 6px; }
   /* The theme's mention colour can match the pane background, so use the accent for counts. */
@@ -1508,10 +1536,9 @@ export const railCssText = `
 
   .deck-column-header p {
     block-size: var(--deck-pane-meta-height);
-    padding-block-start: 1px;
     padding-inline-start: var(--deck-pane-label-start);
     font-size: calc(12px * var(--deck-font-scale));
-    line-height: 1.5;
+    line-height: calc(16px * var(--deck-font-scale));
     color: var(--deck-text-faint);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3132,7 +3159,12 @@ export const railCssText = `
     text-overflow: ellipsis;
   }
   .deck-column--mentions > .deck-column-header > .deck-badge { margin-top: 0; }
-  .deck-column--mentions > .deck-column-header > .deck-column-actions { justify-self: end; }
+  .deck-column--mentions > .deck-column-header > .deck-column-actions { align-self: start; justify-self: end; }
+
+  @media not (pointer: coarse) {
+    /* At smaller widths the controls move to the title menu. */
+    .deck-column--mentions > .deck-column-header > .deck-column-actions { grid-column: 3; grid-row: 1; align-self: center; }
+  }
 
   /* Keep a single compact slot in both states so reading never jumps. */
   .deck-mention-subtitle {
@@ -4269,9 +4301,16 @@ export const railCssText = `
   .deck-columns--dragging:focus { outline: none; }
   .deck-pane-frame--dragging { display: none; }
   .deck-pane-frame--dragging[data-pane-full-height] { display: flex; opacity: .38; pointer-events: none; }
+  /* Keep the move placeholder and both pair zones on the same outer footprint. */
+  .deck-drop-placeholder, .deck-pane-frame[data-pane-pair-action]::after {
+    box-sizing: border-box; border: 2px dashed var(--deck-accent); border-radius: 12px;
+  }
+  .deck-pane-frame[data-pane-pair-action]::after {
+    content: ""; position: absolute; inset: 0; z-index: 12; pointer-events: none;
+    border-style: solid;
+  }
   .deck-drop-placeholder {
-    flex: none; height: 100%; box-sizing: border-box; min-width: 0;
-    border: 2px dashed var(--deck-accent); border-radius: 12px;
+    flex: none; height: 100%; min-width: 0;
     background-color: color-mix(in srgb, var(--deck-accent) 24%, var(--deck-panel));
     background-image: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--deck-accent) 10%, transparent) 10px 20px);
     color: var(--deck-text); padding: 18px; overflow: hidden;
@@ -4298,7 +4337,8 @@ export const railCssText = `
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
   /* Use one visual layer in both modes. The real grip remains in place. */
-  [data-pane-full-height-swap-target] > .deck-pane-order-grip { opacity: 0; }
+  [data-pane-full-height-swap-target] > .deck-pane-order-grip,
+  [data-pane-pair-action] > .deck-pane-order-grip { opacity: 0; }
   .deck-pane-full-height-swap-hint {
     position: absolute; inset: 2px; z-index: 12; display: grid; place-items: center; padding: 8px;
     border: 2px solid var(--deck-button-bg); border-radius: 10px;
@@ -4313,7 +4353,7 @@ export const railCssText = `
     .deck-pane-full-height-swap-hint, .deck-drop-placeholder--swap-origin { border-color: Highlight; background: Canvas; }
     .deck-pane-full-height-swap-hint > span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   }
-  .deck-drag-ghost {
+  .deck-drag-ghost, .deck-pane-pair-cursor {
     position: fixed; left: 0; top: 0; z-index: 10000; pointer-events: none;
     width: max-content; max-width: 280px; padding: 12px 16px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -4321,21 +4361,131 @@ export const railCssText = `
     background: var(--deck-panel); color: var(--deck-text);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); font-weight: 600;
   }
+  .deck-pane-pair-cursor { display: flex; align-items: center; gap: 6px; }
+  .deck-pane-pair-cursor-action, .deck-pane-pair-cursor-separator { flex: none; }
+  .deck-pane-pair-cursor-separator { opacity: .65; }
+  .deck-pane-pair-cursor-destination { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
   .deck-drag-ghost--outside { opacity: 0.5; }
-  /* Match the visible scroll port, never its moving contents. Static even
-     without reduced motion; these are edge lights, not controls. */
+  /* Both drop zones get a fill; the pointer strengthens just one zone. */
+  [data-pane-pair-action] {
+    --deck-pair-inactive-fill: color-mix(in srgb, var(--deck-selection-hue) 18%, transparent);
+    --deck-pair-active-fill: color-mix(in srgb, var(--deck-selection-hue) 36%, transparent);
+  }
+  /* Paint the pane's top padding as part of the header. The .deck-column
+     border and overflow clip supply the same inner corner shape in every
+     layout, including the narrower container-query header. */
+  .deck-pane-merge-preview {
+    inset-block: calc(0px - var(--deck-pane-top-inset)) 0;
+    inset-inline-start: calc(0px - var(--deck-pane-header-bleed-start));
+    inset-inline-end: calc(0px - var(--deck-pane-header-bleed-end));
+    position: absolute; z-index: 3;
+    overflow: hidden; pointer-events: none;
+    display: grid; place-items: center; padding-inline: 8px;
+    background: linear-gradient(var(--deck-pair-inactive-fill), var(--deck-pair-inactive-fill)), var(--deck-panel);
+    color: var(--deck-text);
+    box-shadow: inset 0 -1px 0 var(--deck-selection-border);
+  }
+  [data-pane-merge-header] > .deck-pane-merge-preview {
+    background: linear-gradient(var(--deck-pair-active-fill), var(--deck-pair-active-fill)), var(--deck-panel);
+  }
+  .deck-pane-merge-icon { flex: none; position: relative; inline-size: 17px; block-size: 17px; }
+  .deck-pane-merge-icon::before, .deck-pane-merge-icon::after {
+    content: ""; position: absolute; inline-size: 11px; block-size: 10px; border: 1.5px solid currentColor; border-radius: 2px;
+  }
+  .deck-pane-merge-icon::before { inset-inline-start: 0; inset-block-start: 0; }
+  .deck-pane-merge-icon::after { inset-inline-end: 0; inset-block-end: 0; background: var(--deck-panel); }
+  .deck-pane-merge-labels { display: grid; justify-items: center; gap: 3px; min-inline-size: 0; max-inline-size: 100%; }
+  .deck-pane-merge-labels > strong { display: flex; align-items: center; gap: 6px; min-inline-size: 0; max-inline-size: 100%; font-size: calc(13px * var(--deck-font-scale)); }
+  .deck-pane-merge-labels > span, .deck-pane-merge-labels > strong > span:last-child {
+    min-inline-size: 0; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .deck-pane-merge-labels > span { font-size: calc(11px * var(--deck-font-scale)); }
+  .deck-pane-merge-summary { display: flex; align-items: baseline; gap: 5px; }
+  .deck-pane-merge-summary > span:last-child { flex: none; }
+  .deck-pane-merge-destination {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0;
+    padding-inline-end: 5px; border-inline-end: 1px solid var(--deck-selection-border);
+  }
+  .deck-pane-pair-body-preview {
+    position: absolute; z-index: 3; inset-inline: 0; inset-block-end: 0;
+    --deck-pair-inner-radius: calc(var(--deck-pane-corner-radius) - var(--deck-pane-border-width));
+    border-end-start-radius: var(--deck-pair-inner-radius);
+    border-end-end-radius: var(--deck-pair-inner-radius);
+    pointer-events: none;
+    background: var(--deck-pair-inactive-fill);
+  }
+  [data-pane-pair-action="swap"] .deck-pane-pair-body-preview {
+    background: var(--deck-pair-active-fill);
+  }
+  .deck-pane-merge-body-hint {
+    position: absolute; inset: 0; margin: auto; inline-size: max-content; block-size: max-content;
+    display: flex; align-items: center; gap: 6px; box-sizing: border-box; padding-block: 8px;
+    max-inline-size: calc(100% - 24px); pointer-events: none;
+    color: var(--deck-text); font-size: calc(13px * var(--deck-font-scale)); font-weight: 650;
+  }
+  .deck-pane-merge-body-hint::before {
+    content: ""; position: absolute; z-index: -1; inset: 0 -10px;
+    background: radial-gradient(ellipse at center, color-mix(in srgb, var(--deck-selection-hue) 18%, var(--deck-panel)) 35%, transparent 75%);
+  }
+  [data-pane-pair-action="swap"] .deck-pane-merge-body-hint::before {
+    background: radial-gradient(ellipse at center, color-mix(in srgb, var(--deck-selection-hue) 36%, var(--deck-panel)) 35%, transparent 75%);
+  }
+  .deck-pane-merge-body-icon { flex: none; font-size: calc(17px * var(--deck-font-scale)); line-height: 1; }
+  .deck-pane-merge-body-hint > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (forced-colors: active) {
+    .deck-pane-frame[data-pane-pair-action]::after { border-color: Highlight; }
+  }
+  .deck-drop-placeholder--merge {
+    opacity: .7; border: 1px solid var(--deck-border); background: var(--deck-panel); color: var(--deck-text-soft);
+  }
+  /* The source remains identified in its original slot. A cursor ghost
+     over the pair would obscure the centered legend on normal mouse paths. */
+  .deck-drag-ghost--merge { visibility: hidden; }
+  .deck-pane-merge-preview[data-pane-duplicate-header] {
+    background: var(--deck-panel); color: var(--deck-text-soft);
+    box-shadow: inset 0 -1px 0 var(--deck-border);
+  }
+  [data-pane-pair-cursor-action="duplicate"] .deck-pane-pair-cursor-action {
+    min-inline-size: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis;
+  }
+  .deck-pane-merge-feedback {
+    position: absolute; z-index: 20; inset-inline-end: 12px; inset-block-end: 12px;
+    max-inline-size: calc(100% - 24px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 6px 8px 6px 10px;
+    background-color: var(--deck-panel);
+    color: var(--deck-text);
+    border: 1px solid var(--deck-border-strong); border-radius: 7px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .18); font-size: calc(12px * var(--deck-font-scale));
+  }
+  .deck-pane-merge-feedback button {
+    cursor: pointer; border: 1px solid var(--deck-border); border-radius: 4px;
+    padding: 3px 6px; background: var(--deck-panel); color: var(--deck-text); font: inherit;
+  }
+  .deck-pane-merge-feedback button:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: 1px; }
+  .deck-pane-merge-dismiss svg { inline-size: 12px; block-size: 12px; vertical-align: middle; }
+  @media (forced-colors: active) {
+    .deck-pane-merge-preview { border-block-end: 1px solid Highlight; }
+    .deck-pane-merge-body-hint::before { display: none; }
+    [data-pane-merge-header] > .deck-pane-merge-preview,
+    [data-pane-pair-action="swap"] .deck-pane-pair-body-preview {
+      forced-color-adjust: none; background: Highlight; color: HighlightText;
+    }
+    [data-pane-pair-action="swap"] .deck-pane-merge-body-hint { color: inherit; }
+    [data-pane-merge-header] .deck-pane-merge-icon::after { background: Highlight; }
+  }
+  /* An unobtrusive cue only while this scroll port is actually moving. */
   .deck-drag-scroll-edges {
     position: fixed; pointer-events: none; z-index: 9999; contain: strict;
   }
   .deck-drag-scroll-edges::before, .deck-drag-scroll-edges::after {
-    position: absolute; top: 5px; bottom: 5px; width: min(18px, 40%); pointer-events: none;
-    background: linear-gradient(to right, color-mix(in srgb, var(--deck-accent) 30%, transparent), transparent);
-    border-left: 2px solid var(--deck-accent); border-radius: 6px 0 0 6px;
+    position: absolute; top: calc(50% - 14px); width: 5px; height: 28px;
+    pointer-events: none; border-radius: 3px;
+    background: color-mix(in srgb, var(--deck-text) 44%, var(--deck-panel));
   }
   .deck-drag-scroll-edges[data-scroll-edges~="left"]::before { content: ""; left: 0; }
-  .deck-drag-scroll-edges[data-scroll-edges~="right"]::after { content: ""; right: 0; transform: scaleX(-1); }
+  .deck-drag-scroll-edges[data-scroll-edges~="right"]::after { content: ""; right: 0; }
   @media (forced-colors: active) {
-    .deck-drag-scroll-edges::before, .deck-drag-scroll-edges::after { border-color: Highlight; }
+    .deck-drag-scroll-edges::before, .deck-drag-scroll-edges::after { background: Highlight; }
   }
 
   /* Keep header tools in their own stable slot across hover and focus states. */
@@ -4520,32 +4670,21 @@ ${tooltipCss}
   }
   .deck-pane-title-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   .deck-channel-heading-line { display: flex; align-items: center; gap: 3px; min-width: 0; block-size: var(--deck-pane-title-height); }
+  [data-pane-single-line] .deck-channel-heading-line { block-size: var(--deck-pane-title-height); }
   .deck-channel-heading-line > h2 { min-width: 0; flex: 0 1 max-content; }
-  .deck-channel-members-trigger {
-    display: inline-flex; align-items: center; justify-content: center; gap: 3px;
-    min-width: 29px; height: 28px; padding: 0 4px; flex: none; border: 0; border-radius: var(--deck-overlay-action-radius);
-    background: transparent; color: var(--deck-text); font: inherit; font-size: 11px; font-variant-numeric: tabular-nums;
-    cursor: pointer; white-space: nowrap;
-  }
-  .deck-channel-members-trigger > svg { flex: none; }
-  .deck-channel-members-trigger:is(:hover, [aria-expanded="true"]) {
-    background: var(--deck-overlay-action-hover);
-  }
-  .deck-channel-members-trigger[aria-expanded="true"] { background: var(--deck-selection-fill); }
-  .deck-channel-members-trigger:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   @container (max-width: 240px) {
     .deck-column > .deck-column-header {
       --deck-pane-header-narrow-offset: 5px;
       --deck-pane-title-inset: 2px;
       --deck-pane-title-glyph-gap: 3px;
-      --deck-pane-header-bleed: calc(var(--deck-pane-pad-inline) - var(--deck-pane-header-narrow-offset));
+      --deck-pane-header-bleed-start: calc(var(--deck-pane-pad-inline-start) - var(--deck-pane-header-narrow-offset));
+      --deck-pane-header-bleed-end: calc(var(--deck-pane-pad-inline-end) - var(--deck-pane-header-narrow-offset));
       margin-inline: calc(0px - var(--deck-pane-header-narrow-offset));
       column-gap: 3px;
     }
     .deck-channel-heading-line { gap: 1px; }
     .deck-column-heading h2 { font-size: calc(14px * var(--deck-font-scale)); }
     .deck-pane-title-trigger { padding-inline: 2px; margin-inline-start: -2px; gap: 2px; }
-    .deck-channel-members-trigger { padding-inline: 3px; gap: 2px; }
   }
 
   .deck-channel-details-actions { border-block: 1px solid var(--deck-border); padding: 4px 0; }
@@ -4560,13 +4699,13 @@ ${tooltipCss}
   .deck-pane-quick-actions > button { font-size: calc(12px * var(--deck-font-scale)); }
   .deck-pane-quick-actions > button:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
   @media (pointer: coarse) { .deck-pane-quick-actions > button { min-block-size: 40px; } }
-  .deck-channel-members-menu-action { display: none; }
+  .deck-pane-team-context { display: flex; justify-content: space-between; gap: 8px;
+    color: var(--deck-text-soft); font-size: calc(12px * var(--deck-font-scale)); }
+  .deck-pane-team-context > strong { min-width: 0; overflow-wrap: anywhere; color: var(--deck-text); }
   @container (max-width: 280px) {
     /* Let the title use the space even when header icons would be transparent. */
     .deck-column > .deck-column-header > .deck-column-actions { display: none; }
     .deck-pane-quick-actions { display: grid; gap: 2px; }
-    .deck-channel-members-trigger { display: none; }
-    .deck-channel-members-menu-action { display: flex; }
   }
   @media (pointer: coarse) { .deck-channel-members-menu-action { min-block-size: 40px; } }
   .deck-channel-members-menu-action:focus-visible { outline: 2px solid var(--deck-accent); outline-offset: -2px; }
@@ -4629,6 +4768,22 @@ ${tooltipCss}
     display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0;
     min-width: 0; list-style: none; flex: none;
   }
+  .deck-column--merged-watch .deck-column-header > .deck-column-heading {
+    flex: 1 1 auto;
+  }
+  .deck-merged-watch-filter-slot { min-inline-size: 0; max-inline-size: 100%; }
+  .deck-merged-watch-filter-select {
+    display: none; block-size: 24px; max-inline-size: 100%; padding-inline: 5px;
+    border: 1px solid var(--deck-border-strong); border-radius: 4px;
+    background: var(--deck-panel); color: var(--deck-text); font: inherit; font-size: calc(11px * var(--deck-font-scale));
+  }
+  .deck-merged-watch-filter-select:focus-visible { outline: 2px solid var(--deck-accent-strong); outline-offset: -2px; }
+  .deck-merged-watch-filter-slot[data-many] > .deck-merged-watch-chips--header { display: none; }
+  .deck-merged-watch-filter-slot[data-many] > .deck-merged-watch-filter-select { display: block; }
+  @container (max-width: 209px) {
+    .deck-merged-watch-filter-slot > .deck-merged-watch-chips--header { display: none; }
+    .deck-merged-watch-filter-slot > .deck-merged-watch-filter-select { display: block; }
+  }
   .deck-merged-watch-chips--header {
     flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding: 0 0 2px;
     max-width: 100%; overscroll-behavior-x: contain;
@@ -4643,6 +4798,17 @@ ${tooltipCss}
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .deck-merged-watch-post-source { display: inline-block; vertical-align: top; padding: 1px 5px; font-size: calc(10px * var(--deck-font-scale)); }
+  .deck-card-header > .deck-merged-watch-post-source {
+    flex: 0 1 auto; max-inline-size: 48%; line-height: 1.2;
+  }
+  .deck-shell[data-post-style="mattermost"] .deck-card-header > .deck-merged-watch-post-source { order: 2; }
+  .deck-shell:not([data-post-style="mattermost"]) .deck-card-header:has(> .deck-merged-watch-post-source) {
+    justify-content: flex-start; gap: 5px;
+  }
+  .deck-shell:not([data-post-style="mattermost"]) .deck-card-header:has(> .deck-merged-watch-post-source) > .deck-card-author {
+    order: 1; margin-inline-start: auto;
+  }
+  .deck-post-compact-line > .deck-merged-watch-post-source { vertical-align: baseline; max-inline-size: min(42%, 13em); }
   .deck-merged-watch-filter {
     flex: none; max-width: min(100%, 15em); min-block-size: 24px;
     color: var(--deck-text); background: var(--deck-panel); border-color: var(--deck-border-strong);
@@ -4662,14 +4828,44 @@ ${tooltipCss}
     .deck-merged-watch-filter:focus-visible { outline-color: ButtonText; }
     .deck-merged-watch-filter[aria-pressed="true"]:focus-visible { outline-color: HighlightText; }
   }
-  .deck-merged-watch-chip--remove { cursor: pointer; }
-  .deck-merged-watch-chip--remove > svg { width: 12px; height: 12px; flex: none; }
-  .deck-merged-watch-chip--remove:hover { border-color: var(--deck-accent-strong); }
-  .deck-merged-watch-chip--remove:focus-visible { outline: 2px solid var(--deck-accent-strong); outline-offset: 1px; }
+  .deck-merged-watch-sources { grid-column: 1 / -1; display: grid; gap: 4px; min-inline-size: 0; }
+  .deck-merged-watch-source {
+    display: flex; align-items: center; gap: 4px; min-inline-size: 0;
+    padding-block: 2px; border-block-end: 1px solid var(--deck-border);
+  }
+  .deck-merged-watch-source-name {
+    flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .deck-merged-watch-source-heading { font-size: calc(11px * var(--deck-font-scale)); }
+  :is(.deck-merged-watch-source-split, .deck-merged-watch-source-more) {
+    flex: 0 1 auto; border: none; border-radius: 4px; background: transparent; font: inherit;
+    font-size: calc(11px * var(--deck-font-scale)); min-block-size: 28px; padding: 3px 5px; cursor: pointer;
+  }
+  .deck-merged-watch-source-split { color: var(--deck-selection-ink); }
+  .deck-merged-watch-source-split--all { justify-self: start; font-weight: 650; }
+  .deck-merged-watch-source-menu { flex: none; position: relative; }
+  .deck-merged-watch-source-more { color: var(--deck-text-soft); min-inline-size: 28px; font-size: 16px; line-height: 1; }
+  :is(.deck-merged-watch-source-split, .deck-merged-watch-source-more):hover:not(:disabled) { background: var(--deck-overlay-action-hover); }
+  :is(.deck-merged-watch-source-split, .deck-merged-watch-source-more):focus-visible { outline: 2px solid var(--deck-accent-strong); outline-offset: 1px; }
+  .deck-merged-watch-source-menu-popover {
+    position: absolute; z-index: 1; inset-inline-end: 0; inset-block-start: 100%;
+    padding: 4px; border: 1px solid var(--deck-border);
+    background: var(--deck-menu-surface); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / 20%);
+    inline-size: max-content; max-inline-size: 180px;
+  }
+  .deck-merged-watch-source-menu-popover > button {
+    padding: 6px 8px; border: none; border-radius: 4px; background: transparent;
+    color: var(--deck-text); font: inherit; text-align: start; cursor: pointer;
+  }
+  .deck-merged-watch-source-menu-popover > button:is(:hover, :focus-visible) {
+    outline: 1px solid var(--deck-accent-strong); background: var(--deck-overlay-action-hover);
+  }
+  .deck-merged-watch-source-split:disabled { color: var(--deck-text-faint); opacity: .65; cursor: default; }
+  .deck-merged-watch-split-unavailable { color: var(--deck-text-soft); }
   .deck-merged-watch-status { color: var(--deck-text-soft); font-size: calc(11px * var(--deck-font-scale)); flex: none; }
   .deck-channel-feed[inert] > * { visibility: hidden; }
   .deck-channel-pins-view {
-    position: absolute; inset-inline: var(--deck-pane-pad-inline); inset-block-end: var(--deck-pane-pad-end);
+    position: absolute; inset-inline: var(--deck-pane-pad-inline-start) var(--deck-pane-pad-inline-end); inset-block-end: var(--deck-pane-pad-end);
     z-index: 6; display: flex; flex-direction: column; gap: 7px; min-width: 0;
     background: var(--deck-panel); color: var(--deck-text);
   }
@@ -4881,6 +5077,18 @@ ${tooltipCss}
     overflow-wrap: anywhere; pointer-events: none;
   }
   .deck-pane-order-handle > svg { flex: none; }
+  .deck-pane-order-grip[data-pane-order-source] {
+    border-color: var(--deck-selection-hue); border-style: solid;
+    --deck-order-shade: color-mix(in srgb, var(--deck-selection-hue) 15%, var(--deck-panel) 40%);
+  }
+  .deck-pane-order-grip[data-pane-order-source] .deck-pane-order-handle {
+    border-color: var(--deck-selection-hue);
+    background: color-mix(in srgb, var(--deck-selection-hue) 12%, var(--deck-panel));
+  }
+  @media (forced-colors: active) {
+    .deck-pane-order-grip[data-pane-order-source],
+    .deck-pane-order-grip[data-pane-order-source] .deck-pane-order-handle { border-color: Highlight; }
+  }
   .deck-pane-settings .deck-pane-full-height-toggle { width: 100%; text-align: start; }
   .deck-pane-full-height-toggle > span:first-of-type { flex: 1 1 auto; }
   .deck-pane-full-height-toggle > .deck-pane-full-height-switch-track {
@@ -4985,8 +5193,8 @@ ${tooltipCss}
     position: absolute;
     inset: 0;
     margin: auto;
-    inline-size: 28px;
-    block-size: 28px;
+    inline-size: var(--deck-pane-tool-surface-size);
+    block-size: var(--deck-pane-tool-surface-size);
     border-radius: inherit;
     background: var(--deck-pane-tool-surface, transparent);
     pointer-events: none;

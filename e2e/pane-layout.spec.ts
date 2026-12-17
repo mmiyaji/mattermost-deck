@@ -94,25 +94,27 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
         const host = document.getElementById("mattermost-deck-root");
         const root = host && (chrome as any).dom.openOrClosedShadowRoot(host);
         const title = root?.querySelector('[data-pane-id="watch"] .deck-pane-title-trigger') as HTMLElement | null;
-        const subtitle = title?.closest(".deck-column-heading")?.querySelector("p");
-        if (!title || !subtitle) return null;
+        const header = title?.closest(".deck-column-header");
+        if (!title || !header) return null;
         const r = title.getBoundingClientRect();
         const css = getComputedStyle(title);
-        return { x: r.left + 20, y: (r.top + r.bottom) / 2, overlap: r.bottom - subtitle.getBoundingClientRect().top,
+        return { x: r.left + 20, y: (r.top + r.bottom) / 2, spill: r.bottom - header.getBoundingClientRect().bottom,
+          hasSubtitle: Boolean(header.querySelector("[data-pane-channel-subtitle]")),
           outlined: css.outlineStyle !== "none", offset: css.outlineOffset, keyboard: title.matches(":focus-visible") };
       }});
       return result;
     }, origin);
+    await expect.poll(titleFocus).toMatchObject({ hasSubtitle: false });
     const titleBoundsBefore = (await titleFocus())!;
     await page.mouse.click(titleBoundsBefore.x, titleBoundsBefore.y);
-    await expect.poll(titleFocus).toMatchObject({ outlined: false, overlap: expect.any(Number) });
+    await expect.poll(titleFocus).toMatchObject({ outlined: false, hasSubtitle: false });
     await expect.poll(async () => (await inspect(settingsButton))?.expanded).toBe("true");
     await page.keyboard.press("Escape");
     await expect.poll(async () => (await inspect(settingsButton))?.expanded).toBe("false");
     await page.keyboard.press("Tab");
     await inspect(settingsButton, "focus");
     await expect.poll(titleFocus).toMatchObject({ outlined: true, offset: "-2px", keyboard: true });
-    expect((await titleFocus())!.overlap).toBeLessThanOrEqual(0);
+    expect((await titleFocus())!.spill).toBeLessThanOrEqual(0);
     await page.mouse.move(8, 8);
     await page.mouse.move(titleBoundsBefore.x, titleBoundsBefore.y);
     await expect.poll(async () => (await inspect(".deck-pointer-tooltip"))?.text).toContain("Pane settings");
@@ -137,10 +139,7 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     await inspect(settingsButton, 'focus');
     await expect.poll(async () => (await inspect(searchButton))?.opacity).toBe('0');
     await page.screenshot({path:testInfo.outputPath('title-focus-without-tools.png')});
-    const rosterButton = watch + ' [data-pane-members-toggle]';
-    await expect.poll(() => inspect(rosterButton), { message: 'member control has finished loading' }).not.toBeNull();
-    await page.keyboard.press('Tab');
-    await expect.poll(async () => (await inspect(rosterButton))?.focused, { message: 'Tab reaches the member control' }).toBe(true);
+    expect(await inspect(watch + ' [data-pane-members-toggle]')).toBeNull();
     await page.keyboard.press('Tab');
     await expect.poll(() => inspect(searchButton), { message: 'Tab reaches and reveals search' }).toMatchObject({ focused: true, opacity: '1' });
     await page.keyboard.press('Enter');
@@ -197,7 +196,8 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     }, origin);
     const controlsToggle = pane + ' [data-pane-settings-toggle]';
     if ((await inspect(controlsToggle))?.expanded === 'false') await inspect(controlsToggle, true);
-    await expect.poll(async () => (await geometry())[0].controls).toBe(4);
+    await expect.poll(async () => (await geometry())[0].controls).toBe(3);
+    await expect.poll(() => inspect(watch + ' [data-pane-members-menu]')).not.toBeNull();
     expect((await geometry()).every(p => p.contained)).toBe(true);
 
     await expect.poll(async () => (await inspect('[data-pane-id="watch"] h2'))?.text).toContain(channel.display_name);
@@ -208,16 +208,37 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
         const pane = root.querySelector('.deck-column--channel');
         const heading = pane.querySelector('.deck-column-heading').getBoundingClientRect();
         const actions = pane.querySelector('.deck-column-actions').getBoundingClientRect();
+        const actionHit = pane.querySelector('.deck-column-actions > .deck-icon-button').getBoundingClientRect();
+        const title = pane.querySelector('.deck-column-heading h2').getBoundingClientRect();
         const buttons = [...pane.querySelectorAll('.deck-pane-settings .deck-pane-update-controls button')].map((b:any)=>b.getBoundingClientRect());
-        return { headerHeight:pane.querySelector('.deck-column-header').getBoundingClientRect().height,
+        const header = pane.querySelector('.deck-column-header').getBoundingClientRect();
+        const topbar = root.querySelector('.deck-topbar').getBoundingClientRect();
+        const scroller = root.querySelector('.deck-scroll-wrap');
+        const frame = pane.closest('.deck-pane-frame').getBoundingClientRect();
+        return { headerHeight:header.height,
+          topbarHeight:topbar.height,
+          panePadStart:Number.parseFloat(getComputedStyle(pane).paddingInlineStart),
+          panePadEnd:Number.parseFloat(getComputedStyle(pane).paddingInlineEnd),
+          topbarToPane:frame.top-topbar.bottom,
+          configuredGap:Number.parseFloat(getComputedStyle(scroller).paddingTop),
+          hasSubtitle:Boolean(pane.querySelector('[data-pane-channel-subtitle]')),
+          actionHeight:actionHit.height,
           controlHeight:pane.querySelector('.deck-pane-settings .deck-pane-update-controls').getBoundingClientRect().height,
-          sameHeaderRow:Math.abs(heading.top-actions.top)<2,
+          actionsCentered:Math.abs((title.top+title.bottom)-(actions.top+actions.bottom))/2<1,
           titleContained:heading.right <= pane.querySelector(".deck-column-header").getBoundingClientRect().right, titleDescription:pane.querySelector(".deck-pane-title-trigger").getAttribute("aria-description"), buttonRows:new Set(buttons.map((b:any)=>Math.round(b.top))).size,
           buttonCount:buttons.length, minButtonWidth:Math.min(...buttons.map((b:any)=>b.width)) };
       }}); return result.result!;
     }, origin);
     console.log('minimum-width header/control geometry', compactHeader);
-    expect(compactHeader.sameHeaderRow).toBe(true);
+    expect(compactHeader.topbarHeight).toBeCloseTo(49, 0);
+    expect(compactHeader.configuredGap).toBe(6);
+    expect(compactHeader.panePadStart).toBe(8);
+    expect(compactHeader.panePadEnd).toBe(12);
+    expect(compactHeader.topbarToPane).toBeCloseTo(compactHeader.configuredGap, 0);
+    expect(compactHeader.headerHeight).toBeLessThanOrEqual(40);
+    expect(compactHeader.hasSubtitle).toBe(false);
+    expect(compactHeader.actionHeight).toBeGreaterThanOrEqual(36);
+    expect(compactHeader.actionsCentered).toBe(true);
     expect(compactHeader.titleContained).toBe(true);
     expect(compactHeader.titleDescription).toContain("Pane settings");
     expect(compactHeader.buttonCount).toBe(2);
@@ -618,8 +639,10 @@ test("pane sizing and two-row layouts stay usable and persist", async ({}, testI
     const lowerTarget = (await inspect('[data-pane-id="watch2"]'))!;
     await page.mouse.move(sourceTitle.left + 35, sourceTitle.top + 8);
     await page.mouse.down();
-    await page.mouse.move(lowerTarget.left + 300, lowerTarget.top + 30, {steps: 10});
-    await expect.poll(async () => (await inspect('[data-drop-side="after"]'))?.width).toBeGreaterThan(0);
+    // The target's header/body are merge/swap zones. The 6px gap after it
+    // is the insertion zone for this cross-row move.
+    await page.mouse.move(lowerTarget.right + 3, lowerTarget.top + 30, {steps: 10});
+    await expect.poll(() => inspect('.deck-column-row:nth-child(2) .deck-drop-placeholder')).toMatchObject({ borderStyle: 'dashed', width: 480 });
     const slot = (await inspect('.deck-drop-placeholder'))!;
     expect(slot.borderStyle).toBe('dashed');
     expect(slot.width).toBe(480);

@@ -151,12 +151,10 @@ test("channel header preserves one line and requests channel details only when n
     const pane1 = '[data-pane-id="pane1"]';
     const pane2 = '[data-pane-id="pane2"]';
     const title = pane0 + " [data-pane-settings-toggle]";
-    const member = pane0 + " [data-pane-members-toggle]";
     const settings = pane0 + " .deck-pane-settings:not(.deck-pane-members)";
     const memberMenu = settings + " [data-pane-members-menu]";
     const roster = pane0 + " .deck-pane-members";
     const wideTitleButton = pane2 + " [data-pane-settings-toggle]";
-    const wideMember = pane2 + " [data-pane-members-toggle]";
     const wideRoster = pane2 + " .deck-pane-members";
     const removeShortcut = settings + " .deck-pane-settings-header [data-pane-remove-shortcut]";
     const removeFooter = settings + " .deck-pane-settings-footer .deck-pane-remove";
@@ -169,12 +167,11 @@ test("channel header preserves one line and requests channel details only when n
       const point = (await find(selector))!;
       await page.mouse.click(point.left + point.width / 2, point.top + point.height / 2);
     };
-    await expect.poll(() => find(member), { timeout: 15_000 }).toMatchObject({ text: "31", label: "Members (31)", width: 0 });
-    await expect.poll(() => find(pane1 + " [data-pane-members-toggle]"), { timeout: 15_000 }).toMatchObject({ text: "31", width: 0 });
-    await expect.poll(() => find(wideMember), { timeout: 15_000 }).toMatchObject({ text: "0", label: "Members (0)" });
-    expect((await find(wideMember))!.width).toBeGreaterThan(0);
+    await expect.poll(() => find(title), { timeout: 15_000 }).not.toBeNull();
+    for (const pane of [pane0, pane1, pane2]) expect(await find(pane + " [data-pane-members-toggle]")).toBeNull();
+    expect(await find(pane0 + " [data-pane-channel-subtitle]")).toBeNull();
     expect((await find(pane1))?.width).toBe(260);
-    expect(requestBatches).toEqual([[first.id, second.id]]);
+    expect(requestBatches).toEqual([]);
     expect(rosterQueries).toEqual([]);
     expect([...rosterAvatarReads]).toEqual([]);
     expect(pins).toBe(0);
@@ -188,7 +185,6 @@ test("channel header preserves one line and requests channel details only when n
     expect(box.width).toBe(200);
     expect(await find(pane0 + " .deck-pane-search-toggle")).toMatchObject({ width: 0 });
     expect(await find(pane1 + " .deck-pane-search-toggle")).toMatchObject({ width: 0 });
-    expect((await find(wideMember))!.right).toBeLessThanOrEqual((await find(pane2 + " .deck-pane-search-toggle"))!.left);
     expect(await find(pane0 + " .deck-column-header [data-pane-control=focus]")).toMatchObject({ width: 0 });
     await page.screenshot({ path: info.outputPath("200px-normal-dark.png") });
 
@@ -197,7 +193,9 @@ test("channel header preserves one line and requests channel details only when n
     await expect.poll(() => find(".deck-pointer-tooltip strong")).toMatchObject({ text: first.display_name });
     await page.keyboard.press("Space");
     await expect.poll(async () => (await find(title))?.expanded).toBe("true");
-    expect(await find(memberMenu)).toMatchObject({ text: "Members (31)" });
+    await expect.poll(() => find(memberMenu)).toMatchObject({ text: "Members (31)" });
+    await expect.poll(() => find(settings + " [data-pane-team-context] > strong")).toMatchObject({ text: team.display_name });
+    expect(requestBatches).toEqual([[first.id]]);
     expect((await find(memberMenu))!.width).toBeGreaterThan(0);
     expect((await find(narrowSearch))!.width).toBeGreaterThan(0);
     expect((await find(narrowFocus))!.width).toBeGreaterThan(0);
@@ -427,15 +425,13 @@ test("channel header preserves one line and requests channel details only when n
     await expect.poll(() => find(refresh)).not.toBeNull();
     await click(refresh);
     await expect.poll(() => requestBatches.length).toBe(2);
-    await expect.poll(() => find(member)).toMatchObject({ text: "", label: "Members" });
-    await expect.poll(() => find(pane1 + " [data-pane-members-toggle]")).toMatchObject({ text: "", label: "Members" });
     if (!await find(settings)) await click(title);
     await expect.poll(() => find(memberMenu)).toMatchObject({ text: "Members" });
     denyRoster = true;
     await click(memberMenu);
     await expect.poll(async () => (await find(roster))?.text).toContain("Could not load");
     expect((await find(roster))?.text).not.toContain("Fixture");
-    expect(requestBatches).toEqual([[first.id, second.id], [first.id]]);
+    expect(requestBatches).toEqual([[first.id], [first.id]]);
 
     // A pending read cannot outlive its target or reopen on the replacement channel.
     await page.keyboard.press("Escape");
@@ -490,20 +486,20 @@ test("channel header preserves one line and requests channel details only when n
     expect(await find(pinView)).toBeNull();
     expect(pins).toBe(2);
 
-    // The wide launcher remains in the heading and does not duplicate its menu entry.
+    // The roster stays reachable through the title menu at wide widths too.
     denyRoster = false;
+    denyCount = false;
     await find(wideTitleButton, "focus");
     await page.keyboard.press("Enter");
     const wideMemberMenu = pane2 + " [data-pane-members-menu]";
-    await expect.poll(() => find(wideMemberMenu)).toMatchObject({ width: 0, text: "Members (0)" });
-    await page.keyboard.press("Escape");
-    await expect.poll(() => find(wideTitleButton)).toMatchObject({ expanded: "false", focused: true });
-    await find(wideMember, "focus");
+    await expect.poll(() => find(wideMemberMenu)).toMatchObject({ text: "Members (0)" });
+    expect((await find(wideMemberMenu))!.width).toBeGreaterThan(0);
+    await find(wideMemberMenu, "focus");
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await find(wideRoster))?.text).toContain("No members to display.");
     expect(rosterQueries.at(-1)).toEqual({ channel: second.id, page: "0", size: "30" });
     await page.keyboard.press("Escape");
-    await expect.poll(() => find(wideMember)).toMatchObject({ expanded: "false", focused: true });
+    await expect.poll(() => find(wideTitleButton)).toMatchObject({ expanded: "false", focused: true });
 
     // The header action is a launcher only; a confirmed removal changes Deck, not Mattermost.
     await find(wideTitleButton, "focus");
