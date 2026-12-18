@@ -44,7 +44,7 @@
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:image" content="https://mattermost-deck.ruhenheim.org/assets/shots/hero-watch-social-1200x630.png">
     <link rel="stylesheet" href="./assets/glightbox.min.css?v=1.6.1&design=d5">
-    <link rel="stylesheet" href="./assets/homepage-c.css?v=1.6.3&design=d9">
+    <link rel="stylesheet" href="./assets/homepage-c.css?v=1.6.3&design=d10">
     <script src="./assets/site-theme-init.js?v=1.6.1&design=d5"></script>
     <script src="./assets/glightbox.min.js?v=1.6.1&design=d5" defer></script>
     <script src="./assets/site.js?v=1.6.1&design=d6" defer></script>
@@ -166,31 +166,40 @@
     <p class="lead">
       <span data-i18n-ja="Mattermost でスレッドや検索を開くと、会話の幅を確保するために Deck が縮みます。幅が足りないときは細いバーになり、閉じると元の幅と読み位置に戻ります。" data-i18n-en="Deck narrows to make room when you open a Mattermost thread or search. If space is tight, Deck folds into a slim bar and restores its previous width and reading position when you close the thread or search.">Mattermost でスレッドや検索を開くと、会話の幅を確保するために Deck が縮みます。幅が足りないときは細いバーになり、閉じると元の幅と読み位置に戻ります。</span>
     </p>
-    <div id="drag-merge-demo" class="pane">
-      <h3><span data-lang-panel="ja">ドラッグでまとめて、スレッドまで読む（v1.6.4 プレビュー）</span><span data-lang-panel="en" hidden>Drag to merge, then open a thread (v1.6.4 preview)</span></h3>
-      <p class="lead"><span data-lang-panel="ja">同じチームのチャンネルをまとめ監視に。Mattermost本体の投稿やスレッドはそのままです。画像をクリックすると拡大できます。</span><span data-lang-panel="en" hidden>Combine same-team channels in Merged Watch without changing any Mattermost posts or threads. Select any image to enlarge it.</span></p>
-      <div class="stack">
-        <figure class="shot">
+    <div id="drag-merge-demo" class="pane drag-demo">
+      <div class="drag-demo-heading">
+        <h3><span data-lang-panel="ja">ドラッグでチャンネルをまとめる</span><span data-lang-panel="en" hidden>Drag to combine channels</span></h3>
+        <span class="drag-demo-badge"><span data-lang-panel="ja">v1.6.4 プレビュー</span><span data-lang-panel="en" hidden>v1.6.4 preview</span></span>
+      </div>
+      <p class="lead"><span data-lang-panel="ja">同じチームのチャンネルを、Deckの1つのペインで読めます。</span><span data-lang-panel="en" hidden>Read channels from the same team in a single Deck pane.</span></p>
+      <div class="drag-demo-grid">
+        <figure class="shot drag-demo-shot drag-demo-step-1">
           <a class="glightbox t-light" data-lang-panel="ja" href="./assets/shots/drag-merge-active-light-ja.png" data-gallery="drag-merge-ja-light" data-description="ヘッダーに重ねると「まとめる」、投稿欄に重ねると「入れ替える」が選べます。"><img src="./assets/shots/drag-merge-active-light-ja.png" width="960" height="460" loading="lazy" alt="ヘッダーに重ねると「まとめる」、投稿欄に重ねると「入れ替える」が選べます。"></a>
           <a class="glightbox t-dark" data-lang-panel="ja" href="./assets/shots/drag-merge-active-dark-ja.png" data-gallery="drag-merge-ja-dark" data-description="ヘッダーに重ねると「まとめる」、投稿欄に重ねると「入れ替える」が選べます。"><img src="./assets/shots/drag-merge-active-dark-ja.png" width="960" height="460" loading="lazy" alt="ヘッダーに重ねると「まとめる」、投稿欄に重ねると「入れ替える」が選べます。"></a>
           <a class="glightbox t-light" data-lang-panel="en" hidden href="./assets/shots/drag-merge-active-light-en.png" data-gallery="drag-merge-en-light" data-description="Drop on the header to merge, or on the post area to swap."><img src="./assets/shots/drag-merge-active-light-en.png" width="960" height="460" loading="lazy" alt="Drop on the header to merge, or on the post area to swap."></a>
           <a class="glightbox t-dark" data-lang-panel="en" hidden href="./assets/shots/drag-merge-active-dark-en.png" data-gallery="drag-merge-en-dark" data-description="Drop on the header to merge, or on the post area to swap."><img src="./assets/shots/drag-merge-active-dark-en.png" width="960" height="460" loading="lazy" alt="Drop on the header to merge, or on the post area to swap."></a>
-          <figcaption class="pad"><span data-lang-panel="ja"><strong>1. 移動モードでドラッグ</strong> ヘッダーに重ねると「まとめる」、投稿欄に重ねると「入れ替える」が選べます。</span><span data-lang-panel="en" hidden><strong>1. Drag in Move mode</strong> Drop on the header to merge, or on the post area to swap.</span></figcaption>
+          <figcaption class="pad"><strong><span data-lang-panel="ja">1. ヘッダーにドロップ</span><span data-lang-panel="en" hidden>1. Drop on the header</span></strong><span data-lang-panel="ja">移動モードでまとめます。投稿欄に落とすと入れ替え。</span><span data-lang-panel="en" hidden>In Move mode, drop on the post area instead to swap.</span></figcaption>
         </figure>
-        <figure class="shot">
+        <figure class="shot drag-demo-shot drag-demo-step-2">
           <a class="glightbox t-light" data-lang-panel="ja" href="./assets/shots/drag-merge-merged-light-ja.png" data-gallery="drag-merge-ja-light" data-description="複数チャンネルの投稿を1つのペインに表示。チャンネル名で投稿の出所を確認でき、上のチップで絞り込めます。"><img src="./assets/shots/drag-merge-merged-light-ja.png" width="960" height="460" loading="lazy" alt="複数チャンネルの投稿を1つのペインに表示。チャンネル名で投稿の出所を確認でき、上のチップで絞り込めます。"></a>
           <a class="glightbox t-dark" data-lang-panel="ja" href="./assets/shots/drag-merge-merged-dark-ja.png" data-gallery="drag-merge-ja-dark" data-description="複数チャンネルの投稿を1つのペインに表示。チャンネル名で投稿の出所を確認でき、上のチップで絞り込めます。"><img src="./assets/shots/drag-merge-merged-dark-ja.png" width="960" height="460" loading="lazy" alt="複数チャンネルの投稿を1つのペインに表示。チャンネル名で投稿の出所を確認でき、上のチップで絞り込めます。"></a>
           <a class="glightbox t-light" data-lang-panel="en" hidden href="./assets/shots/drag-merge-merged-light-en.png" data-gallery="drag-merge-en-light" data-description="Posts from multiple channels share one pane. Labels show their sources; header chips filter the feed."><img src="./assets/shots/drag-merge-merged-light-en.png" width="960" height="460" loading="lazy" alt="Posts from multiple channels share one pane. Labels show their sources; header chips filter the feed."></a>
           <a class="glightbox t-dark" data-lang-panel="en" hidden href="./assets/shots/drag-merge-merged-dark-en.png" data-gallery="drag-merge-en-dark" data-description="Posts from multiple channels share one pane. Labels show their sources; header chips filter the feed."><img src="./assets/shots/drag-merge-merged-dark-en.png" width="960" height="460" loading="lazy" alt="Posts from multiple channels share one pane. Labels show their sources; header chips filter the feed."></a>
-          <figcaption class="pad"><span data-lang-panel="ja"><strong>2. まとめ監視で読む</strong> 複数チャンネルの投稿を1つのペインに表示。チャンネル名で投稿の出所を確認でき、上のチップで絞り込めます。</span><span data-lang-panel="en" hidden><strong>2. Read in Merged Watch</strong> Posts from multiple channels share one pane. Labels show their sources; header chips filter the feed.</span></figcaption>
+          <figcaption class="pad"><strong><span data-lang-panel="ja">2. まとめ監視で読む</span><span data-lang-panel="en" hidden>2. Read in Merged Watch</span></strong><span data-lang-panel="ja">チャンネルで絞り込み、同じペインで返信も読めます。</span><span data-lang-panel="en" hidden>Filter by channel and read replies in the same pane.</span></figcaption>
         </figure>
-        <figure class="shot">
+      </div>
+      <div class="drag-demo-footer">
+        <p><span data-lang-panel="ja">Mattermost本体の投稿やスレッドは変わりません。</span><span data-lang-panel="en" hidden>Your Mattermost posts and threads stay unchanged.</span></p>
+        <details class="drag-demo-details">
+          <summary><span data-lang-panel="ja">スレッド表示を見る</span><span data-lang-panel="en" hidden>See the thread view</span></summary>
+        <figure class="shot drag-demo-shot drag-demo-thread-shot">
           <a class="glightbox t-light" data-lang-panel="ja" href="./assets/shots/drag-merge-thread-light-ja.png" data-gallery="drag-merge-ja-light" data-description="返信から親投稿と返信一覧を開けます。「投稿一覧に戻る」でまとめ監視に戻れます。"><img src="./assets/shots/drag-merge-thread-light-ja.png" width="960" height="460" loading="lazy" alt="返信から親投稿と返信一覧を開けます。「投稿一覧に戻る」でまとめ監視に戻れます。"></a>
           <a class="glightbox t-dark" data-lang-panel="ja" href="./assets/shots/drag-merge-thread-dark-ja.png" data-gallery="drag-merge-ja-dark" data-description="返信から親投稿と返信一覧を開けます。「投稿一覧に戻る」でまとめ監視に戻れます。"><img src="./assets/shots/drag-merge-thread-dark-ja.png" width="960" height="460" loading="lazy" alt="返信から親投稿と返信一覧を開けます。「投稿一覧に戻る」でまとめ監視に戻れます。"></a>
           <a class="glightbox t-light" data-lang-panel="en" hidden href="./assets/shots/drag-merge-thread-light-en.png" data-gallery="drag-merge-en-light" data-description="Open the parent post and its replies from a reply. Back to posts returns you to the merged feed."><img src="./assets/shots/drag-merge-thread-light-en.png" width="960" height="460" loading="lazy" alt="Open the parent post and its replies from a reply. Back to posts returns you to the merged feed."></a>
           <a class="glightbox t-dark" data-lang-panel="en" hidden href="./assets/shots/drag-merge-thread-dark-en.png" data-gallery="drag-merge-en-dark" data-description="Open the parent post and its replies from a reply. Back to posts returns you to the merged feed."><img src="./assets/shots/drag-merge-thread-dark-en.png" width="960" height="460" loading="lazy" alt="Open the parent post and its replies from a reply. Back to posts returns you to the merged feed."></a>
           <figcaption class="pad"><span data-lang-panel="ja"><strong>3. 同じペインでスレッドを開く</strong> 返信から親投稿と返信一覧を開けます。「投稿一覧に戻る」でまとめ監視に戻れます。</span><span data-lang-panel="en" hidden><strong>3. Open a thread in the same pane</strong> Open the parent post and its replies from a reply. Back to posts returns you to the merged feed.</span></figcaption>
         </figure>
+        </details>
       </div>
     </div>
     <div class="stack">

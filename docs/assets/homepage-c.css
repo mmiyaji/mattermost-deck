@@ -244,3 +244,22 @@ details p{margin:0 0 10px;color:var(--soft);font-size:15px}
 a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
 
 .preview-note{margin:8px 2px 0;color:var(--soft);font-size:13px;text-align:right}
+
+/* Drag-to-merge: one action, one result, then an optional thread view. */
+.drag-demo-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;margin-bottom:8px}
+.drag-demo-heading h3{margin:0}
+.drag-demo-badge{padding:3px 8px;border:1px solid var(--line2);border-radius:999px;color:var(--soft);font-size:12px}
+.drag-demo-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media(min-width:680px){.drag-demo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.drag-demo-shot a.glightbox{position:relative;aspect-ratio:480/274;overflow:hidden}
+.drag-demo-shot a.glightbox img{position:absolute;inset:0 auto auto 0;width:200%;max-width:none;height:auto;transform:translateY(-12%)}
+.drag-demo-step-2 a.glightbox img{transform:translateY(-12%)}
+.drag-demo-shot figcaption{font-size:13px;color:var(--soft);line-height:1.5}
+.drag-demo-shot figcaption strong{display:block;color:var(--text);font-size:14px;margin-bottom:3px}
+.drag-demo-footer{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 16px;margin-top:14px}
+.drag-demo-footer p{margin:0;color:var(--soft);font-size:13px}
+.drag-demo-details{margin-left:auto}
+.drag-demo-details[open]{width:100%}
+.drag-demo-details summary{color:var(--accent);font-size:14px;cursor:pointer}
+.drag-demo-thread-shot{max-width:540px;margin-top:10px}
+.drag-demo-thread-shot a.glightbox{aspect-ratio:480/374}
