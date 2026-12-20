@@ -2,9 +2,9 @@
 
 Mattermost Deck processes user data only as needed to provide its single purpose: adding a multi-pane workspace to Mattermost Web.
 
-Last updated: 2026-12-13
+Last updated: 2026-12-21
 
-The canonical public version of this policy is available at:
+Browser storage details and the Japanese-language policy are available at:
 https://mattermost-deck.ruhenheim.org/privacy/
 
 ## What data the extension stores locally
@@ -24,6 +24,8 @@ Diagnostic trace logs contain request purpose, path, status, duration, queue wai
 To display mentions, watched channels, DMs, search results, saved items, and related Mattermost content, the extension processes data made available from the configured Mattermost server, such as Mattermost user identifiers, usernames, display names, avatars, team and channel information, message lists, search queries entered by the user, custom mention keys, user and group membership, thread notification preferences, and unread or mention state. Edited, deleted, inaccessible, and retention-deleted post state may also be processed to reconcile the visible mention feed.
 
 The extension can read channel participant lists, pinned posts, emoji reactions, and the account's display preferences for names, clock format, and time zone.
+
+Starting with version 1.6.5, when you explicitly send a quick channel post or a thread reply, Deck sends its text, destination and selected images only to your configured Mattermost server under your active account. Text drafts are temporarily stored in the browser for the current tab, account and destination. They can be restored after reloading that tab and are not synced to other devices. Closing the tab or browser or clearing Deck’s body cache removes them. Attached images are held in the current page’s memory and are not restored after reloading or leaving the page. Images upload only when you send; if an image uploads but the post does not complete, the uploaded file may remain on your Mattermost server under its retention policy. Deck does not automatically retry a send.
 
 When you use Deck to change your reaction or save or unsave a post or reply in Mattermost, Deck sends that action to your configured Mattermost server. Saving changes your account's private Saved list. Starring a post in Deck changes only your browser's Favorites list. Neither action pins the post in the channel.
 
