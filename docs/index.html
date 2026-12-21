@@ -4,6 +4,8 @@
 
 
     <meta charset="utf-8">
+    <!-- Repository package version used by its metadata check, not the Store version. -->
+    <meta name="deck-repository-baseline" content="Chrome extension · v1.6.3; Mattermost Deck v1.6.3">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title
       data-i18n-ja="Mattermost Deck - Chrome 拡張"
@@ -291,7 +293,14 @@
   </section>
 
   <section id="preview" class="pane">
-    <h2><span data-lang-panel="ja">V1.6.3 の変更点（公開準備中）</span><span data-lang-panel="en" hidden>What's new in Deck 1.6.3 (release candidate)</span></h2>
+    <h2><span data-lang-panel="ja">1.6.6で変わること（公開準備中）</span><span data-lang-panel="en" hidden>Coming in Deck 1.6.6 (release candidate)</span></h2>
+    <p><span data-lang-panel="ja">現在のストア公開版は1.6.4です。簡易投稿と下書きは1.6.5からの機能で、1.6.5と1.6.6はまだ公開されていません。</span><span data-lang-panel="en" hidden>The current Store version is 1.6.4. Quick posting and drafts were introduced in 1.6.5, which is not yet public. The 1.6.6 candidate is not yet public either.</span></p>
+    <ul>
+      <li><span data-lang-panel="ja">右下の下書きアイコンを統一し、複数あるときは件数と直前の下書きを表示します。</span><span data-lang-panel="en" hidden>One corner control for drafts, with a count and the latest minimized draft first.</span></li>
+      <li><span data-lang-panel="ja">送信完了バナーから投稿を表示。「動きを減らす」がオンなら、移動先を静止した目印で示します。</span><span data-lang-panel="en" hidden>Open the sent post from its confirmation banner. Reduced motion keeps a static highlight.</span></li>
+      <li><span data-lang-panel="ja">@補完を高速化し、日本語名の検索に対応。同じサーバーの別チームやDMもまとめて監視できます。</span><span data-lang-panel="en" hidden>Faster @mentions with Japanese-name matching, and Merged Watch across teams and DMs.</span></li>
+    </ul>
+    <h3><span data-lang-panel="ja">1.6.3で追加した機能</span><span data-lang-panel="en" hidden>Features introduced in Deck 1.6.3</span></h3>
     <p><span data-lang-panel="ja">同じチームのペインをヘッダーに重ねてまとめ、投稿領域に重ねて入れ替えられます。まとめた直後は「元に戻す」、後からは「別ペインへ」で分けられます。</span><span data-lang-panel="en" hidden>Drag a same-team channel pane onto another pane’s header to combine channels, or onto its posts to swap the panes. Use Undo after a merge, or separate channels from the Merged Watch settings.</span></p>
     <p><span data-lang-panel="ja">通常のペインはチャンネル名を残し、チーム名と参加者はタイトルから確認できます。まとめ監視の絞り込みはヘッダーに残しました。</span><span data-lang-panel="en" hidden>Channel panes keep the channel name visible. Open the title menu for team and participant information. Merged Watch keeps its active channel filter in the header.</span></p>
     <p><span data-lang-panel="ja">追加済みのチャンネルはドラッグ中に案内します。ペインの種類が変わっても、検索と拡大の位置は揃います。</span><span data-lang-panel="en" hidden>Drop guides distinguish channels already included in a watch from channels that can be added. Search and expand controls stay aligned across pane types.</span></p>
@@ -312,7 +321,7 @@
 
   <section class="pane compatibility" id="compatibility">
     <h2><span data-i18n-ja="対応環境" data-i18n-en="Compatibility">対応環境</span></h2>
-    <p class="meta"><span data-i18n-ja="Chrome 拡張 · v1.6.3（公開準備中）／ストア公開版 v1.6.2" data-i18n-en="Chrome extension · v1.6.3 (release candidate) · Store version: v1.6.2">Chrome 拡張 · v1.6.3（公開準備中）／ストア公開版 v1.6.2</span></p>
+    <p class="meta"><span data-i18n-ja="Chrome 拡張 · ストア公開版 v1.6.4" data-i18n-en="Chrome extension · Store version: v1.6.4">Chrome 拡張 · ストア公開版 v1.6.4</span></p>
     <table class="cat">
       <tr><th scope="row">Browser</th><td><span data-i18n-ja="Google Chrome 120 以降" data-i18n-en="Google Chrome 120 or later">Google Chrome 120 以降</span></td></tr>
       <tr><th scope="row"><span data-i18n-ja="動作確認バージョン" data-i18n-en="Tested versions">動作確認バージョン</span></th><td><span data-lang-panel="ja">Mattermost 9.5.11・10.11.22・11.8.2・12.1.1</span><span data-lang-panel="en" hidden>Mattermost 9.5.11, 10.11.22, 11.8.2, and 12.1.1</span></td></tr>
@@ -336,7 +345,7 @@
 </main>
 <footer class="site-footer">
   <div class="wrap">
-    <span data-i18n-ja="Mattermost Deck v1.6.3（公開準備中）" data-i18n-en="Mattermost Deck v1.6.3 (release candidate)">Mattermost Deck v1.6.3（公開準備中）</span><span>MIT License</span>
+    <span>Mattermost Deck</span><span>MIT License</span>
     <a href="https://github.com/mmiyaji/mattermost-deck" target="_blank" rel="noopener noreferrer">GitHub</a><a href="https://ruhenheim.org/" target="_blank" rel="noopener noreferrer" data-i18n-ja="開発者サイト" data-i18n-en="Developer site">開発者サイト</a>
     <a href="./privacy/" data-lang-link data-i18n-ja="プライバシーポリシー" data-i18n-en="Privacy Policy">プライバシーポリシー</a>
     <a href="./terms/" data-lang-link data-i18n-ja="利用規約" data-i18n-en="Terms">利用規約</a>

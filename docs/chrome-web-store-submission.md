@@ -8,6 +8,14 @@ Use this copy when maintaining the Chrome Web Store listing and its Privacy prac
 - Privacy policy URL: https://mattermost-deck.ruhenheim.org/privacy/
 - Store screenshots (1280 × 800): [English](assets/webstore/screenshots/en) and [Japanese](assets/webstore/screenshots/ja). Upload in this order: Mentions with two stacked channel feeds (light), the Views menu with Auto-fit selected, then the stacked layout in dark mode.
 
+## v1.6.6 release notes
+
+Prepared text for the next submission. This version is not currently published.
+
+- One corner control for drafts, with a count and the latest minimized draft first.
+- Open the sent post from its confirmation banner. Reduced motion keeps a static highlight.
+- Faster @mentions with Japanese-name matching, and Merged Watch across teams and DMs.
+
 ## v1.6.3 release notes
 
 - Drag a same-team channel pane onto another pane’s header to combine channels, or onto its posts to swap the panes. Use Undo after a merge, or separate channels from the Merged Watch settings.
