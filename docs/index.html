@@ -135,7 +135,7 @@
     <h2><span data-i18n-ja="日々の使い方" data-i18n-en="Everyday use">日々の使い方</span></h2>
     <p class="lead"><span data-i18n-ja="右側の一覧を「ペイン」と呼びます。「＋ 追加」でペインを増やし、タイトルを押すとそのペインの設定を開けます。" data-i18n-en="Each list on the right is a pane. Choose + Add to create another, or select a pane’s title to change its settings.">右側の一覧を「ペイン」と呼びます。「＋ 追加」でペインを増やし、タイトルを押すとそのペインの設定を開けます。</span></p>
     <table class="cat" role="table">
-      <tr><th scope="row"><span data-i18n-ja="複数のチャンネルを追う" data-i18n-en="Follow several channels">複数のチャンネルを追う</span></th><td><span data-lang-panel="ja">「追加 → まとめ監視」で同じチームの参加済みチャンネルを最大5件選びます。上部のチャンネル名で表示を絞り、「すべて」で戻します。</span><span data-lang-panel="en" hidden>Choose Add → Merged watch and select up to five channels you’ve joined in one team. Select a channel name to filter the feed, or All to show them together.</span></td></tr>
+      <tr><th scope="row"><span data-i18n-ja="複数のチャンネルを追う" data-i18n-en="Follow several channels">複数のチャンネルを追う</span></th><td><span data-lang-panel="ja">「追加 → まとめ監視」で、同じサーバーの参加済みチャンネルやDMを最大5件選びます。上部のチャンネル名で表示を絞り、「すべて」で戻します。</span><span data-lang-panel="en" hidden>Choose Add → Merged watch and select up to five channels you’ve joined or DMs on the same server. Select a channel name to filter the feed, or All to show them together.</span></td></tr>
       <tr><th scope="row"><span data-i18n-ja="対応が必要な投稿を残す" data-i18n-en="Track follow-ups">対応が必要な投稿を残す</span></th><td><span data-lang-panel="ja">メンションの設定から「要確認モードに変更」を選びます。Mattermost で既読にしても、Deck で「確認済みにする」を押すまで残ります。</span><span data-lang-panel="en" hidden>Switch a Mentions pane to review mode. Reading a post in Mattermost leaves it on your list until you confirm it in Deck.</span></td></tr>
       <tr><th scope="row"><span data-i18n-ja="会話の流れをつかむ" data-i18n-en="Read the context">会話の流れをつかむ</span></th><td><span data-lang-panel="ja">投稿の「⋯ → 投稿の前後を見る」で同じチャンネルの前後の投稿を確認します。親投稿と返信を読みたいときは「スレッドを開く」を選びます。</span><span data-lang-panel="en" hidden>Use ⋯ → View surrounding posts for nearby messages in the channel. Choose Open thread to read the parent and replies in the same pane.</span></td></tr>
       <tr><th scope="row"><span data-i18n-ja="投稿を探す" data-i18n-en="Find a post">投稿を探す</span></th><td><span data-lang-panel="ja">虫眼鏡で、そのペインに読み込み済みの本文や投稿者を絞り込めます。過去の投稿を探すには「追加 → 検索」で投稿者、チャンネル、日付を指定します。</span><span data-lang-panel="en" hidden>Use the magnifier to filter loaded posts by text or author without a new request. For older posts, choose Add → Search and filter by author, channel or date.</span></td></tr>
@@ -293,8 +293,18 @@
   </section>
 
   <section id="preview" class="pane">
+    <h2><span data-lang-panel="ja">Deck 1.6.8 の新機能</span><span data-lang-panel="en" hidden>New in Deck 1.6.8</span></h2>
+    <p><span data-lang-panel="ja">Chromeウェブストアで1.6.8を公開しています。</span><span data-lang-panel="en" hidden>Version 1.6.8 is available on the Chrome Web Store.</span></p>
+    <ul>
+      <li><span data-lang-panel="ja">簡易投稿や返信の入力・貼り付けがMattermost本体の投稿欄に移ってしまう問題を修正しました。</span><span data-lang-panel="en" hidden>Fixed quick-post and reply input being redirected to the Mattermost composer while typing or pasting.</span></li>
+      <li><span data-lang-panel="ja">まとめ監視では、含む語句と除外する語句をペインごとに保存できます。読み込み済みの投稿だけを絞り込み、監視するチャンネルやDMは変わりません。</span><span data-lang-panel="en" hidden>Merged Watch can save words to include or exclude from the posts shown in each pane. Filters apply to loaded posts, without changing your watched channels or DMs.</span></li>
+      <li><span data-lang-panel="ja">ペイン設定を整理し、詳細は必要なときだけ開けます。タイトルから別名を編集し、監視するチャンネルを一か所で管理できます。</span><span data-lang-panel="en" hidden>Pane settings have a simpler layout with details one click away. Rename a pane from its title and manage watched channels in one place.</span></li>
+      <li><span data-lang-panel="ja">ペインの並びを変えずに自動幅を試せます。ペインサイズのリセットと投稿表示スタイルの変更は、直後に元に戻せます。</span><span data-lang-panel="en" hidden>Try automatic widths without rearranging your panes. Undo a pane-size reset or a change to the post display style.</span></li>
+      <li><span data-lang-panel="ja">幅の広いコードブロックを横にスクロールでき、長文の展開状態は投稿の更新後も保持されます。テーマにかかわらずメニューが読みやすくなりました。</span><span data-lang-panel="en" hidden>Read wide code blocks with horizontal scrolling and keep long posts expanded when they update. Menus are easier to read across themes.</span></li>
+      <li><span data-lang-panel="ja">まとめ監視から監視対象を外す前に確認します。利用できないチャンネルやDMも対象です。キャンセルすると何も変更されず、最後の監視対象を外しても空のペインは残ります。まとめる・別ペインへ分ける操作は引き続き直後に元に戻せます。</span><span data-lang-panel="en" hidden>Removing a source from Merged Watch now asks for confirmation, even if the source is unavailable. Cancel leaves it in place; removing the last source leaves an empty pane. Undo is still available after merging or splitting panes.</span></li>
+    </ul>
     <h2><span data-lang-panel="ja">Deck 1.6.6 の新機能</span><span data-lang-panel="en" hidden>New in Deck 1.6.6</span></h2>
-    <p><span data-lang-panel="ja">現在のストア公開版は1.6.6です。簡易投稿、スレッドへの返信、画像添付、テキストの下書きが利用できます。</span><span data-lang-panel="en" hidden>The current Store version is 1.6.6. Quick channel posts, thread replies, image attachments, and saved text drafts are now available.</span></p>
+    <p><span data-lang-panel="ja">1.6.6では、簡易投稿、スレッドへの返信、画像添付、テキストの下書きが使いやすくなりました。</span><span data-lang-panel="en" hidden>Version 1.6.6 made quick channel posts, thread replies, image attachments, and saved text drafts easier to use.</span></p>
     <ul>
       <li><span data-lang-panel="ja">右下の下書きアイコンを統一し、複数あるときは件数と直前の下書きを表示します。</span><span data-lang-panel="en" hidden>One corner control for drafts, with a count and the latest minimized draft first.</span></li>
       <li><span data-lang-panel="ja">送信完了バナーから投稿を表示。「動きを減らす」がオンなら、移動先を静止した目印で示します。</span><span data-lang-panel="en" hidden>Open the sent post from its confirmation banner. Reduced motion keeps a static highlight.</span></li>
@@ -321,7 +331,7 @@
 
   <section class="pane compatibility" id="compatibility">
     <h2><span data-i18n-ja="対応環境" data-i18n-en="Compatibility">対応環境</span></h2>
-    <p class="meta"><span data-i18n-ja="Chrome 拡張 · ストア公開版 v1.6.6" data-i18n-en="Chrome extension · Store version: v1.6.6">Chrome 拡張 · ストア公開版 v1.6.6</span></p>
+    <p class="meta"><span data-i18n-ja="Chrome 拡張 · ストア公開版 v1.6.8" data-i18n-en="Chrome extension · Store version: v1.6.8">Chrome 拡張 · ストア公開版 v1.6.8</span></p>
     <table class="cat">
       <tr><th scope="row">Browser</th><td><span data-i18n-ja="Google Chrome 120 以降" data-i18n-en="Google Chrome 120 or later">Google Chrome 120 以降</span></td></tr>
       <tr><th scope="row"><span data-i18n-ja="動作確認バージョン" data-i18n-en="Tested versions">動作確認バージョン</span></th><td><span data-lang-panel="ja">Mattermost 9.5.11・10.11.22・11.8.2・12.1.1</span><span data-lang-panel="en" hidden>Mattermost 9.5.11, 10.11.22, 11.8.2, and 12.1.1</span></td></tr>
